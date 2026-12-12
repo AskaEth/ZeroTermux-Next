@@ -1,0 +1,294 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt b/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt
+index 68e3e5b..6185f7c 100644
+--- a/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt
++++ b/lib/src/main/java/org/connectbot/terminal/InlineImageProtocol.kt
+@@ -151,7 +151,7 @@ internal class InlineImageProtocol(
+                     }
+                 }
+             }
+-            if (payload && enabled) upload?.decoder?.accept(data, offset)
++            if (payload && enabled && !isFeatureQuery()) upload?.decoder?.accept(data, offset)
+             if (!final) return 0
+             if (!kitty && command == "other") {
+                 otherOsc(ByteArray(header.length) { header[it].code.toByte() }.toString(Charsets.UTF_8), row, col)
+@@ -164,7 +164,7 @@ internal class InlineImageProtocol(
+             if (!enabled) return 0
+             if (kitty) {
+                 if (!payload) prepareKittyChunk(hasPayload = false)
+-                if (keys["m"] == "1") {
++                if (keys["m"] == "1" && !isFeatureQuery()) {
+                     upload?.decoder?.finish()
+                     return 0
+                 }
+@@ -214,6 +214,9 @@ internal class InlineImageProtocol(
+         keys = parse(header.substring(1), ',')
+         // Header-only placement and animation commands are not upload chunks.
+         if (!hasPayload && keys["a"] !in listOf(null, "t", "T", "q", "f")) return
++        // A feature query carries no image data and must not disturb an
++        // in-progress chunked transfer.
++        if (isFeatureQuery()) return
+         if (upload != null && !upload!!.iterm && keys.keys.all { it in listOf("m", "q", "a", "i", "I") }) {
+             // m applies to this chunk only. In particular, omitting it on
+             // the last chunk means the protocol default m=0; inheriting
+@@ -228,6 +231,8 @@ internal class InlineImageProtocol(
+         }
+     }
+ 
++    private fun isFeatureQuery() = kitty && keys["a"] == "q" && keys.containsKey("e")
++
+     private fun abortUpload() {
+         upload?.dispose()
+         upload = null
+@@ -315,8 +320,13 @@ internal class InlineImageProtocol(
+     private fun kittyCommand(): Long {
+         var options = keys
+         var movement = 0L
++        val featureQuery = isFeatureQuery()
+         try {
+             require(!(options.containsKey("i") && options.containsKey("I"))) { "EINVAL:i and I are mutually exclusive" }
++            if (featureQuery) {
++                reply(options, "OK", KittyFeatureQuery.keys(options["e"], options, store.limits.maxDimension))
++                return 0
++            }
+             when (options["a"] ?: "t") {
+                 "t", "T", "q" -> {
+                     val transfer = requireNotNull(upload) { "EINVAL:missing image payload" }
+@@ -365,7 +375,7 @@ internal class InlineImageProtocol(
+             }
+             reply(options, "OK")
+         } finally {
+-            if ((options["a"] ?: "t") in listOf("t", "T", "q", "f", "d")) abortUpload()
++            if (!featureQuery && (options["a"] ?: "t") in listOf("t", "T", "q", "f", "d")) abortUpload()
+         }
+         return movement
+     }
+@@ -624,10 +634,10 @@ internal class InlineImageProtocol(
+         asset.changed()
+     }
+ 
+-    private fun reply(options: Map<String, String>, status: String) {
++    private fun reply(options: Map<String, String>, status: String, features: List<String> = emptyList()) {
+         val quiet = options["q"]?.toIntOrNull() ?: 0
+         if (quiet == 2 || (quiet == 1 && status == "OK")) return
+-        val identifiers = listOf("i", "I", "p").mapNotNull { key -> options[key]?.let { "$key=$it" } }.joinToString(",")
++        val identifiers = (listOf("i", "I", "p").mapNotNull { key -> options[key]?.let { "$key=$it" } } + features).joinToString(",")
+         output("\u001b_G$identifiers;$status\u001b\\".toByteArray(Charsets.US_ASCII))
+     }
+ 
+diff --git a/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt b/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
+index 0b9e636..e7ab452 100644
+--- a/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
++++ b/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
+@@ -169,7 +169,7 @@ internal data class ImageFrame(
+     }
+ }
+ 
+-internal class InlineImageStore(var limits: InlineImageLimits, private val handler: Handler) {
++internal class InlineImageStore(var limits: InlineImageLimits, private val handler: Handler? = null) {
+     // Published scheduling hint; UI reads this scalar, never the backend asset map.
+     var frameUpdatesNeeded by mutableStateOf(false)
+         private set
+@@ -371,7 +371,7 @@ internal class InlineImageStore(var limits: InlineImageLimits, private val handl
+     }
+ 
+     @Synchronized
+-    fun scroll(rect: TermRect, down: Int, right: Int) {
++    fun scroll(rect: TermRect, down: Int, right: Int, historyLines: Int) {
+         val history = !alternate && rect.startRow == 0 && rect.startCol == 0 && rect.endCol == cols && down > 0 && right == 0
+         placements.filter { it.alternate == alternate && !it.virtual && it.parent == null }.toList().forEach { p ->
+             if (history && p.top < rect.endRow && p.left >= rect.startCol && p.left + p.width <= rect.endCol) {
+@@ -412,7 +412,7 @@ internal class InlineImageStore(var limits: InlineImageLimits, private val handl
+             }
+         }
+         placements.removeAll { it.iterm && it.coverage.all { row -> row.isEmpty() } }
+-        trimHistory(1000)
++        trimHistory(historyLines)
+     }
+ 
+     @Synchronized
+diff --git a/lib/src/main/java/org/connectbot/terminal/KittyFeatureQuery.kt b/lib/src/main/java/org/connectbot/terminal/KittyFeatureQuery.kt
+new file mode 100644
+index 0000000..c880ee7
+--- /dev/null
++++ b/lib/src/main/java/org/connectbot/terminal/KittyFeatureQuery.kt
+@@ -0,0 +1,154 @@
++/*
++ * ConnectBot Terminal
++ * Copyright 2026 Kenny Root
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package org.connectbot.terminal
++
++/**
++ * Replies for Kitty graphics feature queries: an `a=q` command carrying the `e`
++ * key asks which of the sent keys the terminal supports for the action named
++ * by `e` (protocol revision 0.50.0). The reply echoes `e=<action>` plus every
++ * queried key whose value this implementation accepts for that action, matching
++ * kitty's presence-based reporting: a sent value that is supported is echoed
++ * even when it equals the protocol default (for example `t=d` or `f=32`),
++ * while unsupported values and unimplemented keys are left out. The `a`, `i`,
++ * `I`, `m` and `q` keys are never reported, and `p` is skipped here because the
++ * reply already carries it among its placement identifiers.
++ *
++ * Kept free of Android types so the rules can be unit tested on the JVM.
++ */
++internal object KittyFeatureQuery {
++    private const val MAX_ID = 0xffff_ffffL
++    private val ACTIONS = "tTqpdfac"
++    private val TRANSMIT_FORMATS = setOf("24", "32", "100")
++    private val DELETE_SELECTORS = setOf('a', 'i', 'n', 'c', 'f', 'p', 'q', 'r', 'x', 'y', 'z')
++
++    /**
++     * The `key=value` pairs to report for a query on [action], or an empty list
++     * when the action itself is unsupported. [maxDimension] is the store's
++     * image dimension limit; queried `s`/`v` values beyond it are not reported.
++     */
++    fun keys(action: String?, options: Map<String, String>, maxDimension: Int): List<String> {
++        val letter = action?.singleOrNull() ?: return emptyList()
++        if (letter !in ACTIONS) return emptyList()
++        val keys = mutableListOf("e=$letter")
++        when (letter) {
++            't', 'q' -> transmit(options, maxDimension, keys)
++            'T' -> {
++                transmit(options, maxDimension, keys)
++                placement(options, keys)
++            }
++            'f' -> {
++                transmit(options, maxDimension, keys)
++                frame(options, keys)
++            }
++            'p' -> placement(options, keys)
++            'd' -> delete(options, keys)
++            'a' -> animate(options, keys)
++            'c' -> compose(options, keys)
++        }
++        return keys
++    }
++
++    // Transmit keys shared by t, T, q and f, as read by Upload and source().
++    // Only the default 'd' transport is accepted, so other t values are never
++    // reported. m and q are protocol keys that are never reported, and S, O
++    // and N are not implemented.
++    private fun transmit(options: Map<String, String>, maxDimension: Int, out: MutableList<String>) {
++        if (options["t"] == "d") out.add("t=d")
++        if (options["o"] == "z") out.add("o=z")
++        options["f"]?.takeIf { it in TRANSMIT_FORMATS }?.let { out.add("f=$it") }
++        dimension(options, "s", maxDimension, out)
++        dimension(options, "v", maxDimension, out)
++    }
++
++    // Placement keys for a=T and a=p, as read by place().
++    private fun placement(options: Map<String, String>, out: MutableList<String>) {
++        positive(options, "x", out)
++        positive(options, "y", out)
++        positive(options, "w", out)
++        positive(options, "h", out)
++        positive(options, "X", out)
++        positive(options, "Y", out)
++        positive(options, "c", out)
++        positive(options, "r", out)
++        if (options["C"] == "1") out.add("C=1")
++        if (options["U"] == "1") out.add("U=1")
++        nonZero(options, "z", out)
++        identifier(options, "P", out)
++        identifier(options, "Q", out)
++        nonZero(options, "H", out)
++        nonZero(options, "V", out)
++    }
++
++    // Frame edit keys for a=f, as read by frame().
++    private fun frame(options: Map<String, String>, out: MutableList<String>) {
++        positive(options, "x", out)
++        positive(options, "y", out)
++        positive(options, "c", out)
++        positive(options, "r", out)
++        nonZero(options, "z", out)
++        if (options["X"] == "1") out.add("X=1")
++        identifier(options, "Y", out)
++    }
++
++    // Delete keys for a=d, as read by delete(). For d=r the x and y keys are an
++    // inclusive image id range; for every other selector they are 1-based cell
++    // coordinates. r selects the frame for d=f only.
++    private fun delete(options: Map<String, String>, out: MutableList<String>) {
++        val selector = options["d"]?.lowercase()
++        if (selector != null && selector.length == 1 && selector[0] in DELETE_SELECTORS) out.add("d=${options["d"]}")
++        if (selector == "f") positive(options, "r", out)
++        if (selector == "r") {
++            identifier(options, "x", out)
++            identifier(options, "y", out)
++        } else {
++            positive(options, "x", out)
++            positive(options, "y", out)
++        }
++        nonZero(options, "z", out)
++    }
++
++    // Animation keys for a=a, as read by animate().
++    private fun animate(options: Map<String, String>, out: MutableList<String>) {
++        options["s"]?.toIntOrNull()?.takeIf { it in 1..3 }?.let { out.add("s=$it") }
++        positive(options, "v", out)
++        positive(options, "r", out)
++        positive(options, "c", out)
++        nonZero(options, "z", out)
++    }
++
++    // Composition keys for a=c, as read by compose().
++    private fun compose(options: Map<String, String>, out: MutableList<String>) {
++        positive(options, "r", out)
++        positive(options, "c", out)
++        positive(options, "x", out)
++        positive(options, "y", out)
++        positive(options, "w", out)
++        positive(options, "h", out)
++        positive(options, "X", out)
++        positive(options, "Y", out)
++        if (options["C"] == "1") out.add("C=1")
++    }
++
++    private fun dimension(options: Map<String, String>, key: String, max: Int, out: MutableList<String>) {
++        val value = options[key]?.toIntOrNull()
++        if (value != null && value in 1..max) out.add("$key=$value")
++    }
++
++    private fun positive(options: Map<String, String>, key: String, out: MutableList<String>) {
++        val value = options[key]?.toIntOrNull()
++        if (value != null && value > 0) out.add("$key=$value")
++    }
++
++    private fun nonZero(options: Map<String, String>, key: String, out: MutableList<String>) {
++        val value = options[key]?.toIntOrNull()
++        if (value != null && value != 0) out.add("$key=$value")
++    }
++
++    private fun identifier(options: Map<String, String>, key: String, out: MutableList<String>) {
++        val value = options[key]?.toLongOrNull()
++        if (value != null && value in 1..MAX_ID) out.add("$key=$value")
++    }
++}
+diff --git a/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt b/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
+index 451cd0c..a831c98 100644
+--- a/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
++++ b/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
+@@ -6,7 +6,7 @@
+ package org.connectbot.terminal
+ 
+ /** Bounded history with immutable snapshots. The emulator serializes mutations. */
+-internal class ScrollbackHistory(private val limit: Int) {
++internal class ScrollbackHistory(val limit: Int) {
+     private class Page(val lines: Array<TerminalLine?> = arrayOfNulls(PAGE_SIZE)) {
+         // Older snapshots only access the published prefix of this page.
+         var publishedLength = 0
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+index 4d36803..32c8cb7 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+@@ -486,7 +486,7 @@ internal class TerminalEmulatorImpl(
+         synchronized(damageLock) {
+             when (kind) {
+                 0 -> imageStore.edit(TermRect(top, bottom, left, right))
+-                1 -> imageStore.scroll(TermRect(top, bottom, left, right), downward, rightward)
++                1 -> imageStore.scroll(TermRect(top, bottom, left, right), downward, rightward, scrollback.limit)
+                 2 -> imageStore.clearScreen()
+                 3 -> imageStore.resizeImages(top != 0, downward, bottom, left)
+                 4 -> imageProtocol.reset()
