@@ -404,7 +404,20 @@ internal class SegmentedDownloader(
      * later download starts the file over; returns null when the file is complete and
      * ready for the hash check. Shares the unified retry, backoff and stall rules.
      */
-    private suspend fun streamPhase(control: DownloadControl, ctx: DownloadContext): DownloadResult? {
+    private suspend fun streamPhase(control: DownloadControl, ctx: DownloadContext): DownloadResult? =
+        coroutineScope {
+            // The ranged coordinator has exited with the pool, so without this the
+            // reported speed would stay at its last ranged-phase reading for the
+            // whole single-stream run.
+            val speedJob = launch { streamSpeedSampler(control, ctx) }
+            try {
+                streamPhaseLoop(control, ctx)
+            } finally {
+                speedJob.cancel()
+            }
+        }
+
+    private suspend fun streamPhaseLoop(control: DownloadControl, ctx: DownloadContext): DownloadResult? {
         control.streamFallback.set(true)
         control.inStreamPhase.set(true)
         ctx.chunkTracker?.disable()
@@ -446,6 +459,29 @@ internal class SegmentedDownloader(
                 control.sleepBackoff(jittered(delayMs), epoch)
                 delayMs = min(delayMs * 2, retryMaxDelayMs)
             }
+        }
+    }
+
+    /**
+     * Stream-phase throughput on the same [speedCheckIntervalMs] window the ranged
+     * coordinator uses, published where [emitProgress] reads it. [DownloadContext.totalDownloaded]
+     * counts every fetched byte including retried ones, so backoff periods decay the
+     * reading toward zero the way they should.
+     */
+    private suspend fun streamSpeedSampler(control: DownloadControl, ctx: DownloadContext) {
+        var lastBytes = ctx.totalDownloaded.get()
+        var lastMs = System.nanoTime()
+        while (!control.stopped()) {
+            delay(speedCheckIntervalMs)
+            if (control.stopped()) break
+            val nowMs = System.nanoTime()
+            val nowBytes = ctx.totalDownloaded.get()
+            val elapsedMs = (nowMs - lastMs) / 1_000_000
+            val speed = if (elapsedMs > 0) (nowBytes - lastBytes) * 1_000 / elapsedMs else 0L
+            lastMs = nowMs
+            lastBytes = nowBytes
+            ctx.lastSpeedBytesPerSecond.set(speed)
+            emitProgress(ctx, control)
         }
     }
 

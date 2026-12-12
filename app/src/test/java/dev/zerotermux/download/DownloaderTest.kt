@@ -537,6 +537,40 @@ class DownloaderTest {
     }
 
     @Test
+    fun streamFallbackKeepsReportingLiveSpeed() = runBlocking {
+        // Without Range support the download drops into the single-stream phase; the
+        // speed reading must keep updating there instead of freezing at zero.
+        val data = content(1024 * 1024, seed = 157)
+        val site = fakeSite(data) {
+            ignoreRange = true
+            bytesPerSecond = 512L * 1024
+        }
+        val downloader = downloaderOf(listOf(site), speedCheckIntervalMs = 50)
+        val target = targetFile()
+
+        val session = downloader.download(requestFor(data), target)
+        val maxStreamSpeed = AtomicLong(0)
+        val collecting = launch {
+            session.progress.collect { progress ->
+                if (progress.connectionCount == 1) {
+                    maxStreamSpeed.accumulateAndGet(progress.speedBytesPerSecond) { a, b ->
+                        maxOf(a, b)
+                    }
+                }
+            }
+        }
+
+        val result = withTimeout(30_000) { session.await() }
+        collecting.cancel()
+
+        assertTrue(result is DownloadResult.Success)
+        assertTrue(
+            "the stream phase must report a live speed, saw ${maxStreamSpeed.get()}",
+            maxStreamSpeed.get() > 0,
+        )
+    }
+
+    @Test
     fun mismatchedPartStateIsIgnoredAndDownloadStartsOver() = runBlocking {
         val data = content(2 * 1024 * 1024, seed = 37)
         val site = fakeSite(data)
