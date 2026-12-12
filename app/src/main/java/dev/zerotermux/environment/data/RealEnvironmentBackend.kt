@@ -1731,39 +1731,234 @@ internal data class LaunchOutcome(
  * restore, deletes and elevated passwd writes, not sessions. The output is captured
  * bounded — merged stdout and stderr — because a failed su run's first lines are what
  * the problem report needs; a run that succeeds quietly captures nothing.
+ *
+ * A spec fed to a shell on stdin gets a progress watchdog prepended: the script's own
+ * shell dumps every /proc/<pid>/stat row's pid, ppid and utime+stime into a table file
+ * every few seconds while it lives. Long passes — deleting or re-owning a whole rootfs —
+ * can legitimately outlive [timeoutMs] on a big tree, so the wait ends on the work
+ * going quiet instead of on the clock: every new jiffies reading buys another
+ * [timeoutMs], while a run that never reports still dies on schedule. The app cannot
+ * read the root processes' /proc entries itself (SELinux), which is why the signal has
+ * to come from inside the script; where /proc is absent the table stays empty and the
+ * fixed timeout applies unchanged.
  */
 internal suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): LaunchOutcome =
     withContext(Dispatchers.IO) {
-        val process = try {
-            ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
-                environment().clear()
-                environment().putAll(spec.environment)
-                directory(File(spec.workingDirectory))
-                redirectErrorStream(true)
-            }.start()
-        } catch (e: Exception) {
-            return@withContext LaunchOutcome(spec.executable, false, false, null, e.toString())
+        val stdinScript = spec.stdinScript
+        val progress = stdinScript?.let { launchProgressFiles(spec) }
+        val effectiveSpec = if (progress != null && stdinScript != null) {
+            spec.copy(stdinScript = launchProgressPreamble(progress) + stdinScript)
+        } else {
+            spec
         }
-        process.feedStdinScript(spec)
-        val output = OutputBuffer(LAUNCH_OUTPUT_LIMIT)
-        val drain = ProcessOutputDrain(process.inputStream, output::accept)
-        drain.start()
-        val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-        if (!finished) {
-            process.destroyForcibly()
-            process.waitFor(10, TimeUnit.SECONDS)
+        try {
+            val process = try {
+                ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
+                    environment().clear()
+                    environment().putAll(spec.environment)
+                    directory(File(spec.workingDirectory))
+                    redirectErrorStream(true)
+                }.start()
+            } catch (e: Exception) {
+                return@withContext LaunchOutcome(spec.executable, false, false, null, e.toString())
+            }
+            process.feedStdinScript(effectiveSpec)
+            val output = OutputBuffer(LAUNCH_OUTPUT_LIMIT)
+            val drain = ProcessOutputDrain(process.inputStream, output::accept)
+            drain.start()
+            val finished = if (progress != null) {
+                awaitLaunchProgress(process, progress.meta, progress.table, timeoutMs)
+            } else {
+                process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            }
+            if (!finished) {
+                process.destroyForcibly()
+                process.waitFor(10, TimeUnit.SECONDS)
+            }
+            drain.finish()
+            LaunchOutcome(
+                suPath = spec.executable,
+                spawned = true,
+                timedOut = !finished,
+                exitCode = if (finished) process.exitValue() else null,
+                output = output.text().ifEmpty { null },
+            )
+        } finally {
+            progress?.awaitCleanup()
         }
-        drain.finish()
-        LaunchOutcome(
-            suPath = spec.executable,
-            spawned = true,
-            timedOut = !finished,
-            exitCode = if (finished) process.exitValue() else null,
-            output = output.text().ifEmpty { null },
-        )
     }
 
+/** The three files a progress-watched launch shares with its script; [delete] removes them. */
+private class LaunchProgress(
+    val meta: File,
+    val table: File,
+    val tmp: File,
+) {
+    fun delete() {
+        meta.delete()
+        table.delete()
+        tmp.delete()
+    }
+
+    /**
+     * The watchdog removes its own files once it notices the script is gone, but it can
+     * still be mid-scan when the launch returns and a late write would recreate them
+     * after [delete]; give it a moment to finish first. A watchdog that never wakes —
+     * its loop is bounded but the shell may be wedged — only costs the wait.
+     */
+    suspend fun awaitCleanup() {
+        val deadline = System.currentTimeMillis() + LAUNCH_CLEANUP_WAIT_MS
+        while (System.currentTimeMillis() < deadline &&
+            (meta.exists() || table.exists() || tmp.exists())
+        ) {
+            delay(LAUNCH_CLEANUP_POLL_MS)
+        }
+        delete()
+    }
+}
+
+/** Unique progress paths inside the spec's working directory; null when they cannot be made. */
+private fun launchProgressFiles(spec: LaunchSpec): LaunchProgress? {
+    val dir = File(spec.workingDirectory)
+    return runCatching {
+        LaunchProgress(
+            File.createTempFile("zt-launch-meta-", ".txt", dir),
+            File.createTempFile("zt-launch-table-", ".txt", dir),
+            File.createTempFile("zt-launch-tmp-", ".txt", dir),
+        )
+    }.getOrNull()
+}
+
+/**
+ * The shell preamble prepended to a stdin-fed spec: a background subshell rewrites
+ * [LaunchProgress.table] every five seconds with one `pid ppid jiffies` row per
+ * /proc/<pid>/stat until the script's shell exits, and the script records its own pid
+ * plus the watchdog's into [LaunchProgress.meta]. The dump uses only POSIX builtins —
+ * read, set, printf — so it runs wherever /proc exists; without /proc the table stays
+ * empty and the caller's fixed timeout applies. The meta write is best-effort: under
+ * `set -e` a failed redirect must not keep the real script from running.
+ *
+ * The watchdog is orphaned when the script's shell exits, so it re-checks `kill -0`
+ * per stat row, before each table swap and inside its sleep: once the script is gone
+ * it stops writing and removes the three files within about a second, which is what
+ * [LaunchProgress.awaitCleanup] waits for before deleting them itself.
+ */
+private fun launchProgressPreamble(progress: LaunchProgress): String {
+    val meta = ChrootLaunch.shellQuote(progress.meta.absolutePath)
+    val table = ChrootLaunch.shellQuote(progress.table.absolutePath)
+    val tmp = ChrootLaunch.shellQuote(progress.tmp.absolutePath)
+    return """
+        (
+          i=0
+          while [ ${'$'}i -lt 7200 ] && kill -0 ${'$'}${'$'} 2>/dev/null; do
+            : > $tmp
+            for f in /proc/[0-9]*/stat; do
+              kill -0 ${'$'}${'$'} 2>/dev/null || break
+              IFS=' ' read -r pid rest0 2>/dev/null < ${'$'}f || continue
+              rest=${'$'}{rest0##*) }
+              set -- ${'$'}rest
+              [ ${'$'}# -ge 13 ] || continue
+              printf '%s %s %s\n' ${'$'}pid ${'$'}2 "$(( ${'$'}{12} + ${'$'}{13} ))" >> $tmp
+            done
+            kill -0 ${'$'}${'$'} 2>/dev/null && mv -f $tmp $table
+            s=0
+            while [ ${'$'}s -lt 5 ] && kill -0 ${'$'}${'$'} 2>/dev/null; do
+              sleep 1
+              s=$((s + 1))
+            done
+            i=$((i + 1))
+          done
+          rm -f $meta $table $tmp
+        ) &
+        printf '%s %s\n' ${'$'}${'$'} "$!" > $meta || true
+    """.trimIndent() + "\n"
+}
+
+/**
+ * The CPU jiffies (utime+stime) of every process in [table]'s `pid ppid jiffies` rows
+ * that descends from [rootPid] without passing through [watcherPid] — the watchdog's
+ * own subtree is excluded so its sampling cannot fake progress.
+ */
+internal fun launchProgressJiffies(table: String, rootPid: Long, watcherPid: Long): Long {
+    val procs = HashMap<Long, Pair<Long, Long>>()
+    for (line in table.lineSequence()) {
+        val parts = line.trim().split(' ')
+        if (parts.size != 3) continue
+        val pid = parts[0].toLongOrNull() ?: continue
+        val ppid = parts[1].toLongOrNull() ?: continue
+        val jiffies = parts[2].toLongOrNull() ?: continue
+        procs[pid] = ppid to jiffies
+    }
+    var total = 0L
+    for ((pid, stat) in procs) {
+        var cur = pid
+        var hops = 0
+        var inTree = false
+        while (hops++ < 64) {
+            if (cur == watcherPid) break
+            if (cur == rootPid) {
+                inTree = true
+                break
+            }
+            val parent = procs[cur]?.first ?: break
+            cur = parent
+        }
+        if (inTree) total += stat.second
+    }
+    return total
+}
+
+/**
+ * Waits for [process] like [timeoutMs] does, but lets the script's own progress
+ * readings extend the deadline: before the first reading the full [timeoutMs] applies,
+ * and every new jiffies total buys another [timeoutMs] — a run that keeps reporting
+ * CPU time is never cut off for being slow, only for going quiet. [metaFile] carries
+ * the script shell's pid and the watchdog's, which bound the tree
+ * [launchProgressJiffies] sums over; until it lands the fixed deadline stands.
+ */
+internal suspend fun awaitLaunchProgress(
+    process: Process,
+    metaFile: File,
+    tableFile: File,
+    timeoutMs: Long,
+    pollMs: Long = LAUNCH_PROGRESS_POLL_MS,
+): Boolean {
+    var rootPid = -1L
+    var watcherPid = -1L
+    var lastJiffies = -1L
+    var deadline = System.currentTimeMillis() + timeoutMs
+    while (true) {
+        if (process.waitFor(pollMs, TimeUnit.MILLISECONDS)) return true
+        val now = System.currentTimeMillis()
+        if (rootPid < 0) {
+            val meta = runCatching {
+                metaFile.takeIf { it.isFile }?.readText()?.trim()
+            }.getOrNull()
+            val fields = meta?.split(' ')
+            if (fields != null && fields.size >= 2) {
+                rootPid = fields[0].toLongOrNull() ?: -1L
+                watcherPid = fields[1].toLongOrNull() ?: -1L
+            }
+        }
+        if (rootPid > 0 && watcherPid > 0) {
+            val jiffies = runCatching {
+                tableFile.takeIf { it.isFile }?.readText()?.let {
+                    launchProgressJiffies(it, rootPid, watcherPid)
+                }
+            }.getOrNull()
+            if (jiffies != null && jiffies != lastJiffies) {
+                lastJiffies = jiffies
+                deadline = now + timeoutMs
+            }
+        }
+        if (now >= deadline) return false
+    }
+}
+
 private const val LAUNCH_OUTPUT_LIMIT = 64 * 1024
+private const val LAUNCH_PROGRESS_POLL_MS = 1_000L
+private const val LAUNCH_CLEANUP_WAIT_MS = 5_000L
+private const val LAUNCH_CLEANUP_POLL_MS = 50L
 
 /**
  * The environments a foreground chroot sweep may tear down: only ones that
