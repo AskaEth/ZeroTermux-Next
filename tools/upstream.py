@@ -51,8 +51,8 @@ JNILIBS_DIR = ROOT / "app" / "src" / "main" / "jniLibs"
 USER_AGENT = "zerotermux-next-upstream"
 HTTP_TIMEOUT = 120
 
-ARCH_TO_ABI = {"aarch64": "arm64-v8a"}
-MACHINE = {"aarch64": 183}  # EM_AARCH64
+ARCH_TO_ABI = {"aarch64": "arm64-v8a", "x86_64": "x86_64"}
+MACHINE = {"aarch64": 183, "x86_64": 62}  # EM_AARCH64, EM_X86_64
 ET_NAMES = {0: "ET_NONE", 1: "ET_REL", 2: "ET_EXEC", 3: "ET_DYN", 4: "ET_CORE"}
 
 KINDS = ("termux-package", "release-asset", "git-source")
@@ -761,10 +761,15 @@ def ndk_target(arch):
 # the listed arches; "clang" compiles every
 # source matching "sources" globs directly with the NDK clang (ruri's CMake
 # build needs libraries the NDK does not ship, and its sources need no
-# generated files). "defines" are extra -D flags, "ldflags" extra linker
-# flags, "output" the binary name below the per-arch build directory. Like
-# PACKAGE_LAYOUT, a git-source upstream without an entry cannot be prepared;
-# add its recipe when registering it.
+# generated files); "shared" compiles "sources" (*.c) with clang and
+# "cpp_sources" (*.cpp/*.cc) with clang++ into one shared library per arch
+# (termlib's libvterm plus its JNI wrapper). "defines" are extra -D flags,
+# "ldflags" extra linker flags, "libs" extra -l names, "includes" extra -I
+# directories relative to the source root, "output" the binary name below the
+# per-arch build directory, "elf" the ELF shape check ("static" without
+# PT_INTERP, "pie" ET_DYN with PT_INTERP, "shared" ET_DYN without PT_INTERP).
+# Like PACKAGE_LAYOUT, a git-source upstream without an entry cannot be
+# prepared; add its recipe when registering it.
 #
 # ldflags carries -Wl,-z,max-page-size=16384 for every git-source build:
 # Android 15 devices with 16 KB pages and the store listing rules require
@@ -783,9 +788,17 @@ def ndk_target(arch):
 #                 and prepended to PATH (e.g. "readelf" for GNUmakefile rules)
 #   "members"     {installed file name: {"path", "elf", "rewrite_elf"}} for
 #                 recipes producing several outputs; "path" is relative to the
-#                 source root, "elf" is "static" (no PT_INTERP) or "pie"
-#                 (ET_DYN with PT_INTERP), "rewrite_elf" applies the
-#                 talloc/RUNPATH rewrite used for Termux packages
+#                 source root, "elf" is "static" (no PT_INTERP), "pie"
+#                 (ET_DYN with PT_INTERP) or "shared" (ET_DYN, no PT_INTERP),
+#                 "rewrite_elf" applies the talloc/RUNPATH rewrite used for
+#                 Termux packages
+#   "cpp_sources" globs for C++ sources, compiled by clang++ ("shared" tool)
+#   "includes"    include directories relative to the source root (-I)
+#   "libs"        library names to link with -l ("shared" tool)
+#   "sources_out" {"java", "res", "dest"}: copy the patched tree's Kotlin
+#                 sources and resources into dest (repo-relative, gitignored)
+#                 so Gradle can compile them; used by termlib, whose AAR
+#                 carried prebuilt classes the app now builds from source
 GIT_SOURCE_BUILD = {
     "chroot-ng": {
         "tool": "make",
@@ -800,6 +813,30 @@ GIT_SOURCE_BUILD = {
         "defines": ["DISABLE_LIBCAP", "DISABLE_LIBSECCOMP"],
         "ldflags": ["-Wl,-z,max-page-size=16384"],
         "output": "ruri",
+    },
+    "termlib": {
+        "tool": "shared",
+        "arches": ["aarch64", "x86_64"],
+        "sources": ["lib/src/main/cpp/libvterm/src/*.c"],
+        "cpp_sources": ["lib/src/main/cpp/Terminal.cpp"],
+        "includes": [
+            "lib/src/main/cpp",
+            "lib/src/main/cpp/libvterm/include",
+        ],
+        "defines": ["VTERM_STATIC"],
+        "libs": ["android", "log"],
+        # The Maven AAR statically linked libc++; NDK clang++ defaults to
+        # libc++_shared.so, which the app does not ship.
+        "ldflags": ["-Wl,-z,max-page-size=16384", "-static-libstdc++"],
+        "output": "libjni_cb_term.so",
+        "elf": "shared",
+        # The app compiles termlib's Kotlin sources and merges its resources
+        # itself; prepare copies the patched tree into this gitignored dir.
+        "sources_out": {
+            "java": "lib/src/main/java",
+            "res": "lib/src/main/res",
+            "dest": "app/build/upstream-src/termlib",
+        },
     },
     "proot": {
         "tool": "make",
@@ -873,6 +910,25 @@ def find_clang(ndk):
     )
     clang = hosts[0] / "bin" / exe
     return clang
+
+
+def find_clangxx(ndk):
+    """The NDK's clang++ next to [find_clang]'s clang (same host pick)."""
+    prebuilt = ndk / "toolchains" / "llvm" / "prebuilt"
+    exe = "clang++.exe" if os.name == "nt" else "clang++"
+    hosts = sorted(p for p in prebuilt.iterdir() if (p / "bin" / exe).is_file())
+    if not hosts:
+        fail(f"no clang++ found under {prebuilt}/*/bin/")
+    platform_prefix = {
+        "darwin": "darwin",
+        "linux": "linux",
+        "win32": "windows",
+        "cygwin": "windows",
+    }.get(sys.platform)
+    hosts.sort(
+        key=lambda p: 0 if platform_prefix and p.name.startswith(platform_prefix) else 1
+    )
+    return hosts[0] / "bin" / exe
 
 
 def safe_member_name(name):
@@ -1036,14 +1092,19 @@ def build_make_source(src_dir, clang, arch, spec, version, name):
     return None
 
 
-def build_clang_source(src_dir, clang, arch, spec, name):
-    """Compile [spec]'s sources with the NDK clang into a static binary."""
+def glob_sources(src_dir, name, patterns):
     sources = []
-    for pattern in spec["sources"]:
+    for pattern in patterns:
         found = sorted(src_dir.glob(pattern))
         if not found:
             fail(f"{name}: no sources match {pattern!r}")
         sources.extend(found)
+    return sources
+
+
+def build_clang_source(src_dir, clang, arch, spec, name):
+    """Compile [spec]'s sources with the NDK clang into a static binary."""
+    sources = glob_sources(src_dir, name, spec["sources"])
     build_dir = src_dir / "build" / arch
     binary = build_dir / spec["output"]
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -1070,7 +1131,61 @@ def build_clang_source(src_dir, clang, arch, spec, name):
     return binary
 
 
-def build_git_source(src_dir, clang, name, version):
+def build_shared_source(src_dir, clang, clangxx, arch, spec, name):
+    """Compile [spec]'s C sources with clang and C++ sources with clang++
+    into one shared library below build/<arch>/."""
+    c_sources = glob_sources(src_dir, name, spec["sources"])
+    cpp_sources = glob_sources(src_dir, name, spec.get("cpp_sources", []))
+    build_dir = src_dir / "build" / arch
+    build_dir.mkdir(parents=True, exist_ok=True)
+    common = [
+        f"--target={ndk_target(arch)}",
+        "-O2", "-DNDEBUG", "-w",
+        "-fPIC", "-fstack-protector-strong", "-fdata-sections", "-ffunction-sections",
+        "-D_FILE_OFFSET_BITS=64",
+        *(f"-D{define}" for define in spec.get("defines", [])),
+        *(f"-I{src_dir / include}" for include in spec.get("includes", [])),
+    ]
+    objects = []
+    for index, source in enumerate(c_sources):
+        obj = build_dir / f"{source.stem}.{index}.o"
+        cmd = [str(clang), *common, "-c", str(source), "-o", str(obj)]
+        result = subprocess.run(cmd, cwd=src_dir)
+        if result.returncode != 0:
+            fail(f"clang exited with status {result.returncode} for {arch}: {source.name}")
+        objects.append(obj)
+    for index, source in enumerate(cpp_sources):
+        obj = build_dir / f"{source.stem}.cpp{index}.o"
+        cmd = [
+            str(clangxx), *common, "-std=c++17",
+            "-c", str(source), "-o", str(obj),
+        ]
+        result = subprocess.run(cmd, cwd=src_dir)
+        if result.returncode != 0:
+            fail(f"clang++ exited with status {result.returncode} for {arch}: {source.name}")
+        objects.append(obj)
+    binary = build_dir / spec["output"]
+    cmd = [
+        str(clangxx),
+        f"--target={ndk_target(arch)}",
+        "-shared",
+        "-Wl,--gc-sections", "-Wl,--build-id=sha1",
+        "-Wl,-z,noexecstack", "-Wl,--strip-all",
+        *spec.get("ldflags", []),
+        "-o", str(binary),
+        *(str(obj) for obj in objects),
+        *(f"-l{lib}" for lib in spec.get("libs", [])),
+    ]
+    print(f"building {name} for {arch}: {clangxx} --target={ndk_target(arch)}")
+    result = subprocess.run(cmd, cwd=src_dir)
+    if result.returncode != 0:
+        fail(f"clang++ exited with status {result.returncode} for {arch}")
+    if not binary.is_file():
+        fail(f"expected build output {binary} was not produced")
+    return binary
+
+
+def build_git_source(src_dir, clang, clangxx, name, version):
     """Cross-compile the pinned source; returns {arch: built binary path}.
 
     Recipes with "members" instead of "output" produce several binaries;
@@ -1091,6 +1206,9 @@ def build_git_source(src_dir, clang, name, version):
                 binaries[arch] = binary
         elif tool == "clang":
             binaries[arch] = build_clang_source(src_dir, clang, arch, spec, name)
+        elif tool == "shared":
+            binaries[arch] = build_shared_source(
+                src_dir, clang, clangxx, arch, spec, name)
         else:
             fail(f"{name}: unknown build tool {tool!r}")
     return binaries
@@ -1100,7 +1218,8 @@ def check_elf_kind(path, arch, kind):
     """Pure-Python readelf equivalent: ELF64, machine for [arch], [kind] shape.
 
     "static" rejects PT_INTERP (a self-contained executable); "pie" requires
-    ET_DYN with PT_INTERP (a position-independent executable).
+    ET_DYN with PT_INTERP (a position-independent executable); "shared"
+    requires ET_DYN without PT_INTERP (a loadable library).
     """
     elf = Elf64(path.read_bytes())
     if elf.machine != MACHINE[arch]:
@@ -1111,6 +1230,9 @@ def check_elf_kind(path, arch, kind):
     elif kind == "pie":
         if elf.etype != 3 or not elf.has_interp:
             fail(f"{path}: expected a PIE executable (ET_DYN with PT_INTERP)")
+    elif kind == "shared":
+        if elf.etype != 3 or elf.has_interp:
+            fail(f"{path}: expected a shared library (ET_DYN without PT_INTERP)")
     else:
         fail(f"unknown elf kind {kind!r}")
     return ET_NAMES.get(elf.etype, f"type {elf.etype}")
@@ -1175,6 +1297,35 @@ def prepare_release_asset(reg):
         fail(f"{reg['name']}: outputs match no registered ABI: {unmatched}")
 
 
+def emit_source_outputs(name, src_dir, emit):
+    """Copy a git-source upstream's Kotlin sources and resources for Gradle.
+
+    termlib ships as an AAR upstream; building it from source means the app
+    compiles its Kotlin sources and merges its resources itself. The patched
+    tree's java/ and res/ directories land under the gitignored dest so
+    app/build.gradle.kts can point sourceSets.main at them.
+    """
+    dest = Path(emit["dest"])
+    if dest.is_absolute() or ".." in dest.parts:
+        fail(f"{name}: unsafe sources_out dest {emit['dest']!r}")
+    target = ROOT / dest
+    java_src = src_dir / emit["java"]
+    res_src = src_dir / emit["res"]
+    for label, src in (("java", java_src), ("res", res_src)):
+        if not src.is_dir():
+            fail(f"{name}: sources_out {label} path {src} is not a directory")
+    if target.exists():
+        try:
+            shutil.rmtree(target)
+        except OSError as error:
+            fail(f"cannot clean {target}: {error}")
+    shutil.copytree(java_src, target / "java")
+    shutil.copytree(res_src, target / "res")
+    kotlin = len(list((target / "java").rglob("*.kt")))
+    resources = len(list((target / "res").rglob("*.xml")))
+    print(f"{name}: emitted {kotlin} Kotlin sources and {resources} resource files to {dest}")
+
+
 def prepare_git_source(reg):
     """Download the pinned source tarball and cross-compile it with the NDK."""
     name = reg["name"]
@@ -1192,6 +1343,7 @@ def prepare_git_source(reg):
     # The NDK is checked before downloading so a missing toolchain fails fast.
     ndk = find_ndk()
     clang = find_clang(ndk)
+    clangxx = find_clangxx(ndk)
     repo = github_repo(reg["source"])
     tarball = download(
         codeload_tarball_url(repo, commit),
@@ -1201,7 +1353,9 @@ def prepare_git_source(reg):
     src_dir = extract_git_source(tarball, ROOT / "build" / f"{name}-src")
     apply_patches(name, src_dir)
     spec = GIT_SOURCE_BUILD[name]
-    binaries = build_git_source(src_dir, clang, name, reg.get("version", ""))
+    if spec.get("sources_out"):
+        emit_source_outputs(name, src_dir, spec["sources_out"])
+    binaries = build_git_source(src_dir, clang, clangxx, name, reg.get("version", ""))
     by_arch = {}
     for output in reg.get("outputs", []):
         by_arch.setdefault(output_arch(output), []).append(output)
@@ -1212,8 +1366,10 @@ def prepare_git_source(reg):
             if binary is None:
                 fail(f"{name}: output needs an {arch} build, but the recipe only "
                      f"builds {sorted(binaries)}")
-            etype = check_elf_kind(binary, arch, "static")
-            print(f"ELF check: 64-bit {arch}, {etype}, static (no PT_INTERP)")
+            kind = spec.get("elf", "static")
+            etype = check_elf_kind(binary, arch, kind)
+            interp = "PT_INTERP" if kind == "pie" else "no PT_INTERP"
+            print(f"ELF check: 64-bit {arch}, {etype}, {kind} ({interp})")
             install_outputs(binary, arch_outputs)
             continue
         for output in arch_outputs:
