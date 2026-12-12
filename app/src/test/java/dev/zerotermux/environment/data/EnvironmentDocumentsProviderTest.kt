@@ -175,6 +175,23 @@ class EnvironmentDocumentsProviderTest {
     }
 
     @Test
+    fun `root change notification tracks home presence`() {
+        // announcedRootIds only helps if the watcher actually feeds it the home lookup;
+        // comparing bare environment ids is the bug this replaced.
+        val source = File(
+            "src/main/java/dev/zerotermux/environment/data/EnvironmentDocumentsProvider.kt",
+        ).readText()
+        val notify = Regex(
+            """private fun notifyIfRootSetChanged\((?<body>.*?)\n    \}""",
+            RegexOption.DOT_MATCHES_ALL,
+        ).find(source)?.groups?.get("body")?.value ?: error("notifyIfRootSetChanged not found")
+        assertTrue(
+            "notifyIfRootSetChanged must announce the home-aware root set",
+            notify.contains("announcedRootIds(") && notify.contains("environmentHome("),
+        )
+    }
+
+    @Test
     fun `move refuses a target inside the moved tree`() {
         // copyDocument rejects a target inside the source's own subtree up front;
         // moveDocument must name the same rule instead of relying on rename(2)'s bare
