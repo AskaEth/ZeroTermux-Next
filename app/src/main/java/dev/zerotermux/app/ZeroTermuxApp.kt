@@ -6,7 +6,6 @@ import dev.zerotermux.common.pageForward
 import dev.zerotermux.common.pageBackward
 import dev.zerotermux.common.fadeThrough
 import android.util.Log
-import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -60,10 +58,6 @@ import dev.zerotermux.settings.Destination
 import dev.zerotermux.environment.data.RuntimeProfileStore
 import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.ssh.ui.SshAuthenticationDialog
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import dev.zerotermux.R
@@ -225,7 +219,7 @@ internal fun ZeroTermuxApp(
     val reportConfigured = model.problemReports.configured
     var crashReportJson by remember { mutableStateOf<String?>(null) }
     /** Environments whose delete is running; rows show progress until the backend answers. */
-    var deletingIds by remember { mutableStateOf(setOf<Long>()) }
+    val deletingIds by model.deletingEnvironmentIds.collectAsStateWithLifecycle()
     val exportJobs by model.exportJobs.collectAsStateWithLifecycle()
 
     val environment = snapshot.environments.find { it.id == nav.environmentId }
@@ -255,7 +249,6 @@ internal fun ZeroTermuxApp(
     }
     val canBatchStart = selectedHosts.isEmpty() && batchStartable.isNotEmpty() && !batchExportRunning
     val canBatchStop = selectedHosts.isEmpty() && batchStoppable.isNotEmpty() && !batchExportRunning
-    val scope = rememberCoroutineScope()
     // The market lists catalog plugins first, then installed plugins the catalog does not
     // list, then the mock examples while the master switch is on.
     val catalogPluginItems = (catalogState as? CatalogState.Ready)
@@ -298,10 +291,9 @@ internal fun ZeroTermuxApp(
     var pendingPluginImport by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPluginScope by rememberSaveable { mutableStateOf<List<Long>?>(null) }
     var pluginInspection by remember { mutableStateOf<PluginInspection?>(null) }
-    var pluginImportBusy by remember { mutableStateOf(false) }
+    val pluginImportBusy by model.pluginImportBusy.collectAsStateWithLifecycle()
     LaunchedEffect(pendingPluginImport) {
         pluginInspection = null
-        pluginImportBusy = false
         val path = pendingPluginImport
         pluginInspection = if (path == null) {
             null
@@ -326,7 +318,6 @@ internal fun ZeroTermuxApp(
         pendingPluginImport = null
         pendingPluginScope = null
         pluginInspection = null
-        pluginImportBusy = false
     }
     fun closePage() {
         // Leaving the import confirm any way but a finished install drops the pending package.
@@ -336,46 +327,11 @@ internal fun ZeroTermuxApp(
         if (nav.page == Page.Repair) model.exitRepairMode()
         nav.back(environmentExists = environment != null)
     }
-    fun importPlugin(uri: Uri) {
-        scope.launch {
-            val file = withContext(Dispatchers.IO) { copyPluginPackage(context, uri) }
-            if (file == null) {
-                pluginImportError = PluginImportResult.Rejected(PluginRejectReason.IoError)
-            } else {
-                pendingPluginImport = file.absolutePath
-                nav.page = Page.PluginImport
-            }
-        }
-    }
     fun confirmPluginImport() {
         val path = pendingPluginImport ?: return
-        pluginImportBusy = true
-        scope.launch {
-            val file = File(path)
-            val result = try {
-                model.plugins.importPackage(file)
-            } finally {
-                // The staged copy is single-use; the sweep in copyPluginPackage covers crashes.
-                file.delete()
-            }
-            pluginImportBusy = false
-            val installScope = pendingPluginScope
-            pendingPluginScope = null
-            pendingPluginImport = null
-            pluginInspection = null
-            when (result) {
-                is PluginImportResult.Installed -> {
-                    installScope?.let { model.plugins.setScope(result.pluginId, it.toSet()) }
-                    nav.pluginId = result.pluginId
-                    nav.pluginFromDetails = false
-                    nav.page = Page.PluginDetail
-                }
-                else -> {
-                    closePage()
-                    pluginImportError = result
-                }
-            }
-        }
+        val installScope = pendingPluginScope?.toSet()
+        pendingPluginScope = null
+        model.confirmPluginImport(path, installScope)
     }
 
     // Names are read here, in composition, so the folder-picker callback below uses the current language.
@@ -624,7 +580,58 @@ internal fun ZeroTermuxApp(
         val uri = pluginOpenRequest ?: return@LaunchedEffect
         if (pluginsRepairing) return@LaunchedEffect
         model.pluginOpenRequest.value = null
-        importPlugin(uri)
+        model.importPlugin(uri)
+    }
+
+    // A picked or externally opened .ztplugin arrives as a copied file; the confirm page
+    // reads it like a picker result, a failed copy reports like a rejected pick did.
+    val pluginPickResult by model.pluginPickResult.collectAsStateWithLifecycle()
+    LaunchedEffect(pluginPickResult) {
+        when (val result = pluginPickResult) {
+            is PluginPickResult.Ready -> {
+                model.pluginPickResult.value = null
+                pendingPluginImport = result.file.absolutePath
+                nav.page = Page.PluginImport
+            }
+            PluginPickResult.Failed -> {
+                model.pluginPickResult.value = null
+                pluginImportError = PluginImportResult.Rejected(PluginRejectReason.IoError)
+            }
+            null -> Unit
+        }
+    }
+
+    // The install ran on the view model's scope; its outcome still routes the way the
+    // confirm callback did — the plugin page on success, back plus the error dialog else.
+    val pluginImportResult by model.pluginImportResult.collectAsStateWithLifecycle()
+    LaunchedEffect(pluginImportResult) {
+        val result = pluginImportResult ?: return@LaunchedEffect
+        model.pluginImportResult.value = null
+        clearPendingPluginImport()
+        when (result) {
+            is PluginImportResult.Installed -> {
+                nav.pluginId = result.pluginId
+                nav.pluginFromDetails = false
+                nav.page = Page.PluginDetail
+            }
+            else -> {
+                closePage()
+                pluginImportError = result
+            }
+        }
+    }
+
+    // Deletes run on the view model's scope; the outcome arrives as state so a rotation
+    // mid-delete still performs the follow-up the confirm chose.
+    val environmentDeleteResult by model.environmentDeleteResult.collectAsStateWithLifecycle()
+    LaunchedEffect(environmentDeleteResult) {
+        val result = environmentDeleteResult
+        if (result != null) model.environmentDeleteResult.value = null
+        when (result) {
+            is EnvironmentDeleteResult.Single -> if (result.deleted) closePage()
+            is EnvironmentDeleteResult.Batch -> if (result.deleted) stopSelecting()
+            null -> Unit
+        }
     }
 
     LaunchedEffect(sshConnect) {
@@ -1048,7 +1055,7 @@ internal fun ZeroTermuxApp(
                     probeBackup = model::probeBackup,
                     onImportTermux = model::importTermuxBackup,
                     onResumeInstall = model.backend::install,
-                    onCancelInstall = { id -> scope.launch { model.backend.cancelInstall(id) } },
+                    onCancelInstall = model::cancelInstall,
                     onStart = { id ->
                         nav.environmentId = id
                         nav.page = Page.Details
@@ -1369,7 +1376,7 @@ internal fun ZeroTermuxApp(
                                 nav.pluginFromDetails = false
                                 nav.page = Page.PluginDetail
                             },
-                            onImportFile = { importPlugin(it) },
+                            onImportFile = model::importPlugin,
                             onRefreshCatalog = model.catalogRepository::refresh,
                             card = marketCard,
                             modifier = modifier,
@@ -1506,14 +1513,8 @@ internal fun ZeroTermuxApp(
             onDismiss = { deleteTarget = null },
             onConfirm = {
                 val id = deleteEnvironment.id
-                deletingIds = deletingIds + id
                 deleteTarget = null
-                scope.launch {
-                    val deleted = model.backend.delete(id)
-                    deletingIds = deletingIds - id
-                    // A failed delete leaves the environment listed; its row just stops spinning.
-                    if (deleted) closePage()
-                }
+                model.deleteEnvironment(id)
             },
         )
     }
@@ -1546,12 +1547,7 @@ internal fun ZeroTermuxApp(
                 if (ids.isEmpty()) {
                     stopSelecting()
                 } else {
-                    deletingIds = deletingIds + ids
-                    scope.launch {
-                        val deleted = model.backend.deleteAll(ids)
-                        deletingIds = deletingIds - ids
-                        if (deleted) stopSelecting()
-                    }
+                    model.deleteEnvironments(ids)
                 }
             },
         )

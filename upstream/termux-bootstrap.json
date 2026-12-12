@@ -4,7 +4,7 @@
     "en": "Official Termux bootstrap archive, bundled inside the app: extracting it produces the Termux prefix",
     "zh": "Termux 官方初始文件包，随应用内置：解压后得到 Termux 前缀"
   },
-  "license": "混合（各软件包自带许可证，termux-packages 仓库未声明单一许可证）",
+  "license": "LicenseRef-Mixed",
   "source": "https://github.com/termux/termux-packages",
   "homepage": "https://github.com/termux/termux-packages",
   "kind": "release-asset",
@@ -28,7 +28,7 @@
     "设备实测清单第 1 条至第 3 条"
   ],
   "notes": {
-    "en": "version is the GitHub release tag; the + in download URLs is written %2B. The same release also has arm and i686 packages; this project uses only aarch64. prepare downloads the pinned archives at build time, verifies sha256 and installs them under app/src/main/assets/upstream/termux-bootstrap/ (generated, not committed); the app reads the registry and the matching archive from its assets at run time, so enabling Termux needs no network. The output path carries its abi name so prepare knows which file lands where, and the app derives the same asset path from the release file name in files[abi].url.",
-    "zh": "version 是 GitHub release 标签，下载地址中的 + 写作 %2B；同一 release 还有 arm 与 i686 包，本项目只用 aarch64。prepare 在构建时下载锁定的归档、校验 sha256 并安装到 app/src/main/assets/upstream/termux-bootstrap/（生成物，不入库）；应用运行时从 assets 读取登记文件与对应归档，启用 Termux 不需要联网。outputs 路径带有自己的 abi 名，prepare 据此决定哪个文件装到哪里，应用也按 files[abi].url 中的发布文件名推导同一个 assets 路径。"
+    "en": "License is mixed: each package inside the bootstrap archive carries its own license and the termux-packages repository declares no single license, hence LicenseRef-Mixed. version is the GitHub release tag; the + in download URLs is written %2B. The same release also has arm and i686 packages; this project uses only aarch64. prepare downloads the pinned archives at build time, verifies sha256 and installs them under app/src/main/assets/upstream/termux-bootstrap/ (generated, not committed); the app reads the registry and the matching archive from its assets at run time, so enabling Termux needs no network. The output path carries its abi name so prepare knows which file lands where, and the app derives the same asset path from the release file name in files[abi].url.",
+    "zh": "许可证为混合：初始文件包内各软件包自带许可证，termux-packages 仓库未声明单一许可证，因此登记为 LicenseRef-Mixed。version 是 GitHub release 标签，下载地址中的 + 写作 %2B；同一 release 还有 arm 与 i686 包，本项目只用 aarch64。prepare 在构建时下载锁定的归档、校验 sha256 并安装到 app/src/main/assets/upstream/termux-bootstrap/（生成物，不入库）；应用运行时从 assets 读取登记文件与对应归档，启用 Termux 不需要联网。outputs 路径带有自己的 abi 名，prepare 据此决定哪个文件装到哪里，应用也按 files[abi].url 中的发布文件名推导同一个 assets 路径。"
   }
 }
