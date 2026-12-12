@@ -3,26 +3,26 @@ package dev.zerotermux.ssh.data
 import dev.zerotermux.ssh.SshAuthMethod
 import dev.zerotermux.ssh.SshAuthentication
 import dev.zerotermux.ssh.SshConnectCallbacks
+import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.terminal.TerminalTransport
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Test
-import dev.zerotermux.ssh.SshConnectException
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /**
  * Drives [SshSessionHost] with a scripted `connect` instead of a server: each call produces a
@@ -195,6 +195,20 @@ class SshSessionHostTest {
         val numbers = f.host.records.value.associate { it.id to it.number }
         assertEquals(3, numbers.getValue(id3))
         assertEquals(setOf(2, 3), numbers.values.toSet())
+    }
+
+    /** Closing the highest-numbered session must not let the next one reuse its number. */
+    @Test(timeout = 30_000)
+    fun `a session number is not reused after the highest one closes`() = runBlocking {
+        val f = Fixture()
+        val id1 = f.host.open(sshHost, null, keyStore)!!
+        val id2 = f.host.open(sshHost, null, keyStore)!!
+        f.host.close(id2)
+        val id3 = f.host.open(sshHost, null, keyStore)!!
+
+        val numbers = f.host.records.value.associate { it.id to it.number }
+        assertEquals(1, numbers.getValue(id1))
+        assertEquals(3, numbers.getValue(id3))
     }
 
     @Test(timeout = 60_000)

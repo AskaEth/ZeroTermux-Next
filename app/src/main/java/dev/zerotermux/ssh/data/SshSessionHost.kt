@@ -73,6 +73,8 @@ internal class SshSessionHost(
     var onAuthNeeded: (sessionId: String) -> Unit = {}
 
     private val entries = linkedMapOf<String, Entry>()
+    /** Last session number issued per host; survives entries so numbers never repeat. */
+    private val issuedNumbers = mutableMapOf<String, Int>()
     private val _records = MutableStateFlow<List<SshPreviewSession>>(emptyList())
 
     /** The session records the UI lists; connection state included. */
@@ -140,9 +142,10 @@ internal class SshSessionHost(
             openedAt = System.currentTimeMillis(),
         )
         synchronized(this) {
-            // Numbers are per host and never reused, even after a session closes.
-            entry.number = (entries.values.filter { it.hostId == host.id }
-                .maxOfOrNull { it.number } ?: 0) + 1
+            // Numbers are per host and never reused, even after a session closes: the
+            // watermark outlives the entries, which close() removes.
+            entry.number = (issuedNumbers[host.id] ?: 0) + 1
+            issuedNumbers[host.id] = entry.number
             entries[id] = entry
             // The watchers start under the lock so a close() either cancels them or misses
             // the entry entirely; nothing can close an id that was never returned.

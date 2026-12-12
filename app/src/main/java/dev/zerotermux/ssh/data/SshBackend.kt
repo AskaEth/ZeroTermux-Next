@@ -37,6 +37,8 @@ internal class MockSshBackend(
     /** Debug switch: the network is gone, so open sessions drop and reconnecting fails. */
     val networkDown = MutableStateFlow(false)
     private val reconnecting = mutableMapOf<String, Job>()
+    /** Last session number issued per host; survives closed sessions so numbers never repeat. */
+    private val issuedNumbers = mutableMapOf<String, Int>()
 
     init {
         setExamples(showExamples)
@@ -172,8 +174,9 @@ internal class MockSshBackend(
         val session = SshPreviewSession(
             id = UUID.randomUUID().toString(),
             hostId = hostId,
-            number = (current.sessions.filter { it.hostId == hostId }.maxOfOrNull { it.number } ?: 0) + 1,
+            number = (issuedNumbers[hostId] ?: 0) + 1,
         )
+        issuedNumbers[hostId] = session.number
         state.value = current.copy(hosts = hosts, sessions = current.sessions + session)
         return session.id
     }
