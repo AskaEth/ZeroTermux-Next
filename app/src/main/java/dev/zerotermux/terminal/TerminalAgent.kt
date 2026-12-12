@@ -103,7 +103,9 @@ internal class TerminalAgent(
             val self = coroutineContext.job
             val watcher = launch { watchSession(self) }
             try {
-                if (interruptFirst) transport.write(byteArrayOf(0x03))
+                // Bounded like every other write: a stalled channel must not park the
+                // task before it even begins.
+                if (interruptFirst) writeOrTimeout(byteArrayOf(0x03))
                 run(task, next, approval)
             } finally {
                 watcher.cancel()

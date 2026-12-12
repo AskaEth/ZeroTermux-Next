@@ -4,6 +4,7 @@ import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.terminal.data.execField
 import dev.zerotermux.terminal.data.ptyArgv
 import dev.zerotermux.terminal.data.ptyEnv
+import dev.zerotermux.terminal.data.pumpPtyInput
 import dev.zerotermux.terminal.data.pumpPtyOutput
 import dev.zerotermux.terminal.data.waitStatusExitCode
 import kotlinx.coroutines.CompletableDeferred
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -207,6 +209,73 @@ class PtyProcessTest {
         // The hangup path ends the loop through drain() == false, not isClosed.
         assertEquals(3, awaits)
         assertEquals(3, drains)
+    }
+
+    // endregion
+
+    // region pumpPtyInput
+
+    @Test
+    fun aStalledWriteIsDroppedAfterTheLimit() = runBlocking {
+        var attempts = 0
+        val done = CompletableDeferred<Boolean>()
+        val job = launch {
+            done.complete(
+                pumpPtyInput(
+                    total = 10,
+                    isClosed = { false },
+                    stallLimitNanos = 60_000_000,
+                    retryDelayMs = 5,
+                ) { attempts++; 0 },
+            )
+        }
+        // The old write retried EAGAIN forever; now the stall bound ends it.
+        val finished = withTimeout(2_000) { done.await() }
+        job.join()
+        assertFalse(finished)
+        assertTrue(attempts > 1)
+    }
+
+    @Test
+    fun progressResetsTheStallClock() = runBlocking {
+        // Stall bursts under the limit alternate with accepted bytes: the total
+        // time can far exceed the limit and the write still completes.
+        var calls = 0
+        val finished = pumpPtyInput(
+            total = 4,
+            isClosed = { false },
+            stallLimitNanos = 50_000_000,
+            retryDelayMs = 5,
+        ) {
+            calls++
+            if (calls % 6 == 0) 1 else 0
+        }
+        assertTrue(finished)
+    }
+
+    @Test
+    fun aClosedFdEndsTheWriteAtOnce() = runBlocking {
+        var attempts = 0
+        val finished = pumpPtyInput(
+            total = 10,
+            isClosed = { false },
+            stallLimitNanos = 60_000_000,
+            retryDelayMs = 5,
+        ) { attempts++; -1 }
+        assertFalse(finished)
+        assertEquals(1, attempts)
+    }
+
+    @Test
+    fun closingEndsTheWrite() = runBlocking {
+        var closed = false
+        val finished = pumpPtyInput(
+            total = 10,
+            isClosed = { closed },
+            stallLimitNanos = 60_000_000,
+            retryDelayMs = 5,
+        ) { closed = true; 0 }
+        assertFalse(finished)
     }
 
     // endregion

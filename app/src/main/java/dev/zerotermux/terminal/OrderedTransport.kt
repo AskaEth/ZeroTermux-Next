@@ -1,5 +1,6 @@
 package dev.zerotermux.terminal
 
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -17,8 +18,10 @@ import kotlinx.coroutines.launch
  * each caller's own coroutine raced the transport directly and a channel that suspends
  * (an SSH shell waiting for its window) let later bytes land first.
  *
- * The queue itself is unbounded: input is a trickle compared to what a terminal consumes,
- * and a stalled transport already bounds the agent's writes with its own timeout. Reads,
+ * The queue is bounded by bytes, not items: input is a trickle compared to what a terminal
+ * consumes, and a stalled transport already bounds the agent's writes with its own timeout —
+ * but a transport that stops draining entirely must not let the backlog grow without bound,
+ * so input past [MAX_QUEUED_INPUT_BYTES] is dropped like a full terminal buffer. Reads,
  * resizes and close pass straight through to [delegate].
  */
 internal open class OrderedTransport(
@@ -36,6 +39,8 @@ internal open class OrderedTransport(
     }
 
     private val queue = Channel<Item>(Channel.UNLIMITED)
+    /** Bytes waiting in [queue]; input past the cap is dropped, like a full terminal buffer. */
+    private val queuedBytes = AtomicInteger()
     private val writer: Job = scope.launch { drain() }
 
     override val output: Flow<ByteArray> = delegate.output
@@ -43,6 +48,7 @@ internal open class OrderedTransport(
 
     private suspend fun drain() {
         for (item in queue) {
+            queuedBytes.addAndGet(-item.bytes.size)
             if (item.abandoned) {
                 item.done.complete(Unit)
                 continue
@@ -70,8 +76,10 @@ internal open class OrderedTransport(
      * caller gave up must not land later, like the old per-write coroutine being cancelled.
      */
     override suspend fun write(bytes: ByteArray) {
+        if (queuedBytes.get().toLong() + bytes.size > MAX_QUEUED_INPUT_BYTES) return
         val item = Item(bytes, CompletableDeferred())
         if (!queue.trySend(item).isSuccess) return
+        queuedBytes.addAndGet(bytes.size)
         try {
             item.done.await()
         } catch (e: CancellationException) {
@@ -86,8 +94,10 @@ internal open class OrderedTransport(
      * through a waiter, like the launch each send used to be.
      */
     fun offer(bytes: ByteArray) {
+        if (queuedBytes.get().toLong() + bytes.size > MAX_QUEUED_INPUT_BYTES) return
         val done = CompletableDeferred<Unit>()
         if (queue.trySend(Item(bytes, done)).isSuccess) {
+            queuedBytes.addAndGet(bytes.size)
             scope.launch { done.await() }
         }
     }
@@ -111,8 +121,14 @@ internal open class OrderedTransport(
         // completing the waiters keeps a pending write() from hanging on a gone session.
         while (true) {
             val item = queue.tryReceive().getOrNull() ?: break
+            queuedBytes.addAndGet(-item.bytes.size)
             item.done.complete(Unit)
         }
+    }
+
+    private companion object {
+        /** Queued input past this is dropped: far beyond any paste, small enough to bound a dead transport's backlog. */
+        const val MAX_QUEUED_INPUT_BYTES = 256 * 1024
     }
 }
 

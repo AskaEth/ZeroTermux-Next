@@ -90,6 +90,47 @@ class OrderedTransportTest {
         }
     }
 
+    /**
+     * A transport that stops draining must not let the queue grow without bound: input
+     * past the byte cap is dropped like a full terminal buffer, and what was accepted
+     * still arrives in order once the delegate frees up.
+     */
+    @Test
+    fun inputBacklogBeyondTheCapIsDropped() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val delegate = object : TerminalTransport {
+            val received = CopyOnWriteArrayList<Int>()
+            val entered = CompletableDeferred<Unit>()
+            override val output: Flow<ByteArray> = emptyFlow()
+            override val exitStatus: StateFlow<Int?> = MutableStateFlow(null)
+            override suspend fun write(bytes: ByteArray) {
+                entered.complete(Unit)
+                gate.await()
+                received += bytes.size
+            }
+            override fun resize(columns: Int, rows: Int) = Unit
+            override fun close() = Unit
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val transport = OrderedTransport(delegate, scope)
+        try {
+            val size = 8 * 1024
+            transport.offer(ByteArray(size))
+            // The first write is in flight and parked; everything offered now is backlog.
+            delegate.entered.await()
+            // Far more than any sane cap: 300 × 8 KiB ≈ 2.4 MiB against a 256 KiB budget.
+            repeat(300) { transport.offer(ByteArray(size)) }
+            gate.complete(Unit)
+            assertTrue(await { delegate.received.size >= 2 })
+            delay(300)
+            // The accepted prefix drains; the rest was dropped at the door.
+            assertTrue(delegate.received.size <= 40)
+        } finally {
+            transport.close()
+            scope.cancel()
+        }
+    }
+
     /** A write whose waiter is cancelled — the agent's timeout — is skipped, not sent late. */
     @Test
     fun cancelledWriteIsAbandonedNotDelivered() = runBlocking {
