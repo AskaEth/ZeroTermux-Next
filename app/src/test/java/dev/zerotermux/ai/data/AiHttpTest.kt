@@ -1,0 +1,106 @@
+package dev.zerotermux.ai.data
+
+import com.sun.net.httpserver.HttpServer
+import dev.zerotermux.ai.AiFailure
+import java.net.InetSocketAddress
+import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * [AiHttp] itself against a fake server: the response body is bounded and the whole
+ * request has a total deadline, not just a per-read socket timeout.
+ */
+class AiHttpTest {
+
+    private lateinit var server: HttpServer
+    private var responder: () -> Pair<Int, String> = { 404 to "{}" }
+
+    private val address get() = "http://127.0.0.1:${server.address.port}"
+
+    private fun request(path: String = "/") = AiHttpCall("GET", address + path, emptyList(), null)
+
+    @Before
+    fun setUp() {
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            if (exchange.requestURI.path == "/dribble") {
+                // One byte every DRIBBLE_INTERVAL_MS, well inside any per-read timeout:
+                // only a total deadline can end this response.
+                exchange.sendResponseHeaders(200, 0)
+                val out = exchange.responseBody
+                try {
+                    repeat(DRIBBLE_CHUNKS) {
+                        out.write(DRIBBLE_BYTE)
+                        out.flush()
+                        Thread.sleep(DRIBBLE_INTERVAL_MS)
+                    }
+                } catch (e: Exception) {
+                    // The client hung up at its deadline; the dribble ends with it.
+                } finally {
+                    runCatching { out.close() }
+                }
+            } else {
+                val (status, text) = responder()
+                val bytes = text.toByteArray(StandardCharsets.UTF_8)
+                exchange.sendResponseHeaders(status, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+        }
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.stop(0)
+    }
+
+    @Test
+    fun aNormalResponseStillComesBackWhole() = runBlocking {
+        responder = { 200 to """{"ok":true}""" }
+        val response = AiHttp.call(request(), CONNECT_MS, READ_MS)
+        assertEquals(200, response.status)
+        assertTrue(response.body.contains("\"ok\":true"))
+    }
+
+    @Test
+    fun oversizedResponseBodyFailsAsMalformed() = runBlocking {
+        // One byte past the client's cap: refused, not buffered whole into memory.
+        // Keep MAX_BODY_BYTES in sync with AiHttp's response limit.
+        responder = { 200 to "x".repeat(MAX_BODY_BYTES + 1) }
+        try {
+            AiHttp.call(request(), CONNECT_MS, READ_MS)
+            fail("expected AiHttpException")
+        } catch (e: AiHttpException) {
+            assertEquals(AiFailure.Malformed, e.failure)
+        }
+    }
+
+    @Test
+    fun aDribblingResponseHitsTheTotalDeadline() = runBlocking {
+        try {
+            withTimeout(15_000) {
+                AiHttp.call(request("/dribble"), 200, 400)
+            }
+            fail("expected AiHttpException")
+        } catch (e: AiHttpException) {
+            assertEquals(AiFailure.Timeout, e.failure)
+        }
+    }
+
+    private companion object {
+        const val CONNECT_MS = 5_000
+        const val READ_MS = 5_000
+        // AiHttp refuses bodies past 4 MiB; the test sends one byte more.
+        const val MAX_BODY_BYTES = 4 * 1024 * 1024
+        const val DRIBBLE_INTERVAL_MS = 50L
+        const val DRIBBLE_CHUNKS = 200
+        val DRIBBLE_BYTE = byteArrayOf('x'.code.toByte())
+    }
+}

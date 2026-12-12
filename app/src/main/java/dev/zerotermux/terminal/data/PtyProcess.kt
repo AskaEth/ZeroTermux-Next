@@ -88,6 +88,34 @@ internal suspend fun pumpPtyOutput(
 }
 
 /**
+ * One write() call's accept/retry cycle with the OS edges injected, mirroring
+ * [pumpPtyOutput] for tests: [attempt] performs a single nonblocking pass from
+ * [offset] and returns the bytes the pty accepted (>0), 0 when the input queue is
+ * full or the call was interrupted, or a negative code when the fd is gone.
+ * Zero-progress attempts are retried every [retryDelayMs] until every byte is
+ * accepted or the session ends: input a busy foreground has not read yet is
+ * pre-input a real terminal keeps for the program, so dropping it on a timer
+ * would silently lose pasted commands — the byte bound lives one level up in
+ * the ordered queue instead. Returns whether every byte was accepted.
+ */
+internal suspend fun pumpPtyInput(
+    total: Int,
+    isClosed: () -> Boolean,
+    retryDelayMs: Long,
+    attempt: suspend (offset: Int) -> Int,
+): Boolean {
+    var offset = 0
+    while (offset < total && !isClosed()) {
+        when (val n = attempt(offset)) {
+            in 1..Int.MAX_VALUE -> offset += n
+            in Int.MIN_VALUE..-1 -> return false
+            else -> delay(retryDelayMs)
+        }
+    }
+    return offset >= total
+}
+
+/**
  * A [TerminalTransport] backed by a local pseudo-terminal. [PtyProcess.start]
  * execve()s the [LaunchSpec] in a child that leads its own session, so job
  * control, Ctrl+C and SIGWINCH behave like a real terminal; PRoot and the
@@ -152,8 +180,8 @@ internal class PtyProcess private constructor(
         private const val READ_AGAIN = -2
         private const val READ_INTERRUPTED = -3
         private const val WRITE_CLOSED = -1
-        private const val WRITE_RETRY = -2
-        private const val WRITE_FULL = -3
+        /** The input queue is full or the call was interrupted: retry until the foreground reads or the session ends. */
+        private const val WRITE_AGAIN = 0
 
         init {
             System.loadLibrary("ztpty")
@@ -303,20 +331,22 @@ internal class PtyProcess private constructor(
 
     override suspend fun write(bytes: ByteArray) {
         writeMutex.withLock {
-            var offset = 0
-            while (offset < bytes.size) {
-                if (closing) return
-                val n = synchronized(inputLock) {
+            pumpPtyInput(
+                total = bytes.size,
+                isClosed = { closing },
+                retryDelayMs = WRITE_RETRY_DELAY_MS,
+            ) { offset ->
+                synchronized(inputLock) {
                     if (!fdOpen) {
                         WRITE_CLOSED
                     } else {
                         try {
                             Os.write(masterFileDescriptor, bytes, offset, bytes.size - offset)
                         } catch (e: InterruptedIOException) {
-                            WRITE_RETRY
+                            WRITE_AGAIN
                         } catch (e: ErrnoException) {
                             when (e.errno) {
-                                OsConstants.EAGAIN -> WRITE_FULL
+                                OsConstants.EAGAIN -> WRITE_AGAIN
                                 OsConstants.EIO, OsConstants.EBADF -> WRITE_CLOSED
                                 else -> throw IOException(
                                     "terminal write failed: ${Os.strerror(e.errno)}", e,
@@ -324,11 +354,6 @@ internal class PtyProcess private constructor(
                             }
                         }
                     }
-                }
-                when {
-                    n > 0 -> offset += n
-                    n == WRITE_CLOSED -> return
-                    else -> delay(WRITE_RETRY_DELAY_MS)
                 }
             }
         }

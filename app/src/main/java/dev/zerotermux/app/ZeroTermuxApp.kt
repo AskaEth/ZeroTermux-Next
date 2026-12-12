@@ -827,7 +827,6 @@ internal fun ZeroTermuxApp(
                             val context = AgentContext(
                                 system = terminalEnvironment.rootfs?.distribution
                                     ?: terminalEnvironment.distribution.name.lowercase(),
-                                directory = terminalSession.directory,
                                 distribution = terminalEnvironment.distribution,
                             )
                             val next = suspend { task: String, history: List<AgentTurn> ->
@@ -992,7 +991,6 @@ internal fun ZeroTermuxApp(
                         aiNext = if (ai.ready) {
                             val context = AgentContext(
                                 system = sshHost.system?.id,
-                                directory = "~",
                                 distribution = sshHost.system?.distribution,
                             )
                             val next = suspend { task: String, history: List<AgentTurn> ->

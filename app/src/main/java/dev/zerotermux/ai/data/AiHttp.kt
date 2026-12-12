@@ -1,13 +1,18 @@
 package dev.zerotermux.ai.data
 
 import dev.zerotermux.ai.AiFailure
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.nio.charset.StandardCharsets
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlin.concurrent.thread
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** One HTTP request the AI client sends: method, absolute URL, headers and an optional UTF-8 body. */
 internal data class AiHttpCall(
@@ -29,33 +34,90 @@ internal class AiHttpException(val failure: AiFailure) : Exception(failure.name)
  * included — comes back as an [AiHttpResponse] for the caller to interpret.
  */
 internal object AiHttp {
-    suspend fun call(call: AiHttpCall, connectTimeoutMs: Int, readTimeoutMs: Int): AiHttpResponse =
-        withContext(Dispatchers.IO) {
-            val connection = URL(call.url).openConnection() as HttpURLConnection
+    /** Responses past this are refused as malformed: a hostile or broken endpoint must not be able to exhaust memory. */
+    private const val MAX_BODY_BYTES = 4 * 1024 * 1024
+
+    suspend fun call(call: AiHttpCall, connectTimeoutMs: Int, readTimeoutMs: Int): AiHttpResponse {
+        val connection = URL(call.url).openConnection() as HttpURLConnection
+        return try {
+            // connectTimeout/readTimeout bound each blocking socket call; this bounds the
+            // whole exchange, so a response trickling one byte per read cannot run forever.
+            // On timeout or cancellation the socket is disconnected under the worker,
+            // which is the only way to end a blocked read.
+            withTimeoutOrNull((connectTimeoutMs + readTimeoutMs).toLong()) {
+                exchange(connection, call, connectTimeoutMs, readTimeoutMs)
+            } ?: throw AiHttpException(AiFailure.Timeout)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * The blocking half of [call] on its own daemon thread: [suspendCancellableCoroutine]
+     * lets the deadline and outer cancellation disconnect the socket under the blocked
+     * read right away, which a [kotlinx.coroutines.withContext] block cannot do. If the
+     * close does not unwind the read at once the daemon thread still ends with the
+     * response or the per-read socket timeout.
+     */
+    private suspend fun exchange(
+        connection: HttpURLConnection,
+        call: AiHttpCall,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+    ): AiHttpResponse = suspendCancellableCoroutine { cont ->
+        thread(isDaemon = true, name = "ai-http") {
             try {
-                connection.connectTimeout = connectTimeoutMs
-                connection.readTimeout = readTimeoutMs
-                connection.requestMethod = call.method
-                // API redirects are answered, not followed: a 3xx is a failure kind, not a new request.
-                connection.instanceFollowRedirects = false
-                connection.setRequestProperty("Accept", "application/json")
-                call.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
-                if (call.body != null) {
-                    connection.doOutput = true
-                    val bytes = call.body.toByteArray(StandardCharsets.UTF_8)
-                    connection.setFixedLengthStreamingMode(bytes.size)
-                    connection.outputStream.use { it.write(bytes) }
-                }
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.use { it.readBytes().toString(StandardCharsets.UTF_8) }.orEmpty()
-                AiHttpResponse(status, body)
-            } catch (e: SocketTimeoutException) {
-                throw AiHttpException(AiFailure.Timeout)
-            } catch (e: IOException) {
-                throw AiHttpException(AiFailure.Unreachable)
-            } finally {
-                connection.disconnect()
+                cont.resume(blockingExchange(connection, call, connectTimeoutMs, readTimeoutMs))
+            } catch (e: Throwable) {
+                cont.resumeWithException(e)
             }
         }
+        cont.invokeOnCancellation { connection.disconnect() }
+    }
+
+    private fun blockingExchange(
+        connection: HttpURLConnection,
+        call: AiHttpCall,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+    ): AiHttpResponse {
+        try {
+            connection.connectTimeout = connectTimeoutMs
+            connection.readTimeout = readTimeoutMs
+            connection.requestMethod = call.method
+            // API redirects are answered, not followed: a 3xx is a failure kind, not a new request.
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Accept", "application/json")
+            call.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+            if (call.body != null) {
+                connection.doOutput = true
+                val bytes = call.body.toByteArray(StandardCharsets.UTF_8)
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
+            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.use { readBounded(it) }.orEmpty()
+            return AiHttpResponse(status, body)
+        } catch (e: SocketTimeoutException) {
+            throw AiHttpException(AiFailure.Timeout)
+        } catch (e: IOException) {
+            throw AiHttpException(AiFailure.Unreachable)
+        }
+    }
+
+    /** Reads at most [MAX_BODY_BYTES]; one byte more fails the request as malformed. */
+    private fun readBounded(stream: InputStream): String {
+        val buffer = ByteArrayOutputStream()
+        val chunk = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val n = stream.read(chunk)
+            if (n < 0) break
+            total += n
+            if (total > MAX_BODY_BYTES) throw AiHttpException(AiFailure.Malformed)
+            buffer.write(chunk, 0, n)
+        }
+        return buffer.toString(StandardCharsets.UTF_8.name())
+    }
 }

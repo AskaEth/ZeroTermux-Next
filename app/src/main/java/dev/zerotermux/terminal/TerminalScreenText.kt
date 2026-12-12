@@ -105,7 +105,7 @@ internal class TerminalScreenText {
     fun text(): String {
         val out = StringBuilder()
         scrollback.forEach { out.append(it).append('\n') }
-        active().forEach { row -> out.append(row.joinToString("").trimEnd()).append('\n') }
+        active().forEach { row -> out.append(cutLine(row.joinToString("").trimEnd())).append('\n') }
         return out.toString().trimEnd('\n')
     }
 
@@ -232,8 +232,12 @@ internal class TerminalScreenText {
         val text = String(Character.toChars(cp))
         val width = cellWidth(cp)
         if (width == 0) {
-            // Combining marks join the cell before the cursor instead of taking one of their own.
-            if (cx > 0 && row(cy)[cx - 1].isNotEmpty()) row(cy)[cx - 1] += text
+            // Combining marks join the cell before the cursor instead of taking one of their
+            // own — but only up to the cell's cap, so a run of them cannot inflate one string.
+            val cell = row(cy).getOrNull(cx - 1)
+            if (cx > 0 && cell != null && cell.isNotEmpty() && cell.length + text.length <= MAX_CELL_TEXT) {
+                row(cy)[cx - 1] = cell + text
+            }
             return
         }
         if (pendingWrap) {
@@ -278,7 +282,7 @@ internal class TerminalScreenText {
     private fun scrollUp() {
         val grid = active()
         if (scrollTop == 0 && scrollBottom == rows - 1 && !usingAlternate) {
-            scrollback.addLast(row(0).joinToString("").trimEnd())
+            scrollback.addLast(cutLine(row(0).joinToString("").trimEnd()))
             if (scrollback.size > SCROLLBACK_LIMIT) scrollback.removeFirst()
         }
         for (r in scrollTop until scrollBottom) grid[r] = grid[r + 1]
@@ -544,6 +548,13 @@ internal class TerminalScreenText {
         for (c in cursorCol until (cursorCol + count).coerceAtMost(cols)) row(cy)[c] = " "
     }
 
+    /**
+     * A line longer than the cap is cut and marked with U+FFFD, so scrollback's row-count
+     * limit also bounds its bytes however wide the cells underneath grew.
+     */
+    private fun cutLine(line: String): String =
+        if (line.length <= MAX_LINE_TEXT) line else line.take(MAX_LINE_TEXT - 1) + '�'
+
     private enum class State { Ground, Escape, CsiParam, CsiIgnore, SkipString, Ss3, ConsumeOne }
 
     private companion object {
@@ -551,6 +562,10 @@ internal class TerminalScreenText {
         const val SCROLLBACK_LIMIT = 1000
         /** CSI parameter strings longer than this are not real sequences; the rest is ignored. */
         const val CSI_PARAMS_LIMIT = 128
+        /** A cell keeps at most this many UTF-16 units of base character plus combining marks. */
+        const val MAX_CELL_TEXT = 40
+        /** Lines stored in scrollback or returned by [text] are cut at this length. */
+        const val MAX_LINE_TEXT = 4_096
 
         /** wcwidth-lite: 0 for combining/zero-width, 2 for wide CJK and emoji, else 1. */
         fun cellWidth(cp: Int): Int = when (cp) {

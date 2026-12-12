@@ -4,6 +4,7 @@ import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.terminal.data.execField
 import dev.zerotermux.terminal.data.ptyArgv
 import dev.zerotermux.terminal.data.ptyEnv
+import dev.zerotermux.terminal.data.pumpPtyInput
 import dev.zerotermux.terminal.data.pumpPtyOutput
 import dev.zerotermux.terminal.data.waitStatusExitCode
 import kotlinx.coroutines.CompletableDeferred
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -207,6 +209,82 @@ class PtyProcessTest {
         // The hangup path ends the loop through drain() == false, not isClosed.
         assertEquals(3, awaits)
         assertEquals(3, drains)
+    }
+
+    // endregion
+
+    // region pumpPtyInput
+
+    @Test
+    fun aWriteWaitingOutAFullPtyIsDeliveredWholeAndInOrder() = runBlocking {
+        // Pre-input a foreground is not reading yet must survive however long the
+        // wait: the pty takes what its buffer holds, then EAGAINs until the
+        // foreground resumes reading — the apt/compile/sleep case — and then gets
+        // every byte in order.
+        val ptyRoom = 6 * 1024
+        val total = 24 * 1024
+        val foregroundReads = CompletableDeferred<Unit>()
+        val delivered = mutableListOf<Pair<Int, Int>>()
+        var drained = 0
+        val finished = CompletableDeferred<Boolean>()
+        val job = launch {
+            finished.complete(
+                pumpPtyInput(
+                    total = total,
+                    isClosed = { false },
+                    retryDelayMs = 5,
+                ) { offset ->
+                    val room = if (foregroundReads.isCompleted) {
+                        total - offset
+                    } else {
+                        ptyRoom - drained
+                    }
+                    if (room <= 0) {
+                        0
+                    } else {
+                        val n = minOf(room, total - offset)
+                        drained += n
+                        delivered += offset to n
+                        n
+                    }
+                },
+            )
+        }
+        // Past the old stall bound: the held bytes must still arrive once the
+        // foreground starts reading.
+        delay(2_500)
+        foregroundReads.complete(Unit)
+        assertTrue(withTimeout(5_000) { finished.await() })
+        job.join()
+        var expected = 0
+        for ((offset, count) in delivered) {
+            assertEquals(expected, offset)
+            expected += count
+        }
+        assertEquals(total, expected)
+    }
+
+    @Test
+    fun aClosedFdEndsTheWriteAtOnce() = runBlocking {
+        var attempts = 0
+        val finished = pumpPtyInput(
+            total = 10,
+            isClosed = { false },
+            retryDelayMs = 5,
+        ) { attempts++; -1 }
+        assertFalse(finished)
+        assertEquals(1, attempts)
+    }
+
+    @Test
+    fun closingEndsTheWrite() = runBlocking {
+        var closed = false
+        val finished = pumpPtyInput(
+            total = 10,
+            isClosed = { closed },
+            retryDelayMs = 5,
+        ) { closed = true; 0 }
+        assertFalse(finished)
     }
 
     // endregion
