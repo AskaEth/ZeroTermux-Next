@@ -201,6 +201,141 @@ class LoginShellTest {
 
     // endregion
 
+    // region Alpine rootfs layouts
+
+    /** /bin/busybox plus the applet links Alpine's minirootfs ships. */
+    private fun alpineBusybox(rootfs: File) {
+        executable(File(rootfs, "bin/busybox"))
+        // The unpacker stores archive symlinks relative to their directory; a
+        // link the guest makes keeps its guest-absolute text. Both spellings
+        // of the same applet must resolve.
+        Files.createSymbolicLink(File(rootfs, "bin/sh").toPath(), File("busybox").toPath())
+        Files.createSymbolicLink(File(rootfs, "bin/ash").toPath(), File("/bin/busybox").toPath())
+    }
+
+    @Test
+    fun `alpine busybox shells honor the passwd choice`() {
+        val rootfs = rootfs()
+        alpineBusybox(rootfs)
+        writePasswd(rootfs, "root:x:0:0:root:/root:/bin/ash\n")
+        assertEquals("/bin/ash", rootfsLoginShell(rootfs, 0))
+        writePasswd(rootfs, "root:x:0:0:root:/root:/bin/sh\n")
+        assertEquals("/bin/sh", rootfsLoginShell(rootfs, 0))
+    }
+
+    @Test
+    fun `alpine shells installed by apk honor the passwd choice`() {
+        val rootfs = rootfs()
+        alpineBusybox(rootfs)
+        // apk add bash/zsh lands real files (bash) or link2symlink members
+        // (zsh's versioned hard link); /etc/shells grows through add-shell.
+        executable(File(rootfs, "bin/bash"))
+        executable(File(rootfs, "usr/bin/zsh"))
+        writePasswd(rootfs, "root:x:0:0:root:/root:/bin/bash\n")
+        assertEquals("/bin/bash", rootfsLoginShell(rootfs, 0))
+        writePasswd(rootfs, "root:x:0:0:root:/root:/usr/bin/zsh\n")
+        assertEquals("/usr/bin/zsh", rootfsLoginShell(rootfs, 0))
+    }
+
+    /**
+     * The on-disk shape a hard-link group gets under PRoot's --link2symlink —
+     * also what RootfsUnpack writes for archive hard links and what chroot-ng
+     * reads: [member] is a symlink to an absolute host path indirection, the
+     * indirection a symlink to the backing file holding the content.
+     */
+    private fun link2SymlinkMember(rootfs: File, memberRel: String, indRel: String, backingRel: String) {
+        val member = File(rootfs, memberRel)
+        member.parentFile?.mkdirs()
+        val indirection = File(rootfs, indRel)
+        indirection.parentFile?.mkdirs()
+        val backing = File(rootfs, backingRel)
+        backing.parentFile?.mkdirs()
+        executable(backing)
+        // Link texts spell the canonical rootfs path plus the relative name —
+        // the same spelling RootfsUnpack writes (linkRoot.resolve(rel)).
+        val canonicalRoot = rootfs.canonicalFile.toPath()
+        Files.createSymbolicLink(indirection.toPath(), canonicalRoot.resolve(backingRel))
+        Files.createSymbolicLink(member.toPath(), canonicalRoot.resolve(indRel))
+    }
+
+    @Test
+    fun `a passwd shell that is a link2symlink member still resolves`() {
+        val rootfs = rootfs()
+        alpineBusybox(rootfs)
+        // apk add zsh under PRoot: link("/bin/zsh", "/bin/zsh-5.9.2") turns every
+        // name of the group — /bin/zsh included — into an l2s member whose link
+        // text is an absolute host path only the host side can follow.
+        link2SymlinkMember(
+            rootfs, "usr/bin/zsh", ".l2s/.l2s.zsh0001", ".l2s/.l2s.zsh0001.0002",
+        )
+        writePasswd(rootfs, "root:x:0:0:root:/root:/usr/bin/zsh\n")
+
+        assertEquals("/usr/bin/zsh", rootfsLoginShell(rootfs, 0))
+    }
+
+    @Test
+    fun `a link2symlink member beside its data resolves too`() {
+        val rootfs = rootfs()
+        alpineBusybox(rootfs)
+        // Without PROOT_L2S_DIR the intermediates sit next to the member — the
+        // shape the unpacker writes for archive hard-link groups.
+        link2SymlinkMember(
+            rootfs, "bin/zsh", "bin/.l2s.zsh0001", "bin/.l2s.zsh0001.0002",
+        )
+        writePasswd(rootfs, "root:x:0:0:root:/root:/bin/zsh\n")
+
+        assertEquals("/bin/zsh", rootfsLoginShell(rootfs, 0))
+    }
+
+    @Test
+    fun `availableShells lists link2symlink members`() {
+        val rootfs = rootfs()
+        alpineBusybox(rootfs)
+        link2SymlinkMember(
+            rootfs, "usr/bin/zsh", ".l2s/.l2s.zsh0001", ".l2s/.l2s.zsh0001.0002",
+        )
+        writeShells(rootfs, "/bin/sh\n/bin/ash\n/usr/bin/zsh\n")
+
+        // /bin/sh and /bin/ash are one busybox file; zsh is its own backing file.
+        assertEquals(listOf("/bin/sh", "/usr/bin/zsh"), rootfsAvailableShells(rootfs, null))
+    }
+
+    @Test
+    fun `alpine passwd lines tolerate CRLF but not a padded shell path`() {
+        val rootfs = rootfs()
+        alpineBusybox(rootfs)
+        writePasswd(rootfs, "root:x:0:0:root:/root:/bin/ash\r\n")
+        assertEquals("/bin/ash", rootfsLoginShell(rootfs, 0))
+        // A shell field carrying whitespace names no file; like the guest's own
+        // lookup it is rejected rather than trimmed into something else.
+        writePasswd(rootfs, "root:x:0:0:root:/root:/bin/ash \n")
+        assertEquals("/bin/sh", rootfsLoginShell(rootfs, 0))
+    }
+
+    @Test
+    fun `link2symlink texts outside the rootfs stay unresolved`() {
+        val rootfs = rootfs()
+        alpineBusybox(rootfs)
+        // An l2s member whose indirection lives in another environment's
+        // rootfs must not leak across: only texts inside this rootfs count.
+        val other = rootfs(8)
+        link2SymlinkMember(
+            other, "usr/bin/zsh", ".l2s/.l2s.zsh0001", ".l2s/.l2s.zsh0001.0002",
+        )
+        val member = File(rootfs, "bin/zsh")
+        member.parentFile?.mkdirs()
+        Files.createSymbolicLink(
+            member.toPath(), File(other, ".l2s/.l2s.zsh0001").toPath(),
+        )
+        writePasswd(rootfs, "root:x:0:0:root:/root:/bin/zsh\n")
+
+        // The foreign indirection is outside this rootfs, so the shell falls
+        // back to the bash-then-sh probe like any other dangling link.
+        assertEquals("/bin/sh", rootfsLoginShell(rootfs, 0))
+    }
+
+    // endregion
+
     // region rootfs available shells and writes
 
     @Test

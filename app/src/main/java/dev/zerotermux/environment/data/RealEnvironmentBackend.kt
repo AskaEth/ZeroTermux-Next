@@ -129,6 +129,8 @@ internal class RealEnvironmentBackend(
     private val runtimeSwitching = mutableSetOf<Long>()
     private val storageBytes = mutableMapOf<Long, Long>()
     private val activityState = mutableMapOf<Long, ActivitySample>()
+    /** session id → the program its login shell is running, from the activity sampler's /proc pass. */
+    private val runningPrograms = mutableMapOf<Long, String>()
     private val sampler = ProcSampler()
     /** Serializes the small mutable bookkeeping the collectors and UI calls touch concurrently. */
     private val lock = Any()
@@ -360,6 +362,7 @@ internal class RealEnvironmentBackend(
                 stopPluginRuntime(env)
                 envSessionIds.forEach(sessions::close)
                 terminals.removeAll { it.environmentId == id }
+                synchronized(lock) { envSessionIds.forEach(runningPrograms::remove) }
                 finishStop(id)
             }
             return
@@ -391,6 +394,7 @@ internal class RealEnvironmentBackend(
             pluginRunningSince.remove(id)
             pluginAdopted.remove(id)
             pluginCallsInFlight.remove(id)
+            terminals.filter { it.environmentId == id }.forEach { runningPrograms.remove(it.id) }
         }
         PluginSessionCommands.clear(id)
         refresh()
@@ -462,6 +466,7 @@ internal class RealEnvironmentBackend(
     override fun closeSession(sessionId: Long) {
         sessions.close(sessionId)
         terminals.removeAll { it.id == sessionId }
+        synchronized(lock) { runningPrograms.remove(sessionId) }
         refresh()
     }
 
@@ -477,6 +482,18 @@ internal class RealEnvironmentBackend(
         markUsed(session.environmentId, now)
         refresh()
     }
+
+    /**
+     * The program [sessionId]'s login shell is running right now, read fresh from /proc
+     * rather than the sampler's last published value — the close path asks this so a task
+     * started moments ago is not missed between samples. Null at an idle prompt, without
+     * a live process, or when /proc cannot be read.
+     */
+    override suspend fun sessionRunningProgram(sessionId: Long): String? =
+        withContext(Dispatchers.IO) {
+            val rootPid = sessions.pids()[sessionId] ?: return@withContext null
+            sessionRunningProgram(rootPid = rootPid, table = sampler.processTable())
+        }
 
     // -- records -----------------------------------------------------------
 
@@ -619,7 +636,9 @@ internal class RealEnvironmentBackend(
             }
         }
         // The session records go before the files so nothing can re-attach a process mid-delete.
+        val removedSessions = terminals.filter { it.environmentId in ids - failures.keys }
         terminals.removeAll { it.environmentId in ids - failures.keys }
+        synchronized(lock) { removedSessions.forEach { runningPrograms.remove(it.id) } }
         // Stop installs still writing into these directories and wait for them to drain;
         // the cancelled jobs keep their partial files, which the delete then removes.
         for (env in eligible) {
@@ -983,9 +1002,17 @@ internal class RealEnvironmentBackend(
 
     private fun computeSnapshot(): EnvironmentSnapshot {
         val now = System.currentTimeMillis()
+        val running = synchronized(lock) { runningPrograms.toMap() }
+        // The sampler's answers overlay the records; with none published the records
+        // already read idle and no copies are needed.
+        val sessionRecords = if (running.isEmpty()) {
+            terminals.toList()
+        } else {
+            terminals.map { it.copy(runningProgram = running[it.id]) }
+        }
         return EnvironmentSnapshot(
             buildEnvironments(now),
-            terminals.toList(),
+            sessionRecords,
             showExamples = false,
             recordsFailure = recordsFailure,
         )
@@ -1497,13 +1524,22 @@ internal class RealEnvironmentBackend(
 
     private suspend fun sampleActivity() {
         val livePids = sessions.pids()
-        if (livePids.isEmpty()) return
+        // One /proc pass feeds both the activity figures and every session's running
+        // program; with no live session process there is nothing to read at all.
+        val table = if (livePids.isEmpty()) {
+            emptyMap()
+        } else {
+            withContext(Dispatchers.IO) { sampler.processTable() }
+        }
+        // An unreadable /proc keeps the last published program rather than flashing
+        // every session idle; a genuinely empty live set is what clears them.
+        if (livePids.isEmpty() || table.isNotEmpty()) updateRunningPrograms(livePids, table)
+        if (table.isEmpty()) return
         val envRoots = terminals.mapNotNull { session ->
             livePids[session.id]?.let { session.environmentId to it }
         }.groupBy({ it.first }, { it.second })
         if (envRoots.isEmpty()) return
         val now = System.currentTimeMillis()
-        val table = withContext(Dispatchers.IO) { sampler.processTable() }
         envRoots.forEach { (envId, rootPids) ->
             val tree = processTree(rootPids.toSet(), table)
             val jiffies = tree.sumOf { table[it]?.cpuJiffies ?: 0L }
@@ -1519,6 +1555,28 @@ internal class RealEnvironmentBackend(
             synchronized(lock) { activityState[envId] = ActivitySample(jiffies, rss, percent, trend, now) }
         }
         refresh()
+    }
+
+    /**
+     * Publishes each session's running program into [runningPrograms] from one sampler
+     * [table]: a session without a live process reads idle, a live one gets the program
+     * its login shell is running. Refreshes the snapshot when the published set changed.
+     */
+    private fun updateRunningPrograms(livePids: Map<Long, Int>, table: Map<Int, ProcEntry>) {
+        var changed = false
+        synchronized(lock) {
+            for (session in terminals) {
+                val running = livePids[session.id]
+                    ?.let { sessionRunningProgram(rootPid = it, table = table) }
+                if (running == null) {
+                    if (runningPrograms.remove(session.id) != null) changed = true
+                } else if (runningPrograms[session.id] != running) {
+                    runningPrograms[session.id] = running
+                    changed = true
+                }
+            }
+        }
+        if (changed) refresh()
     }
 
     private data class ActivitySample(

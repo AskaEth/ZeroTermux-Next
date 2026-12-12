@@ -52,6 +52,7 @@ private class StubBackend(val tag: String) : EnvironmentBackend {
     override fun newSession(id: Long, title: String?): Long? { calls += "new:$id"; return null }
     override fun closeSession(sessionId: Long) { calls += "close:$sessionId" }
     override fun touchSession(sessionId: Long) { calls += "touch:$sessionId" }
+    override suspend fun sessionRunningProgram(sessionId: Long): String? { calls += "running:$sessionId"; return null }
     override fun createEnvironment(
         distribution: Distribution, name: String, runtime: RuntimeKind,
         declaredRuntimes: Set<RuntimeKind>?, profileId: String?, rootfs: RootfsSource?,

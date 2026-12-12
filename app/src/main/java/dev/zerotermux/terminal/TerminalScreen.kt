@@ -165,6 +165,12 @@ internal fun TerminalScreen(
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onClose: (String) -> Unit,
+    /**
+     * The program [key]'s session is running right now, read fresh rather than from the
+     * sampled [TerminalTab.running]; null at an idle prompt. Asked only when a close
+     * would otherwise need no confirmation, so a task started moments ago is not missed.
+     */
+    sessionRunningProgram: suspend (String) -> String? = { null },
     /** Each session's command line and AI, held by the view model so they survive this page. */
     workspace: TerminalWorkspace,
     /** Sessions whose AI waits for the person's answer, badged for sessions other than the current one. */
@@ -242,22 +248,47 @@ internal fun TerminalScreen(
     var keepScreenOn by rememberSaveable { mutableStateOf(false) }
     var confirmClose by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmCloseAi by rememberSaveable { mutableStateOf(false) }
+    var confirmCloseRunning by rememberSaveable { mutableStateOf<String?>(null) }
+    var closeChecking by remember { mutableStateOf(false) }
+    val closeScope = rememberCoroutineScope()
     // Any layer over the terminal takes the screen reader's attention; output read meanwhile
     // would talk over it.
     val overlayOpen = showAi || showSessions || showMenu || loginShellOptions != null ||
         termuxConfigReport != null || confirmClose != null
     // Closing a session that still runs a program or has the AI operating ends that work, so ask first.
+    // The sample behind tab.running can lag a task started moments ago; a session it still
+    // reads idle gets one fresh answer from the backend before closing without asking.
     fun requestClose(key: String) {
+        val tab = tabs.find { it.key == key }
         when {
             workspace.agentActive(key) -> {
                 confirmCloseAi = true
+                confirmCloseRunning = null
                 confirmClose = key
             }
-            tabs.find { it.key == key }?.running != null -> {
+            tab?.running != null -> {
                 confirmCloseAi = false
+                confirmCloseRunning = tab.running
                 confirmClose = key
             }
-            else -> onClose(key)
+            closeChecking -> Unit
+            else -> {
+                closeChecking = true
+                closeScope.launch {
+                    try {
+                        val running = sessionRunningProgram(key)
+                        if (running != null) {
+                            confirmCloseAi = false
+                            confirmCloseRunning = running
+                            confirmClose = key
+                        } else {
+                            onClose(key)
+                        }
+                    } finally {
+                        closeChecking = false
+                    }
+                }
+            }
         }
     }
     // Each session's surface gets its own requester; the top-bar toggle focuses the current one.
@@ -766,7 +797,7 @@ internal fun TerminalScreen(
         tabs.find { it.key == key }?.let { tab ->
             CloseSessionDialog(
                 number = tab.number,
-                running = tab.running,
+                running = confirmCloseRunning ?: tab.running,
                 aiActive = confirmCloseAi,
                 onDismiss = { confirmClose = null },
                 onConfirm = {

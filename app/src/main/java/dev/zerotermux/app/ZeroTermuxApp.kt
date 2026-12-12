@@ -872,6 +872,9 @@ internal fun ZeroTermuxApp(
                             nav.terminalSessionId = key.toLong()
                         },
                         onNew = { model.backend.newSession(terminalEnvironment.id)?.let { nav.terminalSessionId = it } },
+                        sessionRunningProgram = { key ->
+                            key.toLongOrNull()?.let { model.backend.sessionRunningProgram(it) }
+                        },
                         onClose = { key ->
                             model.workspace.close(key)
                             val remaining = snapshot.terminalsOf(terminalEnvironment.id).filterNot { it.id == key.toLong() }

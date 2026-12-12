@@ -8,12 +8,15 @@ import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ChrootLaunch
 import java.io.File
+import java.nio.file.FileSystems
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -567,6 +570,57 @@ class SessionLaunchTest {
         assertFalse(spec.environment.containsKey("PROOT_L2S_DIR"))
         // The spec is still produced for a missing rootfs, but no directory is created for it.
         assertFalse(File(dir, "environments/7/rootfs").exists())
+    }
+
+    // endregion
+
+    // region Alpine login shell
+
+    private fun executable(file: File): File = file.apply {
+        parentFile?.mkdirs()
+        writeText("#!/bin/sh\n")
+        Files.setPosixFilePermissions(toPath(), PosixFilePermissions.fromString("rwxr-xr-x"))
+    }
+
+    @Test
+    fun alpinePasswdShellReachesProgramArgsAndShellEnv() {
+        assumeTrue(
+            "executable bits need a POSIX filesystem",
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        val dir = specFilesDir()
+        val rootfsDir = File(dir, "environments/7/rootfs")
+        // Stock Alpine: /bin/sh is a busybox symlink and the passwd shell the
+        // user picked sits in a link2symlink group, the shape apk's hard links
+        // leave under PRoot and the unpacker writes for archive hard links.
+        executable(File(rootfsDir, "bin/busybox"))
+        Files.createSymbolicLink(
+            File(rootfsDir, "bin/sh").toPath(), File("busybox").toPath(),
+        )
+        val l2s = File(rootfsDir, ".l2s").apply { mkdirs() }
+        executable(File(l2s, ".l2s.zsh0001.0002"))
+        val canonicalL2s = l2s.canonicalFile.toPath()
+        Files.createSymbolicLink(
+            File(l2s, ".l2s.zsh0001").toPath(), canonicalL2s.resolve(".l2s.zsh0001.0002"),
+        )
+        File(rootfsDir, "usr/bin").mkdirs()
+        Files.createSymbolicLink(
+            File(rootfsDir, "usr/bin/zsh").toPath(), canonicalL2s.resolve(".l2s.zsh0001"),
+        )
+        File(rootfsDir, "etc").mkdirs()
+        File(rootfsDir, "etc/passwd").writeText("root:x:0:0:root:/root:/usr/bin/zsh\n")
+
+        val spec = environmentLaunchSpec(
+            dir, specPaths(dir),
+            environment(RuntimeKind.PRoot, Distribution.Alpine), profile(RuntimeKind.PRoot),
+        )!!
+
+        // The passwd shell — not the bash-then-sh probe — becomes the program,
+        // its -l argument and the SHELL environment variable.
+        val args = spec.arguments
+        assertEquals("/usr/bin/zsh", args[args.size - 2])
+        assertEquals("-l", args.last())
+        assertEquals("/usr/bin/zsh", envMap(args)["SHELL"])
     }
 
     // endregion
