@@ -1,0 +1,162 @@
+Stop force-unmounting in ruri's own umount paths
+
+MNT_FORCE does not just detach a busy mount: on a FUSE filesystem it
+aborts the connection, turning every subsequent access into EIO/ENOTCONN
+until the daemon reconnects. ruri passes MNT_DETACH | MNT_FORCE
+unconditionally — in ruri_trymount() before every mount, in
+ruri_store_info()/ruri_read_info() on the .rurienv self-bind, and all
+over ruri_umount_container(). When the container dir sits on shared
+storage, or a -m bind targets /storage/emulated/0, those umounts hit
+FUSE-backed mounts (fstype fuse, sdcardfs or esdfs) and kill the host's
+storage session: /sdcard goes dead for every app.
+
+umount_subdir() already knew force was wrong for FUSE and skipped it
+for fstypes starting with "fuse" — but that misses sdcardfs/esdfs and,
+more importantly, bind mounts of FUSE filesystems which keep the source
+fstype. Instead of whack-a-mole on fstype names, drop MNT_FORCE
+everywhere: MNT_DETACH already lazy-unmounts a busy mount without
+touching the filesystem, which is all these teardown and pre-mount
+cleanup paths need. ruri's own seccomp policy already EPERMs umount2
+with MNT_FORCE for container payloads; this makes ruri itself follow
+the same rule.
+
+diff --git a/src/chroot.c b/src/chroot.c
+index 2bacbdf..fb7b8f8 100644
+--- a/src/chroot.c
++++ b/src/chroot.c
+@@ -825,7 +825,7 @@ static void setup_binfmt_misc(const struct RURI_CONTAINER *_Nonnull container)
+ 	write(register_fd, buf, strlen(buf));
+ 	close(register_fd);
+ 	// Umount the apifs, as we don't need it anymore and it can cause security issues.
+-	umount2("/proc/sys/fs/binfmt_misc", MNT_DETACH | MNT_FORCE);
++	umount2("/proc/sys/fs/binfmt_misc", MNT_DETACH);
+ }
+ static void mount_rootfs(struct RURI_CONTAINER *_Nonnull container)
+ {
+@@ -1368,16 +1368,16 @@ void ruri_run_chroot_container(struct RURI_CONTAINER *_Nonnull container)
+ 		setup_binfmt_misc(container);
+ 	}
+ 	// Umount binfmt_misc apifs.
+-	umount2("/proc/sys/fs/binfmt_misc", MNT_DETACH | MNT_FORCE);
++	umount2("/proc/sys/fs/binfmt_misc", MNT_DETACH);
+ 	if (container->enable_unshare && container->first_init && ruri_flag(systemd_init)) {
+ 		/*
+ 		 * Setup a clean cgroup v2 mount for systemd.
+ 		 * Let systemd create and manage its own scopes instead of pre-configuring
+ 		 * subtree_control or cgroup layout from ruri.
+ 		 */
+-		umount2("/sys/fs/cgroup", MNT_DETACH | MNT_FORCE);
+-		umount2("/sys/fs/cgroup", MNT_DETACH | MNT_FORCE);
+-		umount2("/sys/fs/cgroup", MNT_DETACH | MNT_FORCE);
++		umount2("/sys/fs/cgroup", MNT_DETACH);
++		umount2("/sys/fs/cgroup", MNT_DETACH);
++		umount2("/sys/fs/cgroup", MNT_DETACH);
+ 		mkdir("/sys/fs/cgroup", 0755);
+ 		unsigned int cgroup_mount_flags = MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_RELATIME;
+ 		int mount_ret = mount("cgroup2", "/sys/fs/cgroup", "cgroup2", cgroup_mount_flags, NULL);
+diff --git a/src/mount.c b/src/mount.c
+index 72c367d..05b086c 100644
+--- a/src/mount.c
++++ b/src/mount.c
+@@ -380,7 +380,7 @@ static int mount_device(const char *_Nonnull source, const char *_Nonnull target
+ 		ret = mount(source, target, fstype, mountflags | MS_REMOUNT, NULL);
+ 		if (ret != 0) {
+ 			int saved_errno = errno;
+-			umount2(target, MNT_DETACH | MNT_FORCE);
++			umount2(target, MNT_DETACH);
+ 			errno = saved_errno;
+ 		}
+ 		break;
+@@ -1052,7 +1052,9 @@ int ruri_trymount(const char *_Nonnull source, const char *_Nonnull target, unsi
+ 	 * I hope it works as expected.
+ 	 */
+ 	// umount target before mount(2), to avoid `device or resource busy`.
+-	umount2(target, MNT_DETACH | MNT_FORCE);
++	// Never MNT_FORCE: it aborts FUSE connections (e.g. a bind of
++	// /storage/emulated/0) instead of just detaching the mount.
++	umount2(target, MNT_DETACH);
+ 	int ret = 0;
+ 	unsigned int mountflags_new = mountflags;
+ 	source = parse_mount_flags(source, &mountflags_new);
+diff --git a/src/rurienv.c b/src/rurienv.c
+index 7db7258..842b0a0 100644
+--- a/src/rurienv.c
++++ b/src/rurienv.c
+@@ -321,7 +321,7 @@ void ruri_store_info(const struct RURI_CONTAINER *_Nonnull container)
+ 		ruri_error("{red}Error: container directory path is too long QwQ\n");
+ 	}
+ 	// Umount the .rurienv file.
+-	umount2(file, MNT_DETACH | MNT_FORCE);
++	umount2(file, MNT_DETACH);
+ 	int fd = open(file, O_RDONLY | O_CLOEXEC);
+ 	// We know that it's not recommended to use bitwise operator on signed int.
+ 	// But I found this code in man-doc:
+@@ -455,7 +455,7 @@ struct RURI_CONTAINER *ruri_read_info(struct RURI_CONTAINER *_Nullable container
+ 		free(buf);
+ 		// Unset immutable flag of .rurienv.
+ 		if (!ruri_flag(outside_rurienv)) {
+-			umount2(file, MNT_DETACH | MNT_FORCE);
++			umount2(file, MNT_DETACH);
+ 			int fd = open(file, O_RDONLY | O_CLOEXEC);
+ 			if (fd < 0 && !ruri_flag(disable_warnings)) {
+ 				ruri_warning("{yellow}Open .rurienv failed{clear}\n");
+diff --git a/src/umount.c b/src/umount.c
+index 9da85d9..8fb47c4 100644
+--- a/src/umount.c
++++ b/src/umount.c
+@@ -84,12 +84,10 @@ static void umount_subdir(const char *_Nonnull dir)
+ 			// Check if end for `/` or `\0`.
+ 			if (mnt_dir[strlen(dir)] == '/' || mnt_dir[strlen(dir)] == '\0') {
+ 				ruri_log("{base}Found subdirectory %s\n", mnt_dir);
+-				// Check for fuse(.*), we will not MNT_FORCE for it.
+-				if (strncmp(entry->mnt_type, "fuse", 4) == 0) {
+-					umount2(mnt_dir, MNT_DETACH);
+-				} else {
+-					umount2(mnt_dir, MNT_DETACH | MNT_FORCE);
+-				}
++				// Never MNT_FORCE: it aborts FUSE connections, and the
++				// fstype check misses sdcardfs/esdfs and bind mounts of
++				// FUSE filesystems. MNT_DETACH lazily unmounts either way.
++				umount2(mnt_dir, MNT_DETACH);
+ 			}
+ 		}
+ 	}
+@@ -150,8 +148,8 @@ void ruri_umount_container(const char *_Nonnull container_dir)
+ 			ruri_error("{red}Error: container directory path is too long QwQ\n");
+ 		}
+ 		// Umount .rurienv file.
+-		umount2(infofile, MNT_DETACH | MNT_FORCE);
+-		umount2(infofile, MNT_DETACH | MNT_FORCE);
++		umount2(infofile, MNT_DETACH);
++		umount2(infofile, MNT_DETACH);
+ 		ruri_log("{base}umounting .rurienv file: %s\n", infofile);
+ 		int fd = open(infofile, O_RDONLY | O_CLOEXEC);
+ 		// Unset immutable flag on .rurienv.
+@@ -171,9 +169,9 @@ void ruri_umount_container(const char *_Nonnull container_dir)
+ 		lseek(ruri_env_fd(-1), 0, SEEK_SET);
+ 	}
+ 	// Umount container_dir.
+-	umount2(container_dir, MNT_DETACH | MNT_FORCE);
+-	umount2(container_dir, MNT_DETACH | MNT_FORCE);
+-	umount2(container_dir, MNT_DETACH | MNT_FORCE);
++	umount2(container_dir, MNT_DETACH);
++	umount2(container_dir, MNT_DETACH);
++	umount2(container_dir, MNT_DETACH);
+ 	// Create a `.ruri_umounted` file.
+ 	char umounted_file[PATH_MAX] = { '\0' };
+ 	if (snprintf(umounted_file, sizeof(umounted_file), "%s/.ruri_umounted", container_dir) >= (int)sizeof(umounted_file)) {
+@@ -244,11 +242,11 @@ void ruri_umount_container(const char *_Nonnull container_dir)
+ 	ruri_log("{base}Umounting %s\n", dev_dir);
+ 	ruri_log("{base}Umounting %s\n", container_dir);
+ 	for (int i = 1; i < 10; i++) {
+-		umount2(sys_dir, MNT_DETACH | MNT_FORCE);
++		umount2(sys_dir, MNT_DETACH);
+ 		usleep(2000);
+-		umount2(dev_dir, MNT_DETACH | MNT_FORCE);
++		umount2(dev_dir, MNT_DETACH);
+ 		usleep(2000);
+-		umount2(proc_dir, MNT_DETACH | MNT_FORCE);
++		umount2(proc_dir, MNT_DETACH);
+ 		usleep(2000);
+ 		umount2(container_dir, MNT_DETACH);
+ 		usleep(2000);
