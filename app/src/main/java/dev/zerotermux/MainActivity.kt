@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedContent
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.getValue
@@ -45,6 +46,9 @@ class MainActivity : ComponentActivity() {
         if (!hasFocus) handlingBackKey = false
     }
 
+    // Activity.dispatchKeyEvent is public platform API, but androidx.core.app.ComponentActivity
+    // annotates its override @RestrictTo(LIBRARY_GROUP_PREFIX).
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // With predictive back disabled, system back arrives as synthesized KEYCODE_BACK events.
         // AndroidComposeView maps KEYCODE_BACK to FocusDirection.Exit while focusable children
