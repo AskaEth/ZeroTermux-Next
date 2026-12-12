@@ -4,6 +4,7 @@ import dev.zerotermux.environment.data.FakePreferences
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshKeyOrigin
 import dev.zerotermux.ssh.SshKeyType
+import dev.zerotermux.sync.AutoSync
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.sync.SyncConflictChoice
@@ -97,6 +98,32 @@ class SyncEngineTest {
 
     private fun remoteFor(config: SyncConfiguration): MemoryStore =
         remotes.getOrPut(config.targetKey()) { MemoryStore() }
+
+    /**
+     * One simulated device: its own settings, baseline and snapshot stores but the same
+     * [remotes] map, so two devices can point at one destination like two phones would.
+     * [clock] is the device's mutable time source — the automatic check's 24-hour gate only
+     * opens once it moves past the last success.
+     */
+    private inner class Device(name: String) {
+        val settings = LocalSyncSettings(FakePreferences(emptyMap()))
+        var clock = 1_000L
+        var config: SyncAppConfig = SyncAppConfig()
+        var keys = emptyList<SyncKeyMaterial>()
+        val engine = SyncEngine(
+            settings = settings,
+            baselineStore = SyncBaselineStore(File(root, "baselines-$name")),
+            snapshotStore = SyncSnapshotStore(File(root, "snapshots-$name")),
+            exportConfig = { config },
+            importConfig = { config = it },
+            exportKeys = { keys },
+            importKeys = { keys = it },
+            requestPassphrase = { passphrase },
+            openStore = { config -> remoteFor(config) },
+            openAutoStore = { config -> remoteFor(config) },
+            now = { clock },
+        )
+    }
 
     private fun baselineFiles(): Int =
         File(root, "baselines").listFiles()?.size ?: 0
@@ -319,6 +346,38 @@ class SyncEngineTest {
             remoteFor(configC).read(SyncObject.Config)!!.data,
         ).config
         assertEquals(setOf("h1", "h2"), hostIds(written.sshHostsJson))
+    }
+
+    @Test
+    fun `auto sync reports a remote another device changed instead of uploading over it`() = runBlocking {
+        val deviceA = Device("a")
+        val deviceB = Device("b")
+        deviceA.settings.save(configA)
+        deviceB.settings.save(configA)
+        deviceA.settings.setAutoSyncEnabled(true)
+
+        // Both devices sync the shared destination once; B's run merges its host in.
+        deviceA.config = config(hostsJson(host("h-a", name = "a")))
+        assertEquals(SyncOutcome.Synced, runSync(deviceA.engine))
+        deviceB.config = config(hostsJson(host("h-b", name = "b")))
+        assertEquals(SyncOutcome.Synced, runSync(deviceB.engine))
+
+        // A edits its configuration and the automatic check runs after the interval.
+        deviceA.config = config(hostsJson(host("h-a", name = "a-edit"), host("h-a2", name = "a2")))
+        deviceA.clock = 1_000L + AutoSync.INTERVAL_MS + 1
+        withTimeout(15_000) { deviceA.engine.autoSync() }
+
+        // The remote still holds exactly what B's sync left; A's edit never left the device.
+        assertEquals(SyncOutcome.RemoteNewer, deviceA.engine.status.value.outcome)
+        val remote = SyncFileCodec.decodeConfig(
+            remoteFor(configA).read(SyncObject.Config)!!.data,
+        ).config
+        assertEquals(setOf("h-a", "h-b"), hostIds(remote.sshHostsJson))
+        val names = JSONArray(remote.sshHostsJson).let { array ->
+            (0 until array.length()).map { array.getJSONObject(it).getString("name") }
+        }
+        assertEquals(setOf("a", "b"), names.toSet())
+        assertEquals(setOf("h-a", "h-a2"), hostIds(deviceA.config.sshHostsJson))
     }
 
     @Test
