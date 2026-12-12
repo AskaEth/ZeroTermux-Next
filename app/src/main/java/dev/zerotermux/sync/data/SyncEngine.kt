@@ -226,6 +226,8 @@ internal class SyncEngine(
                 throw e
             } catch (e: SyncException) {
                 finish(SyncOutcome.Failed(e.failure))
+            } catch (e: SshConnectException) {
+                finish(SyncOutcome.Failed(e.kind.toSyncFailure()))
             } catch (e: Exception) {
                 finish(SyncOutcome.Failed(SyncFailure.Local))
             }
@@ -301,6 +303,8 @@ internal class SyncEngine(
             throw e
         } catch (e: SyncException) {
             finish(SyncOutcome.Failed(e.failure))
+        } catch (e: SshConnectException) {
+            finish(SyncOutcome.Failed(e.kind.toSyncFailure()))
         } catch (e: Exception) {
             finish(SyncOutcome.Failed(SyncFailure.Local))
         }

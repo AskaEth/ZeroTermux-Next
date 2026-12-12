@@ -1,6 +1,7 @@
 package dev.zerotermux.sync.data
 
 import dev.zerotermux.environment.data.FakePreferences
+import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshKeyOrigin
 import dev.zerotermux.ssh.SshKeyType
@@ -61,6 +62,8 @@ class SyncEngineTest {
     private var localKeys = emptyList<SyncKeyMaterial>()
     private var importKeysFailure = false
     private val appliedOrder = mutableListOf<String>()
+    private var clock = 1_000L
+    private var storeFailure: SshConnectException? = null
 
     @Before
     fun setUp() {
@@ -92,7 +95,7 @@ class SyncEngineTest {
         },
         openStore = { config -> remoteFor(config) },
         openAutoStore = { config -> remoteFor(config) },
-        now = { 1_000L },
+        now = { clock },
     )
 
     @After
@@ -100,8 +103,10 @@ class SyncEngineTest {
         root.deleteRecursively()
     }
 
-    private fun remoteFor(config: SyncConfiguration): MemoryStore =
-        remotes.getOrPut(config.targetKey()) { MemoryStore() }
+    private fun remoteFor(config: SyncConfiguration): SyncFileStore {
+        val store = remotes.getOrPut(config.targetKey()) { MemoryStore() }
+        return storeFailure?.let { FailingWrites(store, it) } ?: store
+    }
 
     /**
      * One simulated device: its own settings, baseline and snapshot stores but the same
@@ -501,6 +506,40 @@ class SyncEngineTest {
 
         // A synced host may name a synced key; the key set must be in place first.
         assertEquals(listOf("keys", "config"), appliedOrder)
+    }
+
+    @Test
+    fun `a server refusal during the write fails as remote, not a local error`() = runBlocking {
+        settings.save(configA)
+        localConfig = config(hostsJson(host("h1")))
+        // The SFTP store reports a refused request as SshConnectException; the run must
+        // classify it by kind instead of letting it land on the local catch-all.
+        storeFailure = SshConnectException(SshConnectException.Kind.Session, "FAILURE: rename refused")
+
+        assertEquals(SyncOutcome.Failed(SyncFailure.Remote), runSync())
+    }
+
+    @Test
+    fun `an automatic run classifies a dropped connection as network`() = runBlocking {
+        settings.save(configA)
+        settings.setAutoSyncEnabled(true)
+        localConfig = config(hostsJson(host("h1")))
+        storeFailure = SshConnectException(SshConnectException.Kind.Connect, "the SFTP connection failed")
+        clock = 1_000L + AutoSync.INTERVAL_MS + 1
+
+        withTimeout(15_000) { engine.autoSync() }
+
+        assertEquals(SyncOutcome.Failed(SyncFailure.Network), engine.status.value.outcome)
+    }
+
+    /** A store whose writes fail the way an SFTP server refusal does mid-run. */
+    private class FailingWrites(
+        private val delegate: SyncFileStore,
+        private val error: SshConnectException,
+    ) : SyncFileStore by delegate {
+        override suspend fun write(obj: SyncObject, data: ByteArray, expect: SyncExpectation) {
+            throw error
+        }
     }
 
     /** An in-memory [SyncFileStore]; the version token is a counter, like the real transports'. */

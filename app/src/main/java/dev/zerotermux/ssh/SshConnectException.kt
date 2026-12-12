@@ -19,7 +19,7 @@ internal class SshConnectException(
         /** Every sign-in the server allows was rejected or declined. */
         AuthFailed,
 
-        /** The server would not open the requested channel after sign-in. */
+        /** The server refused a request after sign-in — a channel, or an SFTP file operation. */
         Session,
     }
 }

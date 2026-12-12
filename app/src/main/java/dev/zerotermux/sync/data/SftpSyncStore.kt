@@ -62,6 +62,12 @@ internal class SftpSyncStore(
     }
 
     override suspend fun write(obj: SyncObject, data: ByteArray, expect: SyncExpectation) {
+        // Replacing an existing object takes posix-rename@openssh.com; without it the bare
+        // rename would only fail after the temp file was already uploaded, so the conditional
+        // write is refused up front with the reason the settings page can show.
+        if (expect is SyncExpectation.Match && !files.renameReplacesExisting) {
+            throw SyncException(SyncFailure.Unsupported, "the server cannot replace an existing file")
+        }
         val target = path(obj)
         val temporary = "$target.ztmp-${System.nanoTime().toString(16)}"
         files.write(temporary, data)
