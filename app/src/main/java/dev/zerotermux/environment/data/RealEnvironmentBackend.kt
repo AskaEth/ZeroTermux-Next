@@ -716,7 +716,7 @@ internal class RealEnvironmentBackend(
         val mayHoldRootFiles = env.runtime == RuntimeKind.Chroot ||
             File(dir, ChrootOwnership.RESTORED_NAME).exists()
         if (!mayHoldRootFiles) {
-            markDeleting(env.id, dir)
+            markDeleting(env, dir)
             return if (deleteTree(dir.toPath())) null else EnvironmentFailure.Delete.Files
         }
         val freshPaths = suPaths()
@@ -726,7 +726,7 @@ internal class RealEnvironmentBackend(
         if (!runLaunchSpec(mountsClear, DELETE_TIMEOUT_MS).ok) {
             return EnvironmentFailure.Delete.Mounts
         }
-        markDeleting(env.id, dir)
+        markDeleting(env, dir)
         return when {
             !runLaunchSpec(spec, DELETE_TIMEOUT_MS).ok -> EnvironmentFailure.Delete.Files
             dir.exists() -> EnvironmentFailure.Delete.Files
@@ -735,16 +735,19 @@ internal class RealEnvironmentBackend(
     }
 
     /**
-     * Drops the ready marker and renames `rootfs` to `rootfs.deleting` before any file is
-     * removed, so a delete killed or failed mid-way never leaves a half-deleted tree that
-     * reads as installed or gets picked up as "unpacked, awaiting setup" on restart.
+     * Drops the ready marker and renames the environment's payload directory — `rootfs`
+     * for rootfs environments, `usr` for Termux — to its `.deleting` name before any file
+     * is removed, so a delete killed or failed mid-way never leaves a half-deleted tree
+     * that reads as installed or gets picked up as "unpacked, awaiting setup" on restart.
      */
-    private fun markDeleting(id: Long, dir: File) {
-        rootfsReadyMarker(filesDir, id).delete()
-        val rootfs = File(dir, "rootfs")
-        val deleting = File(dir, DELETING_ROOTFS_NAME)
-        if (rootfs.exists() && !deleting.exists()) {
-            rootfs.renameTo(deleting)
+    private fun markDeleting(env: LinuxEnvironment, dir: File) {
+        rootfsReadyMarker(filesDir, env.id).delete()
+        val (live, deleting) = when (env.runtime) {
+            RuntimeKind.Termux -> File(dir, "usr") to termuxDeletingDir(filesDir, env.id)
+            else -> File(dir, "rootfs") to File(dir, DELETING_ROOTFS_NAME)
+        }
+        if (live.exists() && !deleting.exists()) {
+            live.renameTo(deleting)
         }
     }
 

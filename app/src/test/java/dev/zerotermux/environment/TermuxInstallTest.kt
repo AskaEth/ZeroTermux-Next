@@ -410,4 +410,22 @@ class TermuxInstallTest {
         // A fresh installer reads the recorded failure too, not a half-installed prefix.
         assertEquals(failed, fixture().installer.stateOf(7))
     }
+
+    @Test
+    fun deletingPrefixLeftoverIsReplacedByAFreshInstall() {
+        assumePosix()
+        // markDeleting renames usr to usr.deleting before the delete; a kill mid-delete
+        // leaves that residue, which must not read as the live prefix — install()
+        // sweeps it and unpacks a fresh one.
+        val envDir = termuxEnvDir(filesDir, 7)
+        File(envDir, "usr.deleting/bin").mkdirs()
+        File(envDir, "usr.deleting/bin/stale").writeText("half-deleted")
+        File(envDir, "termux").mkdirs()
+        File(envDir, "termux/second-stage.done").writeText("test-1")
+        val fixture = fixture()
+        fixture.installer.install(7)
+        assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
+        assertTrue(File(envDir, "usr/bin/real-tool").isFile)
+        assertFalse("the dead prefix residue is swept", File(envDir, "usr.deleting").exists())
+    }
 }

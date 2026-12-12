@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.runtime.RuntimePaths
@@ -252,6 +253,9 @@ internal class TermuxInstaller(
         // A retry clears the recorded failure before the new run writes its own markers;
         // a delete that fails leaves a marker the next outcome overwrites anyway.
         failureMarker(id).delete()
+        // A delete killed after renaming usr away leaves usr.deleting behind; clear it
+        // so a re-install does not carry dead files alongside the fresh prefix.
+        deleteTree(termuxDeletingDir(filesDir, id).toPath())
         val release = release() ?: return fail(id, EnvironmentFailure.Install.Files, pendingPhase(id))
         val archive = release.archive
 
@@ -452,6 +456,13 @@ internal fun termuxEnvDir(filesDir: File, id: Long): File = File(filesDir, "envi
 
 /** The unpacked Termux prefix, bound to the guest's com.termux prefix at launch. */
 internal fun termuxPrefixDir(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), "usr")
+
+/**
+ * Where an interrupted delete parks the prefix until the whole environment tree is gone;
+ * under this name it never counts as the installed prefix.
+ */
+internal fun termuxDeletingDir(filesDir: File, id: Long): File =
+    File(termuxEnvDir(filesDir, id), "usr.deleting")
 
 /** The environment's guest home; the launch binds it to com.termux's files/home. */
 internal fun termuxHomeDir(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), "home")
