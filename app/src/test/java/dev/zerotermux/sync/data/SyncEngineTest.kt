@@ -13,6 +13,7 @@ import dev.zerotermux.sync.SyncFailure
 import dev.zerotermux.sync.SyncKeyMaterial
 import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.SyncOutcome
+import dev.zerotermux.sync.SyncPlan
 import dev.zerotermux.sync.targetKey
 import java.io.File
 import java.nio.file.Files
