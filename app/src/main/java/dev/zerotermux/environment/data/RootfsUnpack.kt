@@ -102,6 +102,10 @@ internal object RootfsUnpack {
      * When [ownershipFile] is given, the entries whose tar owner or special mode bits differ
      * from plain root:root rwx are recorded there as JSON for the chroot ownership restore
      * (doc/runtime.md); other runtimes pass null and skip the file.
+     * [guestRoot] is the guest-absolute path the unpacked tree stands for — "/" for a
+     * distro rootfs, [dev.zerotermux.runtime.TERMUX_FILES] for a Termux backup restore —
+     * so absolute symlink targets inside that prefix resolve into the tree while ones
+     * outside it stay verbatim host paths.
      */
     fun unpack(
         archive: File,
@@ -111,6 +115,7 @@ internal object RootfsUnpack {
         ownershipFile: File? = null,
         maxUnpackedBytes: Long = MAX_UNPACKED_BYTES,
         onBytes: (Long) -> Unit = {},
+        guestRoot: String = "/",
     ): Result {
         val tar = try {
             tarStream(archive, source.compression)
@@ -126,7 +131,7 @@ internal object RootfsUnpack {
         return try {
             extract(
                 tar, staging.toPath().toAbsolutePath().normalize(), finalRoot,
-                source, ownershipFile, onBytes, maxUnpackedBytes,
+                source, guestRoot, ownershipFile, onBytes, maxUnpackedBytes,
             )
         } finally {
             runCatching { tar.close() }
@@ -138,6 +143,7 @@ internal object RootfsUnpack {
         root: Path,
         finalRoot: File,
         source: RootfsSource,
+        guestRoot: String,
         ownershipFile: File?,
         onBytes: (Long) -> Unit,
         maxUnpackedBytes: Long,
@@ -174,7 +180,7 @@ internal object RootfsUnpack {
                             entry.mode?.let { dirModes += target to it }
                             recordOwnership(ownership, rel, entry)
                         }
-                        entry.isSymbolicLink -> writeLink(root, target, entry.linkName)
+                        entry.isSymbolicLink -> writeLink(root, target, entry.linkName, guestRoot)
                         entry.isLink ->
                             hardlinks += PendingHardlink(entry.name, rel, entry.linkName ?: "", entry)
                         // Device nodes and fifos have no place in a userspace rootfs; writing
@@ -429,8 +435,16 @@ internal object RootfsUnpack {
      * link's directory, and ".." never climbs above the guest root. Mapping that guest path
      * back under [root] keeps the stored link inside on the host even when the archive's own
      * resolution would escape — inside the guest the link behaves exactly as written.
+     *
+     * [guestRoot] is the guest-absolute path [root] stands for: "/" for a distro rootfs,
+     * the com.termux files dir for a Termux backup restore. Termux archives spell in-prefix
+     * links absolute ("/data/data/com.termux/files/usr/bin/nano"), which the generic rule
+     * would re-anchor under a staging path that does not exist; inside [guestRoot] the
+     * target maps into the tree as usual, while an absolute target outside it
+     * ("/system/bin/sh") is a host path the guest reaches through its binds and is stored
+     * verbatim — re-anchoring it would leave a dangling link.
      */
-    private fun writeLink(root: Path, link: Path, rawTarget: String?) {
+    private fun writeLink(root: Path, link: Path, rawTarget: String?, guestRoot: String) {
         val target = rawTarget?.takeIf { it.isNotBlank() }
             ?: throw UnsafeArchive("symlink has an empty target")
         // Only archives exported while an engine could leak the spelling —
@@ -445,8 +459,23 @@ internal object RootfsUnpack {
         // The link's directory inside the guest: root-relative, so "bin/sh -> busybox"
         // resolves against bin/ and not against the root itself.
         val guestDir = root.relativize(link.parent).toString().replace('\\', '/')
+        val guestBase = guestRoot.trimEnd('/').ifEmpty { "/" }
         val guestPath = when {
-            guestTarget.startsWith("/") -> guestTarget.removePrefix("/")
+            guestTarget.startsWith("/") -> {
+                // The normalized absolute guest path decides prefix membership: a
+                // ".." that climbs out of the guest root lands outside it, not inside.
+                val abs = "/" + normalizeGuestPath(guestTarget.removePrefix("/"))
+                when {
+                    guestBase == "/" -> abs.removePrefix("/")
+                    abs == guestBase -> ""
+                    abs.startsWith("$guestBase/") -> abs.removePrefix("$guestBase/")
+                    else -> {
+                        Files.deleteIfExists(link)
+                        Files.createSymbolicLink(link, Paths.get(abs))
+                        return
+                    }
+                }
+            }
             guestDir.isEmpty() -> guestTarget
             else -> "$guestDir/$guestTarget"
         }

@@ -465,4 +465,98 @@ class BackupProbeTest {
         val resolved = BackupProbe.embeddedRootfsPrefix(archive, "none")
         assertEquals("$prefix/home/Debian", resolved)
     }
+
+    // ---- scan budgets and cancellation ------------------------------------------
+
+    @Test
+    fun tooManyEntriesFailAsUnrecognizable() {
+        val archive = tar((1..8).map { Entry("f$it.txt", "x".toByteArray()) })
+        val result = BackupProbe.probe(
+            archive, "none", ElfArchitecture.Arm64,
+            limits = BackupProbe.ProbeLimits(maxEntries = 4),
+        )
+        assertTrue("expected Unsupported, got $result", result is BackupInspection.Unsupported)
+    }
+
+    @Test
+    fun collectedTextFloodFailsAsUnrecognizable() {
+        val entries = listOf(Entry("rootfs/", dir = true)) +
+            (1..6).map { Entry("rootfs/d$it/etc/os-release", osRelease("d$it", "1", "D$it")) }
+        val archive = tar(entries)
+        val result = BackupProbe.probe(
+            archive, "none", ElfArchitecture.Arm64,
+            limits = BackupProbe.ProbeLimits(maxTexts = 3),
+        )
+        assertTrue("expected Unsupported, got $result", result is BackupInspection.Unsupported)
+    }
+
+    @Test
+    fun osReleaseFloodFailsAsUnrecognizable() {
+        val entries = mutableListOf<Entry>(Entry("rootfs/", dir = true))
+        entries += Entry("rootfs/etc/os-release", osRelease("alpine", "3.19.0", "Alpine Linux v3.19"))
+        repeat(40) { entries += Entry("rootfs/x$it/etc/os-release", osRelease("d$it", "1", "D$it")) }
+        val archive = tar(entries)
+        val result = BackupProbe.probe(
+            archive, "none", ElfArchitecture.Arm64,
+            limits = BackupProbe.ProbeLimits(maxOsReleases = 4),
+        )
+        assertTrue("expected Unsupported, got $result", result is BackupInspection.Unsupported)
+    }
+
+    @Test
+    fun launcherScriptFloodFailsInsteadOfDegrading() {
+        // A Termux backup whose home/ carries more launcher scripts than the cap must
+        // fail as unrecognizable: silently dropping the extras would still report
+        // TermuxEnv while describing a tree the archive does not hold.
+        val prefix = "data/data/com.termux/files"
+        val entries = mutableListOf(
+            Entry("$prefix/usr/", dir = true),
+            Entry("$prefix/usr/bin/", dir = true),
+            Entry("$prefix/usr/bin/sh", arm64),
+            Entry("$prefix/home/", dir = true),
+            Entry("$prefix/home/.bashrc", "#\n".toByteArray()),
+        )
+        repeat(70) {
+            entries += Entry(
+                "$prefix/home/start$it.sh",
+                "#!/data/data/com.termux/files/usr/bin/sh\n".toByteArray(),
+            )
+        }
+        val result = probe(tar(entries))
+        assertTrue("expected Unsupported, got $result", result is BackupInspection.Unsupported)
+    }
+
+    @Test
+    fun aCancelledProbePropagatesInsteadOfReadingAsUnsupported() {
+        val archive = tar(
+            listOf(Entry("a/", dir = true), Entry("b/", dir = true), Entry("c/", dir = true)),
+        )
+        try {
+            BackupProbe.probe(archive, "none", ElfArchitecture.Arm64) {
+                throw kotlinx.coroutines.CancellationException()
+            }
+            throw AssertionError("a cancelled probe must propagate, not read as unsupported")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun ownRootfsExportStopsReadingOnceIdentified() {
+        // The manifest plus the first rootfs/ member already decide the verdict; members
+        // after them cannot change it, so the scan stops decompressing the archive.
+        val entries = mutableListOf(
+            Entry("zerotermux-next.json", manifestJson("zerotermux-rootfs")),
+            Entry("rootfs/etc/", dir = true),
+        )
+        repeat(50) { entries += Entry("tail/f$it", "x".toByteArray()) }
+        val archive = tar(entries)
+        var membersSeen = 0
+        val result = BackupProbe.probe(archive, "none", ElfArchitecture.Arm64) { membersSeen++ }
+        assertTrue("expected Distro, got $result", result is BackupInspection.Distro)
+        assertTrue(
+            "the probe kept reading past the verdict: $membersSeen of ${entries.size}",
+            membersSeen < entries.size,
+        )
+    }
 }

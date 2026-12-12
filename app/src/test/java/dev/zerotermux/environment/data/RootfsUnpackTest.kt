@@ -17,6 +17,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.archivers.tar.TarConstants
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -436,6 +437,79 @@ class RootfsUnpackTest {
     }
 
     @Test
+    fun termuxPrefixAbsoluteLinkResolvesIntoTheTree() {
+        assumePosix()
+        // A Termux backup spells links inside the files prefix absolute; with the files
+        // dir as guest root the target maps into the unpacked tree instead of dangling.
+        val prefix = "data/data/com.termux/files/"
+        val archive = tar(
+            listOf(
+                Entry("${prefix}usr/bin/", dir = true),
+                Entry("${prefix}usr/bin/nano", "nano".toByteArray()),
+                Entry(
+                    "${prefix}usr/bin/editor",
+                    link = "/data/data/com.termux/files/usr/bin/nano",
+                    mode = 0b111_111_111,
+                ),
+                Entry(
+                    "${prefix}usr/bin/sh",
+                    link = "/system/bin/sh",
+                    mode = 0b111_111_111,
+                ),
+                Entry("${prefix}home/", dir = true),
+                Entry("${prefix}home/doc", "doc".toByteArray()),
+            ),
+        )
+        val staging = File(work, "staging-termux")
+        val result = RootfsUnpack.unpack(
+            archive, staging, staging,
+            source("zerotermux-backup", entryPrefix = "data/data/com.termux/files"),
+            guestRoot = "/data/data/com.termux/files",
+        )
+        assertEquals(RootfsUnpack.Result.Success(2), result)
+        val bin = File(staging, "usr/bin")
+        // The in-prefix target re-anchored into the tree: stored relative, resolves.
+        val stored = Files.readSymbolicLink(File(bin, "editor").toPath()).toString()
+        assertFalse(stored.startsWith("/"))
+        assertEquals("nano", File(bin, "editor").readText())
+        // The host path outside the prefix is stored verbatim, never re-anchored.
+        assertEquals(
+            "/system/bin/sh",
+            Files.readSymbolicLink(File(bin, "sh").toPath()).toString(),
+        )
+    }
+
+    @Test
+    fun guestRootPrefixMatchNeedsTheWholeSegment() {
+        assumePosix()
+        // "/data/data/com.termux/files-old/x" shares the guest root's text prefix but not
+        // its path: it is outside the prefix and stays a verbatim host path.
+        val prefix = "data/data/com.termux/files/"
+        val archive = tar(
+            listOf(
+                Entry("${prefix}usr/bin/", dir = true),
+                Entry("${prefix}usr/bin/tool", "tool".toByteArray()),
+                Entry(
+                    "${prefix}usr/bin/odd",
+                    link = "/data/data/com.termux/files-old/usr/bin/tool",
+                    mode = 0b111_111_111,
+                ),
+            ),
+        )
+        val staging = File(work, "staging-termux-edge")
+        val result = RootfsUnpack.unpack(
+            archive, staging, staging,
+            source("zerotermux-backup", entryPrefix = "data/data/com.termux/files"),
+            guestRoot = "/data/data/com.termux/files",
+        )
+        assertEquals(RootfsUnpack.Result.Success(1), result)
+        assertEquals(
+            "/data/data/com.termux/files-old/usr/bin/tool",
+            Files.readSymbolicLink(File(staging, "usr/bin/odd").toPath()).toString(),
+        )
+    }
+
+    @Test
     fun memberUnderSymlinkedDirectoryIsUnsafe() {
         assumePosix()
         // "d -> ." makes d/l sit in the root on disk while its text says one level down, so
@@ -834,7 +908,9 @@ class RootfsUnpackTest {
         )
         val staging = File(work, "staging-progress")
         var last = 0L
-        val result = RootfsUnpack.unpack(archive, staging, staging, source("rootfs-tar")) { last = it }
+        val result = RootfsUnpack.unpack(
+            archive, staging, staging, source("rootfs-tar"), onBytes = { last = it },
+        )
         assertEquals(RootfsUnpack.Result.Success(2), result)
         assertEquals(12L, last)
     }

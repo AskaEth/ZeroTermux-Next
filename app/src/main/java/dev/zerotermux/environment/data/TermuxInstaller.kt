@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
-import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.runtime.RuntimePaths
@@ -469,6 +468,18 @@ internal fun termuxStagingDir(filesDir: File, id: Long): File = File(termuxEnvDi
 internal fun termuxImportStagingDir(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), ".termux-import")
 
 /**
+ * Where an interrupted import keeps the old usr/ and home/ until the restore is
+ * recorded; its presence at startup marks the replace as unfinished.
+ */
+internal fun termuxImportAsideDir(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), ".termux-old")
+
+/**
+ * Written once a restored prefix has been recorded; startup recovery reads it to tell
+ * a completed swap (only residue remains) from an interrupted one.
+ */
+internal fun termuxImportRestoredMarker(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), ".termux-restored")
+
+/**
  * The one-time move of the pre-multi-Termux layout: the single environment used to keep
  * usr/, home/, tcache/ and its installer state at the files root. They become
  * `environments/<id>/` — the same tree a fresh environment gets — so no legacy path
@@ -490,16 +501,10 @@ internal fun migrateTermuxFiles(filesDir: File, id: Long) {
         val source = File(filesDir, from)
         val target = File(envDir, to)
         if (!source.isDirectory || target.exists()) continue
-        try {
-            if (!source.renameTo(target)) {
-                source.copyRecursively(target, overwrite = false)
-                if (!deleteTree(source.toPath())) {
-                    logWarn("termux migration could not remove ${source.path}")
-                }
-            }
-        } catch (e: IOException) {
-            // A failed move retries on the next launch; the source stays where it was.
-            logWarn("termux migration could not move ${source.path}", e)
+        // Only a rename moves the tree: a copy fallback could leave a half-moved
+        // environment, so a failure keeps the source for the next launch's retry.
+        if (!source.renameTo(target)) {
+            logWarn("termux migration could not move ${source.path}")
         }
     }
 }

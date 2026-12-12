@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -144,6 +145,168 @@ class FileTreeTest {
         } finally {
             restorePermissions(root)
         }
+    }
+
+    // ---- swapTreesInPlace: the atomic set replace behind the Termux restore ---------
+
+    @Test
+    fun swapMovesEverySourceIntoPlace() {
+        val aside = File(root, "aside")
+        File(root, "old-a/x").mkdirs()
+        File(root, "old-a/x/file").writeText("old-a")
+        File(root, "new-a/y").mkdirs()
+        File(root, "new-a/y/file").writeText("new-a")
+        File(root, "new-b/z").mkdirs()
+        File(root, "new-b/z/file").writeText("new-b")
+        swapTreesInPlace(
+            listOf(
+                TreeSwap(
+                    File(root, "new-a").toPath(),
+                    File(root, "old-a").toPath(),
+                    File(aside, "a").toPath(),
+                ),
+                TreeSwap(
+                    File(root, "new-b").toPath(),
+                    File(root, "dst-b").toPath(),
+                    File(aside, "b").toPath(),
+                ),
+            ),
+        )
+        assertEquals("new-a", File(root, "old-a/y/file").readText())
+        assertEquals("new-b", File(root, "dst-b/z/file").readText())
+        assertEquals("old-a", File(aside, "a/x/file").readText())
+        assertFalse(File(aside, "b").exists())
+        assertFalse(File(root, "new-a").exists())
+        assertFalse(File(root, "new-b").exists())
+    }
+
+    @Test
+    fun swapMarksTheReplaceEvenWithoutOldTrees() {
+        // The aside parent is created before any move so its presence alone tells
+        // startup recovery a swap started — with no old tree displaced there is no
+        // aside child, only the marker directory.
+        val aside = File(root, "aside")
+        File(root, "new-a/x").mkdirs()
+        File(root, "new-a/x/file").writeText("new-a")
+        swapTreesInPlace(
+            listOf(
+                TreeSwap(
+                    File(root, "new-a").toPath(),
+                    File(root, "dst-a").toPath(),
+                    File(aside, "a").toPath(),
+                ),
+            ),
+        )
+        assertTrue(aside.isDirectory)
+        assertFalse(File(aside, "a").exists())
+        assertEquals("new-a", File(root, "dst-a/x/file").readText())
+    }
+
+    @Test
+    fun failedSwapPutsEveryOldTreeBack() {
+        val aside = File(root, "aside")
+        File(root, "old-a/x").mkdirs()
+        File(root, "old-a/x/file").writeText("old-a")
+        File(root, "old-b/y").mkdirs()
+        File(root, "old-b/y/file").writeText("old-b")
+        File(root, "new-b/z").mkdirs()
+        File(root, "new-b/z/file").writeText("new-b")
+        // The first placement's source is missing, so the second tree's move throws
+        // after both old trees already stepped aside; both must come back.
+        try {
+            swapTreesInPlace(
+                listOf(
+                    TreeSwap(
+                        File(root, "missing-a").toPath(),
+                        File(root, "old-a").toPath(),
+                        File(aside, "a").toPath(),
+                    ),
+                    TreeSwap(
+                        File(root, "new-b").toPath(),
+                        File(root, "old-b").toPath(),
+                        File(aside, "b").toPath(),
+                    ),
+                ),
+            )
+            throw AssertionError("the swap must propagate the placement failure")
+        } catch (e: java.nio.file.NoSuchFileException) {
+            // expected
+        }
+        assertEquals("old-a", File(root, "old-a/x/file").readText())
+        assertEquals("old-b", File(root, "old-b/y/file").readText())
+        assertFalse(File(aside, "a").exists())
+        assertFalse(File(aside, "b").exists())
+        // The never-placed source stays where it was for the caller's cleanup.
+        assertEquals("new-b", File(root, "new-b/z/file").readText())
+    }
+
+    @Test
+    fun failedSwapReturnsPlacedSourcesToStaging() {
+        val aside = File(root, "aside")
+        File(root, "old-a/x").mkdirs()
+        File(root, "old-a/x/file").writeText("old-a")
+        File(root, "old-b/y").mkdirs()
+        File(root, "old-b/y/file").writeText("old-b")
+        File(root, "new-a/p").mkdirs()
+        File(root, "new-a/p/file").writeText("new-a")
+        // new-a places successfully; the second source is missing, so the swap fails
+        // after one new tree already landed. Rollback must hand it back to its staging
+        // slot — deleting it would leave the source's absence indistinguishable from
+        // "never swapped" for startup recovery.
+        try {
+            swapTreesInPlace(
+                listOf(
+                    TreeSwap(
+                        File(root, "new-a").toPath(),
+                        File(root, "old-a").toPath(),
+                        File(aside, "a").toPath(),
+                    ),
+                    TreeSwap(
+                        File(root, "missing-b").toPath(),
+                        File(root, "old-b").toPath(),
+                        File(aside, "b").toPath(),
+                    ),
+                ),
+            )
+            throw AssertionError("the swap must propagate the placement failure")
+        } catch (e: java.nio.file.NoSuchFileException) {
+            // expected
+        }
+        assertEquals("old-a", File(root, "old-a/x/file").readText())
+        assertEquals("old-b", File(root, "old-b/y/file").readText())
+        assertFalse(File(root, "old-a/p").exists())
+        assertEquals("new-a", File(root, "new-a/p/file").readText())
+        assertFalse(File(aside, "a").exists())
+        assertFalse(File(aside, "b").exists())
+    }
+
+    @Test
+    fun failedAsideMoveLeavesTargetsUntouched() {
+        val aside = File(root, "aside")
+        File(root, "old-a/x").mkdirs()
+        File(root, "old-a/x/file").writeText("old-a")
+        File(root, "new-a/y").mkdirs()
+        File(root, "new-a/y/file").writeText("new-a")
+        // An aside path that already exists as a file makes the first target's move
+        // fail before anything was displaced.
+        aside.mkdirs()
+        File(aside, "a").writeText("occupied")
+        try {
+            swapTreesInPlace(
+                listOf(
+                    TreeSwap(
+                        File(root, "new-a").toPath(),
+                        File(root, "old-a").toPath(),
+                        File(aside, "a").toPath(),
+                    ),
+                ),
+            )
+            throw AssertionError("the swap must propagate the aside failure")
+        } catch (e: Exception) {
+            // expected: FileAlreadyExistsException or a platform equivalent
+        }
+        assertEquals("old-a", File(root, "old-a/x/file").readText())
+        assertEquals("new-a", File(root, "new-a/y/file").readText())
     }
 
     /** Strips every write bit under [dir], the way installed plugin files are sealed. */
