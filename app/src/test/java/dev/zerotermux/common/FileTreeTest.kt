@@ -6,6 +6,7 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -37,12 +38,63 @@ class FileTreeTest {
         )
     }
 
+    private companion object {
+        /** Small enough that a recursive deleteTree overflows it well under PATH_MAX depth. */
+        const val SMALL_STACK_BYTES = 64L * 1024L
+    }
+
     @Test
     fun deletesNestedFilesAndDirectories() {
         File(root, "a/b/c").mkdirs()
         File(root, "a/b/file.txt").writeText("x")
         File(root, "top.txt").writeText("y")
         assertTrue(deleteTree(root.toPath()))
+        assertFalse(root.exists())
+    }
+
+    @Test
+    fun deepTreeIsDeletedWithoutGrowingTheCallStack() {
+        // deleteTree walks iteratively: run it on a thread with a small stack so a
+        // recursive walk would overflow long before the filesystem's own depth cap.
+        var dir = root.toPath()
+        var depth = 0
+        var midDir: java.nio.file.Path? = null
+        while (true) {
+            val next = dir.resolve("d")
+            try {
+                Files.createDirectory(next)
+            } catch (e: Exception) {
+                break
+            }
+            dir = next
+            depth++
+            if (depth == 50) midDir = dir
+        }
+        assertTrue("the filesystem should allow a meaningfully deep tree", depth >= 200)
+        // The leaf sits mid-chain: at the cap the deepest path has no room left for
+        // one more component on filesystems with a PATH_MAX limit.
+        Files.writeString(midDir!!.resolve("leaf.txt"), "x")
+
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val deleted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val done = java.util.concurrent.CountDownLatch(1)
+        Thread(
+            null,
+            {
+                try {
+                    deleted.set(deleteTree(root.toPath()))
+                } catch (e: Throwable) {
+                    failure.set(e)
+                } finally {
+                    done.countDown()
+                }
+            },
+            "deleteTree",
+            SMALL_STACK_BYTES,
+        ).start()
+        assertTrue(done.await(60, java.util.concurrent.TimeUnit.SECONDS))
+        assertNull(failure.get())
+        assertTrue(deleted.get())
         assertFalse(root.exists())
     }
 

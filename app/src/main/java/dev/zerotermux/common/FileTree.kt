@@ -1,6 +1,5 @@
 package dev.zerotermux.common
 
-import java.io.IOException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -25,23 +24,53 @@ internal fun listDirEntries(dir: Path): List<Path> =
  * directory is removed as a link, so a tree can never delete files outside itself. Every entry
  * is attempted even when some fail; the result reports whether [root] itself is gone, so a
  * caller can keep the record of whatever survived and offer a retry.
+ *
+ * The walk is iterative: directories wait on a list while files and links are removed as they
+ * are found, so neither the call stack nor the open-directory count grows with the tree's
+ * depth — a recursive version overflows the stack on trees deeper than a few thousand levels,
+ * and holding every ancestor's stream open would hit the fd limit first.
  */
 internal fun deleteTree(root: Path): Boolean {
-    if (Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
-        makeOwnerWritable(root)
+    val dirs = ArrayList<Path>()
+    val pending = ArrayDeque<Path>()
+    pending.addLast(root)
+    while (pending.isNotEmpty()) {
+        val path = pending.removeLast()
+        if (!isDirectoryNoFollow(path)) {
+            deleteEntry(path)
+            continue
+        }
+        makeOwnerWritable(path)
+        dirs.add(path)
         try {
-            Files.newDirectoryStream(root).use { children ->
-                for (child in children) deleteTree(child)
+            Files.newDirectoryStream(path).use { children ->
+                for (child in children) {
+                    if (isDirectoryNoFollow(child)) {
+                        pending.addLast(child)
+                    } else {
+                        deleteEntry(child)
+                    }
+                }
             }
-        } catch (e: IOException) {
-            // The listing failed; the delete below still runs and reports what remains.
+        } catch (e: Exception) {
+            // The listing failed; the directory still gets its delete attempt and the
+            // root check reports whatever survived.
         }
     }
-    return try {
-        Files.deleteIfExists(root)
-        !Files.exists(root, LinkOption.NOFOLLOW_LINKS)
-    } catch (e: IOException) {
-        false
+    // A directory always enters the list before its descendants, so walking it
+    // backwards removes every child before the directory that held it.
+    for (dir in dirs.asReversed()) deleteEntry(dir)
+    return !Files.exists(root, LinkOption.NOFOLLOW_LINKS)
+}
+
+private fun isDirectoryNoFollow(path: Path): Boolean =
+    runCatching { Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) }.getOrDefault(false)
+
+private fun deleteEntry(path: Path) {
+    try {
+        Files.deleteIfExists(path)
+    } catch (e: Exception) {
+        // The root check reports what survived; every entry is still attempted.
     }
 }
 
