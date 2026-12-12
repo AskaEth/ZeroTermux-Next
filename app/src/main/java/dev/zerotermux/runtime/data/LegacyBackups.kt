@@ -121,7 +121,7 @@ internal fun inspectBackup(
     return LegacyBackupInspection(
         systemName = info?.systemName,
         embeddedRootfs = findEmbeddedRootfs(entries, readText),
-        usrBinArchitecture = firstElfArchitecture(entries, readBytes),
+        usrBinArchitecture = usrBinElfArchitecture(entries, readBytes),
     )
 }
 
@@ -411,23 +411,39 @@ private fun unquoteOsReleaseValue(value: String): String =
     }
 
 /**
- * Architecture of the first ELF file directly under usr/bin, in archive order. Scripts and
- * entries [readBytes] cannot read are skipped; the caller only needs to return enough leading
- * bytes for the ELF header.
+ * The architecture every readable ELF directly under usr/bin agrees on; archive order
+ * decides nothing. Samples that disagree report Unknown — a mixed package must not be
+ * judged by whichever member the scan reached first. Entries [readBytes] cannot read
+ * and non-ELF files are skipped, as before; the caller only needs enough leading bytes
+ * for the ELF header.
  */
-private fun firstElfArchitecture(
+private fun usrBinElfArchitecture(
     entries: List<String>,
     readBytes: (String) -> ByteArray?,
-): ElfArchitecture {
-    for (entry in entries) {
-        if (!entry.startsWith(USR_BIN_PREFIX)) continue
-        val name = entry.removePrefix(USR_BIN_PREFIX)
-        if (name.isEmpty() || '/' in name) continue
-        val architecture = readBytes(entry)?.let(::elfArchitecture) ?: continue
-        if (architecture != ElfArchitecture.Unknown) return architecture
-    }
-    return ElfArchitecture.Unknown
-}
+): ElfArchitecture = agreedElfArchitecture(
+    entries.asSequence()
+        .filter { it.startsWith(USR_BIN_PREFIX) }
+        .filter {
+            val name = it.removePrefix(USR_BIN_PREFIX)
+            name.isNotEmpty() && '/' !in name
+        }
+        .mapNotNull { readBytes(it)?.let(::elfArchitecture) },
+)
 
+/**
+ * The one architecture every recognizable ELF header agrees on; Unknown when they
+ * disagree or none read — the caller's "cannot tell" answer, which never refuses.
+ */
+internal fun agreedElfArchitecture(architectures: Sequence<ElfArchitecture>): ElfArchitecture {
+    var agreed: ElfArchitecture? = null
+    for (architecture in architectures) {
+        if (architecture == ElfArchitecture.Unknown) continue
+        when {
+            agreed == null -> agreed = architecture
+            agreed != architecture -> return ElfArchitecture.Unknown
+        }
+    }
+    return agreed ?: ElfArchitecture.Unknown
+}
 
 internal const val MANIFEST_FILE_NAME = "zerotermux-next.json"

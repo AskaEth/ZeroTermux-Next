@@ -50,6 +50,6 @@ internal data class LegacyBackupInspection(
     /** Default name for the imported Termux environment; null when the info file is unusable. */
     val systemName: String?,
     val embeddedRootfs: List<EmbeddedRootfs>,
-    /** Architecture of the first ELF under usr/bin; Unknown when there is none to read. */
+    /** The architecture the readable ELFs under usr/bin agree on; Unknown when none or they disagree. */
     val usrBinArchitecture: ElfArchitecture,
 )

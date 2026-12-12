@@ -190,6 +190,21 @@ class LegacyBackupRootfsTest {
     }
 
     @Test
+    fun architectureIsUnknownWhenUsrBinElvesDisagree() {
+        // A mixed-arch package cannot be judged by whichever member the archive listed
+        // first: the samples disagree, so the inspection reports Unknown and the caller
+        // falls back to its cannot-tell rule instead of refusing or allowing by luck.
+        val result = inspect(
+            entries = coreEntries() + "$prefix/usr/bin/aaa" + "$prefix/usr/bin/zzz",
+            bytes = mapOf(
+                "$prefix/usr/bin/aaa" to elfBytes(2, 1, 62),
+                "$prefix/usr/bin/zzz" to elfBytes(2, 1, 183),
+            ),
+        )
+        assertEquals(ElfArchitecture.Unknown, result?.usrBinArchitecture)
+    }
+
+    @Test
     fun findsRootfsPointedToByLaunchScript() {
         val result = inspect(
             entries = withScript() + debianOsRelease,
