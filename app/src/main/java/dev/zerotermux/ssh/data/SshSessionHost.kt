@@ -19,12 +19,14 @@ import dev.zerotermux.ssh.hasSameEndpointAs
 import dev.zerotermux.terminal.TerminalTransport
 import dev.zerotermux.terminal.data.TerminalSessionService
 import java.util.UUID
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,6 +73,8 @@ internal class SshSessionHost(
     var onAuthNeeded: (sessionId: String) -> Unit = {}
 
     private val entries = linkedMapOf<String, Entry>()
+    /** Last session number issued per host; survives entries so numbers never repeat. */
+    private val issuedNumbers = mutableMapOf<String, Int>()
     private val _records = MutableStateFlow<List<SshPreviewSession>>(emptyList())
 
     /** The session records the UI lists; connection state included. */
@@ -138,9 +142,10 @@ internal class SshSessionHost(
             openedAt = System.currentTimeMillis(),
         )
         synchronized(this) {
-            // Numbers are per host and never reused, even after a session closes.
-            entry.number = (entries.values.filter { it.hostId == host.id }
-                .maxOfOrNull { it.number } ?: 0) + 1
+            // Numbers are per host and never reused, even after a session closes: the
+            // watermark outlives the entries, which close() removes.
+            entry.number = (issuedNumbers[host.id] ?: 0) + 1
+            issuedNumbers[host.id] = entry.number
             entries[id] = entry
             // The watchers start under the lock so a close() either cancels them or misses
             // the entry entirely; nothing can close an id that was never returned.
@@ -331,6 +336,9 @@ internal class SshSessionHost(
         entry.channelJob?.cancel()
         entry.channelJob = scope.launch {
             repeat(CHANNEL_ATTEMPTS) { attempt ->
+                // A job cancelled while cbssh swallowed the cancellation must not retry or
+                // publish over the connection that replaced it.
+                coroutineContext.ensureActive()
                 try {
                     val transport = entry.client.openTerminal(INITIAL_COLUMNS, INITIAL_ROWS)
                     entry.transport.swapChannel(transport)
@@ -340,6 +348,7 @@ internal class SshSessionHost(
                     throw e
                 } catch (e: Exception) {
                     if (attempt == CHANNEL_ATTEMPTS - 1) {
+                        coroutineContext.ensureActive()
                         setConnection(entry, SshConnection.Disconnected)
                     } else {
                         delay(CHANNEL_RETRY_PAUSE_MS)

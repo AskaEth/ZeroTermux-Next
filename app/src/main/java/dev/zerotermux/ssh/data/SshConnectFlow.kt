@@ -76,6 +76,8 @@ internal class SshConnectFlow(
     private var passwordRounds = 0
     private var questionRounds = 0
     private var suppliedPassword: String? = null
+    /** One skipped passphrase ends prompting for the rest of this attempt. */
+    @Volatile private var passphraseSkipped = false
     private var round = 0
 
     init {
@@ -114,6 +116,7 @@ internal class SshConnectFlow(
         questionRounds = 0
         suppliedPassword = null
         authenticatedKey = null
+        passphraseSkipped = false
         emit(AuthStep.Connecting)
         val mine = attempt
         job = scope.launch { run(mine) }
@@ -188,14 +191,21 @@ internal class SshConnectFlow(
                     IdentityResult.WrongPassphrase -> Unit
                     else -> return null
                 }
+                // The person already declined to unlock a fallback key this attempt; the
+                // remaining locked keys sign nothing rather than stacking passphrase prompts.
+                // Unlocked keys still sign above — they never ask.
+                if (passphraseSkipped) return null
                 var wrong = false
                 while (true) {
                     val decision = CompletableDeferred<String?>().also { secretDecision = it }
                     emit(AuthStep.Passphrase, wrongSecret = wrong, keyName = key.name)
                     val passphrase = decision.await()
                     secretDecision = null
-                    val result = passphrase?.let { keyStore.identity(key.id, it) } ?: return null
-                    when (result) {
+                    if (passphrase == null) {
+                        passphraseSkipped = true
+                        return null
+                    }
+                    when (val result = keyStore.identity(key.id, passphrase)) {
                         is IdentityResult.Ready -> return result.identity.also { authenticatedKey = key }
                         // The mark stays on while the next passphrase is awaited.
                         IdentityResult.WrongPassphrase -> wrong = true

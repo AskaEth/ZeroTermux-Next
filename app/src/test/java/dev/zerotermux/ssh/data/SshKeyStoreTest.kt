@@ -11,10 +11,12 @@ import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.Signature
+import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
 import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
+import java.security.spec.EllipticCurve
 import java.security.spec.RSAPublicKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
@@ -24,6 +26,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.BeforeClass
@@ -77,20 +80,25 @@ class SshKeyStoreTest {
         return (result as IdentityResult.Ready).identity
     }
 
-    private fun assertSignsVerifiably(identity: SshIdentity, message: ByteArray = "authenticate".toByteArray()) {
-        val signatureBlob = runBlocking { identity.sign(message) }
-        val (algorithm, signatureField) = parseSignatureBlob(signatureBlob)
-        assertEquals(identity.algorithm, algorithm)
-        val verifier = Signature.getInstance(when (identity.algorithm) {
+    private fun assertSignsVerifiably(
+        identity: SshIdentity,
+        message: ByteArray = "authenticate".toByteArray(),
+        algorithm: String = identity.algorithm,
+    ) {
+        val signatureBlob = runBlocking { identity.sign(message, algorithm) }
+        val (signedAlgorithm, signatureField) = parseSignatureBlob(signatureBlob)
+        assertEquals(algorithm, signedAlgorithm)
+        val verifier = Signature.getInstance(when (signedAlgorithm) {
             "ssh-ed25519" -> "Ed25519"
             "rsa-sha2-512" -> "SHA512withRSA"
+            "rsa-sha2-256" -> "SHA256withRSA"
             "ecdsa-sha2-nistp384" -> "SHA384withECDSA"
-            else -> throw AssertionError("unexpected algorithm ${identity.algorithm}")
+            else -> throw AssertionError("unexpected algorithm $signedAlgorithm")
         })
         verifier.initVerify(jdkPublicKey(identity))
         verifier.update(message)
         // ECDSA carries `string r || string s`; the JCA verifier wants the DER sequence.
-        val rawSignature = when (algorithm) {
+        val rawSignature = when (signedAlgorithm) {
             "ecdsa-sha2-nistp384" -> ecdsaDerSignature(signatureField)
             else -> signatureField
         }
@@ -133,6 +141,18 @@ class SshKeyStoreTest {
         val (_, modulus) = rsaPublicParams(identity.publicKeyBlob)
         assertTrue("expected a 4096-bit modulus, got ${modulus.bitLength()}", modulus.bitLength() >= 4095)
         assertSignsVerifiably(identity)
+    }
+
+    /**
+     * A server that only accepts rsa-sha2-256 must get a SHA-256 signature inside an
+     * rsa-sha2-256 blob; the identity's default stays rsa-sha2-512 for OpenSSH's order.
+     */
+    @Test
+    fun rsaIdentitySignsTheNegotiatedAlgorithm() {
+        val store = newStore()
+        val key = runBlocking { store.generateKey("server", SshKeyType.Rsa, null) }
+        val identity = readyIdentity(store, key.id)
+        assertSignsVerifiably(identity, algorithm = "rsa-sha2-256")
     }
 
     @Test
@@ -261,6 +281,56 @@ class SshKeyStoreTest {
         assertTrue(key.passphrase)
         assertEquals(IdentityResult.WrongPassphrase, runBlocking { store.identity(key.id, null) })
         assertSignsVerifiably(readyIdentity(store, key.id, "extra"))
+    }
+
+    /**
+     * secp384k1 and brainpoolP384r1 have 384-bit orders like P-384 does; checking only the
+     * order's bit length would store them as ECDSA P-384 keys that can never authenticate.
+     * Each impostor below differs from the named curve in exactly one parameter.
+     */
+    @Test
+    fun `ecdsa import rejects 384-bit-order curves that are not P-384`() {
+        val reference = p384Parameters()
+        val impostors = listOf(
+            ECParameterSpec(
+                reference.curve, reference.generator,
+                BigInteger.ONE.shiftLeft(383), reference.cofactor,
+            ),
+            ECParameterSpec(
+                EllipticCurve(
+                    reference.curve.field,
+                    reference.curve.a.add(BigInteger.ONE),
+                    reference.curve.b,
+                ),
+                reference.generator, reference.order, reference.cofactor,
+            ),
+            ECParameterSpec(
+                reference.curve,
+                ECPoint(
+                    reference.generator.affineX.add(BigInteger.ONE),
+                    reference.generator.affineY,
+                ),
+                reference.order, reference.cofactor,
+            ),
+            ECParameterSpec(reference.curve, reference.generator, reference.order, reference.cofactor + 1),
+        )
+        for (params in impostors) {
+            assertNull(SshKeyMaterial.ecdsaKeyType(SpecBackedKey(params)))
+        }
+        assertEquals(SshKeyType.EcdsaP384, SshKeyMaterial.ecdsaKeyType(SpecBackedKey(reference)))
+    }
+
+    private fun p384Parameters(): ECParameterSpec = AlgorithmParameters.getInstance("EC")
+        .apply { init(ECGenParameterSpec("secp384r1")) }
+        .getParameterSpec(ECParameterSpec::class.java)
+
+    /** An [ECPublicKey] that only carries the given parameters, for curve-check tests. */
+    private class SpecBackedKey(private val params: ECParameterSpec) : ECPublicKey {
+        override fun getAlgorithm(): String = "EC"
+        override fun getFormat(): String = "X.509"
+        override fun getEncoded(): ByteArray? = null
+        override fun getParams(): ECParameterSpec = params
+        override fun getW(): ECPoint = params.generator
     }
 
     @Test

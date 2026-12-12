@@ -13,6 +13,8 @@ import dev.zerotermux.ssh.hasSameEndpoint
 import dev.zerotermux.ssh.hasSameEndpointAs
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -35,6 +37,8 @@ internal class RealSshBackend(
     private val scope: CoroutineScope,
     private val connectInteractive: suspend (SshHost, SshConnectCallbacks) -> SshClientSession =
         { host, callbacks -> SshConnector().connect(host, callbacks) },
+    /** How long a sign-in's connection waits for [open] before it is dropped. */
+    private val pendingClaimTimeoutMs: Long = PENDING_CLAIM_TIMEOUT_MS,
 ) {
     constructor(context: Context, keyStore: SshKeyStore, scope: CoroutineScope) : this(
         SshHostStore(
@@ -81,7 +85,10 @@ internal class RealSshBackend(
     private class PendingConnection(
         val session: SshClientSession,
         val password: String?,
-    )
+    ) {
+        /** Drops the connection when [RealSshBackend.open] never claims it. */
+        var timeoutJob: Job? = null
+    }
 
     /**
      * Starts a sign-in attempt for [host]; the returned flow drives the dialog's steps. With
@@ -90,9 +97,7 @@ internal class RealSshBackend(
      */
     fun beginAuth(host: SshHost, reauthSessionId: String? = null): SshAuthFlow {
         // A previous attempt that connected but was never opened would leak its connection.
-        pendingConnections.remove(host.id)?.session?.let { stale ->
-            scope.launch { stale.disconnect() }
-        }
+        dropPending(host.id)
         return SshConnectFlow(
             host = host,
             keyStore = keyStore,
@@ -104,7 +109,7 @@ internal class RealSshBackend(
                 key?.let { hostStore.adoptKey(host.id, it.id) }
                 val target = reauthSessionId
                 if (target == null) {
-                    pendingConnections[host.id] = PendingConnection(session, password)
+                    parkPending(host.id, session, password)
                 } else if (!sessions.adoptClient(target, session, password, keyStore)) {
                     // The session was closed while the dialog was up; the connection is useless.
                     scope.launch { session.disconnect() }
@@ -121,15 +126,18 @@ internal class RealSshBackend(
      * sessions are process-level and deliberately untouched.
      */
     fun dispose() {
-        pendingConnections.values.forEach { pending ->
+        val pending = synchronized(this) {
+            pendingConnections.values.toList().also { pendingConnections.clear() }
+        }
+        pending.forEach { entry ->
+            entry.timeoutJob?.cancel()
             scope.launch {
                 try {
-                    pending.session.disconnect()
+                    entry.session.disconnect()
                 } catch (_: Exception) {
                 }
             }
         }
-        pendingConnections.clear()
     }
 
     /**
@@ -139,7 +147,8 @@ internal class RealSshBackend(
      */
     suspend fun open(hostId: String): String? {
         val host = hosts.value.find { it.id == hostId } ?: return null
-        val pending = pendingConnections.remove(hostId)
+        val pending = synchronized(this) { pendingConnections.remove(hostId) }
+        pending?.timeoutJob?.cancel()
         val sessionId = if (pending != null) {
             sessions.adopt(host, pending.session, pending.password, keyStore)
         } else {
@@ -286,12 +295,47 @@ internal class RealSshBackend(
     /** Drops any remembered password and unclaimed connection for [hostId] when its endpoint changes. */
     private fun clearCachedAuth(hostId: String) {
         passwords.remove(hostId)
-        pendingConnections.remove(hostId)?.session?.let { stale ->
-            scope.launch {
+        dropPending(hostId)
+    }
+
+    /**
+     * Parks a finished sign-in's connection until [open] claims it. A person who closes the
+     * dialog instead leaves it unclaimed, so a timer drops it rather than letting an
+     * authenticated session idle on the server forever.
+     */
+    private fun parkPending(hostId: String, session: SshClientSession, password: String?) {
+        dropPending(hostId)
+        val pending = PendingConnection(session, password)
+        synchronized(this) {
+            pendingConnections[hostId] = pending
+        }
+        pending.timeoutJob = scope.launch {
+            delay(pendingClaimTimeoutMs)
+            val expired = synchronized(this) {
+                if (pendingConnections[hostId] === pending) {
+                    pendingConnections.remove(hostId)
+                    true
+                } else {
+                    false
+                }
+            }
+            if (expired) {
                 try {
-                    stale.disconnect()
+                    session.disconnect()
                 } catch (_: Exception) {
                 }
+            }
+        }
+    }
+
+    /** Removes [hostId]'s parked connection, if any, and disconnects it off the caller. */
+    private fun dropPending(hostId: String) {
+        val pending = synchronized(this) { pendingConnections.remove(hostId) } ?: return
+        pending.timeoutJob?.cancel()
+        scope.launch {
+            try {
+                pending.session.disconnect()
+            } catch (_: Exception) {
             }
         }
     }
@@ -311,5 +355,6 @@ internal class RealSshBackend(
 
     companion object {
         const val EXAMPLE_PREFIX = "example-"
+        const val PENDING_CLAIM_TIMEOUT_MS = 60_000L
     }
 }
