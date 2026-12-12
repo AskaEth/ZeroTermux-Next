@@ -12,8 +12,13 @@ internal interface SshIdentity {
     /** The public key in SSH wire format, as in authorized_keys before Base64. */
     val publicKeyBlob: ByteArray
 
-    /** Signs the authentication data and returns the signature in SSH wire format. */
-    suspend fun sign(data: ByteArray): ByteArray
+    /**
+     * Signs the authentication data with [algorithmName] — the signature algorithm the
+     * server negotiated for this attempt, which can differ from [algorithm] (an RSA key
+     * offered as ssh-rsa may be asked to sign rsa-sha2-256) — and returns the signature in
+     * SSH wire format.
+     */
+    suspend fun sign(data: ByteArray, algorithmName: String): ByteArray
 }
 
 /**

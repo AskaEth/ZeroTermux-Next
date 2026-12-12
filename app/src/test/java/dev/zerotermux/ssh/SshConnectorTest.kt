@@ -30,6 +30,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import net.i2p.crypto.eddsa.EdDSASecurityProvider
 import org.apache.sshd.common.keyprovider.KeyPairProvider
+import org.apache.sshd.common.signature.BuiltinSignatures
 import org.apache.sshd.server.Environment
 import org.apache.sshd.server.ExitCallback
 import org.apache.sshd.server.SshServer
@@ -184,6 +185,49 @@ class SshConnectorTest {
         val host = sshHost(server).copy(authentication = SshAuthentication(SshAuthMethod.Key))
         val connection = SshConnector().connect(host, callbacks)
         connection.disconnect()
+    }
+
+    /**
+     * A server whose signature factories only cover rsa-sha2-256 forces cbssh to negotiate
+     * that algorithm; the identity must sign under it, not under its rsa-sha2-512 default.
+     */
+    @Test(timeout = 60_000)
+    fun `rsa sign-in signs under the negotiated algorithm`() = runBlocking {
+        val store = SshKeyStore(MemoryKeyValueStorage(), PassthroughSealer(), showExamples = false)
+        val key = store.generateKey("laptop", SshKeyType.Rsa, null)
+        val identity = (store.identity(key.id, null) as IdentityResult.Ready).identity
+        val requested = CopyOnWriteArrayList<String>()
+        val produced = CopyOnWriteArrayList<String>()
+        val recording = object : SshIdentity by identity {
+            override suspend fun sign(data: ByteArray, algorithmName: String): ByteArray {
+                requested += algorithmName
+                return identity.sign(data, algorithmName).also { produced += signatureAlgorithm(it) }
+            }
+        }
+        val server = startServer(hostKeyPair(), EchoShellFactory()) {
+            // ed25519 stays for the server's own host key; rsaSHA256 is the only RSA variant
+            // the server advertises, so rsa-sha2-256 is the only RSA algorithm it can pick.
+            signatureFactories = listOf(BuiltinSignatures.ed25519, BuiltinSignatures.rsaSHA256)
+            publickeyAuthenticator = PublickeyAuthenticator { username, _, _ -> username == "user" }
+        }
+        val callbacks = TestCallbacks().apply { offer(recording) }
+        val host = sshHost(server).copy(authentication = SshAuthentication(SshAuthMethod.Key))
+        val connection = SshConnector().connect(host, callbacks)
+        connection.disconnect()
+
+        assertEquals(listOf("rsa-sha2-256"), requested.toList())
+        assertEquals(listOf("rsa-sha2-256"), produced.toList())
+    }
+
+    /** The algorithm name inside an SSH signature blob: `string algorithm || string signature`. */
+    private fun signatureAlgorithm(blob: ByteArray): String {
+        var offset = 0
+        val length = ((blob[offset].toInt() and 0xFF) shl 24) or
+            ((blob[offset + 1].toInt() and 0xFF) shl 16) or
+            ((blob[offset + 2].toInt() and 0xFF) shl 8) or
+            (blob[offset + 3].toInt() and 0xFF)
+        offset += 4
+        return String(blob.copyOfRange(offset, offset + length), Charsets.US_ASCII)
     }
 
     @Test(timeout = 60_000)
@@ -515,13 +559,13 @@ class SshConnectorTest {
             sshString(algorithm.toByteArray(Charsets.US_ASCII)) + sshString(point)
         }
 
-        override suspend fun sign(data: ByteArray): ByteArray {
+        override suspend fun sign(data: ByteArray, algorithmName: String): ByteArray {
             val signature = Signature.getInstance("Ed25519", "SunEC").run {
                 initSign(keyPair.private)
                 update(data)
                 sign()
             }
-            return sshString(algorithm.toByteArray(Charsets.US_ASCII)) + sshString(signature)
+            return sshString(algorithmName.toByteArray(Charsets.US_ASCII)) + sshString(signature)
         }
 
         private fun sshString(payload: ByteArray): ByteArray {

@@ -243,7 +243,9 @@ internal class SshConnector(
                 ?.second ?: return null
             val identity = callbacks.identity(offered) ?: return null
             suppliedCredentials = true
-            return identity.sign(dataToSign)
+            // cbssh renames the algorithm to what the server negotiated (e.g. rsa-sha2-256
+            // instead of the offered ssh-rsa); the signature must name the same algorithm.
+            return identity.sign(dataToSign, key.algorithmName)
         }
 
         override suspend fun onKeyboardInteractivePrompt(

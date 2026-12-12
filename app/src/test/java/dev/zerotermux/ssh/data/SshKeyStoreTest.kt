@@ -14,9 +14,9 @@ import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
-import java.security.spec.EllipticCurve
 import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
+import java.security.spec.EllipticCurve
 import java.security.spec.RSAPublicKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
@@ -80,20 +80,25 @@ class SshKeyStoreTest {
         return (result as IdentityResult.Ready).identity
     }
 
-    private fun assertSignsVerifiably(identity: SshIdentity, message: ByteArray = "authenticate".toByteArray()) {
-        val signatureBlob = runBlocking { identity.sign(message) }
-        val (algorithm, signatureField) = parseSignatureBlob(signatureBlob)
-        assertEquals(identity.algorithm, algorithm)
-        val verifier = Signature.getInstance(when (identity.algorithm) {
+    private fun assertSignsVerifiably(
+        identity: SshIdentity,
+        message: ByteArray = "authenticate".toByteArray(),
+        algorithm: String = identity.algorithm,
+    ) {
+        val signatureBlob = runBlocking { identity.sign(message, algorithm) }
+        val (signedAlgorithm, signatureField) = parseSignatureBlob(signatureBlob)
+        assertEquals(algorithm, signedAlgorithm)
+        val verifier = Signature.getInstance(when (signedAlgorithm) {
             "ssh-ed25519" -> "Ed25519"
             "rsa-sha2-512" -> "SHA512withRSA"
+            "rsa-sha2-256" -> "SHA256withRSA"
             "ecdsa-sha2-nistp384" -> "SHA384withECDSA"
-            else -> throw AssertionError("unexpected algorithm ${identity.algorithm}")
+            else -> throw AssertionError("unexpected algorithm $signedAlgorithm")
         })
         verifier.initVerify(jdkPublicKey(identity))
         verifier.update(message)
         // ECDSA carries `string r || string s`; the JCA verifier wants the DER sequence.
-        val rawSignature = when (algorithm) {
+        val rawSignature = when (signedAlgorithm) {
             "ecdsa-sha2-nistp384" -> ecdsaDerSignature(signatureField)
             else -> signatureField
         }
@@ -136,6 +141,18 @@ class SshKeyStoreTest {
         val (_, modulus) = rsaPublicParams(identity.publicKeyBlob)
         assertTrue("expected a 4096-bit modulus, got ${modulus.bitLength()}", modulus.bitLength() >= 4095)
         assertSignsVerifiably(identity)
+    }
+
+    /**
+     * A server that only accepts rsa-sha2-256 must get a SHA-256 signature inside an
+     * rsa-sha2-256 blob; the identity's default stays rsa-sha2-512 for OpenSSH's order.
+     */
+    @Test
+    fun rsaIdentitySignsTheNegotiatedAlgorithm() {
+        val store = newStore()
+        val key = runBlocking { store.generateKey("server", SshKeyType.Rsa, null) }
+        val identity = readyIdentity(store, key.id)
+        assertSignsVerifiably(identity, algorithm = "rsa-sha2-256")
     }
 
     @Test

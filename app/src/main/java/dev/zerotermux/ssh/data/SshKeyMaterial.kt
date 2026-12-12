@@ -61,7 +61,6 @@ internal class GeneratedKeyMaterial(
  */
 internal object SshKeyMaterial {
     private const val RSA_KEY_BITS = 4096
-    private const val RSA_SIGNATURE_ALGORITHM = "rsa-sha2-512"
     private const val ECDSA_P384_CURVE = "secp384r1"
     private const val PBKDF2_ITERATIONS = 210_000
     private const val SALT_LENGTH = 16
@@ -381,21 +380,26 @@ internal class Ed25519Identity(seed: ByteArray, override val publicKeyBlob: Byte
 
     override val algorithm = SshKeyType.Ed25519.algorithm
 
-    override suspend fun sign(data: ByteArray): ByteArray = withContext(Dispatchers.Default) {
-        SshKeyMaterial.signatureBlob(algorithm, signer.sign(data))
-    }
+    override suspend fun sign(data: ByteArray, algorithmName: String): ByteArray =
+        withContext(Dispatchers.Default) {
+            SshKeyMaterial.signatureBlob(algorithmName, signer.sign(data))
+        }
 }
 
-/** Signs with RSA through the JCA SHA512withRSA, reported to the server as rsa-sha2-512. */
+/**
+ * Signs with RSA through the JCA, under whichever RSA signature algorithm the server
+ * negotiated — rsa-sha2-512, rsa-sha2-256 or ssh-rsa — reported inside the signature blob.
+ */
 internal class RsaIdentity(
     private val keyPair: KeyPair,
     override val publicKeyBlob: ByteArray,
 ) : SshIdentity {
     override val algorithm = "rsa-sha2-512"
 
-    override suspend fun sign(data: ByteArray): ByteArray = withContext(Dispatchers.Default) {
-        SshSigning.signWithKeyPair(algorithm, keyPair, data)
-    }
+    override suspend fun sign(data: ByteArray, algorithmName: String): ByteArray =
+        withContext(Dispatchers.Default) {
+            SshSigning.signWithKeyPair(algorithmName, keyPair, data)
+        }
 }
 
 /**
@@ -408,12 +412,13 @@ internal class EcdsaIdentity(
 ) : SshIdentity {
     override val algorithm = SshKeyType.EcdsaP384.algorithm
 
-    override suspend fun sign(data: ByteArray): ByteArray = withContext(Dispatchers.Default) {
-        val derSignature = Signature.getInstance("SHA384withECDSA").run {
-            initSign(privateKey)
-            update(data)
-            sign()
+    override suspend fun sign(data: ByteArray, algorithmName: String): ByteArray =
+        withContext(Dispatchers.Default) {
+            val derSignature = Signature.getInstance("SHA384withECDSA").run {
+                initSign(privateKey)
+                update(data)
+                sign()
+            }
+            SshSigning.encodeEcdsaSignature(algorithmName, derSignature)
         }
-        SshSigning.encodeEcdsaSignature(algorithm, derSignature)
-    }
 }
