@@ -85,9 +85,9 @@ internal object ChrootOwnership {
      * already root:root by construction, so skipping it loses nothing. `-xdev` keeps
      * the pass off mounts on other filesystems — a /sdcard fuse bind a killed chroot
      * session left behind — but it cannot stop the mountpoint entry itself or
-     * same-device binds (the zt.sh library dir sits on the same ext4), so the
-     * script's own /proc/mounts guard is what keeps the pass off live mounts
-     * entirely; unmountedSpec is the earlier, coarser refusal.
+     * same-device binds (the zt.sh library dir sits on the same ext4); the mount
+     * guard [restoreSpec] wraps around this script is what keeps the pass off live
+     * mounts entirely.
      *
      * Names reach chown through `xargs -0`, not `find -exec {} +`: toybox's `-exec +`
      * budgets only the `{}` names against ARG_MAX and flushes after the tipping name
@@ -103,20 +103,16 @@ internal object ChrootOwnership {
      * "ownership could not be restored" forever. The script therefore strips
      * immutable bits recursively before the first chmod, the same pass
      * [deleteCommand] runs before rm -rf; it is safe here because the mount guard
-     * above has already proven nothing under the rootfs is mounted, and it is
-     * guarded by `command -v chattr` so devices whose toybox lacks it fall back to
-     * the honest chown failure instead of never running.
+     * [restoreSpec] wraps around this script has already proven nothing under the
+     * rootfs is mounted, and it is guarded by `command -v chattr` so devices whose
+     * toybox lacks it fall back to the honest chown failure instead of never running.
      *
-     * The script opens by refusing to run while anything is mounted under the
-     * rootfs. /proc/mounts records the same tree under every alias of the app
-     * directory (/data/data, /data/user/0, /data_mirror), so the check matches
-     * the shared path tail rather than the canonical prefix the unmountedSpec
-     * guard uses. Without it the bulk chown writes into mounted filesystems:
-     * a leftover /sdcard fuse bind whose daemon died fails the pass outright,
-     * and same-device binds — plugin directories, the ztlib dir — would have
-     * the host's own files rewritten to root. chmod 755 on the top directory
-     * runs before the chown pass so a failure anywhere later cannot strand
-     * the app outside its own rootfs.
+     * The script itself names no mount check: [restoreSpec] runs the shared
+     * /proc/mounts guard in the same su command right before `sh` starts this
+     * script, in the mount-master namespace where ruri's mounts actually live —
+     * an app-side read could not see them (KernelSU). chmod 755 on the top
+     * directory runs before the chown pass so a failure anywhere later cannot
+     * strand the app outside its own rootfs.
      */
     fun planRestore(rootfsDir: File, entries: List<Entry>): RestorePlan {
         val root = runCatching { rootfsDir.canonicalFile }.getOrNull() ?: rootfsDir.absoluteFile
@@ -127,11 +123,7 @@ internal object ChrootOwnership {
             if (checked != null) kept += checked else dropped += entry
         }
         return RestorePlan(
-            script(
-                rootfsDir.path,
-                kept,
-                ChrootLaunch.mountAnchor(root.path)?.let(ChrootLaunch::procMountsEscape),
-            ),
+            script(rootfsDir.path, kept),
             dropped,
         )
     }
@@ -166,20 +158,9 @@ internal object ChrootOwnership {
         return CheckedEntry(entry, chmodable)
     }
 
-    private fun script(rootfs: String, kept: List<CheckedEntry>, mountAnchor: String?): String = buildString {
+    private fun script(rootfs: String, kept: List<CheckedEntry>): String = buildString {
         append("set -e\n")
         append("set -o pipefail\n")
-        if (mountAnchor != null) {
-            append(
-                "while read -r _mnt_dev mount _mnt_rest; do\n" +
-                    "    case \"\$mount\" in\n" +
-                    "        *\"/$mountAnchor\"|*\"/$mountAnchor/\"*)\n" +
-                    "            printf '%s\\n' 'Mounts remain under the environment directory' >&2\n" +
-                    "            exit 1 ;;\n" +
-                    "    esac\n" +
-                    "done < /proc/mounts || exit 1\n",
-            )
-        }
         // Immutable bits must go before the first chmod or chown: both fail with
         // EPERM on a flagged file even as root, and one flagged file would abort
         // the whole pass under `set -e`. Same contract as deleteCommand — a
@@ -212,14 +193,22 @@ internal object ChrootOwnership {
             }
     }
 
-    /** su running `sh <scriptPath>` from stdin; null when the device has no su. */
+    /**
+     * su running `sh <scriptPath>` from stdin behind the mount guard; null when
+     * the device has no su. The guard and the script share one su command in
+     * the mount-master namespace, so a mount under [rootfs] — including one the
+     * app's own /proc/mounts cannot see — stops the chown pass before it starts.
+     */
     fun restoreSpec(paths: RuntimePaths, scriptPath: String, rootfs: String): LaunchSpec? =
         paths.suPath?.let {
             ChrootLaunch.unmountedSpec(paths, rootfs, "exec sh ${ChrootLaunch.shellQuote(scriptPath)}")
         }
 
     /**
-     * `su` removing a directory that may hold root-owned files; null without su. Ruri
+     * `su` removing a directory that may hold root-owned files; null without su.
+     * The mount guard covers the whole [dirPath] — not only its rootfs/ — since
+     * rm -rf reaches everything inside it, and it runs in the same su command
+     * in the mount-master namespace where the mounts actually live. Ruri
      * marks its `.rurienv` tracking file immutable, which even root's rm cannot remove, so
      * the pass first strips immutable bits — a guest running as root could have set them
      * on anything else too. A failed chattr aborts the script nonzero with its own

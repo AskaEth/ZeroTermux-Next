@@ -212,20 +212,19 @@ internal class RealEnvironmentBackend(
      * Runs [runChrootTeardown] for every environment that cannot be live, so the
      * mounts and `.rurienv` a force-stop orphaned in the mount-master namespace
      * are undone once, here, instead of lingering until each environment's next
-     * stop, delete or start. An unreadable mounts table skips the sweep — the
-     * su probe could not prove anything either. Each environment is re-checked
-     * against the live status and busy sets right before its su calls: the maps
-     * can move while earlier environments are being cleaned, and an environment
+     * stop, delete or start. [runChrootTeardown] itself decides from ruri's
+     * on-disk state and the su-side probe whether anything is owed — the app's
+     * own /proc/mounts cannot see the mount-master namespace's mounts, so it
+     * must not pre-judge here either. Each environment is re-checked against
+     * the live status and busy sets right before its su calls: the maps can
+     * move while earlier environments are being cleaned, and an environment
      * that just went live must keep its mounts.
      */
     private suspend fun sweepChrootResidue() {
-        val mounts = withContext(Dispatchers.IO) { procMounts() } ?: return
         for (record in records) {
             val env = currentEnvironment(record.id) ?: continue
             val busy = synchronized(lock) { startingIds + deletingIds }
             if (chrootTeardownCandidates(listOf(env), busy).isEmpty()) continue
-            val rootfs = environmentRootfsDir(filesDir, env).path
-            if (!ChrootLaunch.teardownNeeded(rootfs, mounts)) continue
             runChrootTeardown(env)
         }
     }
@@ -633,12 +632,9 @@ internal class RealEnvironmentBackend(
         // Files go first: the records drop only when every directory is really gone, so a
         // failed delete leaves the environment listed and retryable instead of orphaned.
         withContext(Dispatchers.IO) {
-            // One mounts snapshot guards every su delete below: sessions are closed and
-            // installs drained by now, so nothing can still be mounting under these trees.
-            val mounts = procMounts()
             for (id in ids) {
                 if (id in failures) continue
-                val failure = deleteEnvironmentDir(envById.getValue(id), mounts)
+                val failure = deleteEnvironmentDir(envById.getValue(id))
                 if (failure != null) failures[id] = failure else gone += id
             }
         }
@@ -676,15 +672,19 @@ internal class RealEnvironmentBackend(
      * chroot environment — or one that ran the ownership restore before switching runtimes —
      * can hold root-owned files the app cannot remove, so those go through su's `rm -rf`;
      * everything else uses the shared link-safe delete, which restores owner bits on the
-     * way down so read-only distro directories do not block it. Every su delete first
-     * proves [mounts] has nothing under the whole directory — not only under rootfs/,
-     * since the delete removes all of it and rm -rf through a leftover bind mount deletes
-     * the mounted filesystem's contents. An already-gone directory counts as deleted so a
-     * retry after a partial batch converges. Null means the directory is gone.
+     * way down so read-only distro directories do not block it. The su delete's own guard
+     * proves in the mount-master namespace that nothing is mounted under the whole
+     * directory — not only under rootfs/, since the delete removes all of it and rm -rf
+     * through a leftover bind mount deletes the mounted filesystem's contents; the app's
+     * /proc/mounts cannot see that namespace's mounts (KernelSU), so the verdict cannot
+     * come from here. A separate guard probe runs first only to report Mounts rather than
+     * Files when it is the mounts that blocked the delete — the spec's guard still
+     * re-checks inside the same su command before rm runs. An already-gone directory
+     * counts as deleted so a retry after a partial batch converges. Null means the
+     * directory is gone.
      */
     private suspend fun deleteEnvironmentDir(
         env: LinuxEnvironment,
-        mounts: String?,
     ): EnvironmentFailure.Delete? {
         val dir = environmentDir(env)
         if (!dir.exists()) return null
@@ -694,9 +694,13 @@ internal class RealEnvironmentBackend(
             markDeleting(env.id, dir)
             return if (deleteTree(dir.toPath())) null else EnvironmentFailure.Delete.Files
         }
-        val spec = ChrootOwnership.deleteSpec(suPaths(), dir.absolutePath)
+        val freshPaths = suPaths()
+        val spec = ChrootOwnership.deleteSpec(freshPaths, dir.absolutePath)
             ?: return EnvironmentFailure.Delete.Files
-        if (!mountsAllowDelete(dir.path, mounts)) return EnvironmentFailure.Delete.Mounts
+        val mountsClear = ChrootLaunch.unmountedSpec(freshPaths, dir.absolutePath, "exit 0")
+        if (!runLaunchSpec(mountsClear, DELETE_TIMEOUT_MS).ok) {
+            return EnvironmentFailure.Delete.Mounts
+        }
         markDeleting(env.id, dir)
         return when {
             !runLaunchSpec(spec, DELETE_TIMEOUT_MS).ok -> EnvironmentFailure.Delete.Files
@@ -730,17 +734,12 @@ internal class RealEnvironmentBackend(
         val dir = environmentDir(env)
         if (File(dir, ChrootOwnership.RESTORED_NAME).isFile) return true
         // A crashed earlier session can leave mounts under the rootfs; the ownership pass
-        // chowns everything it walks, so leftovers are undone and the mounts table verified
-        // empty first — chowning through a live bind mount would rewrite that filesystem.
+        // chowns everything it walks, so leftovers are undone first — and the restore
+        // spec's own guard re-proves the mount table inside su, in the namespace the
+        // mounts live in, before the chown runs. The app's /proc/mounts cannot see
+        // that namespace's mounts, so no verdict is taken here.
         runChrootTeardown(env)
         val rootfsDir = environmentRootfsDir(filesDir, env)
-        val mounts = withContext(Dispatchers.IO) { procMounts() }
-        if (!mountsAllowDelete(rootfsDir.path, mounts)) {
-            failStart(env.id, EnvironmentFailure.RuntimeCheck(
-                RuntimeSupport.RootFailed, ownershipDiagnostics(null),
-            ))
-            return false
-        }
         val manifest = File(dir, ChrootOwnership.MANIFEST_NAME)
         val entries = try {
             withContext(Dispatchers.IO) {
@@ -1536,30 +1535,52 @@ internal class RealEnvironmentBackend(
 
     /**
      * Runs ruri's teardown wherever its state can exist and reports whether the
-     * rootfs provably ended clean. [ChrootLaunch.teardownNeeded] decides from
-     * the tracking file and mounts ruri left — not from the recorded runtime —
-     * so an environment switched away from chroot is still cleaned, and a
-     * rootfs that never ran under ruri (or is gone entirely, where `ruri -U`
-     * exits nonzero) skips the call. `ruri -U` itself is not trusted to finish
-     * the job: a corrupt `.rurienv` stops it before it unmounts anything, and
-     * its mount sweep only matches the canonical spelling, so whatever the
-     * probe still reports goes through [ChrootLaunch.recoverSpec] once before
-     * the verdict. Delete relies on the true to allow rm -rf — mounts left
-     * under the rootfs are the accident doc/runtime.md warns about; stop and
-     * the pre-start ownership pass ignore a false and try again next time.
+     * rootfs provably ended clean. ruri state is only possible where ruri ran:
+     * its tracking file `.rurienv` — which ruri marks immutable — or, since
+     * mounts can outlive the file, the `.owners-restored` marker every
+     * completed chroot start leaves behind. Records that cannot own ruri state
+     * skip the su calls entirely: leaving chroot verifies the teardown first,
+     * and asking su anyway would prompt for root on environments that never
+     * needed it. A missing rootfs has nothing to tear down — and `ruri -U`
+     * exits nonzero on a missing directory, so it must not be invoked there.
+     *
+     * With the tracking file gone the only possible residue is mounts, and
+     * only the mount-master probe can see them — the app's own /proc/mounts
+     * cannot (KernelSU) — so [ChrootLaunch.teardownProbeSpec] alone decides;
+     * clean means done without running `ruri -U` at all. With the file present
+     * the ordered [ChrootLaunch.teardownSteps] run: `ruri -U` first — its exit
+     * status is not the verdict — then the probe, and on residue
+     * [ChrootLaunch.recoverSpec] once before judging again, because a corrupt
+     * `.rurienv` stops `ruri -U` before it unmounts anything and its mount
+     * sweep only matches the canonical spelling. Delete relies on the true to
+     * allow rm -rf — mounts left under the rootfs are the accident
+     * doc/runtime.md warns about; stop and the pre-start ownership pass ignore
+     * a false and try again next time.
      */
     private suspend fun runChrootTeardown(env: LinuxEnvironment): Boolean {
-        val rootfs = environmentRootfsDir(filesDir, env).path
-        val mounts = withContext(Dispatchers.IO) { procMounts() }
-        if (!ChrootLaunch.teardownNeeded(rootfs, mounts)) {
+        val dir = environmentDir(env)
+        val rootfsDir = environmentRootfsDir(filesDir, env)
+        if (!rootfsDir.isDirectory) return true
+        val tracked = File(rootfsDir, ChrootLaunch.RURI_ENV_FILE).isFile
+        val started = env.runtime == RuntimeKind.Chroot &&
+            File(dir, ChrootOwnership.RESTORED_NAME).isFile
+        if (!tracked && !started) return true
+        // Ruri state exists or may exist but su cannot run the checks: the
+        // files cannot be cleaned or proven clean, so the caller must fail
+        // honestly rather than delete around the immutable .rurienv.
+        val freshPaths = suPaths()
+        if (freshPaths.suPath == null) return false
+        val rootfs = rootfsDir.path
+        if (!tracked &&
+            runLaunchSpec(
+                ChrootLaunch.teardownProbeSpec(freshPaths, rootfs),
+                TEARDOWN_TIMEOUT_MS,
+            ).ok
+        ) {
             // A stray `.ruri_umounted` needs no handling here: ruri removes it
             // on the next launch and exports exclude it.
             return true
         }
-        // Ruri state exists but su cannot run it: the files cannot be cleaned, so the
-        // caller must fail honestly rather than delete around the immutable .rurienv.
-        val freshPaths = suPaths()
-        if (freshPaths.suPath == null) return false
         var clean = false
         for (step in ChrootLaunch.teardownSteps(freshPaths, rootfs)) {
             when (step) {
@@ -1676,22 +1697,6 @@ internal suspend fun runLaunchSpec(spec: LaunchSpec, timeoutMs: Long): LaunchOut
     }
 
 private const val LAUNCH_OUTPUT_LIMIT = 64 * 1024
-
-/**
- * /proc/mounts as text, or null when it cannot be read. Null is not "no mounts": the caller
- * must refuse the delete, since an unreadable table cannot prove the rootfs is unmounted.
- */
-internal fun procMounts(mountsFile: File = File("/proc/mounts")): String? =
-    runCatching { mountsFile.readText() }.getOrNull()
-
-/**
- * The delete-time mount verdict over [procMounts]' result: null refuses outright, otherwise
- * [ChrootLaunch.mountsUnder] must come back empty. rm -rf through a leftover bind mount
- * deletes the mounted filesystem's contents — another project lost its whole internal
- * storage to exactly that (doc/runtime.md).
- */
-internal fun mountsAllowDelete(rootfs: String, mounts: String?): Boolean =
-    mounts != null && ChrootLaunch.mountsUnder(rootfs, mounts).isEmpty()
 
 /**
  * The environments a foreground chroot sweep may tear down: only ones that
