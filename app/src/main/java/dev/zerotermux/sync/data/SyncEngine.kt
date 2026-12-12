@@ -116,8 +116,9 @@ internal class SyncEngine(
             finish(SyncOutcome.Failed(e.failure))
             return@runIfIdle
         }
-        entry.config?.let { importConfig(it) }
+        // Keys land first: the configuration being applied can name them by id.
         keys?.let { importKeys(it) }
+        entry.config?.let { importConfig(it) }
     }
 
     suspend fun setSyncPassphrase(passphrase: String): SyncFailure? = updatePassphrase(passphrase) {
@@ -489,8 +490,9 @@ internal class SyncEngine(
                     expectFor(keysRead),
                 )
             }
-            if (incoming.isNotEmpty()) importConfig(mergedConfig)
+            // Keys land first: the configuration being applied can name them by id.
             if (keysIncoming) importKeys(mergedKeys!!)
+            if (incoming.isNotEmpty()) importConfig(mergedConfig)
             baselineStore.write(
                 config,
                 SyncBaselineStore.Baseline(
@@ -590,8 +592,9 @@ internal class SyncEngine(
                     at,
                 )
             }
-            importConfig(remote)
+            // Keys land first: the configuration being applied can name them by id.
             if (remoteKeys != null) importKeys(remoteKeys)
+            importConfig(remote)
             baselineStore.write(
                 config,
                 SyncBaselineStore.Baseline(

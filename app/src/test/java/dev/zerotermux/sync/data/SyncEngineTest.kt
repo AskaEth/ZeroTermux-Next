@@ -60,6 +60,7 @@ class SyncEngineTest {
     private var passphraseRequests = 0
     private var localKeys = emptyList<SyncKeyMaterial>()
     private var importKeysFailure = false
+    private val appliedOrder = mutableListOf<String>()
 
     @Before
     fun setUp() {
@@ -75,12 +76,14 @@ class SyncEngineTest {
         snapshotStore = SyncSnapshotStore(File(root, "snapshots")),
         exportConfig = { localConfig },
         importConfig = {
+            appliedOrder += "config"
             importedConfig = it
             localConfig = it
         },
         exportKeys = { localKeys },
         importKeys = {
             check(!importKeysFailure)
+            appliedOrder += "keys"
             localKeys = it
         },
         requestPassphrase = {
@@ -483,6 +486,21 @@ class SyncEngineTest {
         // Nothing was applied and nothing was written back over the corrupt file.
         assertEquals(listOf("local"), localKeys.map { it.key.id })
         assertArrayEquals(envelope, remote.read(SyncObject.Keys)!!.data)
+    }
+
+    @Test
+    fun `keys land before the configuration that can reference them`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("local"))
+        localConfig = config(hostsJson(host("h-local", name = "local")))
+        seedRemote(config(hostsJson(host("h-remote", name = "remote"))))
+
+        assertEquals(SyncOutcome.Synced, runSync())
+
+        // A synced host may name a synced key; the key set must be in place first.
+        assertEquals(listOf("keys", "config"), appliedOrder)
     }
 
     /** An in-memory [SyncFileStore]; the version token is a counter, like the real transports'. */
