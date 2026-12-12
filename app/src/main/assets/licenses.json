@@ -268,8 +268,12 @@
       "licenseText": "Apache-2.0.txt",
       "source": "https://github.com/connectbot/termlib",
       "version": "0.4.0",
-      "maven": ["org.connectbot:termlib"],
-      "modified": false
+      "upstream": "termlib",
+      "modified": true,
+      "modifications": {
+        "en": "Built from the pinned upstream source with the project patches in upstream/patches/termlib/ (shipped in the corresponding-source package): the sources compile inside the app module against its merged resources, and libvterm's mouse reporting and terminal mode state are exposed through JNI. Source and build scripts are on the project release page.",
+        "zh": "按固定的上游源码加 upstream/patches/termlib/ 中的项目补丁编译（补丁随对应源码包分发）：源码在应用模块内对合并后的资源编译，并经 JNI 暴露 libvterm 的鼠标上报与终端模式状态。对应源码与构建脚本在项目发布页。"
+      }
     },
     {
       "id": "libvterm",

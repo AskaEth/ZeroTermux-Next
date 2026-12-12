@@ -140,8 +140,6 @@
     <string name="light_theme">ライト</string>
     <string name="dark_theme">ダーク</string>
     <string name="theme_color">テーマカラー</string>
-    <string name="predictive_back">予測型「戻る」アニメーション</string>
-    <string name="predictive_back_body">スワイプで戻る間、戻り先のページが見えます。指を離すと戻ります。</string>
     <string name="motion_scale">アニメーションの長さ</string>
     <string name="motion_scale_standard">標準</string>
     <string name="motion_scale_value">%1$s 倍</string>
@@ -865,6 +863,7 @@
     <string name="terminal_font_size">文字サイズ</string>
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">ターミナルをピンチして変えることもできます。</string>
+    <string name="terminal_bell_vibrate">ベルの振動</string>
     <string name="advanced_options">詳細オプション</string>
     <string name="expanded">展開</string>
     <string name="collapsed">折りたたみ</string>
@@ -893,6 +892,9 @@
     <string name="terminal_a11y_controls_body">端末の下に、出力の見直し、出力の検索、テキスト欄でのコマンド作成、入力に戻る、のボタンを表示します。ボタンがなくても読み上げ機能からこれらの操作を使えます。</string>
     <string name="terminal_scrollback">さかのぼれる行数</string>
     <string name="terminal_scrollback_body">ターミナルがさかのぼって見られるように残す出力の行数です。新しいセッションから反映されます。</string>
+    <string name="terminal_key_vibrate">キー入力の振動</string>
+    <string name="terminal_gesture_mode">ジェスチャーモード</string>
+    <string name="terminal_gesture_mode_body">上スワイプで上矢印、下スワイプで下矢印、ダブルタップで Tab を入力します。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>

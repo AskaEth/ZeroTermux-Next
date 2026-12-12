@@ -48,6 +48,8 @@ internal fun TerminalSettingsPage(
     onScrollbackLines: (Int) -> Unit,
     accessibilityControls: Boolean,
     onAccessibilityControls: (Boolean) -> Unit,
+    gestureMode: Boolean,
+    onGestureMode: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CenteredList(modifier) {
@@ -65,6 +67,14 @@ internal fun TerminalSettingsPage(
                 checked = accessibilityControls,
                 supporting = stringResource(R.string.terminal_a11y_controls_body),
                 onChecked = onAccessibilityControls,
+            )
+        }
+        item {
+            SwitchRow(
+                stringResource(R.string.terminal_gesture_mode),
+                checked = gestureMode,
+                supporting = stringResource(R.string.terminal_gesture_mode_body),
+                onChecked = onGestureMode,
             )
         }
         item {

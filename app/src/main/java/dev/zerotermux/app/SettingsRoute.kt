@@ -112,8 +112,10 @@ internal fun SettingsRoute(
     val accessibilityControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
-    val predictiveBack by model.predictiveBack.collectAsStateWithLifecycle()
     val motionScale by model.motionScale.collectAsStateWithLifecycle()
+    val bellVibrate by model.bellVibrate.collectAsStateWithLifecycle()
+    val keyVibrate by model.keyVibrate.collectAsStateWithLifecycle()
+    val gestureMode by model.gestureMode.collectAsStateWithLifecycle()
     val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
     // Custom colors start from what the terminal shows now, so the first edit changes one color only.
     fun startCustomColors() {
@@ -125,9 +127,18 @@ internal fun SettingsRoute(
     val fontSize by model.plugins.fontSize.collectAsStateWithLifecycle()
     val scrollbackLines by model.plugins.scrollbackLines.collectAsStateWithLifecycle()
     val terminalSummary = keyLayouts.firstOrNull { it.key == keySelection }?.name?.resolve()
+    val terminalSchemeName = when (colorSelection) {
+        null -> stringResource(R.string.dark_theme)
+        BuiltInSchemes.LIGHT_KEY -> stringResource(R.string.light_theme)
+        BuiltInSchemes.CUSTOM_KEY -> stringResource(R.string.custom_colors)
+        else -> BuiltInSchemes.extraByKey(colorSelection)?.name
+            ?: colorSchemes.firstOrNull { it.key == colorSelection }?.name?.resolve()
+            ?: stringResource(R.string.dark_theme)
+    }
     when (page) {
         Page.Settings -> SettingsPage(
             appearance = appearance,
+            terminalSchemeName = terminalSchemeName,
             onAppearance = { nav.page = Page.Appearance },
             language = AppLanguages.current(context),
             onLanguage = { nav.page = Page.Language },
@@ -178,8 +189,10 @@ internal fun SettingsRoute(
             onBarDark = model.plugins::setBarDark,
             fontSize = fontSize,
             onFontSize = model.plugins::setFontSize,
-            predictiveBack = predictiveBack,
-            onPredictiveBack = model::setPredictiveBack,
+            bellVibrate = bellVibrate,
+            onBellVibrate = model::setBellVibrate,
+            keyVibrate = keyVibrate,
+            onKeyVibrate = model::setKeyVibrate,
             motionScale = motionScale,
             onMotionScale = model::setMotionScale,
             startPage = navigation.startPage,
@@ -206,6 +219,8 @@ internal fun SettingsRoute(
             onScrollbackLines = model.plugins::setScrollbackLines,
             accessibilityControls = accessibilityControls,
             onAccessibilityControls = model.plugins::setAccessibilityControls,
+            gestureMode = gestureMode,
+            onGestureMode = model::setGestureMode,
             modifier = modifier,
         )
         Page.SshKeys -> SshKeysPage(

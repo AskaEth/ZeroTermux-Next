@@ -5,8 +5,18 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
@@ -127,6 +137,52 @@ internal fun Modifier.actionRow(
 }
 
 @Composable
+internal fun Modifier.actionRepeatableRow(
+    onClickLabel: String? = null,
+    shape: Shape = PressShape,
+    inset: PaddingValues = PressInset,
+    initialDelayMs: Long = REPEAT_INITIAL_DELAY_MS,
+    repeatIntervalMs: Long = REPEAT_INTERVAL_MS,
+    onClick: () -> Unit,
+): Modifier {
+    val interactions = remember { MutableInteractionSource() }
+    val currentOnClick by rememberUpdatedState(onClick)
+    return pressHighlight(interactions, shape, inset)
+        .semantics(mergeDescendants = true) {
+            onClick(label = onClickLabel) {
+                currentOnClick()
+                true
+            }
+        }
+        .pointerInput(initialDelayMs, repeatIntervalMs) {
+            coroutineScope {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val press = PressInteraction.Press(down.position)
+                    interactions.tryEmit(press)
+                    var repeated = false
+                    val repeatJob = launch {
+                        delay(initialDelayMs)
+                        while (true) {
+                            repeated = true
+                            currentOnClick()
+                            delay(repeatIntervalMs)
+                        }
+                    }
+                    val up = waitForUpOrCancellation()
+                    repeatJob.cancel()
+                    if (up != null) {
+                        interactions.tryEmit(PressInteraction.Release(press))
+                        if (!repeated) currentOnClick()
+                    } else {
+                        interactions.tryEmit(PressInteraction.Cancel(press))
+                    }
+                }
+            }
+        }
+}
+
+@Composable
 internal fun Modifier.actionCheckbox(checked: Boolean, onToggle: () -> Unit): Modifier {
     val interactions = remember { MutableInteractionSource() }
     return pressHighlight(interactions, PressShape, PressInset).toggleable(
@@ -212,5 +268,7 @@ private fun pressColor(interactions: MutableInteractionSource, base: Color = Col
 }
 
 private const val PRESS_ALPHA = 0.10f
+private const val REPEAT_INITIAL_DELAY_MS = 400L
+private const val REPEAT_INTERVAL_MS = 60L
 private val PRESS_HOLD_MS: Int get() = MotionScale.ms(120)
 private val PRESS_RELEASE_MS: Int get() = MotionScale.ms(200)

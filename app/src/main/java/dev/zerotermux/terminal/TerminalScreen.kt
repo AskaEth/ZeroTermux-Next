@@ -8,7 +8,9 @@ import dev.zerotermux.ai.AiApproval
 import dev.zerotermux.ai.ui.AiTaskSheet
 import dev.zerotermux.common.pluralStringResource
 import androidx.compose.ui.platform.LocalContext
+import android.content.ClipData
 import android.content.ClipboardManager
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -72,6 +74,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -94,6 +98,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
+import dev.zerotermux.common.actionRepeatableRow
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.actionSelection
 import dev.zerotermux.common.facts
@@ -116,7 +121,16 @@ internal val TerminalPrompt = Color(0xFF7FD493)
 internal val TerminalDirectory = Color(0xFF8AB4F8)
 internal val TerminalMuted = Color(0xFF9A9AA6)
 internal val ExtraKeysBackground = Color(0xFF202128)
-private val TerminalActiveKey = Color(0xFF3A3C48)
+
+/** Derives a subtle contrasting background for the extra-keys strip from any terminal background color. */
+internal fun extraKeysBackgroundFor(terminalBackground: Color): Color = if (terminalBackground.luminance() > 0.5f) {
+    lerp(terminalBackground, Color.Black, 0.07f)
+} else {
+    lerp(terminalBackground, Color.White, 0.06f)
+}
+
+/** Derives the held CTRL/ALT highlight color from the active terminal foreground. */
+internal fun extraKeyActiveFor(terminalForeground: Color): Color = terminalForeground.copy(alpha = 0.18f)
 internal val TerminalTextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)
 
 internal data class TerminalTab(
@@ -173,6 +187,12 @@ internal fun TerminalScreen(
     /** The terminal font size in sp, set on the Appearance page or by pinching the terminal. */
     fontSize: Int = DEFAULT_TERMINAL_FONT_SIZE,
     onFontSize: (Int) -> Unit = {},
+    /** Whether terminal BEL triggers a light haptic tick; toggled on the Appearance page. */
+    bellVibrate: Boolean = true,
+    /** Whether pressing terminal extra keys triggers a light haptic tap; toggled on the Appearance page. */
+    keyVibrate: Boolean = true,
+    /** Whether optional terminal gesture mode (swipe up/down for arrows, double-tap for Tab) is enabled. */
+    gestureMode: Boolean = false,
     /** Plugin "More" menu entries that apply to this session's environment. */
     pluginActions: List<TerminalPluginAction> = emptyList(),
     /** Runs a plugin action: a script call or a panel, decided by the app layer. */
@@ -210,6 +230,10 @@ internal fun TerminalScreen(
     var termuxConfigPresent by remember { mutableStateOf(false) }
     var termuxConfigReport by remember { mutableStateOf<TermuxConfigReport?>(null) }
     val menuScope = rememberCoroutineScope()
+    // Pre-check once per session so tapping "More" opens the menu on the very first frame without waiting on disk I/O.
+    LaunchedEffect(current.key, hasTermuxConfig) {
+        termuxConfigPresent = hasTermuxConfig?.invoke() == true
+    }
     var keepScreenOn by rememberSaveable { mutableStateOf(false) }
     var confirmClose by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmCloseAi by rememberSaveable { mutableStateOf(false) }
@@ -248,14 +272,15 @@ internal fun TerminalScreen(
         val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         if (!text.isNullOrEmpty()) workspace.runtime(key)?.emulator?.pasteText(text)
     }
+    val imeVisible = WindowInsets.isImeVisible
+    val view = LocalView.current
     fun pressKey(label: String) {
         // Every extra key is input to the session, paging included: while the AI works the line
         // or the link is down, nothing the person presses may reach the transport.
         if (agentActive || !sessionConnected) return
+        if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         runtime?.pressExtraKey(label)
     }
-    val imeVisible = WindowInsets.isImeVisible
-    val view = LocalView.current
     // The keyboard is opened and closed through the window's input method manager: the Compose
     // keyboard controller does not reach the terminal's input view on older Android (10 kept it
     // as it was either way), and termlib's own show goes through window insets, which can run
@@ -311,8 +336,13 @@ internal fun TerminalScreen(
     val hardwareKeyboard = configuration.keyboard == Configuration.KEYBOARD_QWERTY &&
         configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    // Wide screens have room for a tab strip, so sessions switch in one tap without the sheet.
-    val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
+    val windowSize = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    val containerWidthDp = with(density) { windowSize.width.toDp() }
+    val containerHeightDp = with(density) { windowSize.height.toDp() }
+    // Wide screens have room for a tab strip, except compact phone landscape where vertical height is scarce.
+    val compactLandscape = landscape && containerHeightDp < 600.dp
+    val showTabStrip = containerWidthDp >= 600.dp && !compactLandscape
     val inputEnabled = sessionConnected && !agentActive
     // The keyboard follows the session's input state: it opens when the session can take
     // input on a touch screen and closes when it cannot — the AI working the session or a
@@ -336,8 +366,11 @@ internal fun TerminalScreen(
     // which are the terminal's own when the Appearance page says the bars follow the terminal.
     val terminalBg = terminalColor(terminalColors.background)
     val terminalFg = terminalColor(terminalColors.foreground)
+    val extraKeysBg = extraKeysBackgroundFor(terminalBg)
+    val extraKeyActiveBg = extraKeyActiveFor(terminalFg)
     fun toggleKeyboard() {
         if (agentActive || !sessionConnected) return
+        if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         if (imeVisible) hideKeyboard() else showKeyboard()
     }
 
@@ -347,22 +380,32 @@ internal fun TerminalScreen(
     Column(Modifier.fillMaxSize().background(terminalBg).windowInsetsPadding(WindowInsets.imeAnimationTarget)) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(end = 4.dp),
+                Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ActionIconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp)) {
                     AppIcon(R.drawable.ic_back, description = stringResource(R.string.back))
                 }
-                Box(Modifier.padding(end = 12.dp)) { leading() }
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!compactLandscape) Box(Modifier.padding(end = 12.dp)) { leading() }
+                if (compactLandscape) {
                     Text(
-                        facts(stringResource(R.string.session_number, current.number), current.directory),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        facts(title, stringResource(R.string.session_number, current.number), current.directory),
+                        style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 4.dp),
                     )
+                } else {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            facts(stringResource(R.string.session_number, current.number), current.directory),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 val switchLabel = pluralStringResource(R.plurals.switch_session, tabs.size, tabs.size)
                 if (hardwareKeyboard) {
@@ -370,7 +413,7 @@ internal fun TerminalScreen(
                         AppIcon(if (imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard, description = keyboardLabel)
                     }
                 }
-                if (!wide) ActionIconButton(onClick = { showSessions = true }) {
+                if (!showTabStrip) ActionIconButton(onClick = { showSessions = true }) {
                     // The count sits inside the tab outline, in the icon's own color, so it does not read as a notification.
                     Box(contentAlignment = Alignment.Center) {
                         AppIcon(R.drawable.ic_tab_outline, description = switchLabel)
@@ -399,10 +442,9 @@ internal fun TerminalScreen(
                 }
                 Box {
                     ActionIconButton(onClick = {
-                        // Checked before the menu opens, so the entry never pops in under the finger.
-                        menuScope.launch {
-                            termuxConfigPresent = hasTermuxConfig?.invoke() == true
-                            showMenu = true
+                        showMenu = true
+                        if (hasTermuxConfig != null) {
+                            menuScope.launch { termuxConfigPresent = hasTermuxConfig.invoke() }
                         }
                     }) {
                         AppIcon(R.drawable.ic_more_vert, description = stringResource(R.string.more_options))
@@ -510,7 +552,7 @@ internal fun TerminalScreen(
             )
         }
 
-        AnimatedVisibility(visible = wide) {
+        AnimatedVisibility(visible = showTabStrip) {
             SessionTabStrip(tabs, current.key, waitingBadges, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
         }
 
@@ -532,11 +574,24 @@ internal fun TerminalScreen(
                 val shownAgentActive = workspace.agentActive(key)
                 val requester = remember(key) { FocusRequester() }
                 DisposableEffect(key) {
-                    onDispose { focusRequests.remove(key) }
+                    onDispose {
+                        focusRequests.remove(key)
+                        shownRuntime.onBell = null
+                        shownRuntime.onClipboardCopy = null
+                    }
                 }
                 SideEffect {
                     shownRuntime.userPaused = shownAgentActive
                     shownRuntime.connected = sessionConnected
+                    shownRuntime.onBell = if (bellVibrate) {
+                        { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    } else {
+                        null
+                    }
+                    shownRuntime.onClipboardCopy = { text ->
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
+                    }
                     focusRequests[key] = requester
                 }
                 TerminalSurface(
@@ -556,6 +611,10 @@ internal fun TerminalScreen(
                     onFontSize = onFontSize,
                     announce = !overlayOpen,
                     accessibilityControls = accessibilityControls,
+                    // Popup menus and dialogs live in their own windows and do not resize the terminal;
+                    // avoid toggling resizeSuspended on menu open so the first frame of the menu stays smooth.
+                    resizeSuspended = false,
+                    gestureMode = gestureMode,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -612,7 +671,7 @@ internal fun TerminalScreen(
         // Landscape keeps every key on one row to leave the terminal as much height as possible.
         val rows = if (landscape) listOf(extraKeyRows.flatten()) else extraKeyRows
         Row(
-            Modifier.fillMaxWidth().background(ExtraKeysBackground).navigationBarsPadding().height(46.dp * rows.size),
+            Modifier.fillMaxWidth().background(extraKeysBg).navigationBarsPadding().height(46.dp * rows.size),
         ) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 rows.forEach { row ->
@@ -622,6 +681,7 @@ internal fun TerminalScreen(
                                 key,
                                 active = (key == "CTRL" && runtime?.modifierManager?.ctrl == true) ||
                                     (key == "ALT" && runtime?.modifierManager?.alt == true),
+                                activeBackground = extraKeyActiveBg,
                                 onClick = { pressKey(key) },
                                 color = terminalFg,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -777,8 +837,25 @@ internal fun CloseSessionDialog(number: Int, running: String?, aiActive: Boolean
     )
 }
 
+/** Keys that repeat while held, matching hardware keyboard auto-repeat for cursor and paging motion. */
+internal fun isRepeatableExtraKey(label: String): Boolean = label.trim() in REPEATABLE_EXTRA_KEYS
+
+private val REPEATABLE_EXTRA_KEYS = setOf(
+    "↑", "↓", "←", "→",
+    "UP", "DOWN", "LEFT", "RIGHT",
+    "PGUP", "PGDN",
+    "BKSP", "DEL", "SPACE",
+)
+
 @Composable
-private fun ExtraKey(label: String, active: Boolean, onClick: () -> Unit, color: Color, modifier: Modifier) {
+private fun ExtraKey(
+    label: String,
+    active: Boolean,
+    activeBackground: Color,
+    onClick: () -> Unit,
+    color: Color,
+    modifier: Modifier,
+) {
     // Screen readers get the key's full name; arrows and abbreviations read poorly on their own.
     val spoken = when (label) {
         "↑" -> stringResource(R.string.key_up)
@@ -791,9 +868,14 @@ private fun ExtraKey(label: String, active: Boolean, onClick: () -> Unit, color:
         "-" -> stringResource(R.string.key_minus)
         else -> label
     }
+    val pressModifier = if (isRepeatableExtraKey(label)) {
+        Modifier.actionRepeatableRow(onClick = onClick)
+    } else {
+        Modifier.actionRow(onClick = onClick)
+    }
     Box(
         // Ctrl and Alt stay held for the next key, as in Termux, and show it.
-        modifier.background(if (active) TerminalActiveKey else Color.Transparent).actionRow(onClick = onClick).clearAndSetSemantics {
+        modifier.background(if (active) activeBackground else Color.Transparent).then(pressModifier).clearAndSetSemantics {
             role = Role.Button
             contentDescription = spoken
             if (label == "CTRL" || label == "ALT") selected = active

@@ -66,6 +66,7 @@ import dev.zerotermux.sync.SyncConfiguration
 @Composable
 internal fun SettingsPage(
     appearance: AppearanceSettings,
+    terminalSchemeName: String,
     onAppearance: () -> Unit,
     language: AppLanguage,
     onLanguage: () -> Unit,
@@ -90,7 +91,7 @@ internal fun SettingsPage(
             Column {
                 AppActionRow(
                     label = stringResource(R.string.appearance_settings),
-                    value = facts(stringResource(appearance.mode.label), stringResource(appearance.color.label)),
+                    value = facts(stringResource(appearance.mode.label), stringResource(appearance.color.label), terminalSchemeName),
                     onClick = onAppearance,
                 )
                 AppActionRow(

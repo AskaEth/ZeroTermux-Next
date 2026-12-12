@@ -291,18 +291,23 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     val appearance = appearanceState.asStateFlow()
 
-    /**
-     * Whether a back swipe previews the page it returns to. Off by default; it is a matter of
-     * taste and of the device, so it stays on this device and is not synced.
-     */
-    private val predictiveBackState = MutableStateFlow(preferences.getBoolean(KEY_PREDICTIVE_BACK, false))
-    val predictiveBack = predictiveBackState.asStateFlow()
-
     /** How long transitions run, from the Interface and behavior page; kept on this device. */
     private val motionScaleState = MutableStateFlow(
         preferences.getFloat(KEY_MOTION_SCALE, 1f).takeIf { it in MotionScale.CHOICES } ?: 1f,
     ).also { MotionScale.factor = it.value }
     val motionScale = motionScaleState.asStateFlow()
+
+    /** Whether terminal BEL triggers light haptic feedback; kept on this device. */
+    private val bellVibrateState = MutableStateFlow(preferences.getBoolean(KEY_BELL_VIBRATE, true))
+    val bellVibrate = bellVibrateState.asStateFlow()
+
+    /** Whether tapping terminal extra keys triggers light haptic feedback; kept on this device. */
+    private val keyVibrateState = MutableStateFlow(preferences.getBoolean(KEY_KEY_VIBRATE, true))
+    val keyVibrate = keyVibrateState.asStateFlow()
+
+    /** Whether optional terminal gesture mode (swipe up/down for arrows, double-tap for Tab) is enabled. */
+    private val gestureModeState = MutableStateFlow(preferences.getBoolean(KEY_GESTURE_MODE, false))
+    val gestureMode = gestureModeState.asStateFlow()
 
     fun setMotionScale(factor: Float) {
         motionScaleState.value = factor
@@ -310,9 +315,19 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         preferences.edit { putFloat(KEY_MOTION_SCALE, factor) }
     }
 
-    fun setPredictiveBack(enabled: Boolean) {
-        predictiveBackState.value = enabled
-        preferences.edit { putBoolean(KEY_PREDICTIVE_BACK, enabled) }
+    fun setBellVibrate(enabled: Boolean) {
+        bellVibrateState.value = enabled
+        preferences.edit { putBoolean(KEY_BELL_VIBRATE, enabled) }
+    }
+
+    fun setKeyVibrate(enabled: Boolean) {
+        keyVibrateState.value = enabled
+        preferences.edit { putBoolean(KEY_KEY_VIBRATE, enabled) }
+    }
+
+    fun setGestureMode(enabled: Boolean) {
+        gestureModeState.value = enabled
+        preferences.edit { putBoolean(KEY_GESTURE_MODE, enabled) }
     }
     private val navigationState = MutableStateFlow(
         NavigationSettings(
@@ -1072,6 +1087,8 @@ internal sealed interface SshConnectResult {
     data class EditHost(val hostId: String) : SshConnectResult
 }
 
-private const val KEY_PREDICTIVE_BACK = "predictive_back"
 private const val KEY_MOTION_SCALE = "motion_scale"
 private const val COPY_BUFFER_BYTES = 64 * 1024
+private const val KEY_BELL_VIBRATE = "terminal_bell_vibrate"
+private const val KEY_KEY_VIBRATE = "terminal_key_vibrate"
+private const val KEY_GESTURE_MODE = "terminal_gesture_mode"

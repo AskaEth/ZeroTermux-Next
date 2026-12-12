@@ -1,0 +1,436 @@
+Adapt selection toolbar to theme, promote paste, and forward mouse and TUI gestures
+
+Replace the hardcoded white selection FABs with a theme-adaptive horizontal
+pill toolbar (Copy | Paste | More) sized dynamically so it stays within bounds
+at large font sizes, and connect tap, drag and vertical scroll gestures to
+libvterm mouse reporting (for dialog, htop, vim, tmux) or alternate-screen
+arrow keys (for whiptail, less, man).
+
+
+--- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
++++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+@@ -37,6 +37,8 @@
+ import androidx.compose.foundation.gestures.awaitFirstDown
+ import androidx.compose.foundation.gestures.calculatePan
+ import androidx.compose.foundation.gestures.calculateZoom
++import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.ExperimentalLayoutApi
+@@ -45,15 +47,21 @@
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.heightIn
+ import androidx.compose.foundation.layout.isImeVisible
+ import androidx.compose.foundation.layout.offset
++import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.DropdownMenu
+ import androidx.compose.material3.DropdownMenuItem
+-import androidx.compose.material3.FloatingActionButton
++import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
++import androidx.compose.material3.VerticalDivider
++import androidx.compose.ui.res.painterResource
++import androidx.compose.ui.unit.IntSize
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.runtime.LaunchedEffect
+@@ -139,6 +147,8 @@
+ private enum class GestureType {
+     Undetermined,
+     Scroll,
++    AlternateScroll,
++    MouseDrag,
+     Page,
+     Selection,
+     Zoom,
+@@ -1515,18 +1525,34 @@
+ 
+                                         if (!isGracePeriod && panAccumulator.getDistanceSquared() > touchSlopSquared) {
+                                             longPressJob?.cancel()
+-                                            gestureType = if (pagingCandidate && singleTouch &&
+-                                                currentOnPageGesture != null &&
+-                                                abs(panAccumulator.y) > abs(panAccumulator.x)
+-                                            ) {
+-                                                GestureType.Page
+-                                            } else {
+-                                                GestureType.Scroll
++                                            val mouseMode = terminalEmulator.mouseMode
++                                            val verticalDrag = abs(panAccumulator.y) >= abs(panAccumulator.x)
++                                            gestureType = when {
++                                                singleTouch && mouseMode != TerminalMouseMode.NONE && verticalDrag ->
++                                                    GestureType.AlternateScroll
++                                                singleTouch && (mouseMode == TerminalMouseMode.DRAG || mouseMode == TerminalMouseMode.MOVE) ->
++                                                    GestureType.MouseDrag
++                                                singleTouch && screenState.snapshot.alternateScreen && verticalDrag ->
++                                                    GestureType.AlternateScroll
++                                                pagingCandidate && singleTouch &&
++                                                    currentOnPageGesture != null &&
++                                                    abs(panAccumulator.y) > abs(panAccumulator.x) ->
++                                                    GestureType.Page
++                                                else -> GestureType.Scroll
+                                             }
+                                             isUserScrolling = gestureType == GestureType.Scroll
+                                             if (gestureType == GestureType.Page) {
+                                                 // Include movement accumulated during touch slop and the zoom grace period.
+                                                 pendingPageDrag = -panAccumulator.y + dragAmount.y
++                                            } else if (gestureType == GestureType.AlternateScroll) {
++                                                pendingPageDrag = panAccumulator.y - dragAmount.y
++                                            } else if (gestureType == GestureType.MouseDrag) {
++                                                val startCol = (down.position.x / baseCharWidth).toInt()
++                                                    .coerceIn(0, screenState.snapshot.cols - 1)
++                                                val startRow = (down.position.y / baseCharHeight).toInt()
++                                                    .coerceIn(0, screenState.snapshot.rows - 1)
++                                                terminalEmulator.dispatchMouseMove(startRow, startCol, 0)
++                                                terminalEmulator.dispatchMouseButton(1, true, 0)
+                                             }
+                                             // Adjust initialScrollOffset so (initial + panAccumulator) matches current offset
+                                             initialScrollOffset = scrollOffset.value - panAccumulator.y
+@@ -1538,6 +1564,40 @@
+                                         GestureType.Selection -> {
+                                             if (selectionManager.isSelecting && change.pressed) {
+                                                 selectAt(change.position, change.uptimeMillis)
++                                            }
++                                        }
++
++                                        GestureType.AlternateScroll -> {
++                                            if (singleTouch) {
++                                                pendingPageDrag += dragAmount.y
++                                                val step = baseCharHeight.coerceAtLeast(1f)
++                                                val rows = (pendingPageDrag / step).toInt()
++                                                if (rows != 0) {
++                                                    val curCol = (change.position.x / baseCharWidth).toInt()
++                                                        .coerceIn(0, screenState.snapshot.cols - 1)
++                                                    val curRow = (change.position.y / baseCharHeight).toInt()
++                                                        .coerceIn(0, screenState.snapshot.rows - 1)
++                                                    val useMouse = terminalEmulator.mouseMode != TerminalMouseMode.NONE
++                                                    repeat(abs(rows)) {
++                                                        if (useMouse) {
++                                                            terminalEmulator.dispatchMouseMove(curRow, curCol, 0)
++                                                            terminalEmulator.dispatchMouseButton(if (rows > 0) 4 else 5, true, 0)
++                                                        } else {
++                                                            terminalEmulator.dispatchKey(0, if (rows > 0) VTermKey.UP else VTermKey.DOWN)
++                                                        }
++                                                    }
++                                                    pendingPageDrag -= rows * step
++                                                }
++                                            }
++                                        }
++
++                                        GestureType.MouseDrag -> {
++                                            if (singleTouch && change.pressed) {
++                                                val curCol = (change.position.x / baseCharWidth).toInt()
++                                                    .coerceIn(0, screenState.snapshot.cols - 1)
++                                                val curRow = (change.position.y / baseCharHeight).toInt()
++                                                    .coerceIn(0, screenState.snapshot.rows - 1)
++                                                terminalEmulator.dispatchMouseMove(curRow, curCol, 0)
+                                             }
+                                         }
+ 
+@@ -1659,6 +1719,10 @@
+                                     }
+                                 }
+ 
++                                GestureType.MouseDrag -> {
++                                    terminalEmulator.dispatchMouseButton(1, false, 0)
++                                }
++
+                                 GestureType.Selection -> {
+                                     showMagnifier = false
+                                     if (selectionManager.isSelecting) {
+@@ -1672,7 +1736,7 @@
+ 
+                                 GestureType.Undetermined -> {
+                                     // This is a tap. If a selection is active, clear it.
+-                                    // Otherwise, check for hyperlink or forward the tap.
++                                    // Otherwise, check for hyperlink, mouse reporting, or forward the tap.
+                                     if (selectionManager.mode != SelectionMode.NONE) {
+                                         selectionManager.clearSelection()
+                                     } else {
+@@ -1690,6 +1754,10 @@
+                                         if (hyperlinkUrl != null) {
+                                             // User tapped on a hyperlink
+                                             currentOnHyperlinkClick(hyperlinkUrl)
++                                        } else if (terminalEmulator.mouseMode != TerminalMouseMode.NONE) {
++                                            terminalEmulator.dispatchMouseMove(tapRow, tapCol, 0)
++                                            terminalEmulator.dispatchMouseButton(1, true, 0)
++                                            terminalEmulator.dispatchMouseButton(1, false, 0)
+                                         } else {
+                                             // Request focus when terminal is tapped to show keyboard
+                                             if (currentKeyboardEnabled) {
+@@ -1934,16 +2002,18 @@
+             )
+         }
+ 
+-        // Copy button (+ overflow menu) when text is selected
++        // Horizontal theme-adaptive pill toolbar (Copy | Paste | More) when text is selected
+         if (selectionManager.mode != SelectionMode.NONE && !selectionManager.isSelecting && !isDraggingHandle) {
+             val range = selectionManager.selectionRange
+             if (range != null) {
+                 val endPosition = range.getEndPosition()
+-                val buttonRowWidthPx = with(density) { (COPY_BUTTON_SIZE * 2 + 8.dp).toPx() }
+-                val buttonHeightPx = with(density) { COPY_BUTTON_SIZE.toPx() }
++                var toolbarSize by remember { mutableStateOf(IntSize.Zero) }
++                val fallbackWidthPx = with(density) { (COPY_BUTTON_SIZE * 3 + 24.dp).toPx() }
++                val buttonRowWidthPx = if (toolbarSize.width > 0) toolbarSize.width.toFloat() else fallbackWidthPx
++                val buttonHeightPx = if (toolbarSize.height > 0) toolbarSize.height.toFloat() else with(density) { COPY_BUTTON_SIZE.toPx() }
+ 
+                 val buttonX = (endPosition.second * baseCharWidth)
+-                    .coerceAtMost(availableWidth - buttonRowWidthPx)
++                    .coerceAtMost((availableWidth - buttonRowWidthPx).coerceAtLeast(0f))
+                     .coerceAtLeast(0f)
+ 
+                 // Try placing below the selection first
+@@ -1954,121 +2024,154 @@
+                 var buttonY = (endViewportRow + 1) * baseCharHeight + handleHeightPx + marginPx
+ 
+                 if (buttonY + buttonHeightPx > availableHeight) {
+-                    // Doesn't fit below, place above the selection (clearing the handle if it's there)
+-                    // Note: endPosition might have a handle pointing down, but if the selection is
+-                    // short, we might be overlapping the start handle which points up.
+                     buttonY = endViewportRow * baseCharHeight - handleHeightPx - buttonHeightPx - marginPx
+                 }
+ 
+                 val context = LocalContext.current
+                 var overflowMenuExpanded by remember { mutableStateOf(false) }
++                val colors = MaterialTheme.colorScheme
+ 
+                 Box(
+                     modifier = Modifier
+                         .offset(
+                             x = with(density) { buttonX.toDp() },
+                             y = with(density) { buttonY.coerceAtLeast(0f).toDp() },
+-                        ),
++                        )
++                        .onSizeChanged { toolbarSize = it },
+                 ) {
+-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                        FloatingActionButton(
+-                            onClick = {
+-                                val selectedText =
+-                                    selectionManager.getSelectedText(screenState.snapshot, screenState.scrollbackPosition)
+-                                clipboardManager.setText(AnnotatedString(selectedText))
+-                                selectionManager.clearSelection()
+-                            },
+-                            modifier = Modifier.size(COPY_BUTTON_SIZE),
+-                            containerColor = Color.White,
+-                            contentColor = Color.Black,
+-                        ) {
+-                            Text(stringResource(R.string.terminal_selection_copy), style = MaterialTheme.typography.labelSmall)
+-                        }
+-
+-                        Box {
+-                            val moreOptionsLabel = stringResource(R.string.terminal_selection_more_options_description)
+-                            FloatingActionButton(
+-                                onClick = {
+-                                    overflowMenuExpanded = true
+-                                },
++                    Surface(
++                        shape = CircleShape,
++                        color = colors.surfaceContainerHigh,
++                        contentColor = colors.onSurface,
++                        border = BorderStroke(1.dp, colors.outlineVariant),
++                        shadowElevation = 6.dp,
++                    ) {
++                        Row(verticalAlignment = Alignment.CenterVertically) {
++                            Box(
+                                 modifier = Modifier
+-                                    .size(COPY_BUTTON_SIZE)
+-                                    .semantics {
+-                                        contentDescription = moreOptionsLabel
+-                                        role = Role.Button
+-                                    },
+-                                containerColor = Color.White,
+-                                contentColor = Color.Black,
++                                    .heightIn(min = 48.dp)
++                                    .clickable {
++                                        val selectedText =
++                                            selectionManager.getSelectedText(screenState.snapshot, screenState.scrollbackPosition)
++                                        clipboardManager.setText(AnnotatedString(selectedText))
++                                        selectionManager.clearSelection()
++                                    }
++                                    .padding(horizontal = 16.dp),
++                                contentAlignment = Alignment.Center,
+                             ) {
+-                                Text(stringResource(R.string.terminal_selection_more_options), style = MaterialTheme.typography.labelSmall)
++                                Text(
++                                    stringResource(R.string.terminal_selection_copy),
++                                    style = MaterialTheme.typography.labelLarge,
++                                    color = colors.onSurface,
++                                    maxLines = 1,
++                                )
+                             }
+ 
+-                            DropdownMenu(
+-                                expanded = overflowMenuExpanded,
+-                                onDismissRequest = {
+-                                    overflowMenuExpanded = false
+-                                },
+-                            ) {
+-                                DropdownMenuItem(
+-                                    text = { Text(stringResource(R.string.terminal_selection_select_all)) },
+-                                    onClick = {
+-                                        selectionController.selectAll()
+-                                        overflowMenuExpanded = false
+-                                    },
++                            if (onPasteRequest != null) {
++                                VerticalDivider(
++                                    modifier = Modifier.height(20.dp),
++                                    color = colors.outlineVariant,
+                                 )
+-                                DropdownMenuItem(
+-                                    text = { Text(stringResource(R.string.terminal_selection_select_all_visible)) },
+-                                    onClick = {
+-                                        selectionController.selectAllVisible()
+-                                        overflowMenuExpanded = false
+-                                    },
+-                                )
+-                                DropdownMenuItem(
+-                                    text = { Text(stringResource(R.string.terminal_selection_share)) },
+-                                    onClick = {
+-                                        val selectedText = selectionManager.getSelectedText(
+-                                            screenState.snapshot,
+-                                            screenState.scrollbackPosition,
+-                                        )
+-                                        val intent = Intent(Intent.ACTION_SEND).apply {
+-                                            type = "text/plain"
+-                                            putExtra(Intent.EXTRA_TEXT, selectedText)
+-                                            if (context !is Activity) {
+-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+-                                            }
+-                                        }
+-                                        try {
+-                                            context.startActivity(Intent.createChooser(intent, null))
+-                                        } catch (_: ActivityNotFoundException) {
+-                                            // No app available to handle the share intent; silently ignore
+-                                        }
+-                                        overflowMenuExpanded = false
+-                                    },
+-                                )
+-                                if (onPasteRequest != null) {
+-                                    DropdownMenuItem(
+-                                        text = { Text(stringResource(R.string.terminal_selection_paste)) },
+-                                        onClick = {
++                                Box(
++                                    modifier = Modifier
++                                        .heightIn(min = 48.dp)
++                                        .clickable {
+                                             selectionManager.clearSelection()
+                                             onPasteRequest()
++                                        }
++                                        .padding(horizontal = 16.dp),
++                                    contentAlignment = Alignment.Center,
++                                ) {
++                                    Text(
++                                        stringResource(R.string.terminal_selection_paste),
++                                        style = MaterialTheme.typography.labelLarge,
++                                        color = colors.onSurface,
++                                        maxLines = 1,
++                                    )
++                                }
++                            }
++
++                            VerticalDivider(
++                                modifier = Modifier.height(20.dp),
++                                color = colors.outlineVariant,
++                            )
++
++                            Box {
++                                val moreOptionsLabel = stringResource(R.string.terminal_selection_more_options_description)
++                                Box(
++                                    modifier = Modifier
++                                        .size(48.dp)
++                                        .clickable { overflowMenuExpanded = true }
++                                        .semantics {
++                                            contentDescription = moreOptionsLabel
++                                            role = Role.Button
++                                        },
++                                    contentAlignment = Alignment.Center,
++                                ) {
++                                    Icon(
++                                        painter = painterResource(R.drawable.ic_more_vert),
++                                        contentDescription = null,
++                                        tint = colors.onSurface,
++                                        modifier = Modifier.size(20.dp),
++                                    )
++                                }
++
++                                DropdownMenu(
++                                    expanded = overflowMenuExpanded,
++                                    onDismissRequest = { overflowMenuExpanded = false },
++                                    containerColor = colors.surfaceContainerHigh,
++                                ) {
++                                    DropdownMenuItem(
++                                        text = { Text(stringResource(R.string.terminal_selection_select_all), color = colors.onSurface) },
++                                        onClick = {
++                                            selectionController.selectAll()
+                                             overflowMenuExpanded = false
+                                         },
+                                     )
++                                    DropdownMenuItem(
++                                        text = { Text(stringResource(R.string.terminal_selection_select_all_visible), color = colors.onSurface) },
++                                        onClick = {
++                                            selectionController.selectAllVisible()
++                                            overflowMenuExpanded = false
++                                        },
++                                    )
++                                    DropdownMenuItem(
++                                        text = { Text(stringResource(R.string.terminal_selection_share), color = colors.onSurface) },
++                                        onClick = {
++                                            val selectedText = selectionManager.getSelectedText(
++                                                screenState.snapshot,
++                                                screenState.scrollbackPosition,
++                                            )
++                                            val intent = Intent(Intent.ACTION_SEND).apply {
++                                                type = "text/plain"
++                                                putExtra(Intent.EXTRA_TEXT, selectedText)
++                                                if (context !is Activity) {
++                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++                                                }
++                                            }
++                                            try {
++                                                context.startActivity(Intent.createChooser(intent, null))
++                                            } catch (_: ActivityNotFoundException) {
++                                                // No app available to handle the share intent; silently ignore
++                                            }
++                                            overflowMenuExpanded = false
++                                        },
++                                    )
++                                    DropdownMenuItem(
++                                        text = {
++                                            val modeLabel = when (selectionManager.mode) {
++                                                SelectionMode.CHARACTER -> stringResource(R.string.terminal_selection_mode_character)
++                                                SelectionMode.WORD -> stringResource(R.string.terminal_selection_mode_word)
++                                                else -> stringResource(R.string.terminal_selection_mode_line)
++                                            }
++                                            Text(modeLabel, color = colors.onSurface)
++                                        },
++                                        onClick = {
++                                            selectionController.toggleSelectionMode()
++                                            // Keep menu open for easy cycling
++                                        },
++                                    )
+                                 }
+-                                DropdownMenuItem(
+-                                    text = {
+-                                        val modeLabel = when (selectionManager.mode) {
+-                                            SelectionMode.CHARACTER -> stringResource(R.string.terminal_selection_mode_character)
+-                                            SelectionMode.WORD -> stringResource(R.string.terminal_selection_mode_word)
+-                                            else -> stringResource(R.string.terminal_selection_mode_line)
+-                                        }
+-                                        Text(modeLabel)
+-                                    },
+-                                    onClick = {
+-                                        selectionController.toggleSelectionMode()
+-                                        // Keep menu open for easy cycling
+-                                    },
+-                                )
+                             }
+                         }
+                     }

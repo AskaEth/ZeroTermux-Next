@@ -92,9 +92,10 @@ internal fun AppearancePage(
     onBarDark: (Boolean) -> Unit,
     fontSize: Int,
     onFontSize: (Int) -> Unit,
-    /** Whether a back swipe previews the page it returns to; off by default. */
-    predictiveBack: Boolean,
-    onPredictiveBack: (Boolean) -> Unit,
+    bellVibrate: Boolean,
+    onBellVibrate: (Boolean) -> Unit,
+    keyVibrate: Boolean,
+    onKeyVibrate: (Boolean) -> Unit,
     /** Transition length relative to standard, one of [MotionScale.CHOICES]. */
     motionScale: Float,
     onMotionScale: (Float) -> Unit,
@@ -105,7 +106,10 @@ internal fun AppearancePage(
 ) {
     // A plugin scheme whose plugin is gone shows as what the terminal actually uses: dark.
     val selection = colorSelection?.takeIf { key ->
-        key == BuiltInSchemes.LIGHT_KEY || key == BuiltInSchemes.CUSTOM_KEY || colorSchemes.any { it.key == key }
+        key == BuiltInSchemes.LIGHT_KEY ||
+            key == BuiltInSchemes.CUSTOM_KEY ||
+            BuiltInSchemes.extraByKey(key) != null ||
+            colorSchemes.any { it.key == key }
     }
     val colors = BuiltInSchemes.resolve(selection, colorSchemes, customColors)
     val basic = selection == null || selection == BuiltInSchemes.LIGHT_KEY
@@ -129,17 +133,11 @@ internal fun AppearancePage(
                 style = MaterialTheme.typography.titleSmall,
             )
             AppearanceColors(appearance.color, dark) { onAppearance(appearance.copy(color = it)) }
-            SwitchRow(
-                label = stringResource(R.string.predictive_back),
-                checked = predictiveBack,
-                supporting = stringResource(R.string.predictive_back_body),
-                onChecked = onPredictiveBack,
-                modifier = Modifier.padding(top = 8.dp),
-            )
             AppActionRow(
                 label = stringResource(R.string.start_page),
                 value = stringResource(startPage.label),
                 onClick = onStartPage,
+                modifier = Modifier.padding(top = 8.dp),
             )
             AppActionRow(label = stringResource(R.string.home_display), onClick = onHomeDisplay)
         }
@@ -212,6 +210,17 @@ internal fun AppearancePage(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            SwitchRow(
+                label = stringResource(R.string.terminal_bell_vibrate),
+                checked = bellVibrate,
+                onChecked = onBellVibrate,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            SwitchRow(
+                label = stringResource(R.string.terminal_key_vibrate),
+                checked = keyVibrate,
+                onChecked = onKeyVibrate,
+            )
         }
         item {
             // Opened at the bottom of the page, the options would appear below the screen edge;
@@ -238,6 +247,14 @@ internal fun AppearancePage(
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
                         style = MaterialTheme.typography.titleSmall,
                     )
+                    BuiltInSchemes.extraSchemes.forEach { entry ->
+                        ChoiceRow(
+                            label = entry.name,
+                            selected = selection == entry.key,
+                            onClick = { onColorScheme(entry.key) },
+                            trailingContent = { SchemeSwatches(entry.colors) },
+                        )
+                    }
                     if (colorSchemes.isNotEmpty()) {
                         Text(
                             stringResource(R.string.plugin_color_schemes),

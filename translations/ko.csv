@@ -1,4 +1,4 @@
-﻿key,quantity,en,zh,translation,status
+key,quantity,en,zh,translation,status
 environments,,Environments,环境,환경,
 environments_compact,,Linux,环境,환경,
 sessions,,Sessions,会话,세션,
@@ -139,8 +139,6 @@ system_theme_compact,,System,随系统,시스템,
 light_theme,,Light,浅色,밝은 테마,
 dark_theme,,Dark,深色,어두운 테마,
 theme_color,,Theme color,主题颜色,테마 색상,
-predictive_back,,Predictive back animation,预测性返回动画,뒤로 가기 예측 애니메이션,
-predictive_back_body,,"While you swipe back, the page you return to shows through; release to go back.",侧滑返回时先露出要回到的页面，松手后才返回。,뒤로 스와이프하는 동안 돌아갈 페이지가 미리 보입니다. 손을 떼면 돌아갑니다.,
 motion_scale,,Animation length,动画时长,애니메이션 길이,
 motion_scale_standard,,Standard,标准,표준,
 motion_scale_value,,%1$s×,%1$s 倍,%1$s배,
@@ -886,6 +884,7 @@ terminal_bar_app,,Follow the app,跟随应用,앱 따르기,
 terminal_font_size,,Font size,字号,글자 크기,
 terminal_font_size_value,,%1$d,%1$d,%1$d,
 terminal_font_size_body,,You can also pinch the terminal to change it.,在终端里也可以用双指缩放调整。,터미널을 두 손가락으로 오므리거나 벌려서 바꿀 수도 있습니다.,
+terminal_bell_vibrate,,Bell vibration,响铃震动,벨 진동,
 advanced_options,,Advanced options,高级选项,고급 옵션,
 expanded,,Expanded,已展开,펼침,
 collapsed,,Collapsed,已收起,접힘,
@@ -915,3 +914,6 @@ terminal_a11y_controls_body,,"Shows buttons under the terminal to review output,
 terminal_scrollback,,Scrollback lines,回看行数,되돌아보기 줄 수,
 terminal_scrollback_value,other,%d lines,%d 行,%d줄,
 terminal_scrollback_body,,How many lines of output the terminal keeps for scrolling back. New sessions use the new length.,终端最多保留多少行输出，往上翻能看到。新开的会话按新的行数保留。,터미널이 위로 스크롤해 볼 수 있도록 남겨 두는 출력 줄 수입니다. 새 세션부터 적용됩니다.,
+terminal_key_vibrate,,Key press vibration,按键震动,키 입력 진동,ok
+terminal_gesture_mode,,Gesture mode,手势模式,제스처 모드,ok
+terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"위로 밀면 위쪽 화살표, 아래로 밀면 아래쪽 화살표, 두 번 탭하면 Tab을 입력합니다.",ok

@@ -1,0 +1,65 @@
+Compile termlib inside the app module
+
+The sources reference their module's R class unqualified through same-package resolution (org.connectbot.terminal.R). Inside the app module the merged resources live in dev.zerotermux.R; the five files that touch resources import it, since a typealias cannot qualify the Java class's static R.string/R.id/R.plurals members.
+
+
+diff --git a/lib/src/main/java/org/connectbot/terminal/LiveOutputRegion.kt b/lib/src/main/java/org/connectbot/terminal/LiveOutputRegion.kt
+index ef6faf9..3be259b 100644
+--- a/lib/src/main/java/org/connectbot/terminal/LiveOutputRegion.kt
++++ b/lib/src/main/java/org/connectbot/terminal/LiveOutputRegion.kt
+@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalResources
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.withContext
++import dev.zerotermux.R
+ 
+ /** Fixed windows keep continuous output from starving feedback. */
+ @Composable
+diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+index cd7b08c..2e2ae4f 100644
+--- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
++++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+@@ -127,6 +127,7 @@ import java.util.concurrent.atomic.AtomicLong
+ import kotlin.math.abs
+ import kotlin.math.ceil
+ import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
++import dev.zerotermux.R
+ 
+ private val logger = LoggerFactory.getLogger("org.connectbot.terminal.Terminal")
+ 
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityControls.kt b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityControls.kt
+index 0fe7cb1..182ca8a 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityControls.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityControls.kt
+@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.viewinterop.AndroidView
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
++import dev.zerotermux.R
+ 
+ /** Identity distinguishes repeated feedback with identical text. */
+ internal class TerminalAccessibilityMessage(val text: String)
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
+index 5c9746d..98f72a2 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
+@@ -30,6 +30,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.Accessibilit
+ import androidx.core.view.accessibility.AccessibilityNodeProviderCompat
+ import kotlin.math.ceil
+ import kotlin.math.floor
++import dev.zerotermux.R
+ 
+ /** The app owns virtual row identities and focus, while TalkBack owns its gestures. */
+ internal class TerminalAccessibilityView(context: Context, val review: TerminalReviewSession) : View(context) {
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalReviewFormatting.kt b/lib/src/main/java/org/connectbot/terminal/TerminalReviewFormatting.kt
+index 1b32f86..51af718 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalReviewFormatting.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalReviewFormatting.kt
+@@ -8,6 +8,7 @@ package org.connectbot.terminal
+ import android.content.Context
+ import androidx.compose.ui.graphics.toArgb
+ import java.util.Locale
++import dev.zerotermux.R
+ 
+ /** Inspect terminal attributes, without substituting the review highlight's colors. */
+ internal fun describeReviewFormatting(context: Context, document: TerminalReviewDocument): String {

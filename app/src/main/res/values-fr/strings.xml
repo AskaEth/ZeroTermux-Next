@@ -140,8 +140,6 @@
     <string name="light_theme">Clair</string>
     <string name="dark_theme">Sombre</string>
     <string name="theme_color">Couleur du thème</string>
-    <string name="predictive_back">Animation de retour prédictif</string>
-    <string name="predictive_back_body">Pendant que vous balayez pour revenir, la page de destination apparaît ; relâchez pour revenir.</string>
     <string name="motion_scale">Durée des animations</string>
     <string name="motion_scale_standard">Standard</string>
     <string name="motion_scale_value">%1$s×</string>
@@ -865,6 +863,7 @@
     <string name="terminal_font_size">Taille du texte</string>
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">Vous pouvez aussi pincer le terminal pour la modifier.</string>
+    <string name="terminal_bell_vibrate">Vibration sur bip</string>
     <string name="advanced_options">Options avancées</string>
     <string name="expanded">Développé</string>
     <string name="collapsed">Réduit</string>
@@ -893,6 +892,9 @@
     <string name="terminal_a11y_controls_body">Affiche sous le terminal des boutons pour relire la sortie, y chercher, rédiger une commande dans un champ de texte et revenir à la saisie. Les lecteurs d\'écran peuvent utiliser ces actions sans les boutons.</string>
     <string name="terminal_scrollback">Lignes d\'historique</string>
     <string name="terminal_scrollback_body">Nombre de lignes de sortie que le terminal garde pour remonter. Les nouvelles sessions utilisent la nouvelle valeur.</string>
+    <string name="terminal_key_vibrate">Vibration des touches</string>
+    <string name="terminal_gesture_mode">Mode gestes</string>
+    <string name="terminal_gesture_mode_body">Glissez vers le haut pour Flèche haut, vers le bas pour Flèche bas et touchez deux fois pour Tab.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>

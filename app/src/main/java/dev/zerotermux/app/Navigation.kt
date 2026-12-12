@@ -1,19 +1,5 @@
 package dev.zerotermux.app
 
-import dev.zerotermux.common.MotionScale
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.EnterTransition
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
-import dev.zerotermux.common.HoldUntilEnd
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -92,10 +78,7 @@ internal class AppNavigation(startPage: Destination) {
         page = target
     }
 
-    /**
-     * The page [back] would land on, without going there: the predictive back gesture previews
-     * it while the finger is still down. Null is the top level.
-     */
+    /** The page [back] would land on, without going there. Null is the top level. */
     fun backPage(environmentExists: Boolean): Page? {
         val current = page ?: return null
         val parent = current.parent()
@@ -204,70 +187,4 @@ internal fun <T : Any> latestNonNull(value: T?): T? {
     if (value != null) held[0] = value
     @Suppress("UNCHECKED_CAST")
     return held[0] as T?
-}
-
-/** How long a back swipe's transition runs end to end; the finger drives its first [PREDICTIVE_BACK_PEEK]. */
-internal val PREDICTIVE_BACK_MS: Int get() = MotionScale.ms(450)
-
-/** The share of the back transition the finger drives; the rest plays after release. */
-internal const val PREDICTIVE_BACK_PEEK = 0.4f
-
-/** How dark the page beneath is when a back swipe starts; it clears as the swipe goes on. */
-internal const val PREDICTIVE_BACK_SCRIM = 0.3f
-
-/**
- * The share of the remaining distance to the finger's progress the page covers each frame
- * during a back swipe: close enough to feel attached, smooth enough that a flick is drawn.
- */
-internal const val PREDICTIVE_BACK_FOLLOW = 0.25f
-
-/** How close the page must be to the finger's progress before the release animation takes over. */
-internal const val PREDICTIVE_BACK_CAUGHT_UP = 0.005f
-
-/**
- * The back swipe's own transition: the page being left stays on top and the page back lands
- * on lies underneath, so the layers read clearly. Both pages stay composed for the whole
- * swipe; [predictiveBackLayer] draws what each one does.
- */
-internal fun predictiveBack(): ContentTransform =
-    // The exit only has to keep the page composed for the whole run; its alpha never moves.
-    (EnterTransition.None togetherWith fadeOut(tween(PREDICTIVE_BACK_MS, easing = HoldUntilEnd))).apply {
-        targetContentZIndex = -1f
-    }
-
-/**
- * One page's part in a back swipe. The page being left shrinks a little, rounds its corners
- * and steps aside while the finger moves, then slides off after release. The page beneath
- * stays full size, edge to edge, under a scrim that is darkest when the swipe starts and
- * clears as the page is uncovered, reaching nothing exactly when the swipe completes; scaling
- * it showed its square edges and the window around it. Cancelling only grows the top page
- * back. Inactive outside a swipe.
- * [progress] is the page transition's own fraction, so the layers follow the gesture however
- * long the animations inside the pages run. [top] is null when no swipe is under way, otherwise
- * whether this is the page the swipe started from.
- */
-@Composable
-internal fun predictiveBackLayer(top: Boolean?, fromRightEdge: Boolean, progress: Float): Modifier {
-    if (top == null) return Modifier
-    val leaving = top
-    val direction = if (fromRightEdge) -1f else 1f
-    return Modifier
-        .graphicsLayer {
-            if (leaving) {
-                val peek = (progress / PREDICTIVE_BACK_PEEK).coerceAtMost(1f)
-                val exit = FastOutSlowInEasing.transform(
-                    ((progress - PREDICTIVE_BACK_PEEK) / (1f - PREDICTIVE_BACK_PEEK)).coerceIn(0f, 1f),
-                )
-                val scale = 1f - 0.15f * peek
-                scaleX = scale
-                scaleY = scale
-                translationX = direction * size.width * (0.08f * peek + 0.92f * exit)
-                shape = RoundedCornerShape(32.dp * peek)
-                clip = true
-            }
-        }
-        .drawWithContent {
-            drawContent()
-            if (!leaving) drawRect(Color.Black, alpha = PREDICTIVE_BACK_SCRIM * (1f - progress))
-        }
 }

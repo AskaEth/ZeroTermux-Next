@@ -1,4 +1,4 @@
-﻿key,quantity,en,zh,translation,status
+key,quantity,en,zh,translation,status
 environments,,Environments,环境,Lingkungan,
 environments_compact,,Linux,环境,Linux,
 sessions,,Sessions,会话,Sesi,
@@ -139,8 +139,6 @@ system_theme_compact,,System,随系统,Sistem,
 light_theme,,Light,浅色,Terang,
 dark_theme,,Dark,深色,Gelap,
 theme_color,,Theme color,主题颜色,Warna tema,
-predictive_back,,Predictive back animation,预测性返回动画,Animasi kembali prediktif,
-predictive_back_body,,"While you swipe back, the page you return to shows through; release to go back.",侧滑返回时先露出要回到的页面，松手后才返回。,"Saat Anda mengusap untuk kembali, halaman tujuan sudah terlihat; lepaskan untuk kembali.",
 motion_scale,,Animation length,动画时长,Durasi animasi,
 motion_scale_standard,,Standard,标准,Standar,
 motion_scale_value,,%1$s×,%1$s 倍,%1$s×,
@@ -886,6 +884,7 @@ terminal_bar_app,,Follow the app,跟随应用,Ikuti aplikasi,
 terminal_font_size,,Font size,字号,Ukuran huruf,
 terminal_font_size_value,,%1$d,%1$d,%1$d,
 terminal_font_size_body,,You can also pinch the terminal to change it.,在终端里也可以用双指缩放调整。,Anda juga dapat mencubit terminal untuk mengubahnya.,
+terminal_bell_vibrate,,Bell vibration,响铃震动,Getaran bel,
 advanced_options,,Advanced options,高级选项,Opsi lanjutan,
 expanded,,Expanded,已展开,Dibuka,
 collapsed,,Collapsed,已收起,Ditutup,
@@ -915,3 +914,6 @@ terminal_a11y_controls_body,,"Shows buttons under the terminal to review output,
 terminal_scrollback,,Scrollback lines,回看行数,Baris riwayat,
 terminal_scrollback_value,other,%d lines,%d 行,%d baris,
 terminal_scrollback_body,,How many lines of output the terminal keeps for scrolling back. New sessions use the new length.,终端最多保留多少行输出，往上翻能看到。新开的会话按新的行数保留。,Jumlah baris keluaran yang disimpan terminal untuk digulir kembali. Sesi baru memakai nilai yang baru.,
+terminal_key_vibrate,,Key press vibration,按键震动,Getaran tombol,ok
+terminal_gesture_mode,,Gesture mode,手势模式,Mode gestur,ok
+terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"Geser ke atas untuk panah Atas, ke bawah untuk panah Bawah, dan ketuk dua kali untuk Tab.",ok

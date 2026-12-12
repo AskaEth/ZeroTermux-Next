@@ -140,8 +140,6 @@
     <string name="light_theme">Terang</string>
     <string name="dark_theme">Gelap</string>
     <string name="theme_color">Warna tema</string>
-    <string name="predictive_back">Animasi kembali prediktif</string>
-    <string name="predictive_back_body">Saat Anda mengusap untuk kembali, halaman tujuan sudah terlihat; lepaskan untuk kembali.</string>
     <string name="motion_scale">Durasi animasi</string>
     <string name="motion_scale_standard">Standar</string>
     <string name="motion_scale_value">%1$s×</string>
@@ -865,6 +863,7 @@
     <string name="terminal_font_size">Ukuran huruf</string>
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">Anda juga dapat mencubit terminal untuk mengubahnya.</string>
+    <string name="terminal_bell_vibrate">Getaran bel</string>
     <string name="advanced_options">Opsi lanjutan</string>
     <string name="expanded">Dibuka</string>
     <string name="collapsed">Ditutup</string>
@@ -893,6 +892,9 @@
     <string name="terminal_a11y_controls_body">Menampilkan tombol di bawah terminal untuk meninjau keluaran, mencarinya, menyusun perintah di kolom teks, dan kembali mengetik. Pembaca layar tetap dapat memakai tindakan ini tanpa tombol.</string>
     <string name="terminal_scrollback">Baris riwayat</string>
     <string name="terminal_scrollback_body">Jumlah baris keluaran yang disimpan terminal untuk digulir kembali. Sesi baru memakai nilai yang baru.</string>
+    <string name="terminal_key_vibrate">Getaran tombol</string>
+    <string name="terminal_gesture_mode">Mode gestur</string>
+    <string name="terminal_gesture_mode_body">Geser ke atas untuk panah Atas, ke bawah untuk panah Bawah, dan ketuk dua kali untuk Tab.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>
