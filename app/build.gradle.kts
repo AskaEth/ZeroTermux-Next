@@ -17,6 +17,12 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.testing.Test
 import java.io.File
+import java.math.BigInteger
+import java.security.KeyFactory
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECFieldFp
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 
 plugins {
     id("com.android.application")
@@ -42,6 +48,71 @@ fun javaStringLiteral(value: String) = buildString {
         }
     }
     append('"')
+}
+
+/**
+ * The catalog key is injected as Base64 X.509 like the site addresses stay out of the
+ * repository; a key that decodes but sits on the wrong curve would build fine and then
+ * fail every signature check at run time, so the format is checked here at
+ * configuration time. The curve comparison mirrors CatalogStore.isSecp384r1 — app code
+ * cannot run this early, so the same domain-parameter check is repeated.
+ */
+fun checkCatalogPublicKey(key: String) {
+    val ecKey = runCatching {
+        KeyFactory.getInstance("EC").generatePublic(
+            X509EncodedKeySpec(Base64.getMimeDecoder().decode(key.trim())),
+        ) as? ECPublicKey
+    }.getOrNull()
+    if (ecKey == null || !isSecp384r1(ecKey)) {
+        throw GradleException(
+            "catalogPublicKey is not a Base64 X.509 EC public key on the secp384r1 " +
+                "curve; see \"Download site and catalog\" in doc/runtime.md."
+        )
+    }
+}
+
+private val P384_FIELD_P = BigInteger(
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE" +
+        "FFFFFFFF0000000000000000FFFFFFFF",
+    16,
+)
+private val P384_A = BigInteger(
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE" +
+        "FFFFFFFF0000000000000000FFFFFFFC",
+    16,
+)
+private val P384_B = BigInteger(
+    "B3312FA7E23EE7E4988E056BE3F82D19181D9C6EFE814112" +
+        "0314088F5013875AC656398D8A2ED19D2A85C8EDD3EC2AEF",
+    16,
+)
+private val P384_GX = BigInteger(
+    "AA87CA22BE8B05378EB1C71EF320AD746E1D3B628BA79B98" +
+        "59F741E082542A385502F25DBF55296C3A545E3872760AB7",
+    16,
+)
+private val P384_GY = BigInteger(
+    "3617DE4A96262C6F5D9E98BF9292DC29F8F41DBD289A147C" +
+        "E9DA3113B5F0B8C00A60B1CE1D7E819D7A431D7C90EA0E5F",
+    16,
+)
+private val P384_ORDER = BigInteger(
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF" +
+        "C7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973",
+    16,
+)
+
+private fun isSecp384r1(key: ECPublicKey): Boolean {
+    val params = key.params ?: return false
+    val field = params.curve.field as? ECFieldFp ?: return false
+    val generator = params.generator
+    return field.fieldSize == 384 &&
+        field.p == P384_FIELD_P &&
+        params.curve.a == P384_A &&
+        params.curve.b == P384_B &&
+        params.order == P384_ORDER &&
+        generator.affineX == P384_GX &&
+        generator.affineY == P384_GY
 }
 
 val downloadSitePrimary = providers.gradleProperty("downloadSitePrimary")
@@ -86,6 +157,16 @@ if (
             "ZT_CATALOG_PUBLIC_KEY to the Base64 X.509 public key that verifies " +
             "catalog.json.sig; see \"Download site and catalog\" in doc/runtime.md."
     )
+}
+
+// A present-but-malformed key fails the same way at run time — every signature check
+// returns false and the catalog reads Unreachable — so the format is validated here
+// too, next to the missing-key check.
+if (
+    (downloadSitePrimary.get().isNotBlank() || downloadSiteMirror.get().isNotBlank()) &&
+    catalogPublicKey.get().isNotBlank()
+) {
+    checkCatalogPublicKey(catalogPublicKey.get())
 }
 
 android {
