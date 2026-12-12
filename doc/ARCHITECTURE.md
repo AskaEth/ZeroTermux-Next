@@ -105,22 +105,22 @@ flowchart TD
 1. 只有 `app` 包、`MainActivity` 和各 `data/` 包可以引用 `data/` 包。页面、模型和公共代码需要的数据作为参数传入，操作改为回调，由 `app` 层连接到数据层。
 2. `app` 在最上层：除 `MainActivity` 外，`app` 以外的代码不引用 `app` 包。
 3. `common` 在最下层：不引用任何功能包，只引用自身和资源。
-4. 功能包之间的依赖方向如下表：每行是引用方，列出它允许依赖的其他功能包。`app`（含 `MainActivity`）在最上层可依赖一切，`common` 在最下层不依赖功能包；表外的依赖一律报错，报错会指出是哪条边、要改哪里。† 标记的边是现状中已有的循环依赖，拆模块前要按方向整理；`download` 与 `runtime` 当前没有指向其他功能包的依赖。
+4. 功能包之间的依赖方向如下表：每行是引用方，列出它允许依赖的其他功能包。`app`（含 `MainActivity`）在最上层可依赖一切，`common` 在最下层不依赖功能包；表外的依赖一律报错，报错会指出是哪条边、要改哪里。† 标记的边处于依赖环上：被引用方能沿依赖关系回到引用方（两端在同一个强连通分量里），是现状中已有的循环依赖，拆模块前要按方向整理；`download` 与 `runtime` 当前没有指向其他功能包的依赖。
 
    | 引用方 | 允许依赖的功能包 |
    | --- | --- |
-   | `ai` | `environment`、`ssh` |
-   | `catalog` | `download`、`environment`†、`plugins` |
+   | `ai` | `environment`†、`ssh`† |
+   | `catalog` | `download`、`environment`†、`plugins`† |
    | `download` | 无 |
    | `environment` | `catalog`†、`download`、`plugins`†、`report`†、`runtime`、`settings`†、`ssh`†、`terminal`† |
-   | `plugins` | `download`、`environment`†、`runtime`、`sync` |
+   | `plugins` | `download`、`environment`†、`runtime`、`sync`† |
    | `repair` | `environment` |
-   | `report` | `environment`†、`ssh` |
+   | `report` | `environment`†、`ssh`† |
    | `runtime` | 无 |
-   | `settings` | `ai`、`plugins`、`sync`†、`terminal`† |
+   | `settings` | `ai`†、`plugins`†、`sync`†、`terminal`† |
    | `ssh` | `environment`†、`terminal`† |
-   | `sync` | `settings`†、`ssh` |
-   | `terminal` | `ai`、`environment`†、`plugins`、`runtime`、`ssh`† |
+   | `sync` | `settings`†、`ssh`† |
+   | `terminal` | `ai`†、`environment`†、`plugins`†、`runtime`、`ssh`† |
 
 5. 界面文字只通过 `common/TextWrapping.kt` 的 `stringResource` 和 `pluralStringResource` 取得，Compose 自带的同名函数只在该文件中出现。
 6. `SharedPreferences` 只出现在各 `data/` 包和 `PrototypeViewModel.kt`。

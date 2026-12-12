@@ -105,22 +105,22 @@ Hosts that live as long as the process — longer than the ViewModel — are pro
 1. Only the `app` package, `MainActivity`, and the `data/` packages may reference `data/` packages. Pages, models, and shared code receive the data they need as parameters and expose operations as callbacks; the `app` layer connects to the data layer.
 2. `app` is the top layer: except for `MainActivity`, code outside `app` does not reference the `app` package.
 3. `common` is the bottom layer: it references no feature package, only itself and resources.
-4. Feature packages may reference each other only along the edges in the table below: each row is the referencing package and lists the feature packages it may depend on. `app` (including `MainActivity`) sits on top and may reference everything; `common` sits at the bottom and references no feature package. Any other edge fails the check, and the error names the edge and the table to update. Edges marked † are cyclic dependencies that already exist and must be sorted by direction before a module split; `download` and `runtime` currently have no outgoing edges.
+4. Feature packages may reference each other only along the edges in the table below: each row is the referencing package and lists the feature packages it may depend on. `app` (including `MainActivity`) sits on top and may reference everything; `common` sits at the bottom and references no feature package. Any other edge fails the check, and the error names the edge and the table to update. An edge marked † lies on a dependency cycle — the referenced package can reach the referencing one along dependency edges, so the two sit in the same strongly connected component — and these existing cycles must be sorted by direction before a module split; `download` and `runtime` currently have no outgoing edges.
 
    | Referencing package | Packages it may depend on |
    | --- | --- |
-   | `ai` | `environment`, `ssh` |
-   | `catalog` | `download`, `environment`†, `plugins` |
+   | `ai` | `environment`†, `ssh`† |
+   | `catalog` | `download`, `environment`†, `plugins`† |
    | `download` | — |
    | `environment` | `catalog`†, `download`, `plugins`†, `report`†, `runtime`, `settings`†, `ssh`†, `terminal`† |
-   | `plugins` | `download`, `environment`†, `runtime`, `sync` |
+   | `plugins` | `download`, `environment`†, `runtime`, `sync`† |
    | `repair` | `environment` |
-   | `report` | `environment`†, `ssh` |
+   | `report` | `environment`†, `ssh`† |
    | `runtime` | — |
-   | `settings` | `ai`, `plugins`, `sync`†, `terminal`† |
+   | `settings` | `ai`†, `plugins`†, `sync`†, `terminal`† |
    | `ssh` | `environment`†, `terminal`† |
-   | `sync` | `settings`†, `ssh` |
-   | `terminal` | `ai`, `environment`†, `plugins`, `runtime`, `ssh`† |
+   | `sync` | `settings`†, `ssh`† |
+   | `terminal` | `ai`†, `environment`†, `plugins`†, `runtime`, `ssh`† |
 
 5. Interface text is obtained only through `stringResource` and `pluralStringResource` in `common/TextWrapping.kt`; Compose's same-named functions appear only in that file.
 6. `SharedPreferences` appears only in the `data/` packages and `PrototypeViewModel.kt`.
