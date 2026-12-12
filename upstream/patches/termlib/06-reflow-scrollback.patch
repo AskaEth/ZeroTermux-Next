@@ -1,0 +1,668 @@
+diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
+index 832d99b..388aa18 100644
+--- a/lib/src/main/cpp/Terminal.cpp
++++ b/lib/src/main/cpp/Terminal.cpp
+@@ -224,12 +224,14 @@ Terminal::Terminal(JNIEnv* env, jobject callbacks, int rows, int cols)
+         .settermprop = termSettermprop,
+         .bell = termBell,
+         .resize = nullptr,  // We handle resize explicitly
+-        .sb_pushline = termSbPushline,
+         .sb_popline = termSbPopline,
+         .sb_clear = termSbClear
+     };
+     vterm_screen_set_callbacks(mVts, &mScreenCallbacks, this);
+     vterm_screen_set_compact_scrollback_callback(mVts, termSbPushCompactRow);
++    // Resize pushes carry each row's own continuation flag only through pushline4.
++    mScreenCallbacks.sb_pushline4 = termSbPushline4;
++    vterm_screen_callbacks_has_pushline4(mVts);
+ 
+     // Set up OSC fallback handlers for shell integration. These follow the same
+     // no-synchronous-reentry rule as screen callbacks above.
+@@ -656,13 +658,15 @@ int Terminal::termBell(void* user) {
+     return 1;
+ }
+ 
+-int Terminal::termSbPushline(int cols, const VTermScreenCell* cells, void* user) {
+-    static_cast<Terminal*>(user)->invokePushScrollbackLine(cols, 0, cells);
++int Terminal::termSbPushline4(int cols, const VTermScreenCell* cells, bool continuation, void* user) {
++    static_cast<Terminal*>(user)->invokePushScrollbackLine(cols, 0, cells, continuation);
+     return 1;
+ }
+ 
+ void Terminal::termSbPushCompactRow(int row, int cols, void* user) {
+-    static_cast<Terminal*>(user)->invokePushScrollbackLine(cols, row, nullptr);
++    auto* term = static_cast<Terminal*>(user);
++    const auto* info = vterm_state_get_lineinfo(vterm_obtain_state(term->mVt), row);
++    term->invokePushScrollbackLine(cols, row, nullptr, info && info->continuation);
+ }
+ 
+ int Terminal::termSbPopline(int cols, VTermScreenCell* cells, void* user) {
+@@ -943,17 +947,15 @@ uint8_t* Terminal::scrollbackBuffer() {
+     return mScrollbackBytes;
+ }
+ 
+-void Terminal::invokePushScrollbackLine(int cols, int row, const VTermScreenCell* cells) {
++// [continuation] is libvterm's flag for the pushed row itself: it continues the row pushed
++// before it. Reading the screen's row 1 instead was wrong for every resize push and for
++// multi-row scrolls.
++void Terminal::invokePushScrollbackLine(int cols, int row, const VTermScreenCell* cells, bool continuation) {
+     auto* bytes = scrollbackBuffer();
+     if (!bytes) return;
+     JNIEnv* env = mEnv;
+ 
+-    // Retain the resize and scrollback callbacks' existing wrap metadata.
+-    VTermState* state = vterm_obtain_state(mVt);
+-    const auto* nextLine = mRows > 1 ? vterm_state_get_lineinfo(state, 1) : nullptr;
+-    const bool softWrapped = nextLine && nextLine->continuation;
+-
+-    bool continuation = false;
++    bool wide = false;
+     for (int start = 0; start < cols;) {
+         int count = cols - start;
+         size_t length = 0;
+@@ -961,21 +963,21 @@ void Terminal::invokePushScrollbackLine(int cols, int row, const VTermScreenCell
+             count = 0;
+             for (int end = start; end < cols; ++end, ++count) {
+                 const auto& cell = cells[end];
+-                const int width = continuation ? 0 : cell.width;
++                const int width = wide ? 0 : cell.width;
+                 const int cellLength = width == 2 && end + 1 == cols
+                     ? packCompactCell(VTermScreenCell{}, 1, bytes + length, BUFFER_BYTES - length)
+                     : packCompactCell(cell, width, bytes + length, BUFFER_BYTES - length);
+                 if (!cellLength) break;
+                 length += cellLength;
+-                continuation = width == 2;
++                wide = width == 2;
+             }
+         } else {
+             length = vterm_screen_pack_scrollback(mVts, {row, start}, &count, bytes,
+-                BUFFER_BYTES, mPackedPalette, &continuation);
++                BUFFER_BYTES, mPackedPalette, &wide);
+         }
+         if (!count) return;
+         env->CallIntMethod(mCallbacks, mPushScrollbackMethod, cols, start, count,
+-            static_cast<jint>(length / sizeof(jint)), mScrollbackBuffer, (jboolean)softWrapped);
++            static_cast<jint>(length / sizeof(jint)), mScrollbackBuffer, (jboolean)continuation);
+         if (env->ExceptionCheck()) return;
+         start += count;
+     }
+@@ -987,9 +989,10 @@ int Terminal::invokePopScrollbackLine(int cols, VTermScreenCell* cells) {
+     JNIEnv* env = mEnv;
+     constexpr int capacity = BUFFER_BYTES / CELL_BYTES;
+     bool continuation = false;
++    int result = 0;
+     for (int start = 0; start < cols; start += capacity) {
+         const int count = std::min(capacity, cols - start);
+-        const auto result = env->CallIntMethod(mCallbacks, mPopScrollbackMethod, cols, start, count, mScrollbackBuffer);
++        result = env->CallIntMethod(mCallbacks, mPopScrollbackMethod, cols, start, count, mScrollbackBuffer);
+         if (env->ExceptionCheck() || !result) return 0;
+         for (int i = 0; i < count; ++i) {
+             auto& cell = cells[start + i];
+@@ -1010,7 +1013,8 @@ int Terminal::invokePopScrollbackLine(int cols, VTermScreenCell* cells) {
+             continuation = cell.width == 2;
+         }
+     }
+-    return 1;
++    // The final chunk's answer: 2 marks a row that ended in a soft wrap.
++    return result;
+ }
+ 
+ void Terminal::invokeClearScrollback() {
+diff --git a/lib/src/main/cpp/Terminal.h b/lib/src/main/cpp/Terminal.h
+index 7ec06f4..bada60c 100644
+--- a/lib/src/main/cpp/Terminal.h
++++ b/lib/src/main/cpp/Terminal.h
+@@ -109,7 +109,7 @@ private:
+     static int termMovecursor(VTermPos pos, VTermPos oldpos, int visible, void* user);
+     static int termSettermprop(VTermProp prop, VTermValue* val, void* user);
+     static int termBell(void* user);
+-    static int termSbPushline(int cols, const VTermScreenCell* cells, void* user);
++    static int termSbPushline4(int cols, const VTermScreenCell* cells, bool continuation, void* user);
+     static void termSbPushCompactRow(int row, int cols, void* user);
+     static int termSbPopline(int cols, VTermScreenCell* cells, void* user);
+     static int termSbClear(void* user);
+@@ -149,7 +149,7 @@ private:
+     void invokeSetTermProp(VTermProp prop, VTermValue* val);
+     void invokeBell();
+     uint8_t* scrollbackBuffer();
+-    void invokePushScrollbackLine(int cols, int row, const VTermScreenCell* cells);
++    void invokePushScrollbackLine(int cols, int row, const VTermScreenCell* cells, bool continuation);
+     int invokePopScrollbackLine(int cols, VTermScreenCell* cells);
+     void invokeClearScrollback();
+     void invokeKeyboardOutput(const char* data, size_t len);
+diff --git a/lib/src/main/cpp/libvterm/src/screen.c b/lib/src/main/cpp/libvterm/src/screen.c
+index 7216bbb..5ad0896 100644
+--- a/lib/src/main/cpp/libvterm/src/screen.c
++++ b/lib/src/main/cpp/libvterm/src/screen.c
+@@ -750,6 +750,29 @@ static int line_popcount(ScreenCell *buffer, int row, int rows, int cols)
+   return col + 1;
+ }
+ 
++/* Stores one cell handed back from scrollback; [room] is how many columns remain in its row. */
++static void cell_from_scrollback(VTermScreen *screen, ScreenCell *dst, const VTermScreenCell *src, int room)
++{
++  set_chars(screen, dst, src->chars, src->chars[0] == 0x10eeee ? src->chars[14] : 0);
++
++  dst->pen.bold      = src->attrs.bold;
++  dst->pen.underline = src->attrs.underline;
++  dst->pen.italic    = src->attrs.italic;
++  dst->pen.blink     = src->attrs.blink;
++  dst->pen.reverse   = src->attrs.reverse ^ screen->global_reverse;
++  dst->pen.conceal   = src->attrs.conceal;
++  dst->pen.strike    = src->attrs.strike;
++  dst->pen.font      = src->attrs.font;
++  dst->pen.small     = src->attrs.small;
++  dst->pen.baseline  = src->attrs.baseline;
++
++  dst->pen.fg = src->fg;
++  dst->pen.bg = src->bg;
++
++  if(src->width == 2 && room > 1)
++    set_inline_chars(screen, dst + 1, UINT32_MAX, 0);
++}
++
+ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new_cols, bool active, VTermStateFields *statefields)
+ {
+   int old_rows = screen->rows;
+@@ -758,6 +781,56 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+   ScreenCell *old_buffer = screen->buffers[bufidx];
+   VTermLineInfo *old_lineinfo = statefields->lineinfos[bufidx];
+ 
++  /* When the top row continues a line whose start is already in scrollback, take that start
++   * back and reflow the line as one. Reflowing only the visible part left the two halves laid
++   * out for different widths, and joining them later put a gap inside the line. The rows are
++   * prepended to a copy of the screen, which the rest of this function reflows instead. */
++  ScreenCell *orig_buffer = old_buffer;
++  VTermLineInfo *orig_lineinfo = old_lineinfo;
++  int orig_rows = old_rows;
++  int prefix_rows = 0;
++  if(screen->reflow && bufidx == BUFIDX_PRIMARY && old_lineinfo && old_lineinfo[0].continuation &&
++      screen->callbacks && screen->callbacks->sb_popline) {
++    ScreenCell *prefix = NULL;
++    for(;;) {
++      int popped = screen->callbacks->sb_popline(old_cols, screen->sb_buffer, screen->cbdata);
++      if(!popped)
++        break;
++      ScreenCell *grown = vterm_allocator_malloc(screen->vt, sizeof(ScreenCell) * (prefix_rows + 1) * old_cols);
++      if(prefix) {
++        copy_cells(screen, grown + old_cols, prefix, (size_t)prefix_rows * old_cols);
++        for(size_t i = 0; screen->extras_live && i < (size_t)prefix_rows * old_cols; i++) {
++          uint32_t id = pooled_extras(&prefix[i]);
++          if(id)
++            release_extras(screen, id);
++        }
++        vterm_allocator_free(screen->vt, prefix);
++      }
++      prefix = grown;
++      for(int col = 0; col < old_cols; col += screen->sb_buffer[col].width ? screen->sb_buffer[col].width : 1)
++        cell_from_scrollback(screen, &prefix[col], &screen->sb_buffer[col], old_cols - col);
++      prefix_rows++;
++      if(!(popped & 4))
++        break;
++    }
++    if(prefix_rows) {
++      old_rows = orig_rows + prefix_rows;
++      old_buffer = vterm_allocator_malloc(screen->vt, sizeof(ScreenCell) * old_rows * old_cols);
++      old_lineinfo = vterm_allocator_malloc(screen->vt, sizeof(old_lineinfo[0]) * old_rows);
++      copy_cells(screen, old_buffer, prefix, (size_t)prefix_rows * old_cols);
++      copy_cells(screen, old_buffer + prefix_rows * old_cols, orig_buffer, (size_t)orig_rows * old_cols);
++      for(int row = 0; row < prefix_rows; row++)
++        old_lineinfo[row] = (VTermLineInfo){ .continuation = row > 0 };
++      memcpy(old_lineinfo + prefix_rows, orig_lineinfo, sizeof(old_lineinfo[0]) * orig_rows);
++      for(size_t i = 0; screen->extras_live && i < (size_t)prefix_rows * old_cols; i++) {
++        uint32_t id = pooled_extras(&prefix[i]);
++        if(id)
++          release_extras(screen, id);
++      }
++      vterm_allocator_free(screen->vt, prefix);
++    }
++  }
++
+   ScreenCell *new_buffer = vterm_allocator_malloc(screen->vt, sizeof(ScreenCell) * new_rows * new_cols);
+   VTermLineInfo *new_lineinfo = vterm_allocator_malloc(screen->vt, sizeof(new_lineinfo[0]) * new_rows);
+ 
+@@ -765,6 +838,7 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+   int new_row = new_rows - 1;
+ 
+   VTermPos old_cursor = statefields->pos;
++  old_cursor.row += prefix_rows;
+   VTermPos new_cursor = { -1, -1 };
+ 
+ #ifdef DEBUG_REFLOW
+@@ -849,6 +923,8 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+         if(new_cursor.col >= new_cols)
+           new_cursor.col = new_cols-1;
+       }
++      /* The whole line goes to scrollback: pushing only its first row lost the rest. */
++      old_row = old_row_end;
+       break;
+     }
+ 
+@@ -880,7 +956,9 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+         count--;
+       }
+ 
+-      if(old_cursor.row == old_row && old_cursor.col >= old_col) {
++      /* A line that fills its rows exactly leaves old_row one past its end; the cursor
++       * there belongs to the next line, which already placed it. */
++      if(old_row <= old_row_end && old_cursor.row == old_row && old_cursor.col >= old_col) {
+         new_cursor.row = new_row, new_cursor.col = (old_cursor.col - old_col + new_col);
+         if(new_cursor.col >= new_cols)
+           new_cursor.col = new_cols-1;
+@@ -891,7 +969,9 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+         new_col++;
+       }
+ 
+-      new_lineinfo[new_row].continuation = (new_row > new_row_start);
++      /* A line whose start already went to scrollback stays joined to it. */
++      new_lineinfo[new_row].continuation = (new_row > new_row_start) ||
++        (screen->reflow && old_lineinfo && old_lineinfo[old_row_start].continuation);
+     }
+ 
+     old_row = old_row_start - 1;
+@@ -916,44 +996,40 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+     /* Push spare lines to scrollback buffer */
+     if((screen->callbacks && screen->callbacks->sb_pushline) ||
+           (screen->callbacks_has_pushline4 && screen->callbacks && screen->callbacks->sb_pushline4))
++    {
++      /* Rows are read through the screen accessors, so point them at the reflow source. */
++      ScreenCell *buffer = screen->buffer;
++      int rows = screen->rows;
++      screen->buffer = old_buffer;
++      screen->rows = old_rows;
+       for(int row = 0; row <= old_row; row++) {
+         const VTermLineInfo *lineinfo = old_lineinfo + row;
+         sb_pushline_from_row(screen, row, lineinfo->continuation);
+       }
++      screen->buffer = buffer;
++      screen->rows = rows;
++    }
+     if(active)
+       statefields->pos.row -= (old_row + 1);
+   }
+   if(new_row >= 0 && bufidx == BUFIDX_PRIMARY &&
+       screen->callbacks && screen->callbacks->sb_popline) {
+-    /* Try to backfill rows by popping scrollback buffer */
++    /* Try to backfill rows by popping scrollback buffer. History is laid out for the new
++     * width by its owner, so rows come back at new_cols. The return value is 1 plus flags:
++     * 2 when the popped row ended in a soft wrap (the row below it continues it), 4 when it
++     * continues the row still left in history above it. */
+     while(new_row >= 0) {
+-      if(!(screen->callbacks->sb_popline(old_cols, screen->sb_buffer, screen->cbdata)))
++      int popped = screen->callbacks->sb_popline(new_cols, screen->sb_buffer, screen->cbdata);
++      if(!popped)
+         break;
+ 
++      new_lineinfo[new_row] = (VTermLineInfo){ .continuation = (popped & 4) != 0 };
++      if((popped & 2) && new_row + 1 < new_rows)
++        new_lineinfo[new_row + 1].continuation = 1;
++
+       VTermPos pos = { .row = new_row };
+-      for(pos.col = 0; pos.col < old_cols && pos.col < new_cols; pos.col += screen->sb_buffer[pos.col].width) {
+-        VTermScreenCell *src = &screen->sb_buffer[pos.col];
+-        ScreenCell *dst = &new_buffer[pos.row * new_cols + pos.col];
+-
+-        set_chars(screen, dst, src->chars, src->chars[0] == 0x10eeee ? src->chars[14] : 0);
+-
+-        dst->pen.bold      = src->attrs.bold;
+-        dst->pen.underline = src->attrs.underline;
+-        dst->pen.italic    = src->attrs.italic;
+-        dst->pen.blink     = src->attrs.blink;
+-        dst->pen.reverse   = src->attrs.reverse ^ screen->global_reverse;
+-        dst->pen.conceal   = src->attrs.conceal;
+-        dst->pen.strike    = src->attrs.strike;
+-        dst->pen.font      = src->attrs.font;
+-        dst->pen.small     = src->attrs.small;
+-        dst->pen.baseline  = src->attrs.baseline;
+-
+-        dst->pen.fg = src->fg;
+-        dst->pen.bg = src->bg;
+-
+-        if(src->width == 2 && pos.col < (new_cols-1))
+-          set_inline_chars(screen, dst + 1, UINT32_MAX, 0);
+-      }
++      for(pos.col = 0; pos.col < new_cols; pos.col += screen->sb_buffer[pos.col].width)
++        cell_from_scrollback(screen, &new_buffer[pos.row * new_cols + pos.col], &screen->sb_buffer[pos.col], new_cols - pos.col);
+       for( ; pos.col < new_cols; pos.col++)
+         clearcell(screen, &new_buffer[pos.row * new_cols + pos.col]);
+       new_row--;
+@@ -992,6 +1068,17 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+   vterm_allocator_free(screen->vt, old_lineinfo);
+   statefields->lineinfos[bufidx] = new_lineinfo;
+ 
++  if(prefix_rows) {
++    if(screen->extras_live)
++      for(size_t i = 0; i < (size_t)orig_rows * old_cols; i++) {
++        uint32_t id = pooled_extras(&orig_buffer[i]);
++        if(id)
++          release_extras(screen, id);
++      }
++    vterm_allocator_free(screen->vt, orig_buffer);
++    vterm_allocator_free(screen->vt, orig_lineinfo);
++  }
++
+   if(active)
+     statefields->pos = new_cursor;
+ 
+diff --git a/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt b/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
+index e7ab452..f55bbe4 100644
+--- a/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
++++ b/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
+@@ -415,6 +415,18 @@ internal class InlineImageStore(var limits: InlineImageLimits, private val handl
+         trimHistory(historyLines)
+     }
+ 
++    /**
++     * Moves history placements after scrollback was rewrapped from [oldSize] to [newSize] rows;
++     * [rowMap] maps each old history row to the row that now starts with its text.
++     */
++    @Synchronized
++    fun remapHistory(oldSize: Int, newSize: Int, rowMap: IntArray) {
++        placements.filter { !it.alternate && !it.virtual && it.parent == null && it.top < 0 }.forEach { p ->
++            val oldRow = p.top + oldSize
++            if (oldRow in rowMap.indices) p.top = rowMap[oldRow] - newSize
++        }
++    }
++
+     @Synchronized
+     fun trimHistory(lines: Int) {
+         placements.removeAll { !it.alternate && !it.virtual && it.top + it.height <= -lines }
+diff --git a/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt b/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
+index a831c98..b650e3a 100644
+--- a/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
++++ b/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
+@@ -42,6 +42,18 @@ internal class ScrollbackHistory(val limit: Int) {
+         published = null
+     }
+ 
++    /** Replaces the whole history, keeping the newest [limit] lines. */
++    fun replaceAll(lines: List<TerminalLine>) {
++        clear()
++        for (index in maxOf(0, lines.size - limit) until lines.size) append(lines[index])
++    }
++
++    /** Replaces the newest line; earlier snapshots keep the line they saw. */
++    fun replaceLast(line: TerminalLine) {
++        removeLast()
++        append(line)
++    }
++
+     fun lastOrNull(): TerminalLine? = if (size == 0) null else pages.last().lines[(head + size - 1) % PAGE_SIZE]
+ 
+     fun removeLast() {
+diff --git a/lib/src/main/java/org/connectbot/terminal/ScrollbackReflow.kt b/lib/src/main/java/org/connectbot/terminal/ScrollbackReflow.kt
+new file mode 100644
+index 0000000..41f36d6
+--- /dev/null
++++ b/lib/src/main/java/org/connectbot/terminal/ScrollbackReflow.kt
+@@ -0,0 +1,145 @@
++/*
++ * ConnectBot Terminal
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package org.connectbot.terminal
++
++import androidx.compose.ui.graphics.Color
++
++/**
++ * Scrollback rewrapped to a new column count. [rowMap] gives, for each old row, the new
++ * row that now holds that row's first cell, so anything anchored to history rows (inline
++ * image placements) can follow its text.
++ */
++internal class ReflowedScrollback(val lines: List<TerminalLine>, val rowMap: IntArray)
++
++/**
++ * Rewraps [lines] to [columns]. libvterm reflows only the screen; rows that already went to
++ * scrollback keep the width they had when they left it, and drawing them at a narrower width
++ * cut off their right side. Consecutive rows joined by [TerminalLine.softWrapped] are one
++ * logical line: its cells are joined, trailing blanks of its last row dropped, and the result
++ * split again at [columns] without breaking a wide character. Returns null when every row is
++ * already laid out for [columns], so an unchanged history keeps its row objects.
++ */
++internal fun reflowScrollback(lines: List<TerminalLine>, columns: Int, foreground: Color, background: Color): ReflowedScrollback? {
++    require(columns > 0)
++    if (lines.all { it.cells.size == columns }) return null
++    val blank = PackedCells.empty(columns, foreground, background)
++    val out = ArrayList<TerminalLine>(lines.size)
++    val rowMap = IntArray(lines.size)
++    var start = 0
++    while (start < lines.size) {
++        var end = start
++        // The last history row may continue onto the screen; it ends the logical line here.
++        while (end < lines.lastIndex && lines[end].softWrapped) end++
++        val group = lines.subList(start, end + 1)
++        if (group.all { it.cells.size == columns }) {
++            for (offset in group.indices) {
++                rowMap[start + offset] = out.size
++                out += group[offset]
++            }
++        } else {
++            rewrap(group, columns, blank, start, rowMap, out)
++        }
++        start = end + 1
++    }
++    return ReflowedScrollback(out, rowMap)
++}
++
++private class Piece(val cells: PackedCells, val start: Int, val end: Int)
++
++private fun rewrap(
++    group: List<TerminalLine>,
++    columns: Int,
++    blank: PackedCells,
++    firstOldRow: Int,
++    rowMap: IntArray,
++    out: MutableList<TerminalLine>,
++) {
++    val last = group.last()
++    val continuesOnScreen = last.softWrapped
++    // Logical positions where each old row starts, and the cell ranges that make up the line.
++    val pieces = ArrayList<Piece>(group.size)
++    val rowStarts = IntArray(group.size)
++    val segments = ArrayList<SemanticSegment>()
++    var length = 0
++    group.forEachIndexed { index, line ->
++        rowStarts[index] = length
++        val cells = line.cells
++        val used = if (index == group.lastIndex && !continuesOnScreen) contentEnd(cells) else cells.paddingStart()
++        if (used > 0) pieces += Piece(cells, 0, used)
++        for (segment in line.semanticSegments) {
++            val from = minOf(segment.startCol, used)
++            val to = minOf(segment.endCol, used)
++            if (from < to) segments += segment.copy(startCol = length + from, endCol = length + to)
++        }
++        length += used
++    }
++
++    val firstNewRow = out.size
++    val rows = ArrayList<IntRange>()
++    var builder = PackedCells.Builder(columns)
++    var column = 0
++    var rowStart = 0
++    var position = 0
++    fun finishRow() {
++        if (column < columns) builder.copy(blank, 0, columns - column)
++        rows += rowStart until position
++        out += TerminalLine(row = -1, cells = builder.build(), softWrapped = true)
++        builder = PackedCells.Builder(columns)
++        column = 0
++        rowStart = position
++    }
++    for (piece in pieces) {
++        var col = piece.start
++        while (col < piece.end) {
++            // A wide character and its zero-width continuation move together.
++            val span = if (piece.cells.width(col) == 2 && col + 1 < piece.end) 2 else 1
++            if (column + span > columns) finishRow()
++            builder.copy(piece.cells, col, col + span)
++            column += span
++            col += span
++            position += span
++            if (column == columns && position < length) finishRow()
++        }
++    }
++    finishRow()
++    val lastRow = out.lastIndex
++    out[lastRow] = out[lastRow].copy(softWrapped = continuesOnScreen)
++
++    if (segments.isNotEmpty()) {
++        for (row in firstNewRow..lastRow) {
++            val range = rows[row - firstNewRow]
++            val rowSegments = segments.mapNotNull { segment ->
++                val from = maxOf(segment.startCol, range.first)
++                val to = minOf(segment.endCol, range.last + 1)
++                if (from < to) segment.copy(startCol = from - range.first, endCol = to - range.first) else null
++            }
++            if (rowSegments.isNotEmpty()) out[row] = out[row].copy(semanticSegments = rowSegments)
++        }
++    }
++
++    for (index in group.indices) {
++        val position = rowStarts[index]
++        val offset = rows.indexOfFirst { position in it }.takeIf { it >= 0 } ?: (rows.size - 1)
++        rowMap[firstOldRow + index] = firstNewRow + offset
++    }
++}
++
++/**
++ * Where the padding this rewrap adds to a row begins. Padding is NUL, which rows from libvterm
++ * never hold (its empty cells arrive as spaces); a soft-wrapped row is otherwise full, so its
++ * padding is not text and joining it would put a run of spaces inside the line.
++ */
++internal fun PackedCells.paddingStart(): Int {
++    var end = size
++    while (end > 0 && width(end - 1) == 1 && charAt(end - 1) == '\u0000') end--
++    return end
++}
++
++/** Columns up to and including the last cell that is not a blank, like libvterm's line_popcount. */
++internal fun contentEnd(cells: PackedCells): Int {
++    var end = cells.size
++    while (end > 0 && cells.blank(end - 1)) end--
++    return end
++}
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt b/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
+index d21a708..5687627 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
+@@ -94,22 +94,21 @@ internal interface TerminalCallbacks {
+      * @param cols Number of columns in the line
+      * @param wordCount Number of 32-bit words in this chunk
+      * @param cells Scratch buffer with this chunk's compact cell records at offset zero
+-     * @param softWrapped True if this line ended with a soft wrap (visual line break due to
+-     *                    terminal width), false if it ended with a hard break (actual newline).
+-     *                    This is used when copying text to avoid inserting spurious newlines
+-     *                    in wrapped long commands.
++     * @param continuesPrevious True if this row continues the row pushed before it (libvterm's
++     *                          line continuation): that earlier row ended in a soft wrap.
+      * @return 0 on success
+      */
+     // Chunks are sequential: start == 0 begins a row, start + count == cols completes it.
+     // The scratch buffer is overwritten on return.
+-    fun pushScrollbackLine(cols: Int, start: Int, count: Int, wordCount: Int, cells: java.nio.ByteBuffer, softWrapped: Boolean): Int
++    fun pushScrollbackLine(cols: Int, start: Int, count: Int, wordCount: Int, cells: java.nio.ByteBuffer, continuesPrevious: Boolean): Int
+ 
+     /**
+      * Called when a line should be popped from scrollback buffer.
+      *
+      * @param cols Number of columns expected
+      * @param cells Array to fill with screen cells
+-     * @return 0 on success
++     * @return 0 when history is empty, else 1 plus 2 when the restored row ended in a soft wrap
++     *         and plus 4 when it continues the row left above it in history
+      */
+     // Do not remove the stored row until its final chunk has been written.
+     fun popScrollbackLine(cols: Int, start: Int, count: Int, cells: java.nio.ByteBuffer): Int
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+index 7b2f696..1c9ef52 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+@@ -704,7 +704,11 @@ internal class TerminalEmulatorImpl(
+             if (holdAltShrink) {
+                 altResizeHoldUntilNanos = System.nanoTime() + 120_000_000L
+             }
++            val columnsChanged = newCols != cols
+             terminalNative.resize(newRows, newCols)
++            // Rows libvterm pushed while reflowing left at the old width; rows it pulled back
++            // were rewrapped on the way out (popScrollbackLine).
++            if (columnsChanged) reflowHistory(newCols)
+             rows = newRows
+             cols = newCols
+ 
+@@ -1029,7 +1033,7 @@ internal class TerminalEmulatorImpl(
+ 
+     override fun cellBuffer(): ByteBuffer = checkNotNull(scrollbackCellBuffer)
+ 
+-    override fun pushScrollbackLine(cols: Int, start: Int, count: Int, wordCount: Int, cells: ByteBuffer, softWrapped: Boolean): Int {
++    override fun pushScrollbackLine(cols: Int, start: Int, count: Int, wordCount: Int, cells: ByteBuffer, continuesPrevious: Boolean): Int {
+         if (start == 0) pendingScrollback = PackedCells.Builder(cols)
+         val builder = checkNotNull(pendingScrollback)
+         val words = checkNotNull(scrollbackWords)
+@@ -1052,7 +1056,14 @@ internal class TerminalEmulatorImpl(
+                 emptyList()
+             }
+ 
+-            val line = TerminalLine(row = -1, cells = cellList, softWrapped = softWrapped, semanticSegments = line0Segments)
++            // The row's own flag says it continues the row pushed before it, which only now
++            // turns out to have ended in a soft wrap.
++            if (continuesPrevious) {
++                scrollback.lastOrNull()?.let { previous ->
++                    if (!previous.softWrapped) scrollback.replaceLast(previous.copy(softWrapped = true))
++                }
++            }
++            val line = TerminalLine(row = -1, cells = cellList, semanticSegments = line0Segments)
+ 
+             outputJournal?.push(line)
+             scrollback.append(line)
+@@ -1063,6 +1074,16 @@ internal class TerminalEmulatorImpl(
+         return 0
+     }
+ 
++    /** Rewraps history to [columns]; history image placements follow their rows. MUST hold damageLock. */
++    private fun reflowHistory(columns: Int) {
++        val old = scrollback.snapshot()
++        val reflowed = reflowScrollback(old, columns, currentDefaultForeground, currentDefaultBackground) ?: return
++        scrollback.replaceAll(reflowed.lines)
++        imageStore.remapHistory(old.size, reflowed.lines.size, reflowed.rowMap)
++        imageStore.trimHistory(scrollback.limit)
++        propertyChanged = true
++    }
++
+     override fun clearScrollback(): Int {
+         synchronized(damageLock) {
+             imageStore.trimHistory(0)
+@@ -1075,8 +1096,18 @@ internal class TerminalEmulatorImpl(
+ 
+     override fun popScrollbackLine(cols: Int, start: Int, count: Int, cells: ByteBuffer): Int {
+         synchronized(damageLock) {
++            // The same resize can push rows at the old width and pull them back at the new
++            // one; writing only the first [cols] cells of such a row dropped the rest of it.
++            if (start == 0 && scrollback.lastOrNull()?.let { it.cells.size != cols } == true) reflowHistory(cols)
+             val line = scrollback.lastOrNull() ?: return 0
+             CellData.writeRange(cells, start, count, line.cells, currentDefaultForeground, currentDefaultBackground)
++            // History stores empty cells as spaces. Handed back as spaces, libvterm counts the
++            // trailing ones of a line as text, and the next reflow gave the line a blank tail
++            // row. The blank end of a line and any padding go back as empty cells.
++            val textEnd = if (line.softWrapped) line.cells.paddingStart() else contentEnd(line.cells)
++            for (i in maxOf(0, textEnd - start) until count) {
++                if (start + i >= line.cells.size || line.cells.width(start + i) != 0) cells.putInt(i * CellData.BYTES, 0)
++            }
+             // A narrower restore must not leave a dangling wide cell at the edge.
+             if (start + count == cols && cols <= line.cells.size && cols > 0 && line.cells.width(cols - 1) == 2) {
+                 for (slot in 0 until CellData.CODE_POINTS) cells.putInt((count - 1) * CellData.BYTES + slot * 4, 0)
+@@ -1088,8 +1119,14 @@ internal class TerminalEmulatorImpl(
+ 
+             propertyChanged = true
+             requestProcessPendingUpdatesLocked()
++            // Flags for libvterm: 2, the row below the restored one continues it; 4, the restored
++            // row continues the one left above it. A row ending in rewrap padding is not full and
++            // libvterm would join the padding as text, so the line is cut there instead.
++            val wraps = line.softWrapped && line.cells.paddingStart() == line.cells.size
++            val above = scrollback.lastOrNull()
++            val continues = above != null && above.softWrapped && above.cells.paddingStart() == above.cells.size
++            return 1 or (if (wraps) 2 else 0) or (if (continues) 4 else 0)
+         }
+-        return 1
+     }
+ 
+     override fun onKeyboardInput(data: ByteArray): Int {
