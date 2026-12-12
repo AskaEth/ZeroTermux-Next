@@ -25,3 +25,14 @@
 -keep class org.connectbot.terminal.ScrollbackHistory { <init>(int); }
 -keepclassmembers class org.connectbot.terminal.TerminalEmulatorImpl { org.connectbot.terminal.ScrollbackHistory scrollback; }
 -keepnames class org.connectbot.terminal.TerminalEmulatorImpl
+
+# libjni_cb_term.so binds Java_org_connectbot_terminal_TerminalNative_<method>, and the
+# native side resolves TerminalCallbacks methods and property classes by name through JNI,
+# so the termlib public surface must keep its names — the coverage the Maven AAR's consumer
+# rules gave before termlib moved into upstream/ source builds.
+-keep public class org.connectbot.terminal.** {
+    public *;
+}
+-keepclasseswithmembernames class org.connectbot.terminal.TerminalNative {
+    native <methods>;
+}

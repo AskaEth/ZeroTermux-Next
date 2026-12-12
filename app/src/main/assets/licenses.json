@@ -120,6 +120,7 @@
         "androidx.compose.ui:ui-tooling",
         "androidx.compose.ui:ui-tooling-preview",
         "androidx.compose:compose-bom",
+        "androidx.core:core-ktx",
         "androidx.lifecycle:lifecycle-runtime-compose",
         "androidx.lifecycle:lifecycle-viewmodel-ktx",
         "androidx.profileinstaller:profileinstaller"
@@ -155,8 +156,12 @@
       "licenseText": "Apache-2.0.txt",
       "source": "https://github.com/connectbot/termlib",
       "version": "0.4.0",
-      "maven": ["org.connectbot:termlib"],
-      "modified": false
+      "upstream": "termlib",
+      "modified": true,
+      "modifications": {
+        "en": "Built from the pinned upstream source with the project patches in upstream/patches/termlib/ (shipped in the corresponding-source package): the sources compile inside the app module against its merged resources, and libvterm's mouse reporting and terminal mode state are exposed through JNI. Source and build scripts are on the project release page.",
+        "zh": "按固定的上游源码加 upstream/patches/termlib/ 中的项目补丁编译（补丁随对应源码包分发）：源码在应用模块内对合并后的资源编译，并经 JNI 暴露 libvterm 的鼠标上报与终端模式状态。对应源码与构建脚本在项目发布页。"
+      }
     },
     {
       "id": "libvterm",
@@ -220,6 +225,17 @@
       "source": "https://github.com/square/okhttp",
       "version": "4.12.0",
       "maven": ["com.squareup.okhttp3:okhttp"],
+      "modified": false
+    },
+    {
+      "id": "slf4j-api",
+      "name": "SLF4J API",
+      "purpose": { "en": "Logging facade used by termlib and sshlib", "zh": "termlib 与 sshlib 使用的日志门面" },
+      "license": "MIT",
+      "licenseText": "MIT.txt",
+      "source": "https://github.com/qos-ch/slf4j",
+      "version": "2.0.20",
+      "maven": ["org.slf4j:slf4j-api"],
       "modified": false
     },
     {

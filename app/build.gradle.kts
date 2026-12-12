@@ -103,13 +103,18 @@ android {
         ndk {
             abiFilters += "arm64-v8a"
         }
+        // The app ships English plus the locales i18n.py manages; keeping only those
+        // qualifiers stops vendored resources (termlib's 46 locales) from widening the
+        // resource table — and MissingTranslation's locale set — past what is translated.
+        // "en" stays out on purpose: the default values/ directory already is English.
+        resourceConfigurations += setOf("zh", "fr", "in", "ja", "ko")
         buildConfigField("String", "DOWNLOAD_SITE_PRIMARY", javaStringLiteral(downloadSitePrimary.get()))
         buildConfigField("String", "DOWNLOAD_SITE_MIRROR", javaStringLiteral(downloadSiteMirror.get()))
         buildConfigField("String", "CATALOG_PUBLIC_KEY", javaStringLiteral(catalogPublicKey.get()))
         buildConfigField("String", "PROBLEM_REPORT_URL", javaStringLiteral(problemReportUrl.get()))
         buildConfigField("String", "SIGNING_DIGESTS", javaStringLiteral(signingDigests.get()))
-        // The pty check is a bare Instrumentation; no androidx.test dependency is added for it.
-        testInstrumentationRunner = "dev.zerotermux.terminal.PtyShellInstrumentation"
+        // The native checks are a bare Instrumentation; no androidx.test dependency is added for them.
+        testInstrumentationRunner = "dev.zerotermux.terminal.NativeChecksInstrumentation"
     }
 
     // libztpty.so: the local pseudo-terminal behind terminal/data/PtyProcess.
@@ -159,6 +164,16 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("main") {
+            // tools/upstream.py prepare emits termlib's patched Kotlin sources and
+            // resources here (gitignored); the dirs are absent until prepare has run.
+            // Built-in Kotlin only picks .kt files up through kotlin.directories.
+            kotlin.directories += "build/upstream-src/termlib/java"
+            res.srcDir("build/upstream-src/termlib/res")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -188,8 +203,12 @@ dependencies {
     // engine runs on API levels below the platform's own Ed25519 (API 33+).
     implementation("org.connectbot.sshlib:sshlib:0.6.11")
     implementation("com.google.crypto.tink:tink:1.24.0")
-    // The terminal emulator: libvterm plus a Compose surface, Apache-2.0 (libvterm is MIT).
-    implementation("org.connectbot:termlib:0.4.0")
+    // termlib logs through slf4j; sshlib exposes it only at runtime, so the app declares it
+    // for the compile classpath the in-app termlib sources need.
+    implementation("org.slf4j:slf4j-api:2.0.20")
+    // termlib's AAR pulled core-ktx 1.19.1 transitively; with the source build that edge is
+    // gone and the graph would fall back to 1.19.0, so keep the version explicitly.
+    implementation("androidx.core:core-ktx:1.19.1")
     // Rootfs images are tar archives, often xz-compressed: commons-compress reads tar (and gz),
     // tukaani decodes xz. Apache-2.0 and 0BSD.
     implementation("org.apache.commons:commons-compress:1.27.1")
@@ -377,7 +396,7 @@ abstract class CheckMinifiedMappingTask : DefaultTask() {
             "nativeInit", "nativeDestroy", "nativeWriteInputBuffer", "nativeWriteInputArray",
             "nativeResize", "nativeDispatchKey", "nativeDispatchCharacter", "nativePaste",
             "nativeGetCells", "nativeSetPaletteColors", "nativeSetDefaultColors",
-            "nativeSetBoldHighbright",
+            "nativeSetBoldHighbright", "nativeDispatchMouseMove", "nativeDispatchMouseButton",
         ),
         // TermlibScrollback replaces the emulator's scrollback history by these names.
         "org.connectbot.terminal.TerminalEmulatorImpl" to setOf("scrollback"),
@@ -489,7 +508,7 @@ val runtimeJniLibsDir = File(projectDir, "src/main/jniLibs")
 // tools/upstream.py prepare generates all of them, arm64-v8a only.
 val runtimeLibPaths = listOf(
     "libproot.so", "libproot_loader.so", "libtalloc.so", "libandroid-shmem.so",
-    "libruri.so", "libchrootng.so",
+    "libruri.so", "libchrootng.so", "libjni_cb_term.so",
 ).map { "arm64-v8a/$it" }
 
 /** Repo-relative outputs declared by release-asset registries, e.g. the bundled Termux zips. */
@@ -528,10 +547,9 @@ val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
     }
 }
 
-// The built APK is the source of truth for which .so files ship: jniLibs, the
-// CMake output and everything dependency AARs carry (e.g. termlib's libvterm)
-// are all inside it. assembleDebug also runs externalNativeBuild, so .cxx is
-// covered without scanning the build tree directly.
+// The built APK is the source of truth for which .so files ship: jniLibs and the
+// CMake output are all inside it. assembleDebug also runs externalNativeBuild, so
+// .cxx is covered without scanning the build tree directly.
 val debugApk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
 
 val checkNativeAlignment = tasks.register<JavaExec>("checkNativeAlignment") {

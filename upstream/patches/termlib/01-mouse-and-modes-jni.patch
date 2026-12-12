@@ -1,0 +1,389 @@
+Expose libvterm mouse reporting and terminal mode state through JNI
+
+libvterm already tracks mouse reporting (VTERM_PROP_MOUSE, and vterm_mouse_move/vterm_mouse_button in mouse.c) but termlib never surfaced it. Add Terminal.dispatchMouseMove/dispatchMouseButton JNI entry points that feed libvterm and report whether the event produced a report, track VTERM_PROP_MOUSE in TerminalEmulatorImpl as TerminalMouseMode, expose isAlternateScreen, and notify the prop on terminal reset so mouseMode cannot go stale. Mouse reports flow through the existing onKeyboardInput callback like keyboard output.
+
+
+diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
+index 31711e6..6926334 100644
+--- a/lib/src/main/cpp/Terminal.cpp
++++ b/lib/src/main/cpp/Terminal.cpp
+@@ -403,6 +403,14 @@ int Terminal::setDefaultColors(uint32_t fgColor, uint32_t bgColor) {
+     return 0;
+ }
+ 
++static VTermModifier toVTermModifier(int modifiers) {
++    VTermModifier mod = VTERM_MOD_NONE;
++    if (modifiers & 1) mod = (VTermModifier)(mod | VTERM_MOD_SHIFT);
++    if (modifiers & 2) mod = (VTermModifier)(mod | VTERM_MOD_ALT);
++    if (modifiers & 4) mod = (VTermModifier)(mod | VTERM_MOD_CTRL);
++    return mod;
++}
++
+ // Keyboard input handlers
+ void Terminal::paste(JNIEnv* env, jbyteArray data) {
+     std::scoped_lock lock(mLock);
+@@ -427,12 +435,7 @@ bool Terminal::dispatchKey(int modifiers, int key) {
+         return false;
+     }
+ 
+-    VTermModifier mod = VTERM_MOD_NONE;
+-    if (modifiers & 1) mod = (VTermModifier)(mod | VTERM_MOD_SHIFT);
+-    if (modifiers & 2) mod = (VTermModifier)(mod | VTERM_MOD_ALT);
+-    if (modifiers & 4) mod = (VTermModifier)(mod | VTERM_MOD_CTRL);
+-
+-    vterm_keyboard_key(mVt, (VTermKey)key, mod);
++    vterm_keyboard_key(mVt, (VTermKey)key, toVTermModifier(modifiers));
+     return true;
+ }
+ 
+@@ -443,15 +446,38 @@ bool Terminal::dispatchCharacter(int modifiers, int codepoint) {
+         return false;
+     }
+ 
+-    VTermModifier mod = VTERM_MOD_NONE;
+-    if (modifiers & 1) mod = (VTermModifier)(mod | VTERM_MOD_SHIFT);
+-    if (modifiers & 2) mod = (VTermModifier)(mod | VTERM_MOD_ALT);
+-    if (modifiers & 4) mod = (VTermModifier)(mod | VTERM_MOD_CTRL);
+-
+-    vterm_keyboard_unichar(mVt, codepoint, mod);
++    vterm_keyboard_unichar(mVt, codepoint, toVTermModifier(modifiers));
+     return true;
+ }
+ 
++// Mouse input handlers. libvterm only emits a report while the application
++// enabled mouse reporting; the return value reports whether this event
++// produced output for the application.
++bool Terminal::dispatchMouseMove(int row, int col, int modifiers) {
++    std::scoped_lock lock(mLock);
++
++    if (!mVt || row < 0 || col < 0 || row >= mRows || col >= mCols) {
++        return false;
++    }
++
++    mOutputEmitted = false;
++    vterm_mouse_move(mVt, row, col, toVTermModifier(modifiers));
++    return mOutputEmitted;
++}
++
++bool Terminal::dispatchMouseButton(int button, bool pressed, int modifiers) {
++    std::scoped_lock lock(mLock);
++
++    // Buttons 1-3 are pointers, 4/5 the wheel; anything else is not reported.
++    if (!mVt || button < 1 || button > 5) {
++        return false;
++    }
++
++    mOutputEmitted = false;
++    vterm_mouse_button(mVt, button, pressed, toVTermModifier(modifiers));
++    return mOutputEmitted;
++}
++
+ // Cell run retrieval
+ void Terminal::packCell(const VTermScreenCell& cell, jint* out) {
+     std::fill_n(out, CELL_STRIDE, 0);
+@@ -652,6 +678,7 @@ int Terminal::termSbClear(void* user) {
+ 
+ void Terminal::termOutput(const char* s, size_t len, void* user) {
+     auto* term = static_cast<Terminal*>(user);
++    term->mOutputEmitted = true;
+     term->invokeKeyboardOutput(s, len);
+ }
+ 
+@@ -1152,6 +1179,22 @@ Java_org_connectbot_terminal_TerminalNative_nativeDispatchCharacter(JNIEnv* env,
+     return term->dispatchCharacter(modifiers, character);
+ }
+ 
++JNIEXPORT jboolean JNICALL
++Java_org_connectbot_terminal_TerminalNative_nativeDispatchMouseMove(JNIEnv* env, jobject /* thiz */,
++                                                                    jlong ptr, jobject callbacks, jint row, jint col, jint modifiers) {
++    auto* term = reinterpret_cast<Terminal*>(ptr);
++    Terminal::CallbackScope scope(*term, env, callbacks);
++    return term->dispatchMouseMove(row, col, modifiers);
++}
++
++JNIEXPORT jboolean JNICALL
++Java_org_connectbot_terminal_TerminalNative_nativeDispatchMouseButton(JNIEnv* env, jobject /* thiz */,
++                                                                      jlong ptr, jobject callbacks, jint button, jboolean pressed, jint modifiers) {
++    auto* term = reinterpret_cast<Terminal*>(ptr);
++    Terminal::CallbackScope scope(*term, env, callbacks);
++    return term->dispatchMouseButton(button, pressed != 0, modifiers);
++}
++
+ JNIEXPORT void JNICALL
+ Java_org_connectbot_terminal_TerminalNative_nativePaste(JNIEnv* env, jobject, jlong ptr, jobject callbacks, jbyteArray data) {
+     auto* term = reinterpret_cast<Terminal*>(ptr);
+diff --git a/lib/src/main/cpp/Terminal.h b/lib/src/main/cpp/Terminal.h
+index 874e4a0..7ec06f4 100644
+--- a/lib/src/main/cpp/Terminal.h
++++ b/lib/src/main/cpp/Terminal.h
+@@ -87,6 +87,10 @@ public:
+     void paste(JNIEnv* env, jbyteArray data);
+     bool dispatchCharacter(int modifiers, int codepoint);
+ 
++    // Mouse input - reports only while the application enabled mouse reporting
++    bool dispatchMouseMove(int row, int col, int modifiers);
++    bool dispatchMouseButton(int button, bool pressed, int modifiers);
++
+     // Cell data retrieval for rendering
+     int getCells(JNIEnv* env, jobject buffer, int requests, bool compact);
+ 
+@@ -178,6 +182,9 @@ private:
+     // libvterm may move the cursor once per glyph. Rendering only needs the
+     // position after an input write, so retain one notification per batch.
+     bool mCursorBatchActive = false;
++    // Set by termOutput; read by the mouse dispatchers to report whether the
++    // event produced output for the application.
++    bool mOutputEmitted = false;
+     bool mCursorPending = false;
+     bool mCursorVisible = true;
+     VTermPos mCursorPosition{0, 0};
+diff --git a/lib/src/main/cpp/libvterm/src/state.c b/lib/src/main/cpp/libvterm/src/state.c
+index 29844cf..475ed83 100644
+--- a/lib/src/main/cpp/libvterm/src/state.c
++++ b/lib/src/main/cpp/libvterm/src/state.c
+@@ -2135,7 +2135,9 @@ void vterm_state_reset(VTermState *state, int hard)
+   state->mode.bracketpaste    = 0;
+   state->mode.report_focus    = 0;
+ 
+-  state->mouse_flags = 0;
++  // Notify observers that mouse reporting is off; a bare mouse_flags clear
++  // would leave VTERM_PROP_MOUSE stale.
++  settermprop_int(state, VTERM_PROP_MOUSE, VTERM_PROP_MOUSE_NONE);
+ 
+   state->vt->mode.ctrl8bit   = 0;
+ 
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+index fab0df1..4d36803 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+@@ -135,6 +135,40 @@ sealed interface TerminalEmulator : AutoCloseable {
+      */
+     fun dispatchCharacter(modifiers: Int, codepoint: Int)
+ 
++    /**
++     * Current mouse reporting mode requested by the application through
++     * DECSET 1000/1002/1003 (VTERM_PROP_MOUSE in libvterm).
++     */
++    val mouseMode: TerminalMouseMode
++
++    /**
++     * Whether the terminal is currently displaying the alternate screen.
++     */
++    val isAlternateScreen: Boolean
++
++    /**
++     * Dispatch a mouse motion event to the terminal.
++     *
++     * The event is reported to the application only while [mouseMode] is
++     * [TerminalMouseMode.DRAG] (with a button held) or [TerminalMouseMode.MOVE].
++     *
++     * @param row Zero-based row inside the terminal grid
++     * @param col Zero-based column inside the terminal grid
++     * @param modifiers Bitmask: 1=Shift, 2=Alt, 4=Ctrl
++     * @return true if the event produced a mouse report sent through onKeyboardInput
++     */
++    fun dispatchMouseMove(row: Int, col: Int, modifiers: Int = 0): Boolean
++
++    /**
++     * Dispatch a mouse button event to the terminal.
++     *
++     * @param button 1=left, 2=middle, 3=right, 4=wheel up, 5=wheel down
++     * @param pressed true for press, false for release
++     * @param modifiers Bitmask: 1=Shift, 2=Alt, 4=Ctrl
++     * @return true if the event produced a mouse report sent through onKeyboardInput
++     */
++    fun dispatchMouseButton(button: Int, pressed: Boolean, modifiers: Int = 0): Boolean
++
+     /**
+      * Clears the terminal emulator screen.
+      */
+@@ -534,6 +568,8 @@ internal class TerminalEmulatorImpl(
+ 
+     @Volatile private var isAltScreenActive = false
+ 
++    @Volatile private var mouseReportingMode = TerminalMouseMode.NONE
++
+     private val scrollback = ScrollbackHistory(limit = 1000)
+ 
+     // Fixed-capacity direct scratch, independent of screen dimensions.
+@@ -696,6 +732,38 @@ internal class TerminalEmulatorImpl(
+         }
+     }
+ 
++    override val mouseMode: TerminalMouseMode
++        get() = mouseReportingMode
++
++    override val isAlternateScreen: Boolean
++        get() = isAltScreenActive
++
++    /**
++     * Dispatch a mouse motion event to the terminal.
++     */
++    override fun dispatchMouseMove(row: Int, col: Int, modifiers: Int): Boolean {
++        checkNotClosed()
++        return commands.call {
++            synchronized(damageLock) {
++                checkNotClosed()
++                terminalNative.dispatchMouseMove(row, col, modifiers)
++            }
++        }
++    }
++
++    /**
++     * Dispatch a mouse button event to the terminal.
++     */
++    override fun dispatchMouseButton(button: Int, pressed: Boolean, modifiers: Int): Boolean {
++        checkNotClosed()
++        return commands.call {
++            synchronized(damageLock) {
++                checkNotClosed()
++                terminalNative.dispatchMouseButton(button, pressed, modifiers)
++            }
++        }
++    }
++
+     override fun pasteText(text: String) {
+         enqueueCommand {
+             batchOutput {
+@@ -892,21 +960,27 @@ internal class TerminalEmulatorImpl(
+                 }
+ 
+                 is TerminalProperty.IntValue -> {
+-                    // Property 7 is VTERM_PROP_CURSORSHAPE.
+-                    if (prop == 7) {
+-                        cursorShape = when (value.value) {
+-                            1 -> CursorShape.BLOCK
++                    when (prop) {
++                        // Property 7 is VTERM_PROP_CURSORSHAPE.
++                        7 -> {
++                            cursorShape = when (value.value) {
++                                1 -> CursorShape.BLOCK
+ 
+-                            // VTERM_PROP_CURSORSHAPE_BLOCK
+-                            2 -> CursorShape.UNDERLINE
++                                // VTERM_PROP_CURSORSHAPE_BLOCK
++                                2 -> CursorShape.UNDERLINE
+ 
+-                            // VTERM_PROP_CURSORSHAPE_UNDERLINE
+-                            3 -> CursorShape.BAR_LEFT
++                                // VTERM_PROP_CURSORSHAPE_UNDERLINE
++                                3 -> CursorShape.BAR_LEFT
+ 
+-                            // VTERM_PROP_CURSORSHAPE_BAR_LEFT
+-                            else -> CursorShape.BLOCK
++                                // VTERM_PROP_CURSORSHAPE_BAR_LEFT
++                                else -> CursorShape.BLOCK
++                            }
++                            propertyChanged = true
+                         }
+-                        propertyChanged = true
++
++                        // Property 8 is VTERM_PROP_MOUSE; it is not part of the
++                        // snapshot, so no redraw is requested for it.
++                        8 -> mouseReportingMode = TerminalMouseMode.fromValue(value.value)
+                     }
+                 }
+ 
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalMouseMode.kt b/lib/src/main/java/org/connectbot/terminal/TerminalMouseMode.kt
+new file mode 100644
+index 0000000..8410a80
+--- /dev/null
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalMouseMode.kt
+@@ -0,0 +1,47 @@
++/*
++ * ConnectBot Terminal
++ * Copyright 2026 Kenny Root
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.connectbot.terminal
++
++/**
++ * Mouse reporting mode requested by the terminal application.
++ *
++ * Set with DECSET 1000/1002/1003 and cleared with the matching DECRST;
++ * exposed on [TerminalEmulator.mouseMode]. The numeric values match
++ * VTERM_PROP_MOUSE_* in libvterm.
++ */
++enum class TerminalMouseMode {
++    /** Mouse reporting is disabled. */
++    NONE,
++
++    /** Button presses and releases are reported (DECSET 1000). */
++    CLICK,
++
++    /** Button presses, releases and drags are reported (DECSET 1002). */
++    DRAG,
++
++    /** All motion is reported, even without a pressed button (DECSET 1003). */
++    MOVE;
++
++    internal companion object {
++        fun fromValue(value: Int): TerminalMouseMode = when (value) {
++            1 -> CLICK
++            2 -> DRAG
++            3 -> MOVE
++            else -> NONE
++        }
++    }
++}
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt b/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
+index 413a792..39cdecc 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
+@@ -121,6 +121,36 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
+         return withNative { nativeDispatchCharacter(nativePtr, checkNotNull(callbacks), modifiers, character) }
+     }
+ 
++    /**
++     * Dispatch a mouse motion event to the terminal.
++     *
++     * libvterm reports the event through [TerminalCallbacks.onKeyboardInput]
++     * only while the application enabled mouse reporting
++     * (see [TerminalEmulator.mouseMode]).
++     *
++     * @param row Zero-based row inside the terminal grid
++     * @param col Zero-based column inside the terminal grid
++     * @param modifiers Bitmask: 1=Shift, 2=Alt, 4=Ctrl
++     * @return true if the event produced a mouse report
++     */
++    fun dispatchMouseMove(row: Int, col: Int, modifiers: Int): Boolean {
++        require(row >= 0 && col >= 0) { "Mouse position must not be negative" }
++        return withNative { nativeDispatchMouseMove(nativePtr, checkNotNull(callbacks), row, col, modifiers) }
++    }
++
++    /**
++     * Dispatch a mouse button event to the terminal.
++     *
++     * @param button 1=left, 2=middle, 3=right, 4=wheel up, 5=wheel down
++     * @param pressed true for press, false for release
++     * @param modifiers Bitmask: 1=Shift, 2=Alt, 4=Ctrl
++     * @return true if the event produced a mouse report
++     */
++    fun dispatchMouseButton(button: Int, pressed: Boolean, modifiers: Int): Boolean {
++        require(button in 1..5) { "Mouse button must be 1-3 or wheel 4/5" }
++        return withNative { nativeDispatchMouseButton(nativePtr, checkNotNull(callbacks), button, pressed, modifiers) }
++    }
++
+     /**
+      * Fill bounded row/column requests in Kotlin-owned direct scratch.
+      *
+@@ -208,6 +238,8 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
+     private external fun nativeResize(ptr: Long, callbacks: TerminalCallbacks, rows: Int, cols: Int): Int
+     private external fun nativeDispatchKey(ptr: Long, callbacks: TerminalCallbacks, modifiers: Int, key: Int): Boolean
+     private external fun nativeDispatchCharacter(ptr: Long, callbacks: TerminalCallbacks, modifiers: Int, character: Int): Boolean
++    private external fun nativeDispatchMouseMove(ptr: Long, callbacks: TerminalCallbacks, row: Int, col: Int, modifiers: Int): Boolean
++    private external fun nativeDispatchMouseButton(ptr: Long, callbacks: TerminalCallbacks, button: Int, pressed: Boolean, modifiers: Int): Boolean
+     private external fun nativePaste(ptr: Long, callbacks: TerminalCallbacks, data: ByteArray)
+ 
+     fun pasteText(data: ByteArray) = withNative { nativePaste(nativePtr, checkNotNull(callbacks), data) }
