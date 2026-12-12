@@ -42,6 +42,7 @@ import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginEntry
+import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
@@ -558,6 +559,52 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         }
     }
 
+    /** True while a picked `.ztplugin` is being installed; the confirm page's buttons wait on it. */
+    private val pluginImportBusyState = MutableStateFlow(false)
+    val pluginImportBusy = pluginImportBusyState.asStateFlow()
+
+    /** A finished `.ztplugin` install; the page layer routes to the plugin or reports the failure. */
+    val pluginImportResult = MutableStateFlow<PluginImportResult?>(null)
+
+    /** A `.ztplugin` copy picked or handed over by another app: ready for the confirm page, or failed. */
+    val pluginPickResult = MutableStateFlow<PluginPickResult?>(null)
+
+    /**
+     * Copies a picked or externally opened `.ztplugin` into the app's files directory and
+     * publishes it for the confirm page. Runs on the view model's scope so a rotation
+     * cannot drop the copy.
+     */
+    fun importPlugin(uri: Uri) {
+        viewModelScope.launch {
+            pluginPickResult.value = copyPluginPackage(getApplication(), uri)
+                ?.let(PluginPickResult::Ready) ?: PluginPickResult.Failed
+        }
+    }
+
+    /**
+     * Installs the package at [path] — the staged copy a pick or download produced.
+     * The copy is single-use and deleted here however the install ends; [installScope]
+     * applies the environment set picked on the catalog page once the plugin lands. The
+     * outcome publishes through [pluginImportResult] so a rotation cannot cancel it.
+     */
+    fun confirmPluginImport(path: String, installScope: Set<Long>?) {
+        pluginImportBusyState.value = true
+        viewModelScope.launch {
+            val file = File(path)
+            val result = try {
+                plugins.importPackage(file)
+            } finally {
+                // The staged copy is single-use; the sweep in copyPluginPackage covers crashes.
+                file.delete()
+            }
+            pluginImportBusyState.value = false
+            if (result is PluginImportResult.Installed) {
+                installScope?.let { plugins.setScope(result.pluginId, it) }
+            }
+            pluginImportResult.value = result
+        }
+    }
+
     /** A terminal plugin action's outcome; the terminal page shows it once and clears it. */
     val pluginActionResult = MutableStateFlow<PluginCallResult?>(null)
 
@@ -666,6 +713,48 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** Cancels [environmentId]'s running export. */
     fun cancelExport(environmentId: Long) {
         EnvironmentExports.exporter(getApplication()).cancel(environmentId)
+    }
+
+    /** Environments mid-delete; the home rows and the details page show progress until the backend answers. */
+    private val deletingEnvironmentIdsState = MutableStateFlow<Set<Long>>(emptySet())
+    val deletingEnvironmentIds = deletingEnvironmentIdsState.asStateFlow()
+
+    /** A finished environment delete the page layer still has to act on; consumed once shown. */
+    val environmentDeleteResult = MutableStateFlow<EnvironmentDeleteResult?>(null)
+
+    /**
+     * Deletes and install cancels run on the view model's scope so a rotation cannot
+     * interrupt them; [deletingEnvironmentIds] carries the in-flight mark and
+     * [environmentDeleteResult] the outcome for the page layer to act on once composition
+     * is back.
+     */
+    fun deleteEnvironment(id: Long) {
+        viewModelScope.launch {
+            deletingEnvironmentIdsState.value += id
+            val deleted = try {
+                backend.delete(id)
+            } finally {
+                deletingEnvironmentIdsState.value -= id
+            }
+            environmentDeleteResult.value = EnvironmentDeleteResult.Single(deleted)
+        }
+    }
+
+    fun deleteEnvironments(ids: Set<Long>) {
+        viewModelScope.launch {
+            deletingEnvironmentIdsState.value += ids
+            val deleted = try {
+                backend.deleteAll(ids)
+            } finally {
+                deletingEnvironmentIdsState.value -= ids
+            }
+            environmentDeleteResult.value = EnvironmentDeleteResult.Batch(deleted)
+        }
+    }
+
+    /** Cancels a running install; the creation page's cancel button calls it. */
+    fun cancelInstall(id: Long) {
+        viewModelScope.launch { backend.cancelInstall(id) }
     }
 
     /**
@@ -1079,6 +1168,20 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
 /** A batch export in flight or finished; [exported] stays null while it runs. */
 internal data class BatchExport(val requested: Int, val exported: Int? = null)
+
+/** What a finished environment delete asks the page layer to do; consumed once shown. */
+internal sealed interface EnvironmentDeleteResult {
+    /** One environment's delete finished; [deleted] is the backend's answer. */
+    data class Single(val deleted: Boolean) : EnvironmentDeleteResult
+    /** A batch delete finished; [deleted] says whether every requested id was removed. */
+    data class Batch(val deleted: Boolean) : EnvironmentDeleteResult
+}
+
+/** A `.ztplugin` copy picked or handed over by another app: ready for the confirm page, or failed. */
+internal sealed interface PluginPickResult {
+    data class Ready(val file: File) : PluginPickResult
+    data object Failed : PluginPickResult
+}
 
 /** What a connect attempt produced; the page opens the session, signs in, or edits the host. */
 internal sealed interface SshConnectResult {
