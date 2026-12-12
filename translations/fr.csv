@@ -1,4 +1,4 @@
-key,quantity,en,zh,translation,status
+﻿key,quantity,en,zh,translation,status
 environments,,Environments,环境,Environnements,
 environments_compact,,Linux,环境,Linux,
 sessions,,Sessions,会话,Sessions,
@@ -244,6 +244,7 @@ sync_confirm_incoming,,This device will receive: %1$s,本机将更新：%1$s,Cet
 sync_confirm_outgoing,,The remote will receive: %1$s,远端将更新：%1$s,Le distant recevra : %1$s,
 sync_confirm_keys_clear,,Will clear the remote private keys,将清除远端的私钥,Effacera les clés privées distantes,
 sync_confirm_keys_clear_local,,Will clear this device's private keys,将清空本机的私钥,Effacera les clés privées de cet appareil,
+sync_confirm_keys_removed,,Will delete local keys: %1$s,将删除本机密钥：%1$s,Supprimera les clés locales : %1$s,done
 sync_confirm_action,,Sync,同步,Synchroniser,
 sync_confirm_restore_action,,Overwrite device,覆盖本机,Écraser l'appareil,
 sync_conflicts_title,,Sync conflicts,同步冲突,Conflits de synchronisation,
@@ -372,6 +373,9 @@ batch_delete_configs_only,,The files in the selected environments are deleted wi
 selection_count,one,%d item selected,已选 %d 项,%d élément sélectionné,
 selection_count,many,%d items selected,已选 %d 项,%d d'éléments sélectionnés,
 selection_count,other,%d items selected,已选 %d 项,%d éléments sélectionnés,
+batch_stop_confirmation,one,Stop %d environment?,停止 %d 个环境？,Arrêter %d environnement ?,
+batch_stop_confirmation,many,Stop %d environments?,停止 %d 个环境？,Arrêter %d d'environnements ?,
+batch_stop_confirmation,other,Stop %d environments?,停止 %d 个环境？,Arrêter %d environnements ?,
 batch_delete_confirmation,one,Delete %d environment?,删除 %d 个环境？,Supprimer %d environnement ?,
 batch_delete_confirmation,many,Delete %d environments?,删除 %d 个环境？,Supprimer %d d'environnements ?,
 batch_delete_confirmation,other,Delete %d environments?,删除 %d 个环境？,Supprimer %d environnements ?,
@@ -828,6 +832,7 @@ ai_skip,,Skip,跳过,Ignorer,
 ai_stop,,Stop,停止,Arrêter,
 ai_agent_stopped,,Stopped. The terminal is yours again.,已停止，终端已恢复手动控制。,Arrêté. Le terminal est de nouveau à vous.,
 ai_agent_session_ended,,The session ended or the connection dropped before the task finished.,会话已结束或连接中断，任务没有完成。,La session s'est terminée ou la connexion a été perdue avant la fin de la tâche.,
+ai_agent_not_at_prompt,,The session is not at a shell prompt.,会话当前不在命令提示符处。,La session n'est pas sur une invite de commande.,done
 ai_agent_done,,Done,完成,Terminé,
 ai_waiting_confirmation,,AI is waiting for confirmation,AI 等待确认,L'IA attend une confirmation,
 ai_close_session_body,,The AI is operating this session. Closing it stops the AI.,AI 正在操作此会话，关闭将中止当前任务。,L'IA contrôle cette session. La fermer arrête l'IA.,
@@ -931,6 +936,9 @@ terminal_font_size,,Font size,字号,Taille du texte,
 terminal_font_size_value,,%1$d,%1$d,%1$d,
 terminal_font_size_body,,You can also pinch the terminal to change it.,在终端里也可以用双指缩放调整。,Vous pouvez aussi pincer le terminal pour la modifier.,
 terminal_bell_vibrate,,Bell vibration,响铃震动,Vibration sur bip,
+terminal_key_vibrate,,Key press vibration,按键震动,Vibration des touches,ok
+terminal_gesture_mode,,Gesture mode,手势模式,Mode gestes,ok
+terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"Glissez vers le haut pour Flèche haut, vers le bas pour Flèche bas et touchez deux fois pour Tab.",ok
 advanced_options,,Advanced options,高级选项,Options avancées,
 expanded,,Expanded,已展开,Développé,
 collapsed,,Collapsed,已收起,Réduit,
@@ -962,8 +970,3 @@ terminal_scrollback_value,one,%d line,%d 行,%d ligne,
 terminal_scrollback_value,many,%d lines,%d 行,%d de lignes,
 terminal_scrollback_value,other,%d lines,%d 行,%d lignes,
 terminal_scrollback_body,,How many lines of output the terminal keeps for scrolling back. New sessions use the new length.,终端最多保留多少行输出，往上翻能看到。新开的会话按新的行数保留。,Nombre de lignes de sortie que le terminal garde pour remonter. Les nouvelles sessions utilisent la nouvelle valeur.,
-terminal_key_vibrate,,Key press vibration,按键震动,Vibration des touches,ok
-terminal_gesture_mode,,Gesture mode,手势模式,Mode gestes,ok
-terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"Glissez vers le haut pour Flèche haut, vers le bas pour Flèche bas et touchez deux fois pour Tab.",ok
-sync_confirm_keys_removed,,Will delete local keys: %1$s,将删除本机密钥：%1$s,Supprimera les clés locales : %1$s,done
-ai_agent_not_at_prompt,,The session is not at a shell prompt.,会话当前不在命令提示符处。,La session n'est pas sur une invite de commande.,done

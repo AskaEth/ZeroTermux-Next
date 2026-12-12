@@ -57,7 +57,7 @@ internal class TerminalRuntime(
         autoDetectUrls = true,
         inlineImages = InlineImages.On(),
     ).also {
-        it.setAnsiPalette(initialColors.ansi.toIntArray())
+        it.applyColorScheme(initialColors.ansi.toIntArray(), initialColors.foreground, initialColors.background)
         TermlibScrollback.set(it, scrollbackLines)
     }
 

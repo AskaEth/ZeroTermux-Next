@@ -398,6 +398,10 @@
         <item quantity="one">%d item selected</item>
         <item quantity="other">%d items selected</item>
     </plurals>
+    <plurals name="batch_stop_confirmation">
+        <item quantity="one">Stop %d environment?</item>
+        <item quantity="other">Stop %d environments?</item>
+    </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="one">Delete %d environment?</item>
         <item quantity="other">Delete %d environments?</item>

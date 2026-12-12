@@ -1,4 +1,4 @@
-key,quantity,en,zh,translation,status
+﻿key,quantity,en,zh,translation,status
 environments,,Environments,环境,환경,
 environments_compact,,Linux,环境,환경,
 sessions,,Sessions,会话,세션,
@@ -240,6 +240,7 @@ sync_confirm_incoming,,This device will receive: %1$s,本机将更新：%1$s,이
 sync_confirm_outgoing,,The remote will receive: %1$s,远端将更新：%1$s,원격에 적용: %1$s,
 sync_confirm_keys_clear,,Will clear the remote private keys,将清除远端的私钥,원격의 개인 키를 지웁니다,
 sync_confirm_keys_clear_local,,Will clear this device's private keys,将清空本机的私钥,이 기기의 개인 키를 지웁니다,
+sync_confirm_keys_removed,,Will delete local keys: %1$s,将删除本机密钥：%1$s,삭제될 로컬 키: %1$s,done
 sync_confirm_action,,Sync,同步,동기화,
 sync_confirm_restore_action,,Overwrite device,覆盖本机,기기 덮어쓰기,
 sync_conflicts_title,,Sync conflicts,同步冲突,동기화 충돌,
@@ -362,6 +363,7 @@ action_delete,,Delete,删除,삭제,
 batch_export_result,,Exported %1$d of %2$d environments.,共 %2$d 个环境，已导出 %1$d 个。,%2$d개 환경 중 %1$d개를 내보냈습니다.,
 batch_delete_configs_only,,The files in the selected environments are deleted with them and cannot be recovered.,所选环境中的文件将一并删除，无法恢复。,선택한 환경의 파일도 함께 삭제되며 복구할 수 없습니다.,
 selection_count,other,%d items selected,已选 %d 项,%d개 선택됨,
+batch_stop_confirmation,other,Stop %d environments?,停止 %d 个环境？,환경 %d개를 중지할까요?,
 batch_delete_confirmation,other,Delete %d environments?,删除 %d 个环境？,환경 %d개를 삭제할까요?,
 batch_delete_items_confirmation,other,Delete %d items?,删除 %d 项？,항목 %d개를 삭제할까요?,
 batch_delete_ssh_hosts,,Sessions on the selected SSH hosts end and their trusted host keys are removed. The keys they sign in with stay in SSH keys.,所选 SSH 主机的会话会结束，已信任的主机指纹会删除。登录用的密钥保留在“SSH 密钥”中。,선택한 SSH 호스트의 세션이 종료되고 신뢰한 호스트 키가 삭제됩니다. 로그인에 쓰는 키는 SSH 키에 남습니다.,
@@ -788,6 +790,7 @@ ai_skip,,Skip,跳过,건너뛰기,
 ai_stop,,Stop,停止,중지,
 ai_agent_stopped,,Stopped. The terminal is yours again.,已停止，终端已恢复手动控制。,중지되었습니다. 터미널을 다시 사용할 수 있습니다.,
 ai_agent_session_ended,,The session ended or the connection dropped before the task finished.,会话已结束或连接中断，任务没有完成。,작업이 끝나기 전에 세션이 종료되었거나 연결이 끊어졌습니다.,
+ai_agent_not_at_prompt,,The session is not at a shell prompt.,会话当前不在命令提示符处。,세션이 셸 프롬프트에 있지 않습니다.,done
 ai_agent_done,,Done,完成,완료,
 ai_waiting_confirmation,,AI is waiting for confirmation,AI 等待确认,AI가 확인을 기다리는 중,
 ai_close_session_body,,The AI is operating this session. Closing it stops the AI.,AI 正在操作此会话，关闭将中止当前任务。,AI가 이 세션을 조작하는 중입니다. 세션을 닫으면 AI가 중지됩니다.,
@@ -885,6 +888,9 @@ terminal_font_size,,Font size,字号,글자 크기,
 terminal_font_size_value,,%1$d,%1$d,%1$d,
 terminal_font_size_body,,You can also pinch the terminal to change it.,在终端里也可以用双指缩放调整。,터미널을 두 손가락으로 오므리거나 벌려서 바꿀 수도 있습니다.,
 terminal_bell_vibrate,,Bell vibration,响铃震动,벨 진동,
+terminal_key_vibrate,,Key press vibration,按键震动,키 입력 진동,ok
+terminal_gesture_mode,,Gesture mode,手势模式,제스처 모드,ok
+terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"위로 밀면 위쪽 화살표, 아래로 밀면 아래쪽 화살표, 두 번 탭하면 Tab을 입력합니다.",ok
 advanced_options,,Advanced options,高级选项,고급 옵션,
 expanded,,Expanded,已展开,펼침,
 collapsed,,Collapsed,已收起,접힘,
@@ -914,8 +920,3 @@ terminal_a11y_controls_body,,"Shows buttons under the terminal to review output,
 terminal_scrollback,,Scrollback lines,回看行数,되돌아보기 줄 수,
 terminal_scrollback_value,other,%d lines,%d 行,%d줄,
 terminal_scrollback_body,,How many lines of output the terminal keeps for scrolling back. New sessions use the new length.,终端最多保留多少行输出，往上翻能看到。新开的会话按新的行数保留。,터미널이 위로 스크롤해 볼 수 있도록 남겨 두는 출력 줄 수입니다. 새 세션부터 적용됩니다.,
-terminal_key_vibrate,,Key press vibration,按键震动,키 입력 진동,ok
-terminal_gesture_mode,,Gesture mode,手势模式,제스처 모드,ok
-terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"위로 밀면 위쪽 화살표, 아래로 밀면 아래쪽 화살표, 두 번 탭하면 Tab을 입력합니다.",ok
-sync_confirm_keys_removed,,Will delete local keys: %1$s,将删除本机密钥：%1$s,삭제될 로컬 키: %1$s,done
-ai_agent_not_at_prompt,,The session is not at a shell prompt.,会话当前不在命令提示符处。,세션이 셸 프롬프트에 있지 않습니다.,done

@@ -51,6 +51,7 @@ import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.environment.profileUsage
 import dev.zerotermux.environment.ui.BatchDeleteDialog
 import dev.zerotermux.environment.ui.BatchExportResultDialog
+import dev.zerotermux.environment.ui.BatchStopDialog
 import dev.zerotermux.environment.ui.DeleteEnvironmentDialog
 import dev.zerotermux.environment.ui.DistributionIcon
 import dev.zerotermux.environment.ui.StopEnvironmentDialog
@@ -216,6 +217,7 @@ internal fun ZeroTermuxApp(
     // Environments and SSH hosts share one selection: delete covers both, export only environments.
     var selectedHostIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showBatchDelete by rememberSaveable { mutableStateOf(false) }
+    var showBatchStop by rememberSaveable { mutableStateOf(false) }
     var exportRequestedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val batchExport by model.batchExport.collectAsStateWithLifecycle()
     val batchExportRunning = batchExport?.let { it.exported == null } == true
@@ -239,8 +241,20 @@ internal fun ZeroTermuxApp(
     val selectedCount = selected.size + selectedHosts.size
     val selectionVisible = selecting && nav.page == null && nav.destination == Destination.Environments
     val canBatchDelete = selectedCount > 0 && deletingIds.isEmpty()
-    // SSH hosts have nothing to pack, so any host in the selection turns export off.
+    // SSH hosts have nothing to pack or locally start/stop, so any host in the selection turns those actions off.
     val canBatchExport = selected.isNotEmpty() && selectedHosts.isEmpty()
+    val batchStartable = selected.filter {
+        (it.install == null || it.install is RootfsInstall.Installed) &&
+            (it.status == EnvironmentStatus.Stopped || it.status == EnvironmentStatus.Failed) &&
+            it.id !in deletingIds &&
+            it.id !in exportJobs.keys
+    }
+    val batchStoppable = selected.filter {
+        (it.status == EnvironmentStatus.Running || it.status == EnvironmentStatus.Ready) &&
+            it.id !in deletingIds
+    }
+    val canBatchStart = selectedHosts.isEmpty() && batchStartable.isNotEmpty() && !batchExportRunning
+    val canBatchStop = selectedHosts.isEmpty() && batchStoppable.isNotEmpty() && !batchExportRunning
     val scope = rememberCoroutineScope()
     // The market lists catalog plugins first, then installed plugins the catalog does not
     // list, then the mock examples while the master switch is on.
@@ -455,7 +469,10 @@ internal fun ZeroTermuxApp(
             return
         }
         when (item.status) {
-            EnvironmentStatus.Stopped, EnvironmentStatus.Failed -> model.start(item.id)
+            EnvironmentStatus.Stopped, EnvironmentStatus.Failed -> {
+                openWhenRunning = item.id
+                model.start(item.id)
+            }
             EnvironmentStatus.Ready, EnvironmentStatus.Running -> openTerminal(item.id)
             EnvironmentStatus.Starting -> Unit
         }
@@ -1103,10 +1120,18 @@ internal fun ZeroTermuxApp(
                         label = "bottom bar",
                     ) { batch -> if (batch) {
                         EnvironmentBatchBar(
+                            canStart = canBatchStart,
+                            canStop = canBatchStop,
                             // Example environments have no files to pack; export is a real-backend feature.
                             canExport = !snapshot.showExamples && canBatchExport &&
                                 !batchExportRunning && exportRequestedIds.isEmpty(),
                             canDelete = canBatchDelete && !batchExportRunning,
+                            onStart = {
+                                val ids = batchStartable.map { it.id }
+                                stopSelecting()
+                                ids.forEach { model.start(it) }
+                            },
+                            onStop = { showBatchStop = true },
                             onExport = {
                                 if (exportRequestedIds.isEmpty()) {
                                     exportRequestedIds = selected.map { it.id }
@@ -1442,6 +1467,7 @@ internal fun ZeroTermuxApp(
             sessionCount = snapshot.terminalsOf(stopEnvironment.id).size,
             onDismiss = { stopTarget = null; stopThen = null },
             onConfirm = {
+                if (openWhenRunning == stopEnvironment.id) openWhenRunning = null
                 model.backend.stop(stopEnvironment.id)
                 stopTarget = null
                 stopThen?.invoke()
@@ -1488,6 +1514,20 @@ internal fun ZeroTermuxApp(
                     // A failed delete leaves the environment listed; its row just stops spinning.
                     if (deleted) closePage()
                 }
+            },
+        )
+    }
+    if (showBatchStop && batchStoppable.isNotEmpty()) {
+        BatchStopDialog(
+            environments = batchStoppable,
+            sessionCount = batchStoppable.sumOf { snapshot.terminalsOf(it.id).size },
+            onDismiss = { showBatchStop = false },
+            onConfirm = {
+                val ids = batchStoppable.map { it.id }
+                showBatchStop = false
+                if (openWhenRunning in ids) openWhenRunning = null
+                stopSelecting()
+                ids.forEach { model.backend.stop(it) }
             },
         )
     }

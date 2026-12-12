@@ -24,8 +24,12 @@ import dev.zerotermux.common.stringResource
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EnvironmentBatchBar(
+    canStart: Boolean,
+    canStop: Boolean,
     canExport: Boolean,
     canDelete: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -36,6 +40,14 @@ internal fun EnvironmentBatchBar(
             verticalArrangement = Arrangement.Center,
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionTextButton(onClick = onStart, enabled = canStart, modifier = Modifier.heightIn(min = 48.dp)) {
+                    AppIcon(R.drawable.ic_play, modifier = Modifier.padding(end = 8.dp))
+                    Text(stringResource(R.string.start))
+                }
+                ActionTextButton(onClick = onStop, enabled = canStop, modifier = Modifier.heightIn(min = 48.dp)) {
+                    AppIcon(R.drawable.ic_stop, modifier = Modifier.padding(end = 8.dp))
+                    Text(stringResource(R.string.stop))
+                }
                 ActionTextButton(onClick = onExport, enabled = canExport, modifier = Modifier.heightIn(min = 48.dp)) {
                     AppIcon(R.drawable.ic_export, modifier = Modifier.padding(end = 8.dp))
                     Text(stringResource(R.string.action_export))

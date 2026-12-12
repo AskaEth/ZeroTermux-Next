@@ -374,6 +374,9 @@
     <plurals name="selection_count">
         <item quantity="other">已选 %d 项</item>
     </plurals>
+    <plurals name="batch_stop_confirmation">
+        <item quantity="other">停止 %d 个环境？</item>
+    </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="other">删除 %d 个环境？</item>
     </plurals>

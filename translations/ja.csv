@@ -1,4 +1,4 @@
-key,quantity,en,zh,translation,status
+﻿key,quantity,en,zh,translation,status
 environments,,Environments,环境,環境,
 environments_compact,,Linux,环境,Linux,
 sessions,,Sessions,会话,セッション,
@@ -240,6 +240,7 @@ sync_confirm_incoming,,This device will receive: %1$s,本机将更新：%1$s,こ
 sync_confirm_outgoing,,The remote will receive: %1$s,远端将更新：%1$s,リモートに適用：%1$s,
 sync_confirm_keys_clear,,Will clear the remote private keys,将清除远端的私钥,リモートの秘密鍵を消去します,
 sync_confirm_keys_clear_local,,Will clear this device's private keys,将清空本机的私钥,このデバイスの秘密鍵を削除します,
+sync_confirm_keys_removed,,Will delete local keys: %1$s,将删除本机密钥：%1$s,削除されるローカル鍵：%1$s,done
 sync_confirm_action,,Sync,同步,同期,
 sync_confirm_restore_action,,Overwrite device,覆盖本机,デバイスを上書き,
 sync_conflicts_title,,Sync conflicts,同步冲突,同期の競合,
@@ -362,6 +363,7 @@ action_delete,,Delete,删除,削除,
 batch_export_result,,Exported %1$d of %2$d environments.,共 %2$d 个环境，已导出 %1$d 个。,%2$d 個の環境のうち %1$d 個をエクスポートしました。,
 batch_delete_configs_only,,The files in the selected environments are deleted with them and cannot be recovered.,所选环境中的文件将一并删除，无法恢复。,選択した環境内のファイルは一緒に削除され、復元できません。,
 selection_count,other,%d items selected,已选 %d 项,%d 項目を選択中,
+batch_stop_confirmation,other,Stop %d environments?,停止 %d 个环境？,%d 個の環境を停止しますか？,
 batch_delete_confirmation,other,Delete %d environments?,删除 %d 个环境？,%d 個の環境を削除しますか？,
 batch_delete_items_confirmation,other,Delete %d items?,删除 %d 项？,%d 個の項目を削除しますか？,
 batch_delete_ssh_hosts,,Sessions on the selected SSH hosts end and their trusted host keys are removed. The keys they sign in with stay in SSH keys.,所选 SSH 主机的会话会结束，已信任的主机指纹会删除。登录用的密钥保留在“SSH 密钥”中。,選択した SSH ホストのセッションは終了し、信頼済みのホスト鍵は削除されます。ログインに使う鍵は「SSH 鍵」に残ります。,
@@ -788,6 +790,7 @@ ai_skip,,Skip,跳过,スキップ,
 ai_stop,,Stop,停止,停止,
 ai_agent_stopped,,Stopped. The terminal is yours again.,已停止，终端已恢复手动控制。,停止しました。ターミナルを操作できます。,
 ai_agent_session_ended,,The session ended or the connection dropped before the task finished.,会话已结束或连接中断，任务没有完成。,タスクの完了前にセッションが終了したか、接続が切断されました。,
+ai_agent_not_at_prompt,,The session is not at a shell prompt.,会话当前不在命令提示符处。,セッションはシェルプロンプトにありません。,done
 ai_agent_done,,Done,完成,完了,
 ai_waiting_confirmation,,AI is waiting for confirmation,AI 等待确认,AI が確認を待っています,
 ai_close_session_body,,The AI is operating this session. Closing it stops the AI.,AI 正在操作此会话，关闭将中止当前任务。,AI がこのセッションを操作しています。閉じると AI が停止します。,
@@ -885,6 +888,9 @@ terminal_font_size,,Font size,字号,文字サイズ,
 terminal_font_size_value,,%1$d,%1$d,%1$d,
 terminal_font_size_body,,You can also pinch the terminal to change it.,在终端里也可以用双指缩放调整。,ターミナルをピンチして変えることもできます。,
 terminal_bell_vibrate,,Bell vibration,响铃震动,ベルの振動,
+terminal_key_vibrate,,Key press vibration,按键震动,キー入力の振動,ok
+terminal_gesture_mode,,Gesture mode,手势模式,ジェスチャーモード,ok
+terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,上スワイプで上矢印、下スワイプで下矢印、ダブルタップで Tab を入力します。,ok
 advanced_options,,Advanced options,高级选项,詳細オプション,
 expanded,,Expanded,已展开,展開,
 collapsed,,Collapsed,已收起,折りたたみ,
@@ -914,8 +920,3 @@ terminal_a11y_controls_body,,"Shows buttons under the terminal to review output,
 terminal_scrollback,,Scrollback lines,回看行数,さかのぼれる行数,
 terminal_scrollback_value,other,%d lines,%d 行,%d 行,
 terminal_scrollback_body,,How many lines of output the terminal keeps for scrolling back. New sessions use the new length.,终端最多保留多少行输出，往上翻能看到。新开的会话按新的行数保留。,ターミナルがさかのぼって見られるように残す出力の行数です。新しいセッションから反映されます。,
-terminal_key_vibrate,,Key press vibration,按键震动,キー入力の振動,ok
-terminal_gesture_mode,,Gesture mode,手势模式,ジェスチャーモード,ok
-terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,上スワイプで上矢印、下スワイプで下矢印、ダブルタップで Tab を入力します。,ok
-sync_confirm_keys_removed,,Will delete local keys: %1$s,将删除本机密钥：%1$s,削除されるローカル鍵：%1$s,done
-ai_agent_not_at_prompt,,The session is not at a shell prompt.,会话当前不在命令提示符处。,セッションはシェルプロンプトにありません。,done

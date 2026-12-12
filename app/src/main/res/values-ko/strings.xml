@@ -240,6 +240,7 @@
     <string name="sync_confirm_outgoing">원격에 적용: %1$s</string>
     <string name="sync_confirm_keys_clear">원격의 개인 키를 지웁니다</string>
     <string name="sync_confirm_keys_clear_local">이 기기의 개인 키를 지웁니다</string>
+    <string name="sync_confirm_keys_removed">삭제될 로컬 키: %1$s</string>
     <string name="sync_confirm_action">동기화</string>
     <string name="sync_confirm_restore_action">기기 덮어쓰기</string>
     <string name="sync_conflicts_title">동기화 충돌</string>
@@ -770,6 +771,7 @@
     <string name="ai_stop">중지</string>
     <string name="ai_agent_stopped">중지되었습니다. 터미널을 다시 사용할 수 있습니다.</string>
     <string name="ai_agent_session_ended">작업이 끝나기 전에 세션이 종료되었거나 연결이 끊어졌습니다.</string>
+    <string name="ai_agent_not_at_prompt">세션이 셸 프롬프트에 있지 않습니다.</string>
     <string name="ai_agent_done">완료</string>
     <string name="ai_waiting_confirmation">AI가 확인을 기다리는 중</string>
     <string name="ai_close_session_body">AI가 이 세션을 조작하는 중입니다. 세션을 닫으면 AI가 중지됩니다.</string>
@@ -864,6 +866,9 @@
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">터미널을 두 손가락으로 오므리거나 벌려서 바꿀 수도 있습니다.</string>
     <string name="terminal_bell_vibrate">벨 진동</string>
+    <string name="terminal_key_vibrate">키 입력 진동</string>
+    <string name="terminal_gesture_mode">제스처 모드</string>
+    <string name="terminal_gesture_mode_body">위로 밀면 위쪽 화살표, 아래로 밀면 아래쪽 화살표, 두 번 탭하면 Tab을 입력합니다.</string>
     <string name="advanced_options">고급 옵션</string>
     <string name="expanded">펼침</string>
     <string name="collapsed">접힘</string>
@@ -892,11 +897,6 @@
     <string name="terminal_a11y_controls_body">터미널 아래에 출력 다시 보기, 출력 검색, 텍스트 칸에서 명령 작성, 입력으로 돌아가기 버튼을 표시합니다. 버튼이 없어도 화면 낭독기로 이 작업을 사용할 수 있습니다.</string>
     <string name="terminal_scrollback">되돌아보기 줄 수</string>
     <string name="terminal_scrollback_body">터미널이 위로 스크롤해 볼 수 있도록 남겨 두는 출력 줄 수입니다. 새 세션부터 적용됩니다.</string>
-    <string name="terminal_key_vibrate">키 입력 진동</string>
-    <string name="terminal_gesture_mode">제스처 모드</string>
-    <string name="terminal_gesture_mode_body">위로 밀면 위쪽 화살표, 아래로 밀면 아래쪽 화살표, 두 번 탭하면 Tab을 입력합니다.</string>
-    <string name="sync_confirm_keys_removed">삭제될 로컬 키: %1$s</string>
-    <string name="ai_agent_not_at_prompt">세션이 셸 프롬프트에 있지 않습니다.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>
@@ -911,6 +911,9 @@
     </plurals>
     <plurals name="selection_count">
         <item quantity="other">%d개 선택됨</item>
+    </plurals>
+    <plurals name="batch_stop_confirmation">
+        <item quantity="other">환경 %d개를 중지할까요?</item>
     </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="other">환경 %d개를 삭제할까요?</item>

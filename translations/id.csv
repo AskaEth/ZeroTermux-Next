@@ -1,4 +1,4 @@
-key,quantity,en,zh,translation,status
+﻿key,quantity,en,zh,translation,status
 environments,,Environments,环境,Lingkungan,
 environments_compact,,Linux,环境,Linux,
 sessions,,Sessions,会话,Sesi,
@@ -240,6 +240,7 @@ sync_confirm_incoming,,This device will receive: %1$s,本机将更新：%1$s,Per
 sync_confirm_outgoing,,The remote will receive: %1$s,远端将更新：%1$s,Jarak jauh akan menerima: %1$s,
 sync_confirm_keys_clear,,Will clear the remote private keys,将清除远端的私钥,Akan menghapus kunci privat jarak jauh,
 sync_confirm_keys_clear_local,,Will clear this device's private keys,将清空本机的私钥,Akan menghapus kunci privat perangkat ini,
+sync_confirm_keys_removed,,Will delete local keys: %1$s,将删除本机密钥：%1$s,Akan menghapus kunci lokal: %1$s,done
 sync_confirm_action,,Sync,同步,Sinkronkan,
 sync_confirm_restore_action,,Overwrite device,覆盖本机,Timpa perangkat,
 sync_conflicts_title,,Sync conflicts,同步冲突,Konflik sinkronisasi,
@@ -362,6 +363,7 @@ action_delete,,Delete,删除,Hapus,
 batch_export_result,,Exported %1$d of %2$d environments.,共 %2$d 个环境，已导出 %1$d 个。,%1$d dari %2$d lingkungan diekspor.,
 batch_delete_configs_only,,The files in the selected environments are deleted with them and cannot be recovered.,所选环境中的文件将一并删除，无法恢复。,File di lingkungan yang dipilih akan ikut terhapus dan tidak dapat dipulihkan.,
 selection_count,other,%d items selected,已选 %d 项,%d item dipilih,
+batch_stop_confirmation,other,Stop %d environments?,停止 %d 个环境？,Hentikan %d lingkungan?,
 batch_delete_confirmation,other,Delete %d environments?,删除 %d 个环境？,Hapus %d lingkungan?,
 batch_delete_items_confirmation,other,Delete %d items?,删除 %d 项？,Hapus %d item?,
 batch_delete_ssh_hosts,,Sessions on the selected SSH hosts end and their trusted host keys are removed. The keys they sign in with stay in SSH keys.,所选 SSH 主机的会话会结束，已信任的主机指纹会删除。登录用的密钥保留在“SSH 密钥”中。,Sesi host SSH yang dipilih berakhir dan kunci host tepercayanya dihapus. Kunci yang dipakai untuk masuk tetap ada di Kunci SSH.,
@@ -788,6 +790,7 @@ ai_skip,,Skip,跳过,Lewati,
 ai_stop,,Stop,停止,Hentikan,
 ai_agent_stopped,,Stopped. The terminal is yours again.,已停止，终端已恢复手动控制。,Dihentikan. Terminal kembali kepada Anda.,
 ai_agent_session_ended,,The session ended or the connection dropped before the task finished.,会话已结束或连接中断，任务没有完成。,Sesi telah berakhir atau koneksi terputus sebelum tugas selesai.,
+ai_agent_not_at_prompt,,The session is not at a shell prompt.,会话当前不在命令提示符处。,Sesi tidak berada di prompt shell.,done
 ai_agent_done,,Done,完成,Selesai,
 ai_waiting_confirmation,,AI is waiting for confirmation,AI 等待确认,AI menunggu konfirmasi,
 ai_close_session_body,,The AI is operating this session. Closing it stops the AI.,AI 正在操作此会话，关闭将中止当前任务。,AI sedang mengoperasikan sesi ini. Menutupnya akan menghentikan AI.,
@@ -885,6 +888,9 @@ terminal_font_size,,Font size,字号,Ukuran huruf,
 terminal_font_size_value,,%1$d,%1$d,%1$d,
 terminal_font_size_body,,You can also pinch the terminal to change it.,在终端里也可以用双指缩放调整。,Anda juga dapat mencubit terminal untuk mengubahnya.,
 terminal_bell_vibrate,,Bell vibration,响铃震动,Getaran bel,
+terminal_key_vibrate,,Key press vibration,按键震动,Getaran tombol,ok
+terminal_gesture_mode,,Gesture mode,手势模式,Mode gestur,ok
+terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"Geser ke atas untuk panah Atas, ke bawah untuk panah Bawah, dan ketuk dua kali untuk Tab.",ok
 advanced_options,,Advanced options,高级选项,Opsi lanjutan,
 expanded,,Expanded,已展开,Dibuka,
 collapsed,,Collapsed,已收起,Ditutup,
@@ -914,8 +920,3 @@ terminal_a11y_controls_body,,"Shows buttons under the terminal to review output,
 terminal_scrollback,,Scrollback lines,回看行数,Baris riwayat,
 terminal_scrollback_value,other,%d lines,%d 行,%d baris,
 terminal_scrollback_body,,How many lines of output the terminal keeps for scrolling back. New sessions use the new length.,终端最多保留多少行输出，往上翻能看到。新开的会话按新的行数保留。,Jumlah baris keluaran yang disimpan terminal untuk digulir kembali. Sesi baru memakai nilai yang baru.,
-terminal_key_vibrate,,Key press vibration,按键震动,Getaran tombol,ok
-terminal_gesture_mode,,Gesture mode,手势模式,Mode gestur,ok
-terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"Geser ke atas untuk panah Atas, ke bawah untuk panah Bawah, dan ketuk dua kali untuk Tab.",ok
-sync_confirm_keys_removed,,Will delete local keys: %1$s,将删除本机密钥：%1$s,Akan menghapus kunci lokal: %1$s,done
-ai_agent_not_at_prompt,,The session is not at a shell prompt.,会话当前不在命令提示符处。,Sesi tidak berada di prompt shell.,done

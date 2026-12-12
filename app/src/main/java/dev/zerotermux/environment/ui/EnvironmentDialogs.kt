@@ -43,6 +43,42 @@ internal fun StopEnvironmentDialog(
 }
 
 @Composable
+internal fun BatchStopDialog(
+    environments: List<LinuxEnvironment>,
+    sessionCount: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                if (environments.size == 1) {
+                    stringResource(R.string.stop_confirmation, environments.single().displayName())
+                } else {
+                    pluralStringResource(R.plurals.batch_stop_confirmation, environments.size, environments.size)
+                },
+            )
+        },
+        text = {
+            Text(
+                if (sessionCount > 0) {
+                    pluralStringResource(R.plurals.stop_confirmation_sessions, sessionCount, sessionCount)
+                } else {
+                    stringResource(R.string.stop_confirmation_idle)
+                },
+            )
+        },
+        dismissButton = {
+            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+        confirmButton = {
+            ActionTextButton(onClick = onConfirm) { Text(stringResource(R.string.stop)) }
+        },
+    )
+}
+
+@Composable
 internal fun DeleteEnvironmentDialog(
     environment: LinuxEnvironment,
     hasSessions: Boolean,

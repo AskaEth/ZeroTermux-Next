@@ -240,6 +240,7 @@
     <string name="sync_confirm_outgoing">Le distant recevra : %1$s</string>
     <string name="sync_confirm_keys_clear">Effacera les clés privées distantes</string>
     <string name="sync_confirm_keys_clear_local">Effacera les clés privées de cet appareil</string>
+    <string name="sync_confirm_keys_removed">Supprimera les clés locales : %1$s</string>
     <string name="sync_confirm_action">Synchroniser</string>
     <string name="sync_confirm_restore_action">Écraser l\'appareil</string>
     <string name="sync_conflicts_title">Conflits de synchronisation</string>
@@ -770,6 +771,7 @@
     <string name="ai_stop">Arrêter</string>
     <string name="ai_agent_stopped">Arrêté. Le terminal est de nouveau à vous.</string>
     <string name="ai_agent_session_ended">La session s\'est terminée ou la connexion a été perdue avant la fin de la tâche.</string>
+    <string name="ai_agent_not_at_prompt">La session n\'est pas sur une invite de commande.</string>
     <string name="ai_agent_done">Terminé</string>
     <string name="ai_waiting_confirmation">L\'IA attend une confirmation</string>
     <string name="ai_close_session_body">L\'IA contrôle cette session. La fermer arrête l\'IA.</string>
@@ -864,6 +866,9 @@
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">Vous pouvez aussi pincer le terminal pour la modifier.</string>
     <string name="terminal_bell_vibrate">Vibration sur bip</string>
+    <string name="terminal_key_vibrate">Vibration des touches</string>
+    <string name="terminal_gesture_mode">Mode gestes</string>
+    <string name="terminal_gesture_mode_body">Glissez vers le haut pour Flèche haut, vers le bas pour Flèche bas et touchez deux fois pour Tab.</string>
     <string name="advanced_options">Options avancées</string>
     <string name="expanded">Développé</string>
     <string name="collapsed">Réduit</string>
@@ -892,11 +897,6 @@
     <string name="terminal_a11y_controls_body">Affiche sous le terminal des boutons pour relire la sortie, y chercher, rédiger une commande dans un champ de texte et revenir à la saisie. Les lecteurs d\'écran peuvent utiliser ces actions sans les boutons.</string>
     <string name="terminal_scrollback">Lignes d\'historique</string>
     <string name="terminal_scrollback_body">Nombre de lignes de sortie que le terminal garde pour remonter. Les nouvelles sessions utilisent la nouvelle valeur.</string>
-    <string name="terminal_key_vibrate">Vibration des touches</string>
-    <string name="terminal_gesture_mode">Mode gestes</string>
-    <string name="terminal_gesture_mode_body">Glissez vers le haut pour Flèche haut, vers le bas pour Flèche bas et touchez deux fois pour Tab.</string>
-    <string name="sync_confirm_keys_removed">Supprimera les clés locales : %1$s</string>
-    <string name="ai_agent_not_at_prompt">La session n\'est pas sur une invite de commande.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
@@ -921,6 +921,11 @@
         <item quantity="one">%d élément sélectionné</item>
         <item quantity="many">%d d\'éléments sélectionnés</item>
         <item quantity="other">%d éléments sélectionnés</item>
+    </plurals>
+    <plurals name="batch_stop_confirmation">
+        <item quantity="one">Arrêter %d environnement ?</item>
+        <item quantity="many">Arrêter %d d\'environnements ?</item>
+        <item quantity="other">Arrêter %d environnements ?</item>
     </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="one">Supprimer %d environnement ?</item>

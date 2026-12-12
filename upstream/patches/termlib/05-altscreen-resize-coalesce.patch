@@ -1,0 +1,118 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+@@ -23,6 +23,7 @@
+ import android.os.SystemClock
+ import androidx.annotation.VisibleForTesting
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.toArgb
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
+@@ -513,8 +514,9 @@
+     // MUST be initialized before terminalNative.
+     private val damageLock = Any()
+     private val pendingDamageRegions = mutableListOf<DamageRegion>()
+-    private val snapshotTask = Runnable { processScheduledUpdates() }
+     private var damagePosted = false
++    private var pendingSnapshotGeneration = 0L
++    private var altResizeHoldUntilNanos = 0L
+     private var nextSnapshotNanos = System.nanoTime()
+     private var cursorMoved = false
+     private var propertyChanged = false
+@@ -590,6 +592,7 @@
+         try {
+             native.apply {
+                 resize(initialRows, initialCols)
++                setDefaultColors(currentDefaultForeground.toArgb(), currentDefaultBackground.toArgb())
+                 if (setBoldHighbright(boldAsBright) != 0) {
+                     logger.error("Failed to set boldAsBright=$boldAsBright")
+                 }
+@@ -651,6 +654,7 @@
+     override fun writeInput(data: ByteArray, offset: Int, length: Int): Unit = synchronized(damageLock) {
+         checkNotClosed()
+         terminalNative.writeInput(data, offset, length)
++        releaseAltResizeHoldIfDamagedLocked()
+     }
+ 
+     /**
+@@ -659,8 +663,16 @@
+     override fun writeInput(buffer: ByteBuffer, length: Int): Unit = synchronized(damageLock) {
+         checkNotClosed()
+         terminalNative.writeInput(buffer, length)
++        releaseAltResizeHoldIfDamagedLocked()
+     }
+ 
++    private fun releaseAltResizeHoldIfDamagedLocked() {
++        if (altResizeHoldUntilNanos != 0L && pendingDamageRegions.isNotEmpty()) {
++            altResizeHoldUntilNanos = 0L
++            requestProcessPendingUpdatesLocked(forceReschedule = true)
++        }
++    }
++
+     /**
+      * Resize the terminal.
+      */
+@@ -685,6 +697,13 @@
+         if (!charactersChanged && resized == publishedDimensions) return@synchronized
+ 
+         if (charactersChanged) {
++            // Set the coalesce window BEFORE native resize so synchronous damage/moverect
++            // callbacks from libvterm do not schedule an immediate blank-top frame before
++            // the full-screen TUI redraw arrives.
++            val holdAltShrink = isAltScreenActive && newRows < rows
++            if (holdAltShrink) {
++                altResizeHoldUntilNanos = System.nanoTime() + 120_000_000L
++            }
+             terminalNative.resize(newRows, newCols)
+             rows = newRows
+             cols = newCols
+@@ -698,7 +717,7 @@
+             semanticSegmentTexts.keys.removeAll { it.row >= newRows }
+ 
+             // Rebuild all lines after resize
+-            invalidateDisplay()
++            invalidateDisplay(forceReschedule = holdAltShrink)
+         }
+         publishedDimensions = resized
+ 
+@@ -1426,11 +1445,11 @@
+      * Trigger a full display redraw.
+      * Used when global display properties change (colors, etc.).
+      */
+-    private fun invalidateDisplay() {
++    private fun invalidateDisplay(forceReschedule: Boolean = false) {
+         synchronized(damageLock) {
+             pendingDamageRegions.clear()
+             pendingDamageRegions.add(DamageRegion(0, rows, 0, cols, preserveSegments = true))
+-            requestProcessPendingUpdatesLocked()
++            requestProcessPendingUpdatesLocked(forceReschedule = forceReschedule)
+         }
+     }
+ 
+@@ -1443,15 +1462,20 @@
+      *
+      * MUST be called with damageLock held.
+      */
+-    private fun requestProcessPendingUpdatesLocked() {
+-        if (closed || damagePosted) return
++    private fun requestProcessPendingUpdatesLocked(forceReschedule: Boolean = false) {
++        if (closed || (damagePosted && !forceReschedule)) return
+         damagePosted = true
+-        val waitNanos = nextSnapshotNanos - System.nanoTime()
+-        TerminalDispatcher.scheduleSnapshot(snapshotTask, waitNanos)
++        val generation = ++pendingSnapshotGeneration
++        val now = System.nanoTime()
++        val holdWait = (altResizeHoldUntilNanos - now).coerceAtLeast(0L)
++        val waitNanos = maxOf(nextSnapshotNanos - now, holdWait)
++        TerminalDispatcher.scheduleSnapshot({ processScheduledUpdates(generation) }, waitNanos)
+     }
+ 
+-    private fun processScheduledUpdates(): Unit = synchronized(damageLock) {
++    private fun processScheduledUpdates(generation: Long): Unit = synchronized(damageLock) {
++        if (generation != pendingSnapshotGeneration) return
+         damagePosted = false
++        altResizeHoldUntilNanos = 0L
+         // Leave slack below a 60 Hz refresh interval so parsing and dispatcher
+         // jitter do not make a regular 60 Hz input stream wait for the limiter.
+         nextSnapshotNanos = System.nanoTime() + 12_000_000L

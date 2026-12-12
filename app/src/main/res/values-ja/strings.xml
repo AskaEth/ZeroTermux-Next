@@ -240,6 +240,7 @@
     <string name="sync_confirm_outgoing">リモートに適用：%1$s</string>
     <string name="sync_confirm_keys_clear">リモートの秘密鍵を消去します</string>
     <string name="sync_confirm_keys_clear_local">このデバイスの秘密鍵を削除します</string>
+    <string name="sync_confirm_keys_removed">削除されるローカル鍵：%1$s</string>
     <string name="sync_confirm_action">同期</string>
     <string name="sync_confirm_restore_action">デバイスを上書き</string>
     <string name="sync_conflicts_title">同期の競合</string>
@@ -770,6 +771,7 @@
     <string name="ai_stop">停止</string>
     <string name="ai_agent_stopped">停止しました。ターミナルを操作できます。</string>
     <string name="ai_agent_session_ended">タスクの完了前にセッションが終了したか、接続が切断されました。</string>
+    <string name="ai_agent_not_at_prompt">セッションはシェルプロンプトにありません。</string>
     <string name="ai_agent_done">完了</string>
     <string name="ai_waiting_confirmation">AI が確認を待っています</string>
     <string name="ai_close_session_body">AI がこのセッションを操作しています。閉じると AI が停止します。</string>
@@ -864,6 +866,9 @@
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">ターミナルをピンチして変えることもできます。</string>
     <string name="terminal_bell_vibrate">ベルの振動</string>
+    <string name="terminal_key_vibrate">キー入力の振動</string>
+    <string name="terminal_gesture_mode">ジェスチャーモード</string>
+    <string name="terminal_gesture_mode_body">上スワイプで上矢印、下スワイプで下矢印、ダブルタップで Tab を入力します。</string>
     <string name="advanced_options">詳細オプション</string>
     <string name="expanded">展開</string>
     <string name="collapsed">折りたたみ</string>
@@ -892,11 +897,6 @@
     <string name="terminal_a11y_controls_body">端末の下に、出力の見直し、出力の検索、テキスト欄でのコマンド作成、入力に戻る、のボタンを表示します。ボタンがなくても読み上げ機能からこれらの操作を使えます。</string>
     <string name="terminal_scrollback">さかのぼれる行数</string>
     <string name="terminal_scrollback_body">ターミナルがさかのぼって見られるように残す出力の行数です。新しいセッションから反映されます。</string>
-    <string name="terminal_key_vibrate">キー入力の振動</string>
-    <string name="terminal_gesture_mode">ジェスチャーモード</string>
-    <string name="terminal_gesture_mode_body">上スワイプで上矢印、下スワイプで下矢印、ダブルタップで Tab を入力します。</string>
-    <string name="sync_confirm_keys_removed">削除されるローカル鍵：%1$s</string>
-    <string name="ai_agent_not_at_prompt">セッションはシェルプロンプトにありません。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
@@ -911,6 +911,9 @@
     </plurals>
     <plurals name="selection_count">
         <item quantity="other">%d 項目を選択中</item>
+    </plurals>
+    <plurals name="batch_stop_confirmation">
+        <item quantity="other">%d 個の環境を停止しますか？</item>
     </plurals>
     <plurals name="batch_delete_confirmation">
         <item quantity="other">%d 個の環境を削除しますか？</item>
