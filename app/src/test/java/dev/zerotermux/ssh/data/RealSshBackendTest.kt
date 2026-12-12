@@ -9,8 +9,10 @@ import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshHostDraft
 import dev.zerotermux.ssh.SshKeyType
+import dev.zerotermux.ssh.RemoteSystem
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.SyncConflictChoice
+import dev.zerotermux.sync.data.SyncFileCodec
 import dev.zerotermux.sync.data.SyncMerge
 import dev.zerotermux.terminal.TerminalTransport
 import java.util.concurrent.CopyOnWriteArrayList
@@ -68,7 +70,10 @@ class RealSshBackendTest {
         override suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport =
             FakeTransport().also(transports::add)
 
-        override suspend fun readOsRelease() = null
+        /** What /etc/os-release answers; null means the probe finds nothing. */
+        var osRelease: RemoteSystem? = null
+
+        override suspend fun readOsRelease() = osRelease
 
         override suspend fun openSftp(): SshFileStore = throw UnsupportedOperationException()
 
@@ -316,5 +321,80 @@ class RealSshBackendTest {
         f.backend.save(hostId, draft("renamed-nas", "nas.local"))
         f.backend.open(hostId)
         assertEquals(listOf<String?>("kept-secret"), seenPasswords)
+    }
+
+    @Test(timeout = 30_000)
+    fun `connecting does not change the synced fingerprint`() = runBlocking {
+        val f = Fixture()
+        f.connectImpl = { _, _ ->
+            FakeSession().also { session ->
+                session.osRelease = RemoteSystem("debian", "Debian GNU/Linux 12")
+                f.made.add(session)
+            }
+        }
+        f.backend.save(null, draft("nas", "nas.local"))
+        val hostId = f.hostStore.hosts.value.single().id
+        fun fingerprint() = SyncFileCodec.configFingerprint(
+            SyncAppConfig(sshHostsJson = f.backend.exportHosts()),
+        )
+        val before = fingerprint()
+
+        // The connect records this device's last connect time and probes the remote system.
+        f.backend.open(hostId)
+        awaitTrue {
+            f.hostStore.hosts.value.single().let {
+                it.system != null && it.lastConnectedAt != null
+            }
+        }
+
+        assertEquals(before, fingerprint())
+    }
+
+    @Test(timeout = 30_000)
+    fun `sync import keeps this device's recorded host fields`() = runBlocking {
+        val f = Fixture()
+        f.backend.save(null, draft("nas", "nas.local"))
+        val hostId = f.hostStore.hosts.value.single().id
+        f.hostStore.update { list ->
+            list.map {
+                if (it.id == hostId) {
+                    it.copy(
+                        system = RemoteSystem("debian", "Debian GNU/Linux 12"),
+                        lastConnectedAt = 1_700_000_000_000L,
+                    )
+                } else {
+                    it
+                }
+            }
+        }
+
+        // A synced entry carries no device records; even an older file's records must not
+        // replace what this device probed itself, while configured fields follow the remote.
+        f.backend.importHosts(
+            """
+            [{"id":"$hostId","name":"nas-renamed","address":"nas.local","username":"user","port":22,
+              "authentication":"Password","systemId":"fedora","systemName":"Fedora",
+              "lastConnectedAt":42,"hostKeyAlgorithm":"","hostKeyFingerprint":""}]
+            """.trimIndent(),
+        )
+
+        val host = f.hostStore.hosts.value.single { it.id == hostId }
+        assertEquals("nas-renamed", host.name)
+        assertEquals(RemoteSystem("debian", "Debian GNU/Linux 12"), host.system)
+        assertEquals(1_700_000_000_000L, host.lastConnectedAt)
+
+        // An entry that moved the endpoint drops the records: they describe the old server.
+        f.backend.importHosts(
+            """
+            [{"id":"$hostId","name":"nas-renamed","address":"other.local","username":"user","port":22,
+              "authentication":"Password","systemId":"","systemName":"",
+              "lastConnectedAt":0,"hostKeyAlgorithm":"","hostKeyFingerprint":""}]
+            """.trimIndent(),
+        )
+
+        val moved = f.hostStore.hosts.value.single { it.id == hostId }
+        assertEquals("other.local", moved.address)
+        assertNull(moved.system)
+        assertNull(moved.lastConnectedAt)
     }
 }
