@@ -48,12 +48,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.PopupProperties
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.width
@@ -75,8 +79,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -355,13 +361,11 @@ internal fun TerminalScreen(
         }
     }
     fun showKeyboard(key: String = current.key) {
-        // The request lands the terminal's input view on Android focus synchronously; the IME
-        // call itself waits a loop turn so the input method's own focus bookkeeping settles.
-        // Entry paths fire while the window is still settling — a fresh session on Android 10
-        // especially — where the focus request or the IME call can fail silently, so a failed
-        // attempt gets a few more tries instead of leaving the keyboard down until the next tap.
-        val epoch = keyboardEpoch.value
+        // Bump epoch so any prior retry chain stops instead of racing this request.
+        val epoch = ++keyboardEpoch.value
         fun attempt(retriesLeft: Int) {
+            if (keyboardEpoch.value != epoch) return
+            if (ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true) return
             fun retry() {
                 if (keyboardEpoch.value == epoch && retriesLeft > 0) {
                     view.postDelayed({ attempt(retriesLeft - 1) }, 60)
@@ -373,6 +377,8 @@ internal fun TerminalScreen(
                 return
             }
             view.post {
+                if (keyboardEpoch.value != epoch) return@post
+                if (ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true) return@post
                 val target = view.findFocus()
                 val shown = target != null && target !== view &&
                     context.getSystemService(InputMethodManager::class.java).showSoftInput(target, 0)
@@ -427,13 +433,16 @@ internal fun TerminalScreen(
         if (inputEnabled && !hardwareKeyboard) showKeyboard() else hideKeyboard()
     }
     // Returning to the foreground does not always bring the keyboard back with the window;
-    // ask for it again while the session can take input and no hardware keyboard is connected.
+    // ask for it again only after a real pause so initial entry never doubles up with LaunchedEffect.
+    var pausedOnce by remember { mutableStateOf(false) }
     LifecycleResumeEffect(current.key, runtime, inputEnabled, hardwareKeyboard) {
-        val insets = ViewCompat.getRootWindowInsets(view)
-        if (inputEnabled && !hardwareKeyboard && insets?.isVisible(WindowInsetsCompat.Type.ime()) != true) {
-            showKeyboard()
+        if (pausedOnce) {
+            val insets = ViewCompat.getRootWindowInsets(view)
+            if (inputEnabled && !hardwareKeyboard && insets?.isVisible(WindowInsetsCompat.Type.ime()) != true) {
+                showKeyboard()
+            }
         }
-        onPauseOrDispose { }
+        onPauseOrDispose { pausedOnce = true }
     }
     val keyboardLabel = stringResource(if (imeVisible) R.string.hide_keyboard else R.string.show_keyboard)
     // The scheme recolors the terminal area and the keys row; the bars take the theme's colors,
@@ -448,12 +457,44 @@ internal fun TerminalScreen(
         if (imeVisible) hideKeyboard() else showKeyboard()
     }
 
-    // The terminal takes the keyboard's final height as soon as the keyboard starts to move,
-    // instead of following the animation: every intermediate height resized the terminal and
-    // reflowed its whole screen, which showed as a flash. The keyboard then slides in below.
-    // Smoothly track the IME height frame by frame so hiding/showing the keyboard expands the terminal seamlessly.
+    // Decouple the heavy terminal surface from per-frame IME animation heights:
+    // - While the keyboard slides UP, hold the terminal height steady and suspend vterm resizes so
+    //   zero per-frame Canvas relayouts or SIGWINCH reflows stutter the synchronized IME animation;
+    //   resize once when the keyboard settles at its final height.
+    // - While the keyboard slides DOWN, expand the terminal once up front so the lightweight extra
+    //   keys bar smoothly reveals the already-laid-out terminal underneath at full frame rate.
+    val imeInsets = WindowInsets.ime
+    val imeTargetInsets = WindowInsets.imeAnimationTarget
+    val navInsets = WindowInsets.navigationBars
+    var terminalImeBottomPx by remember { mutableIntStateOf(imeTargetInsets.getBottom(density)) }
+    var imeShowing by remember { mutableStateOf(false) }
+    LaunchedEffect(density) {
+        snapshotFlow {
+            imeInsets.getBottom(density) to imeTargetInsets.getBottom(density)
+        }.collect { (imePx, targetPx) ->
+            when {
+                imePx == targetPx -> {
+                    imeShowing = false
+                    terminalImeBottomPx = imePx
+                }
+                targetPx < imePx -> {
+                    imeShowing = false
+                    terminalImeBottomPx = targetPx
+                }
+                else -> {
+                    imeShowing = true
+                }
+            }
+        }
+    }
+    val extraRows = if (landscape) listOf(extraKeyRows.flatten()) else extraKeyRows
+    val extraKeysHeightDp = if (hardwareKeyboard) 0.dp else 46.dp * extraRows.size
+    val terminalBottomInsetDp = with(density) {
+        maxOf(terminalImeBottomPx, navInsets.getBottom(density)).toDp()
+    } + extraKeysHeightDp
+
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().background(terminalBg).imePadding()) {
+    Column(Modifier.fillMaxSize().background(terminalBg)) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),
@@ -665,6 +706,10 @@ internal fun TerminalScreen(
             SessionTabStrip(tabs, current.key, waitingBadges, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
         }
 
+        // Terminal body and floating extra-keys overlay share the remaining viewport so the extra
+        // keys row can follow the IME frame-by-frame in placement without relayouting the terminal.
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Column(Modifier.fillMaxSize().padding(bottom = terminalBottomInsetDp)) {
         // Terminal area: the termlib surface draws the session's emulator; it owns gestures,
         // selection, scrollback and the IME, so no input handling is layered on top here.
         // Switching sessions crossfades the terminal area; the bars around it stay put.
@@ -720,9 +765,9 @@ internal fun TerminalScreen(
                     onFontSize = onFontSize,
                     announce = !overlayOpen,
                     accessibilityControls = accessibilityControls,
-                    // Popup menus and dialogs live in their own windows and do not resize the terminal;
-                    // avoid toggling resizeSuspended on menu open so the first frame of the menu stays smooth.
-                    resizeSuspended = false,
+                    // Suspend vterm resizes only while the keyboard is actively sliding up so
+                    // per-frame IME animations never stall on reflow/SIGWINCH.
+                    resizeSuspended = imeShowing,
                     gestureMode = gestureMode,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -771,19 +816,25 @@ internal fun TerminalScreen(
                 onReport = onReportAi,
             )
         }
+        }
 
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = !hardwareKeyboard,
             enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
             exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .offset {
+                    val shift = (imeInsets.getBottom(this) - navInsets.getBottom(this)).coerceAtLeast(0)
+                    IntOffset(0, -shift)
+                },
         ) {
-        // Landscape keeps every key on one row to leave the terminal as much height as possible.
-        val rows = if (landscape) listOf(extraKeyRows.flatten()) else extraKeyRows
         Row(
-            Modifier.fillMaxWidth().background(extraKeysBg).navigationBarsPadding().height(46.dp * rows.size),
+            Modifier.fillMaxWidth().background(extraKeysBg).navigationBarsPadding().height(46.dp * extraRows.size),
         ) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                rows.forEach { row ->
+                extraRows.forEach { row ->
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         row.forEach { key ->
                             ExtraKey(
@@ -813,6 +864,7 @@ internal fun TerminalScreen(
                     tint = terminalFg,
                 )
             }
+        }
         }
         }
     }

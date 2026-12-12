@@ -1,12 +1,9 @@
 package dev.zerotermux.settings.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,8 +108,9 @@ internal fun AppearancePage(
             colorSchemes.any { it.key == key }
     }
     val colors = BuiltInSchemes.resolve(selection, colorSchemes, customColors)
-    val basic = selection == null || selection == BuiltInSchemes.LIGHT_KEY
-    var advanced by rememberSaveable { mutableStateOf(!basic) }
+    // Always start collapsed so selecting an extra built-in or custom scheme never opens the
+    // advanced section unexpectedly on entry.
+    var advanced by rememberSaveable { mutableStateOf(false) }
     CenteredList(modifier) {
         item {
             SectionHeading(
