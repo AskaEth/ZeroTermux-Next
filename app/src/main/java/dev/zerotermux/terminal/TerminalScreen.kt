@@ -393,9 +393,10 @@ internal fun TerminalScreen(
     // Always handle Back inside the terminal page in one deterministic step: close open menu,
     // hide visible keyboard, or leave the terminal page immediately on the first press.
     BackHandler(enabled = true) {
+        val imeOpen = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) ?: imeVisible
         when {
             showMenu -> showMenu = false
-            imeVisible -> hideKeyboard()
+            imeOpen -> hideKeyboard()
             else -> onBack()
         }
     }

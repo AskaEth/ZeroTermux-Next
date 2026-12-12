@@ -17,6 +17,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.getValue
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,6 +38,36 @@ import dev.zerotermux.settings.data.AppLanguages
 import dev.zerotermux.app.LanguageTransition
 
 class MainActivity : ComponentActivity() {
+    private var handlingBackKey = false
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) handlingBackKey = false
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // With predictive back disabled, system back arrives as synthesized KEYCODE_BACK events.
+        // AndroidComposeView maps KEYCODE_BACK to FocusDirection.Exit while focusable children
+        // (such as the terminal's ImeInputView and focusable wrappers) hold focus, consuming Back
+        // presses before they reach onBackPressedDispatcher. IME hiding still runs earlier in
+        // ViewRootImpl's ImeBackAnimationController / ImeInputStage.
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && onBackPressedDispatcher.hasEnabledCallbacks()) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) handlingBackKey = true
+                    return true
+                }
+                KeyEvent.ACTION_UP -> {
+                    val trigger = handlingBackKey && !event.isCanceled
+                    handlingBackKey = false
+                    if (trigger) onBackPressedDispatcher.onBackPressed()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
