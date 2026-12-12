@@ -120,7 +120,7 @@ class ChrootScriptGuardTest {
         // gate refuses every launch path until the export ends.
         val envDir = restoredDir()
         val running = env(EnvironmentStatus.Running)
-        ChrootExportGate.begin(running.id)
+        ExportGate.begin(running.id)
         try {
             assertFalse(
                 pluginScriptSessionAllowed(envDir, running, viaSessionRecord = false),
@@ -129,16 +129,48 @@ class ChrootScriptGuardTest {
                 pluginScriptSessionAllowed(envDir, running, viaSessionRecord = true),
             )
         } finally {
-            ChrootExportGate.end(running.id)
+            ExportGate.end(running.id)
         }
         assertTrue(pluginScriptSessionAllowed(envDir, running, viaSessionRecord = false))
         // The gate names environment ids, not runtimes: an id it never saw
         // keeps hosting scripts exactly as before.
-        ChrootExportGate.begin(999L)
+        ExportGate.begin(999L)
         try {
             assertTrue(pluginScriptSessionAllowed(envDir, running, viaSessionRecord = false))
         } finally {
-            ChrootExportGate.end(999L)
+            ExportGate.end(999L)
+        }
+    }
+
+    @Test
+    fun `exporting environment refuses script sessions on every runtime`() {
+        // The export gate is not chroot-only: a script session on a PRoot,
+        // chroot-ng or Termux environment writes into the same tree tar is
+        // packing, so the launch must be refused while the export runs.
+        val envDir = folder.newFolder()
+        for (runtime in listOf(
+            RuntimeKind.PRoot,
+            RuntimeKind.ChrootNg,
+            RuntimeKind.Termux,
+        )) {
+            val target = env(EnvironmentStatus.Stopped, runtime)
+            ExportGate.begin(target.id)
+            try {
+                assertFalse(
+                    "$runtime",
+                    pluginScriptSessionAllowed(envDir, target, viaSessionRecord = false),
+                )
+                assertFalse(
+                    "$runtime",
+                    pluginScriptSessionAllowed(envDir, target, viaSessionRecord = true),
+                )
+            } finally {
+                ExportGate.end(target.id)
+            }
+            assertTrue(
+                "$runtime",
+                pluginScriptSessionAllowed(envDir, target, viaSessionRecord = false),
+            )
         }
     }
 

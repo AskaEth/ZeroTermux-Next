@@ -152,28 +152,36 @@ internal class EnvironmentExporter(
         deleteOutput: () -> Boolean,
     ): Boolean {
         val id = environment.id
-        if (exporting(id)) {
+        // The job handle is registered before the first suspension: the check and
+        // the registration are one atomic step, so a second export of the same
+        // environment — details page against batch bar — is refused instead of
+        // packing the same tree twice and dropping the gate early.
+        val handle = JobHandle()
+        if (jobs.putIfAbsent(id, handle) != null) {
             if (!deleteOutput()) {
                 runCatching { Log.w(TAG, "could not remove export destination for environment $id") }
             }
             return false
         }
-        _activeJobs.update { it + 1 }
-        // A chroot pack must not race a session mount: launches for the
-        // environment refuse while the gate holds its id, from the plan check
-        // through the last tar byte. Other runtimes pack without ruri mounts
-        // and need no gate.
-        val gated = environment.runtime == RuntimeKind.Chroot
-        if (gated) ChrootExportGate.begin(id)
         try {
+            _activeJobs.update { it + 1 }
+            // A pack must not race a session launch: every launch path refuses
+            // the environment while the gate holds its id, from before the plan
+            // through the last tar byte. All runtimes register — a PRoot or
+            // chroot-ng session writes into the same tree tar reads.
+            ExportGate.begin(id)
             startService()
-            val ok = withContext(dispatcher) { runExport(environment, displayName, openOutput) }
+            val ok = withContext(dispatcher) {
+                runExport(environment, displayName, openOutput, handle)
+            }
             if (!ok && !deleteOutput()) {
                 setState(id, ExportJob.Failed(ExportJob.Reason.Io))
             }
             return ok
         } finally {
-            if (gated) ChrootExportGate.end(id)
+            ExportGate.end(id)
+            jobs.remove(id)
+            handle.done.complete(Unit)
             _activeJobs.update { it - 1 }
         }
     }
@@ -182,6 +190,7 @@ internal class EnvironmentExporter(
         environment: LinuxEnvironment,
         displayName: String,
         openOutput: () -> OutputStream?,
+        handle: JobHandle,
     ): Boolean {
         val id = environment.id
         val context = coroutineContext
@@ -197,8 +206,6 @@ internal class EnvironmentExporter(
             setState(id, ExportJob.Failed(ExportJob.Reason.Unsupported))
             return false
         }
-        val handle = JobHandle()
-        jobs[id] = handle
         val out = try {
             openOutput()
         } catch (e: Exception) {
@@ -206,7 +213,6 @@ internal class EnvironmentExporter(
         }
         if (out == null) {
             plan.cleanup()
-            jobs.remove(id)
             setState(id, ExportJob.Failed(ExportJob.Reason.Io))
             return false
         }
@@ -352,9 +358,7 @@ internal class EnvironmentExporter(
             setState(id, ExportJob.Failed(ExportJob.Reason.Pack, detail = detail))
             return false
         } finally {
-            jobs.remove(id)
             plan.cleanup()
-            handle.done.complete(Unit)
             runCatching { out.close() }
         }
     }

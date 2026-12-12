@@ -53,7 +53,6 @@ import dev.zerotermux.environment.switchableRuntimes
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.environment.ManifestExport
 import dev.zerotermux.environment.BACKUP_MIME
-import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.backupFilename
 import dev.zerotermux.environment.ExportJob
 import kotlin.math.sin
@@ -112,7 +111,11 @@ internal fun EnvironmentDetails(
     /** Whether the AI is operating the session with this terminal key; closing it then asks first. */
     sessionAiActive: (String) -> Boolean,
     onOpenPlugin: (String) -> Unit,
-    onStop: () -> Unit,
+    /**
+     * Requests stopping [environment]; [then] runs only when the stop is actually
+     * confirmed — a dismissed confirmation leaves nothing armed behind it.
+     */
+    onStop: (then: () -> Unit) -> Unit,
     onEdit: () -> Unit,
     onChangeRuntime: () -> Unit,
     onDelete: () -> Unit,
@@ -253,17 +256,17 @@ internal fun EnvironmentDetails(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             // Continue and stop sit side by side: they act on the environment.
                             // A new session belongs to the sessions it joins, so it lives there.
-                            // A chroot environment cannot start while it is being exported: the
+                            // An environment cannot start while it is being exported: the
                             // export holds its files, so the action waits for the export to end.
                             AnimatedVisibility(
-                                visible = !(environment.runtime == RuntimeKind.Chroot && (jobRunning || exporting)),
+                                visible = !(jobRunning || exporting),
                                 enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)),
                                 exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
                             ) {
                                 EnvironmentAction(status, onPrimary, sessions.isNotEmpty(), install = environment.install)
                             }
                             if (status == EnvironmentStatus.Running) {
-                                ActionTextButton(onClick = onStop, modifier = Modifier.heightIn(min = 48.dp)) {
+                                ActionTextButton(onClick = { onStop {} }, modifier = Modifier.heightIn(min = 48.dp)) {
                                     AppIcon(R.drawable.ic_stop, modifier = Modifier.padding(end = 8.dp).size(20.dp))
                                     Text(stringResource(R.string.stop))
                                 }
@@ -466,8 +469,9 @@ internal fun EnvironmentDetails(
             confirmButton = {
                 ActionTextButton(onClick = {
                     confirmStopExport = false
-                    exportAfterStop = true
-                    onStop()
+                    // Armed only when the stop confirmation lands: dismissing it
+                    // must not leave a picker waiting for the next unrelated stop.
+                    onStop { exportAfterStop = true }
                 }) { Text(stringResource(R.string.stop_environment)) }
             },
             dismissButton = {

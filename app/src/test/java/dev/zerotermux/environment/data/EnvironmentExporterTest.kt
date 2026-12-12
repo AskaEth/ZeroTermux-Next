@@ -17,6 +17,7 @@ import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -392,7 +393,7 @@ class EnvironmentExporterTest {
                 spec = s
                 // Session and plugin launches refuse the environment while its
                 // export runs, so no ruri mount can land mid-pack.
-                gateDuringLaunch = ChrootExportGate.exporting(98L)
+                gateDuringLaunch = ExportGate.exporting(98L)
                 FakeProcess(byteArrayOf(1, 2, 3), eof = true).also { process = it }
             },
             paths = paths(suPath = "/system/bin/su"),
@@ -404,7 +405,7 @@ class EnvironmentExporterTest {
         )
         assertTrue("export state: ${exporter.states.value}", ok)
         assertTrue("export gate during launch", gateDuringLaunch)
-        assertFalse("export gate after export", ChrootExportGate.exporting(98L))
+        assertFalse("export gate after export", ExportGate.exporting(98L))
         val su = spec!!
         assertEquals("/system/bin/su", su.executable)
         assertTrue(su.arguments.isEmpty())
@@ -577,6 +578,103 @@ class EnvironmentExporterTest {
         val script = spec!!.stdinScript!!
         assertFalse(script.contains(".ruri_umounted"))
         assertTrue(script.contains("rootfs/etc"))
+    }
+
+    @Test
+    fun exportHoldsTheSessionGateForEveryRuntime() = runBlocking {
+        // Every exportable runtime packs through an engine a session would share:
+        // a launch mid-pack writes into the tree tar is reading — a PRoot session's
+        // first launch even creates <rootfs>/.l2s — so the gate must hold for the
+        // whole run, not only for chroot whose mounts made the hazard obvious first.
+        rootfsEnv()
+        termuxEnv()
+        for (runtime in listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot)) {
+            var gateDuringLaunch = false
+            val recording = exporter(
+                launch = {
+                    gateDuringLaunch = ExportGate.exporting(99L)
+                    FakeProcess(byteArrayOf(1, 2, 3), eof = true)
+                },
+                paths = paths(suPath = if (runtime == RuntimeKind.Chroot) "/system/bin/su" else null),
+            )
+            val ok = recording.export(
+                environment(99L).copy(runtime = runtime), "Alpine",
+                { FileOutputStream(File(filesDir, "gate-$runtime.tar.zst")) },
+                { true },
+            )
+            assertTrue("export state for $runtime: ${recording.states.value}", ok)
+            assertTrue("export gate during launch for $runtime", gateDuringLaunch)
+            assertFalse("export gate after export for $runtime", ExportGate.exporting(99L))
+        }
+        var termuxGateDuringLaunch = false
+        val termux = exporter(
+            launch = {
+                termuxGateDuringLaunch = ExportGate.exporting(98L)
+                FakeProcess(byteArrayOf(1, 2, 3), eof = true)
+            },
+        )
+        val ok = termux.export(
+            termuxEnvironment(), "Termux",
+            { FileOutputStream(File(filesDir, "gate-termux.tar.zst")) },
+            { true },
+        )
+        assertTrue("export state: ${termux.states.value}", ok)
+        assertTrue("export gate during launch for Termux", termuxGateDuringLaunch)
+        assertFalse("export gate after export for Termux", ExportGate.exporting(98L))
+    }
+
+    @Test
+    fun concurrentExportOfTheSameEnvironmentIsRefused() = runBlocking {
+        // The "already exporting" check and the job registration must be one atomic
+        // step: a second export arriving while the first is still planning — the
+        // chroot-ng capability probe suspends there — used to slip through and pack
+        // the same rootfs twice, and let the first finisher drop the session gate
+        // while the second was still reading it.
+        rootfsEnv()
+        val planEntered = CompletableDeferred<Unit>()
+        val releasePlan = CompletableDeferred<Unit>()
+        var launches = 0
+        val exporter = exporter(
+            chrootNgPackable = {
+                planEntered.complete(Unit)
+                releasePlan.await()
+                false
+            },
+            launch = {
+                launches++
+                FakeProcess(byteArrayOf(1, 2, 3), eof = true)
+            },
+        )
+        var deletes = 0
+        val first = async {
+            exporter.export(
+                environment(), "Alpine",
+                { FileOutputStream(File(filesDir, "first.tar.zst")) },
+                { true },
+            )
+        }
+        withTimeout(10_000) { planEntered.await() }
+        val second = async {
+            exporter.export(
+                environment(), "Alpine",
+                { FileOutputStream(File(filesDir, "second.tar.zst")) },
+                { deletes++; true },
+            )
+        }
+        // The second call either completes refused or counts itself active right
+        // after passing the already-exporting check; waiting for either keeps the
+        // first export blocked inside its plan so the check-then-register gap is
+        // certain in both outcomes.
+        withTimeout(10_000) {
+            while (!second.isCompleted && exporter.activeJobs.value < 2) {
+                kotlinx.coroutines.delay(5)
+            }
+        }
+        releasePlan.complete(Unit)
+        assertTrue(withTimeout(10_000) { first.await() })
+        assertFalse("second export must be refused", withTimeout(10_000) { second.await() })
+        assertEquals(1, deletes)
+        assertEquals("one packer per environment", 1, launches)
     }
 
     @Test

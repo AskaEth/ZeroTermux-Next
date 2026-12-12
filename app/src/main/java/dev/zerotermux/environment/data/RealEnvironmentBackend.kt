@@ -250,9 +250,10 @@ internal class RealEnvironmentBackend(
     override suspend fun start(id: Long) {
         val env = currentEnvironment(id) ?: return
         if (synchronized(lock) { id in deletingIds }) return
-        // A chroot export is packing the rootfs; a start now would mount it
-        // mid-tar. The environment stays Stopped and the tap can be retried.
-        if (ChrootExportGate.exporting(id)) return
+        // An export is packing the rootfs; a start now would write into the
+        // tree tar is reading. The environment stays Stopped and the tap can
+        // be retried.
+        if (ExportGate.exporting(id)) return
         // A backup restore owns the prefix; a start now would race its file swap.
         if (env.runtime == RuntimeKind.Termux && imports.importing(id)) return
         // A start supersedes whatever a refused delete last reported.
@@ -441,7 +442,7 @@ internal class RealEnvironmentBackend(
         if (synchronized(lock) { id in deletingIds }) return null
         // Same export gate as start(): a session record on a Ready environment
         // spawns through SessionHost.transport without ever passing start().
-        if (ChrootExportGate.exporting(id)) return null
+        if (ExportGate.exporting(id)) return null
         val env = currentEnvironment(id) ?: return null
         if (env.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)) return null
         // No session record before the chroot ownership restore: SessionHost.transport
@@ -1788,26 +1789,29 @@ internal fun chrootRestorePending(envDir: File, runtime: RuntimeKind): Boolean =
     runtime == RuntimeKind.Chroot && !File(envDir, ChrootOwnership.RESTORED_NAME).isFile
 
 /**
- * Whether a plugin script may launch a session inside [environment]. Only
- * chroot needs the check: ruri's mounts live in the shared mount-master
- * namespace and the environment's own lifecycle is the only thing that tears
- * them down, so a script process on an environment that cannot own them —
- * not running, or still owed its ownership restore — leaves them behind with
- * no one to remove them, the same reason session records refuse those
- * states. [viaSessionRecord] marks the `run: "session"` contribution path,
- * which registers a terminal session right after its spec is built; like a
- * terminal it may use a Ready environment, which then goes live and owns the
- * mounts. Every other script call needs a running environment.
+ * Whether a plugin script may launch a session inside [environment]. A backup
+ * export packing the environment refuses scripts on every runtime — their
+ * writes would land inside tar's walk. Only chroot needs the rest of the
+ * check: ruri's mounts live in the shared mount-master namespace and the
+ * environment's own lifecycle is the only thing that tears them down, so a
+ * script process on an environment that cannot own them — not running, or
+ * still owed its ownership restore — leaves them behind with no one to remove
+ * them, the same reason session records refuse those states.
+ * [viaSessionRecord] marks the `run: "session"` contribution path, which
+ * registers a terminal session right after its spec is built; like a terminal
+ * it may use a Ready environment, which then goes live and owns the mounts.
+ * Every other script call needs a running environment.
  */
 internal fun pluginScriptSessionAllowed(
     envDir: File,
     environment: LinuxEnvironment,
     viaSessionRecord: Boolean,
 ): Boolean {
+    // A backup export is packing the rootfs: writes a script session would
+    // make land inside tar's walk and leak into the package — on every
+    // runtime, since PRoot and chroot-ng sessions share the packed tree too.
+    if (ExportGate.exporting(environment.id)) return false
     if (environment.runtime != RuntimeKind.Chroot) return true
-    // A backup export is packing the rootfs: mounts a script session would
-    // create land inside tar's walk and leak into the package.
-    if (ChrootExportGate.exporting(environment.id)) return false
     if (chrootRestorePending(envDir, environment.runtime)) return false
     return if (viaSessionRecord) {
         environment.status == EnvironmentStatus.Running ||

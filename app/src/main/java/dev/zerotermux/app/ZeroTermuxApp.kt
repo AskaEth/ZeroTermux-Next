@@ -194,6 +194,9 @@ internal fun ZeroTermuxApp(
     val missingPermissions = AppPermission.entries.filter { it.checkable && permissionStates[it] == false }
     val remindPermissions = missingPermissions.filter { it.remind && it.name !in dismissedReminders }
     var stopTarget by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Runs only when the stop dialog is confirmed; a dismissed dialog drops it.
+    // Not saveable: a restored stopTarget just stops, it does not replay the action.
+    var stopThen by remember { mutableStateOf<(() -> Unit)?>(null) }
     var editTarget by rememberSaveable { mutableStateOf<Long?>(null) }
     var runtimeTarget by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleteTarget by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -541,6 +544,7 @@ internal fun ZeroTermuxApp(
         nav.resetToTop()
         stopSelecting()
         stopTarget = null
+        stopThen = null
         editTarget = null
         deleteTarget = null
         showAdd = false
@@ -1180,7 +1184,7 @@ internal fun ZeroTermuxApp(
                                 nav.pluginFromDetails = true
                                 nav.page = Page.PluginDetail
                             },
-                            onStop = { stopTarget = environment.id },
+                            onStop = { then -> stopThen = then; stopTarget = environment.id },
                             onEdit = { editTarget = environment.id },
                             onChangeRuntime = { runtimeTarget = environment.id },
                             onDelete = { deleteTarget = environment.id },
@@ -1436,10 +1440,12 @@ internal fun ZeroTermuxApp(
         StopEnvironmentDialog(
             environment = stopEnvironment,
             sessionCount = snapshot.terminalsOf(stopEnvironment.id).size,
-            onDismiss = { stopTarget = null },
+            onDismiss = { stopTarget = null; stopThen = null },
             onConfirm = {
                 model.backend.stop(stopEnvironment.id)
                 stopTarget = null
+                stopThen?.invoke()
+                stopThen = null
             },
         )
     }

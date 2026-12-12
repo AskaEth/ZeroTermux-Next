@@ -204,21 +204,21 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         // su is re-resolved per call, not taken from the cached paths: KernelSU's su
         // appears only for authorized uids and that answer can change while the app runs.
         val suPaths = paths.copy(suPath = findSuPath())
-        // chroot's launch is a su stdin script, not a spec the proot/chroot-ng
-        // rewriters can patch, so its script spec is built directly. It is also
-        // the single entry every plugin session launch passes through, so the
-        // chroot host check lives here: ruri mounts are torn down only by the
-        // environment's own lifecycle, and a script session on an environment
-        // that cannot own them would leak them with no one left to remove them.
+        // This is the single entry every plugin session launch passes through,
+        // so the session check lives here for every runtime: an export packing
+        // the environment refuses scripts outright, and chroot's launch — a su
+        // stdin script the proot/chroot-ng rewriters cannot patch — is built
+        // directly after the lifecycle and ownership-restore rules pass, since
+        // ruri mounts are torn down only by the environment's own lifecycle.
+        val envDir = environmentRootfsDir(appContext.filesDir, environment).parentFile
+            ?: return null
+        if (!pluginScriptSessionAllowed(
+                envDir, environment, viaSessionRecord = requestFile != null,
+            )
+        ) {
+            return null
+        }
         if (environment.runtime == RuntimeKind.Chroot) {
-            val envDir = environmentRootfsDir(appContext.filesDir, environment).parentFile
-                ?: return null
-            if (!pluginScriptSessionAllowed(
-                    envDir, environment, viaSessionRecord = requestFile != null,
-                )
-            ) {
-                return null
-            }
             return PluginScriptLaunch.rootfsChroot(
                 suPaths, appContext.filesDir, environment, profile, files, script,
                 extraEnv, requestFile,
