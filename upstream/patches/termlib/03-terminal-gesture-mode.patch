@@ -1,0 +1,101 @@
+Add optional terminal gesture mode (swipe up/down for arrows, double-tap for Tab)
+
+When gestureMode is enabled on the primary screen (outside mouse reporting),
+a single-finger swipe up sends Up arrow, swipe down sends Down arrow, and a
+double-tap sends Tab.
+
+--- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
++++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+@@ -358,6 +358,7 @@
+     delKeyMode: DelKeyMode = DelKeyMode.Delete,
+     onInterceptKey: ((ComposeKeyEvent) -> Boolean)? = null,
+     resizeSuspended: Boolean = false,
++    gestureMode: Boolean = false,
+     onPageGesture: ((Int) -> Unit)? = null,
+     accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
+     onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
+@@ -395,6 +396,7 @@
+         selectionForegroundColor = selectionForegroundColor,
+         delKeyMode = delKeyMode,
+         resizeSuspended = resizeSuspended,
++        gestureMode = gestureMode,
+         onPageGesture = onPageGesture,
+         accessibilityOptions = accessibilityOptions,
+         onAccessibilityControllerAvailable = onAccessibilityControllerAvailable,
+@@ -499,6 +501,7 @@
+     selectionForegroundColor: Color = Color.Unspecified,
+     delKeyMode: DelKeyMode = DelKeyMode.Delete,
+     resizeSuspended: Boolean = false,
++    gestureMode: Boolean = false,
+     onPageGesture: ((Int) -> Unit)? = null,
+     accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
+     onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
+@@ -517,6 +520,7 @@
+ 
+     // Remember updated callbacks to avoid stale lambdas inside pointerInput
+     val currentOnPageGesture by rememberUpdatedState(onPageGesture)
++    val currentGestureMode by rememberUpdatedState(gestureMode)
+     val currentOnTerminalTap by rememberUpdatedState(onTerminalTap)
+     val currentOnHyperlinkClick by rememberUpdatedState(onHyperlinkClick)
+     val currentOnInterceptKey by rememberUpdatedState(onInterceptKey)
+@@ -1267,7 +1271,7 @@
+                             val isDoubleTap = (down.uptimeMillis - tapTracker.lastTimestamp) < viewConfiguration.doubleTapTimeoutMillis &&
+                                 (down.position - tapTracker.lastPosition).getDistanceSquared() < touchSlopSquared
+ 
+-                            if (isDoubleTap) {
++                            if (isDoubleTap && !currentGestureMode) {
+                                 gestureType = GestureType.Selection
+                                 val target = selectionPoint(down.position)
+                                 val tapCol = (target.x / baseCharWidth).toInt()
+@@ -1532,7 +1536,7 @@
+                                                     GestureType.AlternateScroll
+                                                 singleTouch && (mouseMode == TerminalMouseMode.DRAG || mouseMode == TerminalMouseMode.MOVE) ->
+                                                     GestureType.MouseDrag
+-                                                singleTouch && screenState.snapshot.alternateScreen && verticalDrag ->
++                                                singleTouch && (screenState.snapshot.alternateScreen || currentGestureMode) && verticalDrag ->
+                                                     GestureType.AlternateScroll
+                                                 pagingCandidate && singleTouch &&
+                                                     currentOnPageGesture != null &&
+@@ -1582,6 +1586,8 @@
+                                                         if (useMouse) {
+                                                             terminalEmulator.dispatchMouseMove(curRow, curCol, 0)
+                                                             terminalEmulator.dispatchMouseButton(if (rows > 0) 4 else 5, true, 0)
++                                                        } else if (!screenState.snapshot.alternateScreen && currentGestureMode) {
++                                                            terminalEmulator.dispatchKey(0, if (rows < 0) VTermKey.UP else VTermKey.DOWN)
+                                                         } else {
+                                                             terminalEmulator.dispatchKey(0, if (rows > 0) VTermKey.UP else VTermKey.DOWN)
+                                                         }
+@@ -1759,17 +1765,25 @@
+                                             terminalEmulator.dispatchMouseButton(1, true, 0)
+                                             terminalEmulator.dispatchMouseButton(1, false, 0)
+                                         } else {
+-                                            // Request focus when terminal is tapped to show keyboard
+-                                            if (currentKeyboardEnabled) {
+-                                                focusRequester.requestFocus()
+-                                                if (currentShouldShowIme) imeInputView?.showIme()
++                                            val isDoubleTap = currentGestureMode &&
++                                                tapTracker.lastTimestamp != 0L &&
++                                                (down.uptimeMillis - tapTracker.lastTimestamp) <= viewConfiguration.doubleTapTimeoutMillis &&
++                                                (down.position - tapTracker.lastPosition).getDistanceSquared() <= touchSlopSquared * 4f
++                                            if (isDoubleTap && currentKeyboardEnabled) {
++                                                terminalEmulator.dispatchKey(0, VTermKey.TAB)
++                                                tapTracker.lastTimestamp = 0L
++                                            } else {
++                                                // Request focus when terminal is tapped to show keyboard
++                                                if (currentKeyboardEnabled) {
++                                                    focusRequester.requestFocus()
++                                                    if (currentShouldShowIme) imeInputView?.showIme()
++                                                }
++                                                currentOnTerminalTap()
++                                                tapTracker.lastTimestamp = down.uptimeMillis
++                                                tapTracker.lastPosition = down.position
+                                             }
+-                                            currentOnTerminalTap()
+                                         }
+                                     }
+-                                    // Record tap for double-tap detection
+-                                    tapTracker.lastTimestamp = down.uptimeMillis
+-                                    tapTracker.lastPosition = down.position
+                                 }
+ 
+                                 else -> {}

@@ -892,6 +892,9 @@
     <string name="terminal_a11y_controls_body">端末の下に、出力の見直し、出力の検索、テキスト欄でのコマンド作成、入力に戻る、のボタンを表示します。ボタンがなくても読み上げ機能からこれらの操作を使えます。</string>
     <string name="terminal_scrollback">さかのぼれる行数</string>
     <string name="terminal_scrollback_body">ターミナルがさかのぼって見られるように残す出力の行数です。新しいセッションから反映されます。</string>
+    <string name="terminal_key_vibrate">キー入力の振動</string>
+    <string name="terminal_gesture_mode">ジェスチャーモード</string>
+    <string name="terminal_gesture_mode_body">上スワイプで上矢印、下スワイプで下矢印、ダブルタップで Tab を入力します。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>

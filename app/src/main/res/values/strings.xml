@@ -981,6 +981,9 @@
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">You can also pinch the terminal to change it.</string>
     <string name="terminal_bell_vibrate">Bell vibration</string>
+    <string name="terminal_key_vibrate">Key press vibration</string>
+    <string name="terminal_gesture_mode">Gesture mode</string>
+    <string name="terminal_gesture_mode_body">Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.</string>
     <string name="advanced_options">Advanced options</string>
     <string name="expanded">Expanded</string>
     <string name="collapsed">Collapsed</string>

@@ -1,4 +1,4 @@
-﻿key,quantity,en,zh,translation,status
+key,quantity,en,zh,translation,status
 environments,,Environments,环境,Environnements,
 environments_compact,,Linux,环境,Linux,
 sessions,,Sessions,会话,Sessions,
@@ -962,3 +962,6 @@ terminal_scrollback_value,one,%d line,%d 行,%d ligne,
 terminal_scrollback_value,many,%d lines,%d 行,%d de lignes,
 terminal_scrollback_value,other,%d lines,%d 行,%d lignes,
 terminal_scrollback_body,,How many lines of output the terminal keeps for scrolling back. New sessions use the new length.,终端最多保留多少行输出，往上翻能看到。新开的会话按新的行数保留。,Nombre de lignes de sortie que le terminal garde pour remonter. Les nouvelles sessions utilisent la nouvelle valeur.,
+terminal_key_vibrate,,Key press vibration,按键震动,Vibration des touches,ok
+terminal_gesture_mode,,Gesture mode,手势模式,Mode gestes,ok
+terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"Glissez vers le haut pour Flèche haut, vers le bas pour Flèche bas et touchez deux fois pour Tab.",ok

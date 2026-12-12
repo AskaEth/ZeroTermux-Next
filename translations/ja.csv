@@ -1,4 +1,4 @@
-﻿key,quantity,en,zh,translation,status
+key,quantity,en,zh,translation,status
 environments,,Environments,环境,環境,
 environments_compact,,Linux,环境,Linux,
 sessions,,Sessions,会话,セッション,
@@ -914,3 +914,6 @@ terminal_a11y_controls_body,,"Shows buttons under the terminal to review output,
 terminal_scrollback,,Scrollback lines,回看行数,さかのぼれる行数,
 terminal_scrollback_value,other,%d lines,%d 行,%d 行,
 terminal_scrollback_body,,How many lines of output the terminal keeps for scrolling back. New sessions use the new length.,终端最多保留多少行输出，往上翻能看到。新开的会话按新的行数保留。,ターミナルがさかのぼって見られるように残す出力の行数です。新しいセッションから反映されます。,
+terminal_key_vibrate,,Key press vibration,按键震动,キー入力の振動,ok
+terminal_gesture_mode,,Gesture mode,手势模式,ジェスチャーモード,ok
+terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,上スワイプで上矢印、下スワイプで下矢印、ダブルタップで Tab を入力します。,ok

@@ -69,6 +69,8 @@ internal fun TerminalSurface(
     accessibilityControls: Boolean = false,
     /** Holds terminal dimensions steady while a menu, sheet or dialog covers the terminal. */
     resizeSuspended: Boolean = false,
+    /** Enables optional gesture mode (swipe up/down for arrows, double-tap for Tab). */
+    gestureMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val background = terminalColor(terminalColors.background)
@@ -164,6 +166,7 @@ internal fun TerminalSurface(
                 onTerminalTap = onTerminalTap,
                 onHyperlinkClick = { url -> openTerminalUrl(context, url) },
                 resizeSuspended = resizeSuspended,
+                gestureMode = gestureMode,
                 focusRequester = focusRequester,
                 modifierManager = runtime.modifierManager,
                 accessibilityState = runtime.accessibility,

@@ -21,7 +21,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.app.PrototypeViewModel
@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
             // its colors, decides the icons' brightness while it is shown.
             val systemBars = remember { mutableStateOf<Boolean?>(null) }
             val barsDark = systemBars.value ?: dark
-            SideEffect {
+            LaunchedEffect(barsDark) {
                 val transparent = android.graphics.Color.TRANSPARENT
                 val barStyle = if (barsDark) {
                     SystemBarStyle.dark(transparent)

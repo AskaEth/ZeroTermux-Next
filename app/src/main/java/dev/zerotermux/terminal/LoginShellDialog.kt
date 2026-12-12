@@ -2,10 +2,17 @@ package dev.zerotermux.terminal
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.stringResource
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,9 +70,17 @@ internal fun LoginShellDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(stringResource(R.string.default_shell)) },
         text = {
-            AnimatedContent(loaded == null, label = "loginShellLoad") { loading ->
+            AnimatedContent(
+                targetState = loaded == null,
+                transitionSpec = {
+                    fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith
+                        fadeOut(tween(SHORT_UI_TRANSITION_MS)) using SizeTransform(clip = false)
+                },
+                modifier = Modifier.animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
+                label = "loginShellLoad",
+            ) { loading ->
                 if (loading || loaded == null) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
                 } else if (loaded.shells.isEmpty()) {

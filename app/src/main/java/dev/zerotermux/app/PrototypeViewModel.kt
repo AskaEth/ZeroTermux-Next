@@ -297,6 +297,14 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     private val bellVibrateState = MutableStateFlow(preferences.getBoolean(KEY_BELL_VIBRATE, true))
     val bellVibrate = bellVibrateState.asStateFlow()
 
+    /** Whether tapping terminal extra keys triggers light haptic feedback; kept on this device. */
+    private val keyVibrateState = MutableStateFlow(preferences.getBoolean(KEY_KEY_VIBRATE, true))
+    val keyVibrate = keyVibrateState.asStateFlow()
+
+    /** Whether optional terminal gesture mode (swipe up/down for arrows, double-tap for Tab) is enabled. */
+    private val gestureModeState = MutableStateFlow(preferences.getBoolean(KEY_GESTURE_MODE, false))
+    val gestureMode = gestureModeState.asStateFlow()
+
     fun setMotionScale(factor: Float) {
         motionScaleState.value = factor
         MotionScale.factor = factor
@@ -306,6 +314,16 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     fun setBellVibrate(enabled: Boolean) {
         bellVibrateState.value = enabled
         preferences.edit { putBoolean(KEY_BELL_VIBRATE, enabled) }
+    }
+
+    fun setKeyVibrate(enabled: Boolean) {
+        keyVibrateState.value = enabled
+        preferences.edit { putBoolean(KEY_KEY_VIBRATE, enabled) }
+    }
+
+    fun setGestureMode(enabled: Boolean) {
+        gestureModeState.value = enabled
+        preferences.edit { putBoolean(KEY_GESTURE_MODE, enabled) }
     }
     private val navigationState = MutableStateFlow(
         NavigationSettings(
@@ -1000,3 +1018,5 @@ internal sealed interface SshConnectResult {
 
 private const val KEY_MOTION_SCALE = "motion_scale"
 private const val KEY_BELL_VIBRATE = "terminal_bell_vibrate"
+private const val KEY_KEY_VIBRATE = "terminal_key_vibrate"
+private const val KEY_GESTURE_MODE = "terminal_gesture_mode"
