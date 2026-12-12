@@ -208,5 +208,26 @@ class TerminalScreenTextTest {
         model.text()
     }
 
+    @Test
+    fun combiningCharactersCannotGrowACellWithoutBound() {
+        // Zero-width marks used to append to the previous cell forever; a cell now
+        // keeps only a handful, so one hostile line cannot balloon a single string.
+        val model = feed("a" + "\u0301".repeat(10_000))
+        assertTrue(model.text().lines().first().length <= 40)
+    }
+
+    @Test
+    fun linesAreLengthCappedForScrollbackAndScreen() {
+        val model = TerminalScreenText()
+        model.resize(200, 24)
+        // Every cell holds a base char plus the maximum marks: ~6.6K chars per row,
+        // past the per-line cap once rows scroll off into scrollback.
+        val heavy = "x" + "\u0301".repeat(40) + " "
+        model.feed((heavy.repeat(200) + "\r\n").repeat(30).toByteArray(StandardCharsets.UTF_8))
+        // No line the model hands to the AI may exceed the cap: scrollback stores
+        // lines already cut, and the visible rows are cut the same way on the way out.
+        assertTrue(model.text().lines().all { it.length <= 4_096 })
+    }
+
     // endregion
 }
