@@ -106,7 +106,7 @@ class RealSshBackendTest {
     }
 
     /** The stores, session host and backend one scenario shares. */
-    private inner class Fixture {
+    private inner class Fixture(claimTimeoutMs: Long = RealSshBackend.PENDING_CLAIM_TIMEOUT_MS) {
         val hostStorage = MemoryStorage()
         val hostStore = SshHostStore(hostStorage, MemoryStorage())
         val keyStore = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
@@ -128,6 +128,7 @@ class RealSshBackendTest {
             sessions,
             scope,
             connectInteractive = { host, callbacks -> connectInteractiveImpl(host, callbacks) },
+            pendingClaimTimeoutMs = claimTimeoutMs,
         )
     }
 
@@ -258,6 +259,27 @@ class RealSshBackendTest {
         flow.submitSecret(password)
         awaitTrue { flow.state.value.succeeded }
         f.backend.open(hostId)!!
+    }
+
+    /**
+     * A sign-in whose dialog is closed before [RealSshBackend.open] claims its connection
+     * must not leave an authenticated session idling on the server.
+     */
+    @Test(timeout = 30_000)
+    fun `an unclaimed sign-in connection disconnects after the claim timeout`() = runBlocking {
+        val f = Fixture(claimTimeoutMs = 200)
+        f.backend.save(null, draft("nas", "nas.local"))
+        val hostId = f.hostStore.hosts.value.single().id
+        val host = f.hostStore.hosts.value.single()
+
+        val flow = f.backend.beginAuth(host)
+        awaitTrue { flow.state.value.step == AuthStep.Password }
+        flow.submitSecret("pw")
+        awaitTrue { flow.state.value.succeeded }
+        val pending = f.made.single()
+
+        // Nobody opens a session: the claim timer drops the connection.
+        awaitTrue { pending.disconnects.get() == 1 }
     }
 
     @Test(timeout = 30_000)
