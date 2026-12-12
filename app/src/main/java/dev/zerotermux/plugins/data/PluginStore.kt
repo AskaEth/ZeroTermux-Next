@@ -314,18 +314,22 @@ internal class PluginStore(
 
     /**
      * Applies the synced plugin list: enabled flags follow the remote while each plugin's
-     * environment scope stays as this device chose it. Entries for plugins not installed here
-     * are kept dormant — they take effect if the plugin is installed later. Plugins absent from
-     * the list are untouched, so a partial sync never wipes local choices.
+     * environment scope stays as this device chose it. Only plugins installed here take the
+     * flag — an entry for a plugin this device lacks is dropped rather than stored dormant,
+     * so installing it later starts from the local default, not a remote choice made for a
+     * plugin the user never picked. Plugins absent from the list are untouched, so a
+     * partial sync never wipes local choices. Repair mode applies nothing: the disable-all
+     * a repair session relies on must survive the next sync.
      */
     suspend fun applySynced(entries: List<SyncPluginEntry>) {
         ready.await()
-        val byId = entries.associateBy { it.id }
+        if (repairSession) return
+        val installed = diskPlugins.mapTo(HashSet()) { it.manifest.id }
+        val byId = entries.filter { it.id in installed }.associateBy { it.id }
         updateStates { states ->
             states.mapValues { (id, state) ->
                 byId[id]?.let { state.copy(enabled = it.enabled) } ?: state
-            } + byId.filterKeys { it !in states }
-                .mapValues { (_, entry) -> SavedPluginState(entry.enabled, environments = null) }
+            }
         }
         publish()
     }
