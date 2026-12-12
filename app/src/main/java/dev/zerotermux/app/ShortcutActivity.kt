@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import dev.zerotermux.MainActivity
+import dev.zerotermux.common.RepairMode
 
 /**
  * The launcher can invoke this private activity through the system shortcut API. Resolve the
@@ -17,6 +18,9 @@ internal class ShortcutActivity : Activity() {
             finish()
             return
         }
+        // The repair decision lands before MainActivity — and before anything else in
+        // the process can build the backends that read it.
+        RepairMode.requested = request.action == ShortcutAction.Repair
         val forward = Intent(this, MainActivity::class.java).apply {
             putExtra(ShortcutHandoff.EXTRA_TOKEN, ShortcutHandoff.issue(request))
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

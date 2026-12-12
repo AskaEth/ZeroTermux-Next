@@ -157,6 +157,24 @@ class EnvironmentDocumentsProviderTest {
         assertFalse(File(filesDir, "environments/6").exists())
     }
 
+    @Test
+    fun `onCreate leaves the backend to the first query`() {
+        // Providers run before MainActivity can read the launch intent. Building the
+        // backend in onCreate scanned and cleaned plugins even on a repair-mode cold
+        // start; construction must wait for a real query or the app itself.
+        val source = File(
+            "src/main/java/dev/zerotermux/environment/data/EnvironmentDocumentsProvider.kt",
+        ).readText()
+        val onCreate = Regex(
+            """override fun onCreate\(\): Boolean \{(?<body>.*?)\n    \}""",
+            RegexOption.DOT_MATCHES_ALL,
+        ).find(source)?.groups?.get("body")?.value ?: error("onCreate not found")
+        assertFalse(
+            "onCreate must not build the backend before the repair decision is known",
+            onCreate.contains("EnvironmentListing") || onCreate.contains("environments()"),
+        )
+    }
+
     private fun symlink(link: File, target: File) {
         try {
             Files.createSymbolicLink(link.toPath(), target.toPath())

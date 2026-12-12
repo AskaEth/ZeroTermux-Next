@@ -87,15 +87,18 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
     @Volatile
     private var announcedRoots: Set<Long>? = null
 
+    /** Whether the snapshot watcher is running; it starts with the first query. */
+    @Volatile
+    private var watchingRoots = false
+
     /** ContentProvider.getContext() is nullable in the stubs; queries only run once attached. */
     private val appContext: Context
         get() = checkNotNull(context)
 
     override fun onCreate(): Boolean {
-        // Queries always read the latest list; this only tells watchers when the root set changes.
-        providerScope.launch {
-            EnvironmentListing.backend(appContext).snapshot.collect { notifyIfRootSetChanged(it.environments) }
-        }
+        // Nothing is built here: providers run before MainActivity can read the launch
+        // intent, so constructing the backend now scanned and cleaned plugins even on a
+        // repair-mode cold start. The first query — or the app itself — builds it instead.
         return true
     }
 
@@ -224,8 +227,27 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean =
         isChildDocumentId(parentDocumentId, documentId)
 
-    private fun environments(): List<LinuxEnvironment> =
-        EnvironmentListing.backend(appContext).snapshot.value.environments
+    private fun environments(): List<LinuxEnvironment> {
+        watchRootChanges()
+        return EnvironmentListing.backend(appContext).snapshot.value.environments
+    }
+
+    /**
+     * Starts telling watchers when the root set changes. The first query is early enough:
+     * before it no client is browsing these roots, so there is nothing to notify.
+     */
+    private fun watchRootChanges() {
+        if (watchingRoots) return
+        synchronized(this) {
+            if (watchingRoots) return
+            watchingRoots = true
+            providerScope.launch {
+                EnvironmentListing.backend(appContext).snapshot.collect {
+                    notifyIfRootSetChanged(it.environments)
+                }
+            }
+        }
+    }
 
     /**
      * The environment's guest home on this device, or null while it has no files here —

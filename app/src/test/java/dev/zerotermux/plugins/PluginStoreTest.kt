@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins
 
+import dev.zerotermux.common.RepairMode
 import dev.zerotermux.plugins.data.PluginStateStore
 import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.plugins.data.SavedPluginState
@@ -32,6 +33,9 @@ class PluginStoreTest {
 
     @After
     fun restoreTreePermissions() {
+        // The repair flag is process-wide; a test that leaves it set would put every
+        // later test — and the install-resume checks — into repair mode.
+        RepairMode.requested = false
         // Installed plugins are sealed without write bits; give them back so the
         // temporary folder can be deleted.
         if (posix) {
@@ -445,6 +449,44 @@ class PluginStoreTest {
         assertTrue(repairStore.colorSchemes.value.isEmpty())
         withTimeout(5_000) { repairStore.exitRepair().join() }
         assertTrue(states.states["dev.example.test"]?.enabled != false)
+    }
+
+    @Test
+    fun `enter and exit repair move the process repair flag`() = runBlocking {
+        RepairMode.requested = false
+        val installer = newStore()
+        installer.refresh()
+        installer.importPackage(pluginZip("1.0.0"))
+
+        // A store built normally enters repair on a warm start: both the dormant
+        // state and the process flag the backends gate on move together.
+        val store = PluginStore(pluginsRoot, dataRoot, states, showExamples = false)
+        store.refresh()
+        store.enterRepair()
+        assertTrue(RepairMode.requested)
+        assertTrue(store.plugins.value.isEmpty())
+
+        withTimeout(5_000) { store.exitRepair().join() }
+        assertFalse(RepairMode.requested)
+        assertEquals("dev.example.test", store.plugins.value.single().id)
+    }
+
+    @Test
+    fun `exit repair clears the flag a repair launch set`() = runBlocking {
+        // A cold repair launch sets the flag before the store exists; the dormant
+        // store's exit is the only place that can clear it again.
+        RepairMode.requested = true
+        try {
+            newStore()
+            val repairStore = PluginStore(
+                pluginsRoot, dataRoot, states, showExamples = false, repairMode = true,
+            )
+            repairStore.refresh()
+            withTimeout(5_000) { repairStore.exitRepair().join() }
+            assertFalse(RepairMode.requested)
+        } finally {
+            RepairMode.requested = false
+        }
     }
 
     @Test
