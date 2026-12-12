@@ -53,7 +53,9 @@ class MockEnvironmentBackendTest {
                 fetch = { _, _, _ -> DownloadResult.IoError("unused") },
                 unpack = { _, staging, _, _, _, _ ->
                     staging.mkdirs()
-                    RootfsUnpack.Result.Success(files = 0)
+                    File(staging, "bin").mkdirs()
+                    File(staging, "bin/sh").writeText("#!/bin/sh\n")
+                    RootfsUnpack.Result.Success(files = 1)
                 },
                 setup = { _, _ -> },
                 startService = {},

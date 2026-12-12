@@ -856,6 +856,74 @@ class RootfsInstallerTest {
     }
 
     @Test
+    fun unpackedTreeWithoutAShellIsNotInstalled() = runBlocking {
+        // G3: Success only means the archive yielded files; a tar of the wrong subtree
+        // unpacks just as cleanly. Without a shell or init binary the environment could
+        // never launch, so the install fails instead of marking it installed.
+        var setups = 0
+        val installer = RootfsInstaller(
+            filesDir = filesDir,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            networkState = network,
+            fetch = { _, target, onProgress ->
+                target.parentFile?.mkdirs()
+                target.writeText("archive")
+                onProgress(target.length(), target.length())
+                DownloadResult.Success(target, singleConnectionFallback = false)
+            },
+            unpack = { _, staging, _, _, _, _ ->
+                staging.mkdirs()
+                File(staging, "photos").mkdirs()
+                File(staging, "photos/cat.jpg").writeText("not a rootfs")
+                RootfsUnpack.Result.Success(files = 1)
+            },
+            setup = { _, _ -> setups++ },
+            startService = {},
+        )
+        val env = environment()
+        installer.install(env)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (installer.stateOf(env.id) !is RootfsInstall.Failed &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(
+            RootfsInstall.Failed(
+                EnvironmentFailure.Install.Files,
+                RootfsInstall.Phase.Unpack,
+                unpackFailure = UnpackFailure.Unsupported,
+            ),
+            installer.stateOf(env.id),
+        )
+        assertEquals(0, setups)
+        assertFalse(File(envDir(env.id), ".rootfs-ready").exists())
+    }
+
+    @Test
+    fun rootfsPlausibleCountsShellSymlinks() {
+        // /bin/sh is routinely a symlink into busybox or dash; the check must count it.
+        assumeTrue(
+            "POSIX file attributes are required for symlinks",
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        val rootfs = temporaryFolder.newFolder("rootfs")
+        File(rootfs, "bin").mkdirs()
+        File(rootfs, "bin/busybox").writeText("elf")
+        Files.createSymbolicLink(
+            File(rootfs, "bin/sh").toPath(),
+            java.nio.file.Paths.get("busybox"),
+        )
+        assertTrue(rootfsPlausible(rootfs))
+
+        val empty = temporaryFolder.newFolder("empty-rootfs")
+        File(empty, "photos").mkdirs()
+        File(empty, "photos/cat.jpg").writeText("x")
+        assertFalse(rootfsPlausible(empty))
+        assertFalse(rootfsPlausible(File(empty, "missing")))
+    }
+
+    @Test
     fun localArchiveIsStagedAndPickedCopyDeleted() = runBlocking {
         val installer = installer()
         val picked = pickedArchive()
@@ -1003,6 +1071,7 @@ class RootfsInstallerTest {
                 if (hangUnpack) awaitCancellation()
                 staging.mkdirs()
                 File(staging, "bin").mkdirs()
+                File(staging, "bin/sh").writeText("#!/bin/sh\n")
                 RootfsUnpack.Result.Success(files = 1)
             },
             setup = { rootfs, _ -> File(rootfs, "etc").mkdirs() },
@@ -1050,6 +1119,8 @@ class RootfsInstallerTest {
             fetch = { _, _, _ -> DownloadResult.IoError("local imports never fetch") },
             unpack = { _, staging, _, _, _, _ ->
                 staging.mkdirs()
+                File(staging, "bin").mkdirs()
+                File(staging, "bin/sh").writeText("#!/bin/sh\n")
                 RootfsUnpack.Result.Success(files = 1)
             },
             setup = { _, _ -> },
@@ -1100,6 +1171,8 @@ class RootfsInstallerTest {
             fetch = { _, _, _ -> DownloadResult.IoError("unused") },
             unpack = { _, staging, _, _, _, _ ->
                 staging.mkdirs()
+                File(staging, "bin").mkdirs()
+                File(staging, "bin/sh").writeText("#!/bin/sh\n")
                 RootfsUnpack.Result.Success(files = 1)
             },
             setup = { _, _ -> },

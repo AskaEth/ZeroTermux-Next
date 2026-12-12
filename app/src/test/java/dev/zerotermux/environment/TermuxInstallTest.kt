@@ -68,8 +68,8 @@ class TermuxInstallTest {
     }
 
     /** A release whose pinned checksum matches [zip], so verify() passes it. */
-    private fun releaseFor(zip: File) = TermuxBootstrap.parseRelease(
-        """{"version":"test-1","files":{"aarch64":{"url":"https://example.com/bootstrap-aarch64.zip","sha256":"${TermuxBootstrap.sha256Hex(zip)}"}}}""",
+    private fun releaseFor(zip: File, version: String = "test-1") = TermuxBootstrap.parseRelease(
+        """{"version":"$version","files":{"aarch64":{"url":"https://example.com/bootstrap-aarch64.zip","sha256":"${TermuxBootstrap.sha256Hex(zip)}"}}}""",
     )!!
 
     /** A release pinning a checksum no fixture zip has, so verify() always fails. */
@@ -361,6 +361,28 @@ class TermuxInstallTest {
     }
 
     @Test
+    fun secondStageMarkerSurvivesABootstrapVersionBump() {
+        assumePosix()
+        // The marker records that the second stage ran; the version it names is only
+        // informational. A bundled-bootstrap update must not rerun the stage on
+        // environments that already finished it — the script lives inside the
+        // unpacked prefix and cannot change under it.
+        val first = fixture()
+        first.installer.install(7)
+        assertEquals(TermuxInstaller.State.Installed, first.installer.stateOf(7))
+
+        // A fresh installer over the same filesDir whose registry now reports a
+        // different version: the environment still reads Installed and install()
+        // is a no-op.
+        val bumpedZip = bootstrapZip()
+        val bumped = fixture(zip = bumpedZip, rel = releaseFor(bumpedZip, version = "test-2"))
+        assertEquals(TermuxInstaller.State.Installed, bumped.installer.stateOf(7))
+        bumped.installer.install(7)
+        assertTrue(bumped.secondStageCalls.isEmpty())
+        assertTrue(bumped.archiveCalls.isEmpty())
+    }
+
+    @Test
     fun markRestoredMarksInstalledWithoutUnpacking() {
         val fixture = fixture()
         fixture.installer.markRestored(7)
@@ -387,5 +409,23 @@ class TermuxInstallTest {
         assertEquals(TermuxInstaller.Phase.SecondStage, failed.phase)
         // A fresh installer reads the recorded failure too, not a half-installed prefix.
         assertEquals(failed, fixture().installer.stateOf(7))
+    }
+
+    @Test
+    fun deletingPrefixLeftoverIsReplacedByAFreshInstall() {
+        assumePosix()
+        // markDeleting renames usr to usr.deleting before the delete; a kill mid-delete
+        // leaves that residue, which must not read as the live prefix — install()
+        // sweeps it and unpacks a fresh one.
+        val envDir = termuxEnvDir(filesDir, 7)
+        File(envDir, "usr.deleting/bin").mkdirs()
+        File(envDir, "usr.deleting/bin/stale").writeText("half-deleted")
+        File(envDir, "termux").mkdirs()
+        File(envDir, "termux/second-stage.done").writeText("test-1")
+        val fixture = fixture()
+        fixture.installer.install(7)
+        assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
+        assertTrue(File(envDir, "usr/bin/real-tool").isFile)
+        assertFalse("the dead prefix residue is swept", File(envDir, "usr.deleting").exists())
     }
 }

@@ -24,6 +24,7 @@ import dev.zerotermux.runtime.data.RootfsSetup
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -406,6 +407,18 @@ internal class RootfsInstaller(
                 // picked copy anymore.
                 PickedBackups.releaseDistro(filesDir, id)
             }
+            // The unpacker reports Success for any archive that yielded files, so a tar
+            // of the wrong subtree — or a backup of unrelated content — unpacks just as
+            // cleanly. An environment without a single shell or init binary could never
+            // launch, so the tree is checked before setup writes its markers onto it.
+            if (!rootfsPlausible(rootfs)) {
+                return fail(
+                    id,
+                    EnvironmentFailure.Install.Files,
+                    RootfsInstall.Phase.Unpack,
+                    unpackFailure = UnpackFailure.Unsupported,
+                )
+            }
             // The rootfs directory exists but its ready marker does not: setup never finished
             // (the process died mid-setup, or the install predates the marker). Setup rewrites
             // its files, so running it again on a half-configured tree is safe.
@@ -530,6 +543,26 @@ internal fun rootfsConfigured(rootfs: File): Boolean {
 }
 
 private val ROOTFS_SETUP_FILES = listOf("etc/resolv.conf", "etc/hosts")
+
+/**
+ * Whether [rootfs] could be a distro rootfs rather than an archive that unpacked
+ * cleanly but held the wrong subtree: at least one shell or init binary must exist.
+ * Every supported image ships one — an environment without it could never launch —
+ * and links count because /bin/sh is routinely a symlink into busybox or dash.
+ */
+internal fun rootfsPlausible(rootfs: File): Boolean =
+    ROOTFS_PLAUSIBLE_BINARIES.any { rel ->
+        val path = File(rootfs, rel).toPath()
+        Files.exists(path, LinkOption.NOFOLLOW_LINKS) &&
+            !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+    }
+
+private val ROOTFS_PLAUSIBLE_BINARIES = listOf(
+    "bin/sh", "bin/bash", "bin/busybox", "bin/dash", "bin/ash",
+    "sbin/init",
+    "usr/bin/sh", "usr/bin/bash", "usr/bin/busybox", "usr/bin/dash", "usr/bin/env",
+    "usr/sbin/init",
+)
 
 /**
  * The file [RootfsInstaller] writes once setup has run. Its presence — together with the

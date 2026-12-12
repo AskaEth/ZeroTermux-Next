@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.runtime.RuntimePaths
@@ -127,7 +128,7 @@ internal class TermuxInstaller(
     }
 
     private fun ready(id: Long): Boolean =
-        installed(id) && secondStageDone(id, release()?.version)
+        installed(id) && secondStageDone(id)
 
     private fun readFailure(id: Long): State.Failed? {
         val marker = failureMarker(id)
@@ -205,9 +206,10 @@ internal class TermuxInstaller(
      * import that called this, like any other file failure.
      */
     fun markRestored(id: Long) {
-        release()?.version?.let { version ->
-            markerFile(id).apply { parentFile?.mkdirs() }.writeText(version)
-        }
+        // The marker's content only records which bootstrap the prefix came from;
+        // a restored backup names none, and the marker must exist either way.
+        markerFile(id).apply { parentFile?.mkdirs() }
+            .writeText(release()?.version ?: RESTORED_MARKER)
         clearPhase(id)
         failureMarker(id).delete()
         setState(id, State.Installed)
@@ -251,6 +253,9 @@ internal class TermuxInstaller(
         // A retry clears the recorded failure before the new run writes its own markers;
         // a delete that fails leaves a marker the next outcome overwrites anyway.
         failureMarker(id).delete()
+        // A delete killed after renaming usr away leaves usr.deleting behind; clear it
+        // so a re-install does not carry dead files alongside the fresh prefix.
+        deleteTree(termuxDeletingDir(filesDir, id).toPath())
         val release = release() ?: return fail(id, EnvironmentFailure.Install.Files, pendingPhase(id))
         val archive = release.archive
 
@@ -290,7 +295,7 @@ internal class TermuxInstaller(
             zip.delete()
         }
 
-        if (!secondStageDone(id, release.version)) {
+        if (!secondStageDone(id)) {
             markPhase(id, Phase.SecondStage)
             setState(id, State.Installing(Phase.SecondStage))
             if (!secondStage(id)) {
@@ -333,14 +338,13 @@ internal class TermuxInstaller(
     }
 
     /**
-     * The second stage's proof is the marker's content: a missing file means it never
-     * ran, and an unreadable one throws — a read failure must not pass for "done".
+     * The second stage's proof is the marker's presence: it is only ever written after the
+     * stage ran to completion, so its content — which bootstrap version did — is
+     * informational. Comparing it against the current release would rerun the stage on
+     * every environment each time the bundled bootstrap is updated, for a script that
+     * lives inside the already-unpacked prefix and cannot change under it.
      */
-    private fun secondStageDone(id: Long, version: String?): Boolean {
-        if (version == null) return false
-        val marker = markerFile(id)
-        return marker.isFile && marker.readText() == version
-    }
+    private fun secondStageDone(id: Long): Boolean = markerFile(id).isFile
 
     private fun markerFile(id: Long) =
         File(termuxStateDir(filesDir, id), "second-stage.done")
@@ -430,6 +434,7 @@ private suspend fun awaitSecondStage(process: Process): Boolean {
 
 private const val SECOND_STAGE_TIMEOUT_MS = 240_000L
 private const val SECOND_STAGE_POLL_MS = 200L
+private const val RESTORED_MARKER = "restored"
 private const val TAG = "TermuxInstaller"
 
 /**
@@ -451,6 +456,13 @@ internal fun termuxEnvDir(filesDir: File, id: Long): File = File(filesDir, "envi
 
 /** The unpacked Termux prefix, bound to the guest's com.termux prefix at launch. */
 internal fun termuxPrefixDir(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), "usr")
+
+/**
+ * Where an interrupted delete parks the prefix until the whole environment tree is gone;
+ * under this name it never counts as the installed prefix.
+ */
+internal fun termuxDeletingDir(filesDir: File, id: Long): File =
+    File(termuxEnvDir(filesDir, id), "usr.deleting")
 
 /** The environment's guest home; the launch binds it to com.termux's files/home. */
 internal fun termuxHomeDir(filesDir: File, id: Long): File = File(termuxEnvDir(filesDir, id), "home")
