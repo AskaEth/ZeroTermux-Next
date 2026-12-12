@@ -92,33 +92,24 @@ internal suspend fun pumpPtyOutput(
  * [pumpPtyOutput] for tests: [attempt] performs a single nonblocking pass from
  * [offset] and returns the bytes the pty accepted (>0), 0 when the input queue is
  * full or the call was interrupted, or a negative code when the fd is gone.
- * Zero-progress attempts are retried every [retryDelayMs] until [stallLimitNanos]
- * pass with no byte accepted, then the rest of the write is dropped: terminal
- * input is allowed to be lost, but a foreground that stopped reading must not
- * park every later write behind it forever. Returns whether every byte was accepted.
+ * Zero-progress attempts are retried every [retryDelayMs] until every byte is
+ * accepted or the session ends: input a busy foreground has not read yet is
+ * pre-input a real terminal keeps for the program, so dropping it on a timer
+ * would silently lose pasted commands — the byte bound lives one level up in
+ * the ordered queue instead. Returns whether every byte was accepted.
  */
 internal suspend fun pumpPtyInput(
     total: Int,
     isClosed: () -> Boolean,
-    stallLimitNanos: Long,
     retryDelayMs: Long,
     attempt: suspend (offset: Int) -> Int,
 ): Boolean {
     var offset = 0
-    var stalledAt = -1L
     while (offset < total && !isClosed()) {
         when (val n = attempt(offset)) {
-            in 1..Int.MAX_VALUE -> {
-                offset += n
-                stalledAt = -1L
-            }
+            in 1..Int.MAX_VALUE -> offset += n
             in Int.MIN_VALUE..-1 -> return false
-            else -> {
-                val now = System.nanoTime()
-                if (stalledAt < 0) stalledAt = now
-                if (now - stalledAt >= stallLimitNanos) return false
-                delay(retryDelayMs)
-            }
+            else -> delay(retryDelayMs)
         }
     }
     return offset >= total
@@ -189,10 +180,8 @@ internal class PtyProcess private constructor(
         private const val READ_AGAIN = -2
         private const val READ_INTERRUPTED = -3
         private const val WRITE_CLOSED = -1
-        /** The input queue is full or the call was interrupted: retry within the stall bound. */
+        /** The input queue is full or the call was interrupted: retry until the foreground reads or the session ends. */
         private const val WRITE_AGAIN = 0
-        /** A write that accepts nothing for this long is dropped; input may be lost, order may not stall. */
-        private const val WRITE_STALL_NANOS = 2_000L * 1_000_000L
 
         init {
             System.loadLibrary("ztpty")
@@ -345,7 +334,6 @@ internal class PtyProcess private constructor(
             pumpPtyInput(
                 total = bytes.size,
                 isClosed = { closing },
-                stallLimitNanos = WRITE_STALL_NANOS,
                 retryDelayMs = WRITE_RETRY_DELAY_MS,
             ) { offset ->
                 synchronized(inputLock) {

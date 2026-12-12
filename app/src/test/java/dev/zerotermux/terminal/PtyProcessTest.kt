@@ -216,41 +216,52 @@ class PtyProcessTest {
     // region pumpPtyInput
 
     @Test
-    fun aStalledWriteIsDroppedAfterTheLimit() = runBlocking {
-        var attempts = 0
-        val done = CompletableDeferred<Boolean>()
+    fun aWriteWaitingOutAFullPtyIsDeliveredWholeAndInOrder() = runBlocking {
+        // Pre-input a foreground is not reading yet must survive however long the
+        // wait: the pty takes what its buffer holds, then EAGAINs until the
+        // foreground resumes reading — the apt/compile/sleep case — and then gets
+        // every byte in order.
+        val ptyRoom = 6 * 1024
+        val total = 24 * 1024
+        val foregroundReads = CompletableDeferred<Unit>()
+        val delivered = mutableListOf<Pair<Int, Int>>()
+        var drained = 0
+        val finished = CompletableDeferred<Boolean>()
         val job = launch {
-            done.complete(
+            finished.complete(
                 pumpPtyInput(
-                    total = 10,
+                    total = total,
                     isClosed = { false },
-                    stallLimitNanos = 60_000_000,
                     retryDelayMs = 5,
-                ) { attempts++; 0 },
+                ) { offset ->
+                    val room = if (foregroundReads.isCompleted) {
+                        total - offset
+                    } else {
+                        ptyRoom - drained
+                    }
+                    if (room <= 0) {
+                        0
+                    } else {
+                        val n = minOf(room, total - offset)
+                        drained += n
+                        delivered += offset to n
+                        n
+                    }
+                },
             )
         }
-        // The old write retried EAGAIN forever; now the stall bound ends it.
-        val finished = withTimeout(2_000) { done.await() }
+        // Past the old stall bound: the held bytes must still arrive once the
+        // foreground starts reading.
+        delay(2_500)
+        foregroundReads.complete(Unit)
+        assertTrue(withTimeout(5_000) { finished.await() })
         job.join()
-        assertFalse(finished)
-        assertTrue(attempts > 1)
-    }
-
-    @Test
-    fun progressResetsTheStallClock() = runBlocking {
-        // Stall bursts under the limit alternate with accepted bytes: the total
-        // time can far exceed the limit and the write still completes.
-        var calls = 0
-        val finished = pumpPtyInput(
-            total = 4,
-            isClosed = { false },
-            stallLimitNanos = 50_000_000,
-            retryDelayMs = 5,
-        ) {
-            calls++
-            if (calls % 6 == 0) 1 else 0
+        var expected = 0
+        for ((offset, count) in delivered) {
+            assertEquals(expected, offset)
+            expected += count
         }
-        assertTrue(finished)
+        assertEquals(total, expected)
     }
 
     @Test
@@ -259,7 +270,6 @@ class PtyProcessTest {
         val finished = pumpPtyInput(
             total = 10,
             isClosed = { false },
-            stallLimitNanos = 60_000_000,
             retryDelayMs = 5,
         ) { attempts++; -1 }
         assertFalse(finished)
@@ -272,7 +282,6 @@ class PtyProcessTest {
         val finished = pumpPtyInput(
             total = 10,
             isClosed = { closed },
-            stallLimitNanos = 60_000_000,
             retryDelayMs = 5,
         ) { closed = true; 0 }
         assertFalse(finished)
