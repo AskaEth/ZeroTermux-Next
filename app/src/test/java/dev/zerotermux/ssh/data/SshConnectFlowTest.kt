@@ -12,12 +12,16 @@ import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshKeyType
 import dev.zerotermux.terminal.TerminalTransport
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -31,7 +35,7 @@ import org.junit.Test
  */
 class SshConnectFlowTest {
 
-    private val scope = CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+    private val scope = CoroutineScope(Dispatchers.Default)
     private val keyStore = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
 
     private class MemoryStorage : KeyValueStorage {
@@ -400,6 +404,46 @@ class SshConnectFlowTest {
             assertEquals(plainKey.id, connectedKeys.single()?.id)
         } finally {
             flow.cancel()
+        }
+    }
+
+    /**
+     * Two locked fallback keys would each raise a passphrase prompt; declining the first
+     * ends prompting for the rest of the attempt — the second key signs nothing rather
+     * than stacking dialogs.
+     */
+    @Test(timeout = 60_000)
+    fun `skipping one passphrase stops prompts for the remaining locked keys`() = runBlocking {
+        val store = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
+        val lockedOne = runBlocking { store.generateKey("one", SshKeyType.Ed25519, "pw1") }
+        val lockedTwo = runBlocking { store.generateKey("two", SshKeyType.Ed25519, "pw2") }
+        val prompts = CopyOnWriteArrayList<String?>()
+        val identities = mutableListOf<Boolean>()
+        val flow = newFlow(
+            host(SshAuthMethod.Key, lockedOne.id),
+            store = store,
+            connect = { callbacks ->
+                callbacks.confirmHostKey(HostKey("ED25519", "SHA256:x"), null)
+                callbacks.publicKeys().forEach { key ->
+                    identities += (callbacks.identity(key) != null)
+                }
+                FakeSession()
+            },
+        )
+        val collector = launch {
+            flow.state.collect { if (it.step == AuthStep.Passphrase) prompts += it.keyName }
+        }
+        try {
+            awaitStep(flow, AuthStep.HostKeyNew).let { flow.trustHostKey() }
+            val passphrase = awaitStep(flow, AuthStep.Passphrase)
+            assertEquals("one", passphrase.keyName)
+            flow.skipSecret()
+            assertTrue(withTimeout(10_000) { flow.state.first { it.succeeded } }.succeeded)
+            assertEquals(listOf(false, false), identities)
+            assertEquals(listOf("one"), prompts.toList())
+        } finally {
+            flow.cancel()
+            collector.cancel()
         }
     }
 }
