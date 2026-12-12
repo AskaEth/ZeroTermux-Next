@@ -5,6 +5,7 @@ import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.ai.AiApproval
 import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.ssh.SshPreviewSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -65,10 +66,15 @@ internal class TerminalWorkspace(
      * The session's runtime for the surface to draw, created on first use; null until [attach]
      * ran for [key]. Reading it in composition is safe: the maps only change when sessions do.
      */
-    fun runtime(key: String): TerminalRuntime? {
+    fun runtime(
+        key: String,
+        initialColors: PluginTerminalColors = BuiltInSchemes.Dark,
+    ): TerminalRuntime? {
         val transport = transport(key) ?: return null
         return runtimes.getOrPut(key) {
-            TerminalRuntime(transport, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines()).also { it.start() }
+            TerminalRuntime(
+                transport, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines(), initialColors,
+            ).also { it.start() }
         }
     }
 

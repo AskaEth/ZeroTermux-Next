@@ -39,12 +39,14 @@ internal class TerminalRuntime(
     private val cursorBlinkEnabled: () -> Boolean,
     /** Lines of scrollback the session keeps, from the terminal settings; fixed for its life. */
     scrollbackLines: Int,
+    /** Initial terminal palette so the very first rendered frame uses the active scheme without a dark flash. */
+    initialColors: PluginTerminalColors = BuiltInSchemes.Dark,
 ) : AutoCloseable {
 
     /** The emulator [TerminalSurface] draws. Created on the main thread, like the transports that own it. */
     val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
-        defaultForeground = TerminalForeground,
-        defaultBackground = TerminalBackground,
+        defaultForeground = terminalColor(initialColors.foreground),
+        defaultBackground = terminalColor(initialColors.background),
         onKeyboardInput = { bytes -> send(bytes) },
         onBell = { onBell?.invoke() },
         onResize = { dimensions ->
@@ -55,7 +57,7 @@ internal class TerminalRuntime(
         autoDetectUrls = true,
         inlineImages = InlineImages.On(),
     ).also {
-        it.setAnsiPalette(TerminalAnsiColors)
+        it.setAnsiPalette(initialColors.ansi.toIntArray())
         TermlibScrollback.set(it, scrollbackLines)
     }
 

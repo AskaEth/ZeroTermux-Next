@@ -62,6 +62,8 @@ import org.connectbot.terminal.TerminalAccessibilityOptions
 internal fun TerminalSurface(
     runtime: TerminalRuntime,
     inputEnabled: Boolean,
+    /** Whether termlib's ImeInputView should allow and request the soft keyboard on entry. */
+    showSoftKeyboard: Boolean = false,
     focusRequester: FocusRequester,
     onTerminalTap: () -> Unit,
     onPasteRequest: () -> Unit,
@@ -179,10 +181,10 @@ internal fun TerminalSurface(
                 selectionBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
                 selectionForegroundColor = terminalColor(terminalColors.foreground),
                 keyboardEnabled = inputEnabled,
-                // The screen opens the IME itself for the terminal's input view: termlib's own
-                // show goes through window insets and can run before the input view is the
-                // served target, leaving the keyboard up with nothing to type into.
-                showSoftKeyboard = false,
+                // Let termlib's ImeInputView own initial show once attached, sized and window-focused;
+                // passing false sets imeAllowed=false and fires hideIme() right after entry, aborting
+                // our showSoftInput request.
+                showSoftKeyboard = showSoftKeyboard,
                 onTerminalTap = onTerminalTap,
                 onHyperlinkClick = { url -> openTerminalUrl(context, url) },
                 resizeSuspended = resizeSuspended,
