@@ -127,7 +127,7 @@ internal class TermuxInstaller(
     }
 
     private fun ready(id: Long): Boolean =
-        installed(id) && secondStageDone(id, release()?.version)
+        installed(id) && secondStageDone(id)
 
     private fun readFailure(id: Long): State.Failed? {
         val marker = failureMarker(id)
@@ -205,9 +205,10 @@ internal class TermuxInstaller(
      * import that called this, like any other file failure.
      */
     fun markRestored(id: Long) {
-        release()?.version?.let { version ->
-            markerFile(id).apply { parentFile?.mkdirs() }.writeText(version)
-        }
+        // The marker's content only records which bootstrap the prefix came from;
+        // a restored backup names none, and the marker must exist either way.
+        markerFile(id).apply { parentFile?.mkdirs() }
+            .writeText(release()?.version ?: RESTORED_MARKER)
         clearPhase(id)
         failureMarker(id).delete()
         setState(id, State.Installed)
@@ -290,7 +291,7 @@ internal class TermuxInstaller(
             zip.delete()
         }
 
-        if (!secondStageDone(id, release.version)) {
+        if (!secondStageDone(id)) {
             markPhase(id, Phase.SecondStage)
             setState(id, State.Installing(Phase.SecondStage))
             if (!secondStage(id)) {
@@ -333,14 +334,13 @@ internal class TermuxInstaller(
     }
 
     /**
-     * The second stage's proof is the marker's content: a missing file means it never
-     * ran, and an unreadable one throws — a read failure must not pass for "done".
+     * The second stage's proof is the marker's presence: it is only ever written after the
+     * stage ran to completion, so its content — which bootstrap version did — is
+     * informational. Comparing it against the current release would rerun the stage on
+     * every environment each time the bundled bootstrap is updated, for a script that
+     * lives inside the already-unpacked prefix and cannot change under it.
      */
-    private fun secondStageDone(id: Long, version: String?): Boolean {
-        if (version == null) return false
-        val marker = markerFile(id)
-        return marker.isFile && marker.readText() == version
-    }
+    private fun secondStageDone(id: Long): Boolean = markerFile(id).isFile
 
     private fun markerFile(id: Long) =
         File(termuxStateDir(filesDir, id), "second-stage.done")
@@ -430,6 +430,7 @@ private suspend fun awaitSecondStage(process: Process): Boolean {
 
 private const val SECOND_STAGE_TIMEOUT_MS = 240_000L
 private const val SECOND_STAGE_POLL_MS = 200L
+private const val RESTORED_MARKER = "restored"
 private const val TAG = "TermuxInstaller"
 
 /**
