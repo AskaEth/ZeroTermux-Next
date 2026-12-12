@@ -196,6 +196,7 @@ internal fun CreateEnvironmentScreen(
     // second, optional restore; unchecked by default because the distro is the point.
     var alsoTermux by rememberSaveable { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
+    var probeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var progress by rememberSaveable { mutableIntStateOf(0) }
     var createdId by rememberSaveable { mutableStateOf<Long?>(null) }
     // Whether the picked package really downloads is decided once, at startTransfer, and kept
@@ -258,14 +259,21 @@ internal fun CreateEnvironmentScreen(
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            probeJob?.cancel()
             reading = true
             fileError = false
             archMismatch = null
-            scope.launch {
-                val probed = probeBackup(uri)
-                reading = false
-                if (stage == CreationStage.LocalFile) {
-                    if (probed == null) fileError = true else acceptProbed(probed)
+            probeJob = scope.launch {
+                try {
+                    val probed = probeBackup(uri)
+                    if (stage == CreationStage.LocalFile) {
+                        if (probed == null) fileError = true else acceptProbed(probed)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } finally {
+                    reading = false
+                    probeJob = null
                 }
             }
         }
@@ -523,8 +531,18 @@ internal fun CreateEnvironmentScreen(
                         if (fileError) {
                             Text(stringResource(R.string.unsupported_import), color = MaterialTheme.colorScheme.error)
                         }
-                        Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !reading, elevation = null) {
-                            Text(stringResource(if (reading) R.string.reading_manifest else R.string.choose_file))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !reading, elevation = null) {
+                                Text(stringResource(if (reading) R.string.reading_manifest else R.string.choose_file))
+                            }
+                            if (reading) {
+                                ActionTextButton(onClick = { probeJob?.cancel() }) {
+                                    Text(stringResource(R.string.cancel))
+                                }
+                            }
                         }
                     }
                 }

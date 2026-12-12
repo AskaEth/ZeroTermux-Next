@@ -895,6 +895,8 @@
     <string name="terminal_key_vibrate">키 입력 진동</string>
     <string name="terminal_gesture_mode">제스처 모드</string>
     <string name="terminal_gesture_mode_body">위로 밀면 위쪽 화살표, 아래로 밀면 아래쪽 화살표, 두 번 탭하면 Tab을 입력합니다.</string>
+    <string name="sync_confirm_keys_removed">삭제될 로컬 키: %1$s</string>
+    <string name="ai_agent_not_at_prompt">세션이 셸 프롬프트에 있지 않습니다.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>

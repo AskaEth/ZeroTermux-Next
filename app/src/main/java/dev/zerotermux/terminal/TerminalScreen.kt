@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.isImeVisible
@@ -48,6 +49,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Checkbox
@@ -318,7 +320,9 @@ internal fun TerminalScreen(
                 if (!shown) retry()
             }
         }
-        attempt(4)
+        // Span the full page transition (400 ms) plus theme recomposition so returning from
+        // Appearance after switching colors never drops the keyboard mid-transition.
+        attempt(10)
     }
     // The flag sits on the activity's shared view, so it is cleared on the way out; otherwise
     // the screen stayed on over every page after the terminal.
@@ -377,7 +381,13 @@ internal fun TerminalScreen(
     // The terminal takes the keyboard's final height as soon as the keyboard starts to move,
     // instead of following the animation: every intermediate height resized the terminal and
     // reflowed its whole screen, which showed as a flash. The keyboard then slides in below.
-    Column(Modifier.fillMaxSize().background(terminalBg).windowInsetsPadding(WindowInsets.imeAnimationTarget)) {
+    // Union imeAnimationTarget with ime so the terminal still takes the target height on frame
+    // one during animated opens while never collapsing to zero on theme/configuration changes
+    // where no insets animation ran.
+    Column(
+        Modifier.fillMaxSize().background(terminalBg)
+            .windowInsetsPadding(WindowInsets.imeAnimationTarget.union(WindowInsets.ime)),
+    ) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),

@@ -917,3 +917,5 @@ terminal_scrollback_body,,How many lines of output the terminal keeps for scroll
 terminal_key_vibrate,,Key press vibration,按键震动,Getaran tombol,ok
 terminal_gesture_mode,,Gesture mode,手势模式,Mode gestur,ok
 terminal_gesture_mode_body,,"Swipe up for Up arrow, swipe down for Down arrow, and double-tap for Tab.",上滑输入上方向键，下滑输入下方向键，双击输入 Tab。,"Geser ke atas untuk panah Atas, ke bawah untuk panah Bawah, dan ketuk dua kali untuk Tab.",ok
+sync_confirm_keys_removed,,Will delete local keys: %1$s,将删除本机密钥：%1$s,Akan menghapus kunci lokal: %1$s,done
+ai_agent_not_at_prompt,,The session is not at a shell prompt.,会话当前不在命令提示符处。,Sesi tidak berada di prompt shell.,done

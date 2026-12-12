@@ -156,8 +156,7 @@ internal fun AgentBar(
             AgentState.NotAtPrompt -> Ending(
                 icon = R.drawable.ic_close,
                 tint = MaterialTheme.colorScheme.error,
-                // No dedicated string for this state yet; the generic failure text stands in.
-                text = stringResource(R.string.ai_fail_unexpected),
+                text = stringResource(R.string.ai_agent_not_at_prompt),
                 onDismiss = onDismiss,
             )
         }

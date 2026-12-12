@@ -91,6 +91,14 @@ internal fun SyncConfirmDialog(plan: SyncPlan, onConfirm: () -> Unit, onDismiss:
                         Text(stringResource(R.string.sync_confirm_keys_clear_local))
                     }
                 }
+                if (plan.keysRemoved.isNotEmpty()) {
+                    val separator = stringResource(R.string.list_separator)
+                    val names = plan.keysRemoved.joinToString(separator, transform = ::keepTogether)
+                    Text(
+                        stringResource(R.string.sync_confirm_keys_removed, names),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         },
         dismissButton = {
@@ -133,6 +141,15 @@ internal fun SyncConflictDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(stringResource(R.string.sync_conflicts_body), style = MaterialTheme.typography.bodyMedium)
+                if (request.keysRemoved.isNotEmpty()) {
+                    val separator = stringResource(R.string.list_separator)
+                    val names = request.keysRemoved.joinToString(separator, transform = ::keepTogether)
+                    Text(
+                        stringResource(R.string.sync_confirm_keys_removed, names),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 request.conflicts.forEach { conflict ->
                     ConflictRow(
                         conflict = conflict,

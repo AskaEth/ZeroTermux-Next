@@ -895,6 +895,8 @@
     <string name="terminal_key_vibrate">キー入力の振動</string>
     <string name="terminal_gesture_mode">ジェスチャーモード</string>
     <string name="terminal_gesture_mode_body">上スワイプで上矢印、下スワイプで下矢印、ダブルタップで Tab を入力します。</string>
+    <string name="sync_confirm_keys_removed">削除されるローカル鍵：%1$s</string>
+    <string name="ai_agent_not_at_prompt">セッションはシェルプロンプトにありません。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>

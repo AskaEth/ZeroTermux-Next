@@ -18,11 +18,11 @@ import android.content.Intent
 import androidx.compose.runtime.getValue
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.app.PrototypeViewModel
@@ -85,13 +85,9 @@ class MainActivity : ComponentActivity() {
             val systemBars = remember { mutableStateOf<Boolean?>(null) }
             val barsDark = systemBars.value ?: dark
             LaunchedEffect(barsDark) {
-                val transparent = android.graphics.Color.TRANSPARENT
-                val barStyle = if (barsDark) {
-                    SystemBarStyle.dark(transparent)
-                } else {
-                    SystemBarStyle.light(transparent, android.graphics.Color.BLACK)
-                }
-                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !barsDark
+                controller.isAppearanceLightNavigationBars = !barsDark
             }
             CompositionLocalProvider(LocalSystemBarsDark provides systemBars) {
                 ZeroTermuxTheme(appearance.color, dark) {

@@ -245,6 +245,7 @@
     <string name="sync_confirm_outgoing">远端将更新：%1$s</string>
     <string name="sync_confirm_keys_clear">将清除远端的私钥</string>
     <string name="sync_confirm_keys_clear_local">将清空本机的私钥</string>
+    <string name="sync_confirm_keys_removed">将删除本机密钥：%1$s</string>
     <string name="sync_confirm_action">同步</string>
     <string name="sync_confirm_restore_action">覆盖本机</string>
     <string name="sync_conflicts_title">同步冲突</string>
@@ -829,6 +830,7 @@
     <string name="ai_stop">停止</string>
     <string name="ai_agent_stopped">已停止，终端已恢复手动控制。</string>
     <string name="ai_agent_session_ended">会话已结束或连接中断，任务没有完成。</string>
+    <string name="ai_agent_not_at_prompt">会话当前不在命令提示符处。</string>
     <string name="ai_agent_done">完成</string>
     <string name="ai_waiting_confirmation">AI 等待确认</string>
     <string name="ai_close_session_body">AI 正在操作此会话，关闭将中止当前任务。</string>
