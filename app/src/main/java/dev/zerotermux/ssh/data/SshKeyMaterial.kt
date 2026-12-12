@@ -4,6 +4,7 @@ import com.google.crypto.tink.subtle.Ed25519Sign
 import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKeyType
 import java.math.BigInteger
+import java.security.AlgorithmParameters
 import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -14,7 +15,9 @@ import java.security.SecureRandom
 import java.security.Signature
 import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
+import java.security.spec.ECFieldFp
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.RSAPublicKeySpec
 import java.util.Base64
@@ -60,7 +63,6 @@ internal object SshKeyMaterial {
     private const val RSA_KEY_BITS = 4096
     private const val RSA_SIGNATURE_ALGORITHM = "rsa-sha2-512"
     private const val ECDSA_P384_CURVE = "secp384r1"
-    private const val ECDSA_P384_ORDER_BITS = 384
     private const val PBKDF2_ITERATIONS = 210_000
     private const val SALT_LENGTH = 16
     private const val GCM_IV_LENGTH = 12
@@ -69,6 +71,13 @@ internal object SshKeyMaterial {
     private const val PROTECTED_HEADER_LENGTH = 4 + SALT_LENGTH + GCM_IV_LENGTH
     private val PROTECTED_MAGIC = "ZTK1".toByteArray(Charsets.US_ASCII)
     private val random = SecureRandom()
+
+    /** The named curve's parameters, resolved once for [isP384Parameters]. */
+    private val P384_PARAMETERS: ECParameterSpec by lazy {
+        AlgorithmParameters.getInstance("EC")
+            .apply { init(ECGenParameterSpec(ECDSA_P384_CURVE)) }
+            .getParameterSpec(ECParameterSpec::class.java)
+    }
 
     /**
      * Generates a key pair. Ed25519 goes through Tink because the platform only offers Ed25519
@@ -119,7 +128,7 @@ internal object SshKeyMaterial {
      * signs with, so P-256, P-521 and anything else answer null and import as unsupported.
      */
     fun ecdsaKeyType(publicKey: PublicKey): SshKeyType? =
-        if ((publicKey as? ECPublicKey)?.params?.order?.bitLength() == ECDSA_P384_ORDER_BITS) {
+        if (isP384Parameters((publicKey as? ECPublicKey)?.params)) {
             SshKeyType.EcdsaP384
         } else {
             null
@@ -131,10 +140,32 @@ internal object SshKeyMaterial {
      */
     fun ecdsaPrivateKey(pkcs8: ByteArray): PrivateKey {
         val key = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(pkcs8))
-        require((key as? ECPrivateKey)?.params?.order?.bitLength() == ECDSA_P384_ORDER_BITS) {
+        require(isP384Parameters((key as? ECPrivateKey)?.params)) {
             "not an ECDSA P-384 key"
         }
         return key
+    }
+
+    /**
+     * Whether [params] describe the NIST P-384 curve exactly. The order's bit length alone
+     * cannot tell P-384 from secp384k1 or brainpoolP384r1, whose orders are also 384 bits,
+     * so every field must match the named curve's parameters.
+     */
+    fun isP384Parameters(params: ECParameterSpec?): Boolean {
+        if (params == null) return false
+        val reference = P384_PARAMETERS
+        val curve = params.curve
+        val referenceCurve = reference.curve
+        val field = curve.field
+        val referenceField = referenceCurve.field
+        return params.order == reference.order &&
+            params.cofactor == reference.cofactor &&
+            field is ECFieldFp && referenceField is ECFieldFp &&
+            field.p == referenceField.p &&
+            curve.a == referenceCurve.a &&
+            curve.b == referenceCurve.b &&
+            params.generator.affineX == reference.generator.affineX &&
+            params.generator.affineY == reference.generator.affineY
     }
 
     /** The public key of an imported key pair in SSH wire format. */

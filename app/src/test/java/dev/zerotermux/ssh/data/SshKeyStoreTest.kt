@@ -11,8 +11,10 @@ import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.Signature
+import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
+import java.security.spec.EllipticCurve
 import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
 import java.security.spec.RSAPublicKeySpec
@@ -24,6 +26,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.BeforeClass
@@ -261,6 +264,56 @@ class SshKeyStoreTest {
         assertTrue(key.passphrase)
         assertEquals(IdentityResult.WrongPassphrase, runBlocking { store.identity(key.id, null) })
         assertSignsVerifiably(readyIdentity(store, key.id, "extra"))
+    }
+
+    /**
+     * secp384k1 and brainpoolP384r1 have 384-bit orders like P-384 does; checking only the
+     * order's bit length would store them as ECDSA P-384 keys that can never authenticate.
+     * Each impostor below differs from the named curve in exactly one parameter.
+     */
+    @Test
+    fun `ecdsa import rejects 384-bit-order curves that are not P-384`() {
+        val reference = p384Parameters()
+        val impostors = listOf(
+            ECParameterSpec(
+                reference.curve, reference.generator,
+                BigInteger.ONE.shiftLeft(383), reference.cofactor,
+            ),
+            ECParameterSpec(
+                EllipticCurve(
+                    reference.curve.field,
+                    reference.curve.a.add(BigInteger.ONE),
+                    reference.curve.b,
+                ),
+                reference.generator, reference.order, reference.cofactor,
+            ),
+            ECParameterSpec(
+                reference.curve,
+                ECPoint(
+                    reference.generator.affineX.add(BigInteger.ONE),
+                    reference.generator.affineY,
+                ),
+                reference.order, reference.cofactor,
+            ),
+            ECParameterSpec(reference.curve, reference.generator, reference.order, reference.cofactor + 1),
+        )
+        for (params in impostors) {
+            assertNull(SshKeyMaterial.ecdsaKeyType(SpecBackedKey(params)))
+        }
+        assertEquals(SshKeyType.EcdsaP384, SshKeyMaterial.ecdsaKeyType(SpecBackedKey(reference)))
+    }
+
+    private fun p384Parameters(): ECParameterSpec = AlgorithmParameters.getInstance("EC")
+        .apply { init(ECGenParameterSpec("secp384r1")) }
+        .getParameterSpec(ECParameterSpec::class.java)
+
+    /** An [ECPublicKey] that only carries the given parameters, for curve-check tests. */
+    private class SpecBackedKey(private val params: ECParameterSpec) : ECPublicKey {
+        override fun getAlgorithm(): String = "EC"
+        override fun getFormat(): String = "X.509"
+        override fun getEncoded(): ByteArray? = null
+        override fun getParams(): ECParameterSpec = params
+        override fun getW(): ECPoint = params.generator
     }
 
     @Test
