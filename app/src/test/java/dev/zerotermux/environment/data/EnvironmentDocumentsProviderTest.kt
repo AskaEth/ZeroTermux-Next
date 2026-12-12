@@ -158,6 +158,23 @@ class EnvironmentDocumentsProviderTest {
     }
 
     @Test
+    fun `announced roots track home presence`() {
+        // The ids alone cannot see a home appear or vanish: queryRoots lists an
+        // environment only while its home exists, so the announced set must too —
+        // otherwise an open picker is never told a root came or went.
+        fun env(id: Long) = LinuxEnvironment(
+            id, Distribution.Other, RuntimeKind.PRoot, "1 GB", EnvironmentStatus.Ready,
+        )
+        val environments = listOf(env(1), env(2), env(3))
+        val homes = mutableMapOf(1L to File("h1"), 3L to File("h3"))
+        assertEquals(setOf(1L, 3L), announcedRootIds(environments) { homes[it.id] })
+        homes[2] = File("h2")
+        assertEquals(setOf(1L, 2L, 3L), announcedRootIds(environments) { homes[it.id] })
+        homes.remove(3)
+        assertEquals(setOf(1L, 2L), announcedRootIds(environments) { homes[it.id] })
+    }
+
+    @Test
     fun `onCreate leaves the backend to the first query`() {
         // Providers run before MainActivity can read the launch intent. Building the
         // backend in onCreate scanned and cleaned plugins even on a repair-mode cold

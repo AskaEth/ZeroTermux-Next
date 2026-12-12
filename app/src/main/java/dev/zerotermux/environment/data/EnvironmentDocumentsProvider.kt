@@ -356,7 +356,7 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
     }
 
     private fun notifyIfRootSetChanged(environments: List<LinuxEnvironment>) {
-        val ids = environments.mapTo(mutableSetOf()) { it.id }
+        val ids = announcedRootIds(environments) { environmentHome(it) }
         val previous = announcedRoots
         announcedRoots = ids
         if (previous != null && previous != ids) {
@@ -369,6 +369,18 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
 }
 
 private class Resolved(val environment: LinuxEnvironment, val path: String, val file: File)
+
+/**
+ * The root ids [queryRoots] would list for [environments]: an environment is a root only
+ * while [homeOf] finds files for it, so a home appearing or vanishing changes the
+ * announced set exactly like an environment add or remove.
+ */
+internal fun announcedRootIds(
+    environments: List<LinuxEnvironment>,
+    homeOf: (LinuxEnvironment) -> File?,
+): Set<Long> = environments.mapNotNullTo(mutableSetOf()) { environment ->
+    homeOf(environment)?.let { environment.id }
+}
 
 /** Document IDs are "<environment id>:<path inside its home>"; the empty path is the home itself. */
 internal fun documentIdFor(environmentId: Long, relativePath: String): String =
