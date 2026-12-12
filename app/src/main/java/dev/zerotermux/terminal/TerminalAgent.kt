@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -67,7 +68,6 @@ internal class TerminalAgent(
     var state by mutableStateOf<AgentState>(AgentState.Idle)
         private set
     private var job: Job? = null
-    private var watchJob: Job? = null
     private var decision: CompletableDeferred<Boolean>? = null
     private val scripted = transport as? ScriptedTransport
     /** Enter was sent and the command's end marker has not come back: it may still be running. */
@@ -94,12 +94,21 @@ internal class TerminalAgent(
         // actually has input outstanding — never at an idle prompt.
         val interruptFirst = scripted != null || stepInFlight || lineDirty
         job?.cancel()
-        watchJob?.cancel()
         job = scope.launch {
-            if (interruptFirst) transport.write(byteArrayOf(0x03))
-            run(task, next, approval)
+            // The session watcher is this task's own child coroutine: it dies with the
+            // job, so a finishing task can never cancel the watcher a newer start()
+            // just launched — the shared watchJob field allowed exactly that. The job
+            // is captured here, in this coroutine's context: read inside the watcher it
+            // would be the watcher's own job instead.
+            val self = coroutineContext.job
+            val watcher = launch { watchSession(self) }
+            try {
+                if (interruptFirst) transport.write(byteArrayOf(0x03))
+                run(task, next, approval)
+            } finally {
+                watcher.cancel()
+            }
         }
-        watchJob = scope.launch { watchSession() }
     }
 
     private suspend fun run(
@@ -108,72 +117,68 @@ internal class TerminalAgent(
         approval: AiApproval,
     ) {
         val history = mutableListOf<AgentTurn>()
-        try {
-            // A real session must prove it sits at a shell prompt before the AI's first command
-            // goes out; a scripted transport only ever shows its own prompt, so it skips this.
-            if (scripted == null) {
-                state = AgentState.Working(task, null)
-                when (probePrompt()) {
-                    PromptProbe.AtPrompt -> Unit
-                    PromptProbe.Busy -> {
-                        state = AgentState.NotAtPrompt
-                        return
+        // A real session must prove it sits at a shell prompt before the AI's first command
+        // goes out; a scripted transport only ever shows its own prompt, so it skips this.
+        if (scripted == null) {
+            state = AgentState.Working(task, null)
+            when (probePrompt()) {
+                PromptProbe.AtPrompt -> Unit
+                PromptProbe.Busy -> {
+                    state = AgentState.NotAtPrompt
+                    return
+                }
+                PromptProbe.Gone -> {
+                    state = AgentState.Ended
+                    return
+                }
+            }
+        }
+        while (true) {
+            if (sessionEnded()) return
+            state = AgentState.Working(task, null)
+            // A backend bug must not leave the bar spinning forever; only cancellation escapes.
+            val reply = try {
+                next(task, history)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AgentReply.Failed(AiFailure.Unexpected)
+            }
+            when (reply) {
+                is AgentReply.Finished -> {
+                    state = AgentState.Finished(reply.summary)
+                    return
+                }
+                is AgentReply.Failed -> {
+                    state = AgentState.Failed(reply.failure)
+                    return
+                }
+                is AgentReply.Run -> {
+                    val step = reply.step
+                    if (sessionEnded()) return
+                    if (approval.needsConfirmation(step.command)) {
+                        state = AgentState.Asking(task, step)
+                        val answer = CompletableDeferred<Boolean>().also { decision = it }
+                        val run = answer.await()
+                        decision = null
+                        if (!run) {
+                            history += AgentTurn(step, ran = false, output = emptyList())
+                            continue
+                        }
                     }
-                    PromptProbe.Gone -> {
+                    // The person may have taken a while to answer; the session can be gone by now.
+                    if (sessionEnded()) return
+                    state = AgentState.Working(task, step)
+                    val output = runStep(step)
+                    if (output == null) {
+                        // runStep only gives up when the session is gone; the watcher reports
+                        // the same end, so the state lands either way.
                         state = AgentState.Ended
                         return
                     }
+                    history += AgentTurn(step, ran = true, output = output)
                 }
             }
-            while (true) {
-                if (sessionEnded()) return
-                state = AgentState.Working(task, null)
-                // A backend bug must not leave the bar spinning forever; only cancellation escapes.
-                val reply = try {
-                    next(task, history)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    AgentReply.Failed(AiFailure.Unexpected)
-                }
-                when (reply) {
-                    is AgentReply.Finished -> {
-                        state = AgentState.Finished(reply.summary)
-                        return
-                    }
-                    is AgentReply.Failed -> {
-                        state = AgentState.Failed(reply.failure)
-                        return
-                    }
-                    is AgentReply.Run -> {
-                        val step = reply.step
-                        if (sessionEnded()) return
-                        if (approval.needsConfirmation(step.command)) {
-                            state = AgentState.Asking(task, step)
-                            val answer = CompletableDeferred<Boolean>().also { decision = it }
-                            val run = answer.await()
-                            decision = null
-                            if (!run) {
-                                history += AgentTurn(step, ran = false, output = emptyList())
-                                continue
-                            }
-                        }
-                        // The person may have taken a while to answer; the session can be gone by now.
-                        if (sessionEnded()) return
-                        state = AgentState.Working(task, step)
-                        val output = runStep(step)
-                        if (output == null) {
-                            // runStep only gives up when the session is gone; the watcher may
-                            // already be cancelled by the finally below, so say it here.
-                            state = AgentState.Ended
-                            return
-                        }
-                        history += AgentTurn(step, ran = true, output = output)
-                    }
-                }
-            }
-        } finally {
-            watchJob?.cancel()
         }
     }
 
@@ -328,12 +333,14 @@ internal class TerminalAgent(
     /**
      * The session can die between suspension points — while the AI service answers or the
      * person decides — so a watcher polls it and ends the task the moment it is gone.
+     * [owner] is the task's own job: once it is cancelled this watcher stops mattering, and
+     * [endSession] ignores it if [job] has already moved on to a newer task.
      */
-    private suspend fun watchSession() {
+    private suspend fun watchSession(owner: Job) {
         while (true) {
             delay(watchDelayMs)
-            if (!sessionAlive() && active) {
-                endSession()
+            if (!sessionAlive() && active && owner.isActive) {
+                endSession(owner)
                 return
             }
         }
@@ -352,10 +359,17 @@ internal class TerminalAgent(
     }
 
     /** A lost or replaced session ends the task without sending any more input. */
-    fun endSession() {
+    fun endSession() = endSession(job)
+
+    /**
+     * Ends the task [owner] belongs to. A task's own watcher passes its job so that a
+     * superseded job's watcher cannot end the newer task that replaced it; external
+     * callers pass the live job itself.
+     */
+    private fun endSession(owner: Job?) {
+        if (owner != null && job !== owner) return
         val interrupted = active
         job?.cancel()
-        watchJob?.cancel()
         decision = null
         stepInFlight = false
         lineDirty = false
@@ -366,7 +380,6 @@ internal class TerminalAgent(
     fun stop() {
         if (!active) return
         job?.cancel()
-        watchJob?.cancel()
         decision = null
         interruptLine()
         stepInFlight = false
@@ -378,7 +391,6 @@ internal class TerminalAgent(
     fun stopQuietly() {
         if (!active) return
         job?.cancel()
-        watchJob?.cancel()
         decision = null
         interruptLine()
         stepInFlight = false

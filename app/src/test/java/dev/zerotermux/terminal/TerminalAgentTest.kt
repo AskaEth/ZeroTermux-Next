@@ -6,10 +6,15 @@ import dev.zerotermux.ai.AgentText
 import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.ai.AiApproval
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -335,6 +340,52 @@ class TerminalAgentTest {
             assertTrue(timedOut.output.any { it.contains("interrupted") })
         } finally {
             scope.cancel()
+        }
+    }
+
+    // endregion
+
+    // region session watcher --------------------------------------------------
+
+    @Test
+    fun aRestartedTasksWatcherSurvivesTheOldTasksFinally() = runBlocking {
+        val transport = FakeTransport()
+        // Answer every probe marker exactly once, however many tasks ask.
+        val answered = mutableSetOf<String>()
+        val screenText = {
+            val marker = probeMarkerPattern.findAll(transport.input).map { it.value }
+                .lastOrNull { it !in answered }
+            if (marker == null) {
+                ""
+            } else {
+                answered += marker
+                "\n$marker" + "0\n"
+            }
+        }
+        // One thread runs the agent's coroutines in launch order, so the old job's
+        // finally is guaranteed to run before the new task's watcher gets to poll —
+        // the interleaving the shared watchJob field used to lose.
+        val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val alive = AtomicBoolean(true)
+        val agent = TerminalAgent(
+            scope, transport, screenText,
+            { transport.exitStatus.value == null && alive.get() },
+            typingDelayMs = 1, pollDelayMs = 10, watchDelayMs = 20, probeTimeoutMs = 2_000,
+        )
+        val calls = AtomicInteger()
+        try {
+            agent.start("first", { _, _ -> calls.incrementAndGet(); awaitCancellation() }, AiApproval.None)
+            assertTrue(await { calls.get() == 1 })
+            agent.start("second", { _, _ -> calls.incrementAndGet(); awaitCancellation() }, AiApproval.None)
+            assertTrue(await { calls.get() == 2 })
+            // The session dies while the second task waits on the AI: only its own
+            // watcher can end it — the first task's finally must not have cancelled it.
+            alive.set(false)
+            assertTrue(await(3_000) { agent.state is AgentState.Ended })
+        } finally {
+            scope.cancel()
+            dispatcher.close()
         }
     }
 
