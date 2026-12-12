@@ -140,8 +140,6 @@
     <string name="light_theme">Clair</string>
     <string name="dark_theme">Sombre</string>
     <string name="theme_color">Couleur du thème</string>
-    <string name="predictive_back">Animation de retour prédictif</string>
-    <string name="predictive_back_body">Pendant que vous balayez pour revenir, la page de destination apparaît ; relâchez pour revenir.</string>
     <string name="motion_scale">Durée des animations</string>
     <string name="motion_scale_standard">Standard</string>
     <string name="motion_scale_value">%1$s×</string>

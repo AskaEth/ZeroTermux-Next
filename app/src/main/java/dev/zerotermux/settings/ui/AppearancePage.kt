@@ -92,9 +92,6 @@ internal fun AppearancePage(
     onBarDark: (Boolean) -> Unit,
     fontSize: Int,
     onFontSize: (Int) -> Unit,
-    /** Whether a back swipe previews the page it returns to; off by default. */
-    predictiveBack: Boolean,
-    onPredictiveBack: (Boolean) -> Unit,
     /** Transition length relative to standard, one of [MotionScale.CHOICES]. */
     motionScale: Float,
     onMotionScale: (Float) -> Unit,
@@ -129,17 +126,11 @@ internal fun AppearancePage(
                 style = MaterialTheme.typography.titleSmall,
             )
             AppearanceColors(appearance.color, dark) { onAppearance(appearance.copy(color = it)) }
-            SwitchRow(
-                label = stringResource(R.string.predictive_back),
-                checked = predictiveBack,
-                supporting = stringResource(R.string.predictive_back_body),
-                onChecked = onPredictiveBack,
-                modifier = Modifier.padding(top = 8.dp),
-            )
             AppActionRow(
                 label = stringResource(R.string.start_page),
                 value = stringResource(startPage.label),
                 onClick = onStartPage,
+                modifier = Modifier.padding(top = 8.dp),
             )
             AppActionRow(label = stringResource(R.string.home_display), onClick = onHomeDisplay)
         }

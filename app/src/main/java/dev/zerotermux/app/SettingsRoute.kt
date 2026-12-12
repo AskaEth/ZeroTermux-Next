@@ -112,7 +112,6 @@ internal fun SettingsRoute(
     val accessibilityControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
-    val predictiveBack by model.predictiveBack.collectAsStateWithLifecycle()
     val motionScale by model.motionScale.collectAsStateWithLifecycle()
     val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
     // Custom colors start from what the terminal shows now, so the first edit changes one color only.
@@ -178,8 +177,6 @@ internal fun SettingsRoute(
             onBarDark = model.plugins::setBarDark,
             fontSize = fontSize,
             onFontSize = model.plugins::setFontSize,
-            predictiveBack = predictiveBack,
-            onPredictiveBack = model::setPredictiveBack,
             motionScale = motionScale,
             onMotionScale = model::setMotionScale,
             startPage = navigation.startPage,

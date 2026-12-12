@@ -12,12 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.activity.compose.PredictiveBackHandler
-import androidx.activity.BackEventCompat
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.SeekableTransitionState
-import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,10 +42,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.material3.LocalContentColor
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
-import androidx.compose.runtime.withFrameNanos
 import dev.zerotermux.plugins.ui.PluginMarketCard
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentTurn
@@ -622,90 +614,7 @@ internal fun ZeroTermuxApp(
         if (nav.page == Page.SshTerminal && sshSession == null) closePage()
     }
 
-    // Pages follow the back gesture: while the finger moves, the page transition is seeked toward
-    // the page back will land on, so that page shows through as it does in the system's own apps.
-    // Releasing finishes the same transition; cancelling plays it back to where it started.
-    val pageTransition = remember { SeekableTransitionState(screenKey) }
-    // A back swipe runs its own layered transition; the flag holds until that transition has
-    // settled, whether the swipe went through or was cancelled.
-    var swipingBack by remember { mutableStateOf(false) }
-    var swipeFromRight by remember { mutableStateOf(false) }
-    LaunchedEffect(screenKey) {
-        // A back swipe finishes the stretch of the gesture still left, at the swipe's own pace;
-        // other navigation plays the pages' transitions as declared.
-        if (swipingBack) {
-            pageTransition.animateTo(
-                screenKey,
-                tween(((1f - pageTransition.fraction) * PREDICTIVE_BACK_MS).toInt(), easing = LinearEasing),
-            )
-        } else {
-            // The length is spelled out: left to the transition's own, the animation after a back
-            // gesture that previewed nothing ran in zero time and the page cut over in one frame.
-            pageTransition.animateTo(screenKey, tween(PAGE_TRANSITION_MS, easing = LinearEasing))
-        }
-        swipingBack = false
-    }
-    val predictiveBack by model.predictiveBack.collectAsStateWithLifecycle()
-    PredictiveBackHandler(enabled = nav.page != null || nav.destination != Destination.Environments || selectionVisible) { events ->
-        // With the preview off (the default) the swipe only goes back on release, with the
-        // ordinary page transition.
-        val preview = if (predictiveBack && nav.page != null) {
-            keyFor(nav.backPage(environmentExists = environment != null))
-        } else {
-            null
-        }
-        // A quick flick delivers a burst of progress events within a few milliseconds and then
-        // releases; seeking straight to them, or releasing from a page that never moved, made the
-        // page jump in a single frame. One follower moves the page a step toward the latest
-        // progress on every frame, and on release it catches up before the release animation
-        // takes over from that point.
-        var shown = 0f
-        var target = 0f
-        try {
-            coroutineScope {
-                var follower: Job? = null
-                events.collect { event ->
-                    if (preview == null) return@collect
-                    swipingBack = true
-                    swipeFromRight = event.swipeEdge == BackEventCompat.EDGE_RIGHT
-                    // The system's progress grows slowly at first; easing it out makes the first
-                    // centimetre of the swipe already show the page underneath.
-                    val eased = 1f - (1f - event.progress) * (1f - event.progress)
-                    target = eased * PREDICTIVE_BACK_PEEK
-                    if (follower == null) {
-                        follower = launch {
-                            while (true) {
-                                withFrameNanos { }
-                                shown += (target - shown) * PREDICTIVE_BACK_FOLLOW
-                                pageTransition.seekTo(shown, preview)
-                            }
-                        }
-                    }
-                }
-                while (follower != null && target - shown > PREDICTIVE_BACK_CAUGHT_UP) withFrameNanos { }
-                follower?.cancelAndJoin()
-            }
-        } catch (e: CancellationException) {
-            if (preview != null) {
-                scope.launch {
-                    // Seek back to the start by hand and then settle where the swipe began.
-                    // animateTo(currentState) reverses by swapping the two pages and running
-                    // the transition forward from zero, which for a frame drew the top page as
-                    // the one beneath, under the full scrim.
-                    val from = pageTransition.fraction
-                    val duration = from * PREDICTIVE_BACK_MS * 1_000_000f
-                    val start = withFrameNanos { it }
-                    var elapsed = 0f
-                    while (elapsed < duration) {
-                        elapsed = (withFrameNanos { it } - start).toFloat()
-                        pageTransition.seekTo(from * (1f - (elapsed / duration).coerceAtMost(1f)), preview)
-                    }
-                    pageTransition.snapTo(pageTransition.currentState)
-                    swipingBack = false
-                }
-            }
-            throw e
-        }
+    BackHandler(enabled = nav.page != null || nav.destination != Destination.Environments || selectionVisible) {
         when {
             nav.page != null -> closePage()
             selectionVisible -> stopSelecting()
@@ -762,28 +671,16 @@ internal fun ZeroTermuxApp(
     // of the one on top (pageShift). The container paints it too: while the two pages are offset
     // a strip at the side is covered only by the fading top page, and without it the window's own
     // light background showed through there as a white band.
-    rememberTransition(pageTransition, label = "page").AnimatedContent(
+    AnimatedContent(
+        targetState = screenKey,
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         transitionSpec = {
-            when {
-                swipingBack -> predictiveBack()
-                targetState.depth >= initialState.depth -> pageForward()
-                else -> pageBackward()
-            }
+            if (targetState.depth >= initialState.depth) pageForward() else pageBackward()
         },
+        label = "page",
     ) { key ->
-        // A page's part in a swipe is fixed by the page transition as a whole: the page the swipe
-        // started from is on top until the transition settles. Asking each page whether it was
-        // entering or leaving failed on cancel, when the top page flips back to entering a frame
-        // before the transition settles and was drawn as the page beneath, under the full scrim.
-        val swipeRole = if (swipingBack && pageTransition.currentState != pageTransition.targetState) {
-            key == pageTransition.currentState
-        } else {
-            null
-        }
         Box(
             Modifier.fillMaxSize()
-                .then(predictiveBackLayer(swipeRole, swipeFromRight, pageTransition.fraction))
                 .background(MaterialTheme.colorScheme.background),
         ) {
             // The leaving page keeps drawing what it showed, even after its state was cleared.

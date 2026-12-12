@@ -140,8 +140,6 @@
     <string name="light_theme">ライト</string>
     <string name="dark_theme">ダーク</string>
     <string name="theme_color">テーマカラー</string>
-    <string name="predictive_back">予測型「戻る」アニメーション</string>
-    <string name="predictive_back_body">スワイプで戻る間、戻り先のページが見えます。指を離すと戻ります。</string>
     <string name="motion_scale">アニメーションの長さ</string>
     <string name="motion_scale_standard">標準</string>
     <string name="motion_scale_value">%1$s 倍</string>

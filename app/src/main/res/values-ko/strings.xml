@@ -140,8 +140,6 @@
     <string name="light_theme">밝은 테마</string>
     <string name="dark_theme">어두운 테마</string>
     <string name="theme_color">테마 색상</string>
-    <string name="predictive_back">뒤로 가기 예측 애니메이션</string>
-    <string name="predictive_back_body">뒤로 스와이프하는 동안 돌아갈 페이지가 미리 보입니다. 손을 떼면 돌아갑니다.</string>
     <string name="motion_scale">애니메이션 길이</string>
     <string name="motion_scale_standard">표준</string>
     <string name="motion_scale_value">%1$s배</string>
