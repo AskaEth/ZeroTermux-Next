@@ -31,6 +31,12 @@ internal interface SshFileStore {
     /** Creates [path] and any missing parents; an existing directory is fine, anything else fails. */
     suspend fun makeDirectories(path: String)
 
+    /**
+     * Whether [rename] may replace a file already at its target. Plain SFTP `SSH_FXP_RENAME`
+     * cannot; a server advertising `posix-rename@openssh.com` can, when the client can send it.
+     */
+    val renameReplacesExisting: Boolean
+
     /** Moves [path] to [target], replacing an existing file there when the server allows it. */
     suspend fun rename(path: String, target: String)
 
@@ -47,7 +53,18 @@ internal interface SshFileStore {
  * with — a refused permission, a missing file, an unsupported request — reads as a remote
  * refusal, and only a lost connection reads as a connect-level failure.
  */
-internal class SftpClientStore(private val sftp: SftpClient) : SshFileStore {
+internal class SftpClientStore(
+    private val sftp: SftpClient,
+    private val posixRename: (suspend (oldPath: String, newPath: String) -> Unit)? = null,
+) : SshFileStore {
+
+    /**
+     * sshlib's [SftpClient] reports the server's advertised extensions but cannot send an
+     * extended request, so [posixRename] carries the `posix-rename@openssh.com` exchange on a
+     * channel of its own; without both halves a rename over an existing target cannot work.
+     */
+    override val renameReplacesExisting: Boolean
+        get() = posixRename != null && sftp.extensions.contains(SFTP_POSIX_RENAME)
 
     override suspend fun stat(path: String): SshFileInfo? {
         val attrs = when (val result = sftp.stat(path)) {
@@ -201,6 +218,11 @@ internal class SftpClientStore(private val sftp: SftpClient) : SshFileStore {
     }
 
     override suspend fun rename(path: String, target: String) {
+        val posix = posixRename
+        if (posix != null && sftp.extensions.contains(SFTP_POSIX_RENAME)) {
+            posix(path, target)
+            return
+        }
         when (val result = sftp.rename(path, target)) {
             is SftpResult.Success -> Unit
             is SftpResult.ServerError -> throw result.toConnectException()

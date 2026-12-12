@@ -18,6 +18,7 @@ import net.i2p.crypto.eddsa.EdDSASecurityProvider
 import org.apache.sshd.common.keyprovider.KeyPairProvider
 import org.apache.sshd.server.SshServer
 import org.apache.sshd.server.auth.password.PasswordAuthenticator
+import org.apache.sshd.sftp.SftpModuleProperties
 import org.apache.sshd.sftp.server.SftpSubsystemFactory
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -98,6 +99,54 @@ class SftpSyncStoreTest {
     }
 
     @Test(timeout = 60_000)
+    fun `a conditional write replaces an existing remote file through posix-rename`() = runBlocking {
+        val server = startServer(sshExtensions = "posix-rename@openssh.com=1")
+        val tempDir = Files.createTempDirectory("sftp-sync-test")
+        val base = tempDir.resolve("sync").toString()
+        val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
+        try {
+            val store = SftpSyncStore(connection.openSftp(), base)
+            store.makeDirectories()
+            store.write(SyncObject.Config, "v1".toByteArray(), SyncExpectation.Absent)
+            val read = store.read(SyncObject.Config)!!
+            assertTrue(read.version != null)
+
+            // The target exists now: bare SSH_FXP_RENAME cannot replace it, only
+            // posix-rename@openssh.com can — the exchange every sync after the first needs.
+            store.write(SyncObject.Config, "v2".toByteArray(), SyncExpectation.Match(read.version))
+
+            assertEquals("v2", String(store.read(SyncObject.Config)!!.data))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `a conditional write on a server without posix-rename fails as unsupported`() = runBlocking {
+        val server = startServer(sshExtensions = "")
+        val tempDir = Files.createTempDirectory("sftp-sync-test")
+        val base = tempDir.resolve("sync").toString()
+        val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
+        try {
+            val store = SftpSyncStore(connection.openSftp(), base)
+            store.makeDirectories()
+            // The first write still works: the target is absent, so the bare rename suffices.
+            store.write(SyncObject.Config, "v1".toByteArray(), SyncExpectation.Absent)
+            val read = store.read(SyncObject.Config)!!
+
+            try {
+                store.write(SyncObject.Config, "v2".toByteArray(), SyncExpectation.Match(read.version))
+                fail("expected the missing posix-rename extension to refuse the write")
+            } catch (e: SyncException) {
+                assertEquals(SyncFailure.Unsupported, e.failure)
+            }
+            assertEquals("v1", String(store.read(SyncObject.Config)!!.data))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test(timeout = 60_000)
     fun `stat and read of a missing object are null`() = runBlocking {
         val server = startServer()
         val tempDir = Files.createTempDirectory("sftp-sync-test")
@@ -167,12 +216,15 @@ class SftpSyncStoreTest {
         port = (server.boundAddresses.first() as InetSocketAddress).port,
     )
 
-    private fun startServer(): SshServer {
+    private fun startServer(sshExtensions: String? = null): SshServer {
         val server = SshServer.setUpDefaultServer()
         server.host = "127.0.0.1"
         server.port = 0
         server.keyPairProvider = KeyPairProvider.wrap(hostKeyPair())
         server.subsystemFactories = listOf(SftpSubsystemFactory())
+        if (sshExtensions != null) {
+            server.properties.put(SftpModuleProperties.OPENSSH_EXTENSIONS.name, sshExtensions)
+        }
         server.passwordAuthenticator = PasswordAuthenticator { username, password, _ ->
             username == "user" && password == "s3cret"
         }

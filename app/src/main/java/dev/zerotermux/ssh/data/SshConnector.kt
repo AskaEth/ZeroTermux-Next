@@ -354,7 +354,10 @@ internal class SshConnector(
 
         override suspend fun openSftp(): SshFileStore =
             when (val result = client.openSftp()) {
-                is SftpResult.Success -> SftpClientStore(result.value)
+                is SftpResult.Success -> {
+                    val renamer = SftpPosixRenamer(client)
+                    SftpClientStore(result.value) { oldPath, newPath -> renamer.rename(oldPath, newPath) }
+                }
                 is SftpResult.ServerError -> throw SshConnectException(
                     SshConnectException.Kind.Session,
                     "the server refused SFTP: ${result.message}",
