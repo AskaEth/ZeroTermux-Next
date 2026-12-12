@@ -138,6 +138,6 @@ gh release upload runtime-2026-12-07 \
 
 许可证以各包内 `usr/share/doc/<包名>/copyright` 为准：proot 的 copyright 链接到 GPL-2.0 文本，libtalloc 上游声明为 LGPL-3.0-or-later（包内 copyright 链接到 GPL-3.0 文本，LGPL-3.0 是在 GPL-3.0 上附加条款），libandroid-shmem 的 copyright 为 BSD 三条款。
 
-`app/src/main/assets/licenses.json` 登记随包分发的全部组件（运行库与 `app/build.gradle.kts` 的运行时依赖），「开源许可」页列出它们并内置各许可证全文；`LicenseManifestTest` 保证清单与 `upstream/*.json`、Gradle 依赖保持一致，缺项即测试失败。
+`app/src/main/assets/licenses.json` 登记随包分发的全部组件（运行库与各构建类型运行时类路径解析出的依赖，含传递依赖），「开源许可」页列出它们并内置各许可证全文；`LicenseManifestTest` 保证清单与 `upstream/*.json`、该解析结果保持一致，缺项即测试失败。
 
 GPL-2.0-only 与 LGPL-3.0-or-later 对随二进制分发有对应义务：发布 APK 前运行 `python3 tools/upstream.py source`，为每个上游生成对应源码包（上游源码 + `tools/upstream.py`、说明 README 与 `upstream/patches/<名称>/` 补丁，输出到 `build/source-packages/<名称>-<版本>-src.tar.gz`），与 .deb 存档一起上传到发布页；许可证页的「对应源码」链接指向该发布页。
