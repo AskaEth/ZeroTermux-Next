@@ -189,13 +189,26 @@ internal class SegmentedDownloader(
         // them would surface only as a whole-file mismatch that wipes the download.
         val chunks = request.chunks
         val rejectedBlocks = if (resumable && chunks != null) {
-            rejectedBlockRanges(
-                covered = storedCovered,
-                chunkSize = chunks.chunkSize,
-                expectedSha256 = chunks.sha256,
-                fileSize = request.size,
-                partFile = partFile,
-            )
+            try {
+                rejectedBlockRanges(
+                    covered = storedCovered,
+                    chunkSize = chunks.chunkSize,
+                    expectedSha256 = chunks.sha256,
+                    fileSize = request.size,
+                    partFile = partFile,
+                ) {
+                    // The hash scan runs before the watchdog exists; a stopped
+                    // download must not sit through the rest of it.
+                    if (control.stopped()) throw AbortDownload()
+                }
+            } catch (e: AbortDownload) {
+                // The stored coverage is the best byte count available before the
+                // scan finishes; the next resume re-verifies whatever it claimed.
+                return control.failed.get() ?: DownloadResult.Cancelled(
+                    downloadedBytes = mergeHoles(storedCovered)
+                        .sumOf { it.second - it.first },
+                )
+            }
         } else {
             emptyList()
         }

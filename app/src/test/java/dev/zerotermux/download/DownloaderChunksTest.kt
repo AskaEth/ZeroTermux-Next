@@ -1,6 +1,7 @@
 package dev.zerotermux.download
 
 import java.io.File
+import java.io.RandomAccessFile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -207,5 +208,42 @@ class DownloaderChunksTest {
         assertTrue(result is DownloadResult.IoError)
         assertEquals(0, server.requests.size)
         assertEquals(0, server.accepted.get())
+    }
+
+    @Test
+    fun cancellingDuringResumeVerificationReturnsPromptly() = runBlocking {
+        // A saved state claiming the whole file covered makes resume hash every chunk
+        // block before any worker starts. The sparse .part keeps the fixture cheap; the
+        // hash pass is what a cancel must interrupt, so the result has to arrive fast.
+        val size = 8L * 1024 * 1024 * 1024
+        val chunkSize = 4L * 1024 * 1024
+        val blockCount = (size / chunkSize).toInt()
+        val sha = "a".repeat(64)
+        val chunks = DownloadChunks(chunkSize, List(blockCount) { "0".repeat(64) })
+        val target = targetFile()
+        val partFile = File(target.parentFile, target.name + ".part")
+        RandomAccessFile(partFile, "rw").use { it.setLength(size) }
+        File(target.parentFile, target.name + ".part.json").writeText(
+            """{"sha256":"$sha","size":$size,""" +
+                """"segments":[{"s":0,"e":$size,"d":$size}]}""",
+        )
+        // No server is involved: the download must end inside the verification scan.
+        val downloader = testDownloader(
+            sites = listOf(DownloadSite("https://example.com/")),
+            availableSpaceBytes = { Long.MAX_VALUE },
+        )
+        val request = DownloadRequest(path = "file.bin", sha256 = sha, size = size, chunks = chunks)
+
+        val session = downloader.download(request, target)
+        val started = System.nanoTime()
+        session.cancel()
+        val result = withTimeout(30_000) { session.await() }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+
+        assertTrue(result is DownloadResult.Cancelled)
+        assertTrue(
+            "resume verification ignored the cancel for ${elapsedMs}ms",
+            elapsedMs < 2_000,
+        )
     }
 }
