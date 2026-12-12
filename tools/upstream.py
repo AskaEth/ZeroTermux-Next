@@ -1321,6 +1321,13 @@ def emit_source_outputs(name, src_dir, emit):
             fail(f"cannot clean {target}: {error}")
     shutil.copytree(java_src, target / "java")
     shutil.copytree(res_src, target / "res")
+    # Upstream uses region-qualified or modern ISO codes (values-zh-rCN, values-id) while
+    # the app packages values-zh and values-in and filters qualifiers via resourceConfigurations.
+    for old_qual, new_qual in (("values-zh-rCN", "values-zh"), ("values-id", "values-in")):
+        src_qual = target / "res" / old_qual
+        dst_qual = target / "res" / new_qual
+        if src_qual.is_dir() and not dst_qual.exists():
+            src_qual.rename(dst_qual)
     kotlin = len(list((target / "java").rglob("*.kt")))
     resources = len(list((target / "res").rglob("*.xml")))
     print(f"{name}: emitted {kotlin} Kotlin sources and {resources} resource files to {dest}")
