@@ -533,6 +533,8 @@ internal fun ZeroTermuxApp(
     var repairedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var pluginsDisabled by rememberSaveable { mutableStateOf(false) }
     val shortcutRequest by model.shortcutRequest.collectAsStateWithLifecycle()
+    val pluginOpenRequest by model.pluginOpenRequest.collectAsStateWithLifecycle()
+    val pluginsRepairing by model.plugins.repairing.collectAsStateWithLifecycle()
     LaunchedEffect(shortcutRequest) {
         val request = shortcutRequest ?: return@LaunchedEffect
         model.shortcutRequest.value = null
@@ -590,6 +592,17 @@ internal fun ZeroTermuxApp(
                 nav.page = Page.Repair
             }
         }
+    }
+
+    // A .ztplugin another app opened takes the same confirm page the file picker uses;
+    // the document grant only lives as long as the activity, so the copy starts at once.
+    // Repair mode comes first: the request stays pending while the store is dormant
+    // instead of installing into a session whose plugins are deliberately off.
+    LaunchedEffect(pluginOpenRequest, pluginsRepairing) {
+        val uri = pluginOpenRequest ?: return@LaunchedEffect
+        if (pluginsRepairing) return@LaunchedEffect
+        model.pluginOpenRequest.value = null
+        importPlugin(uri)
     }
 
     LaunchedEffect(sshConnect) {

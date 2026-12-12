@@ -210,6 +210,10 @@ internal class PluginStore(
     @Volatile
     private var repairSession = repairMode
 
+    /** True while the store is dormant for a repair session; file imports wait for [exitRepair]. */
+    private val _repairing = MutableStateFlow(repairSession)
+    val repairing = _repairing.asStateFlow()
+
     init {
         scope.launch {
             if (!repairSession) {
@@ -231,6 +235,7 @@ internal class PluginStore(
     fun enterRepair() {
         if (repairSession) return
         repairSession = true
+        _repairing.value = true
         publish()
     }
 
@@ -241,6 +246,7 @@ internal class PluginStore(
     fun exitRepair(): Job {
         if (!repairSession) return Job().apply { complete() }
         repairSession = false
+        _repairing.value = false
         return scope.launch { rescan() }
     }
 

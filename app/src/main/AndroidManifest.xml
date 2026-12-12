@@ -53,6 +53,40 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A .ztplugin opened from a file manager lands on the same import confirm page
+                 as the in-app picker. Path attributes only count with a host, hence host="*";
+                 pathSuffix needs API 31, so pathPattern repeats once per dot a path may
+                 carry — the glob's .* stops at the first dot and never backtracks. Two
+                 filters: one for intents that carry a MIME type (providers report
+                 octet-stream, zip, */* or a custom one for the same package), one for
+                 intents that carry none (file:// URIs, providers that report no type). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\.ztplugin" />
+                <data android:pathPattern=".*\..*\.ztplugin" />
+                <data android:pathPattern=".*\..*\..*\.ztplugin" />
+                <data android:pathPattern=".*\..*\..*\..*\.ztplugin" />
+                <data android:pathPattern=".*\..*\..*\..*\..*\.ztplugin" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\.ztplugin" />
+                <data android:pathPattern=".*\..*\.ztplugin" />
+                <data android:pathPattern=".*\..*\..*\.ztplugin" />
+                <data android:pathPattern=".*\..*\..*\..*\.ztplugin" />
+                <data android:pathPattern=".*\..*\..*\..*\..*\.ztplugin" />
+            </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <provider

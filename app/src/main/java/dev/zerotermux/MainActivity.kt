@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.zerotermux.common.PAGE_TRANSITION_MS
 import dev.zerotermux.app.Onboarding
+import dev.zerotermux.app.PluginFileOpen
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -38,10 +39,11 @@ import dev.zerotermux.app.LanguageTransition
 class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val request = consumeShortcut(intent) ?: return
+        val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
         // A repair launch on a warm start cannot rebuild the backends; the plugin
         // store toggles at runtime instead, driven by the app layer.
-        ViewModelProvider(this)[PrototypeViewModel::class.java].shortcutRequest.value = request
+        consumeShortcut(intent)?.let { model.shortcutRequest.value = it }
+        PluginFileOpen.from(intent)?.let { model.pluginOpenRequest.value = it }
     }
 
     private fun consumeShortcut(intent: Intent): ShortcutRequest? {
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
         val request = consumeShortcut(intent)
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
         request?.let { model.shortcutRequest.value = it }
+        PluginFileOpen.from(intent)?.let { model.pluginOpenRequest.value = it }
         val isDebugBuild = BuildConfig.SAMPLE_TOOLS
         setContent {
             val snapshot by model.backend.snapshot.collectAsStateWithLifecycle()

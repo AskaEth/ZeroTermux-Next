@@ -1,8 +1,10 @@
 package dev.zerotermux.app
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import java.io.File
+import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -35,3 +37,34 @@ internal suspend fun copyPluginPackage(context: Context, uri: Uri): File? = with
 
 /** How long a copied package may sit unimported before the next import sweeps it. */
 private const val STALE_IMPORT_MS = 24L * 60 * 60 * 1000
+
+/**
+ * What an external app asks the launcher activity to open: a `.ztplugin` package a file
+ * manager hands over through ACTION_VIEW. The manifest's intent filters decide which
+ * intents reach the activity, but the activity is exported so explicit intents skip
+ * filter matching entirely — [uri] re-checks the essentials before anything is copied.
+ */
+internal object PluginFileOpen {
+    private const val EXTENSION = ".ztplugin"
+
+    /**
+     * [data] when [action] is a fresh ACTION_VIEW naming a `.ztplugin` file, else null.
+     * The MIME type is not consulted: the extension is the contract, and providers
+     * report octet-stream, zip, a wildcard type or nothing for the same package.
+     */
+    fun uri(action: String?, data: String?, flags: Int): String? {
+        // Recents can redeliver an old launch; only a new intent may start an import.
+        if (action != Intent.ACTION_VIEW) return null
+        if (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        val parsed = data?.let { runCatching { URI(it) }.getOrNull() } ?: return null
+        val scheme = parsed.scheme?.lowercase() ?: return null
+        if (scheme != "content" && scheme != "file") return null
+        return if (parsed.path?.endsWith(EXTENSION) == true) data else null
+    }
+
+    /** The [Intent] half of [uri]: reads the fields it validates. */
+    fun from(intent: Intent): Uri? {
+        val data = intent.data ?: return null
+        return if (uri(intent.action, data.toString(), intent.flags) != null) data else null
+    }
+}

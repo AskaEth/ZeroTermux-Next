@@ -943,6 +943,12 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** Set from a launcher shortcut's intent; the app performs it once and clears it. */
     val shortcutRequest = MutableStateFlow<ShortcutRequest?>(null)
 
+    /**
+     * A `.ztplugin` package an external app asked to open through ACTION_VIEW; the app
+     * routes it to the same import confirm page the file picker uses, once and then clears it.
+     */
+    val pluginOpenRequest = MutableStateFlow<Uri?>(null)
+
     override fun onCleared() {
         // The workspace's runtimes and agents die with the view model; sessions themselves are
         // process-level and keep running, so their transports are released, not closed.
