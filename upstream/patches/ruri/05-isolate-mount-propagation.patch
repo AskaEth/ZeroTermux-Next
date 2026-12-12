@@ -1,0 +1,267 @@
+Isolate container mounts from shared propagation
+
+unshare(CLONE_NEWNS) copies the host mount table together with its
+propagation flags. On devices where mounts are MS_SHARED — stock
+Android 11+ and KernelSU-rooted images mark most of the tree shared —
+every mount ruri creates before try_pivot_root()'s MS_REC|MS_PRIVATE
+runs replicates into the host namespace as a peer mount, and unmounts
+propagate back the same way. The container's binds of /proc, /sys,
+/dev and the -m mountpoints therefore leak into the host mount table
+and stay there after the container exits.
+
+Mark the whole tree private immediately after the mount namespace is
+created, before any container mount exists: in init_unshare_container()
+right after the CLONE_NEWNS unshare, and in the rootless first-init
+path the same way. Failures are fatal like the unshare itself —
+continuing with shared propagation is the bug being fixed.
+
+Private parents are not enough on their own: a bind mount clones its
+source's peer group, so -m BIND:/sdcard still joins the host FUSE
+mount's shared group even under a private parent, and anything mounted
+underneath it later would replicate back. ruri_trymount() therefore
+marks every mount it creates MS_REC|MS_PRIVATE on success, and
+mount_host_runtime()'s direct binds get the same treatment for the
+whole container tree.
+
+Plain chroot mode (no -u) never creates a mount namespace, so it
+operates on the host table directly and the same peer groups apply.
+mount_mountpoints() already self-binds container_dir before stacking
+the extra mounts on top; mark that mount private before the binds.
+The rootfs_source case is covered too: mount_rootfs() has already
+made container_dir a mountpoint by the time this runs.
+
+Even then the self-bind itself replicates once while its parent is
+still shared: the kernel copies it into every peer mount, spelling
+the same tree through each alias of the source path (/data/user/0,
+/data_mirror, ...). No path prefix can find those copies, so
+privatize_mount_aliases() matches them by device and filesystem root
+and marks the whole set private — the copies stay mounted but can no
+longer propagate. Reusing a plain chroot container runs the same
+sweep, which also heals containers initialized before this fix; the
+join path gets the same treatment in
+ruri_mount_foreign_mountpoints() for containers whose mount table
+still has shared peer groups.
+
+diff --git a/src/chroot.c b/src/chroot.c
+index d55690d..4fe1f00 100644
+--- a/src/chroot.c
++++ b/src/chroot.c
+@@ -607,6 +607,9 @@ static void mount_host_runtime(const struct RURI_CONTAINER *_Nonnull container)
+ 	mkdir(buf, S_IRUSR | S_IWUSR | S_IROTH | S_IWOTH | S_IRGRP | S_IWGRP);
+ 	mount("tmpfs", buf, "tmpfs", MS_NOSUID | MS_NOEXEC | MS_NODEV, devshm_options);
+ 	free(devshm_options);
++	// The binds above clone the host mounts' peer groups; isolate the
++	// container tree so nothing mounted inside can propagate back.
++	ruri_panic_on_error(mount("none", container->container_dir, NULL, MS_REC | MS_PRIVATE, NULL), 0, "{red}Error: failed to isolate container mounts QwQ\n");
+ }
+ // Drop capabilities.
+ // Use libcap.
+@@ -922,6 +925,61 @@ static void mount_extra_mountpoints(struct RURI_CONTAINER *_Nonnull container, c
+ 		free(mountpoint_dir);
+ 	}
+ }
++// A bind mount made while the covering mount is still shared replicates
++// into every peer of that group, spelling the same tree through each
++// alias of the source path (/data/user/0, /data_mirror, ...). The copies
++// keep the shared group and would propagate anything mounted beneath
++// them back to the host, but no path prefix can find them: match them by
++// device and filesystem root instead and mark them private as well.
++// Only propagation flags are touched — the copies are left mounted.
++static void privatize_mount_aliases(const struct RURI_CONTAINER *_Nonnull container)
++{
++	FILE *fp = fopen("/proc/self/mountinfo", "r");
++	if (fp == NULL) {
++		ruri_error("{red}Error: failed to open /proc/self/mountinfo QwQ\n");
++	}
++	char line[PATH_MAX * 2];
++	char dev[32], root[PATH_MAX], mnt[PATH_MAX];
++	char match_dev[32] = { '\0' }, match_root[PATH_MAX] = { '\0' };
++	bool found = false;
++	// First pass: find the mount at container_dir and remember which
++	// filesystem subtree it exposes; its propagated copies share both.
++	while (fgets(line, sizeof(line), fp) != NULL) {
++		if (sscanf(line, "%*u %*u %31s %4095s %4095s", dev, root, mnt) < 3) {
++			continue;
++		}
++		char decoded[PATH_MAX];
++		decode_octal_escapes(mnt, decoded, sizeof(decoded));
++		if (strcmp(decoded, container->container_dir) == 0) {
++			snprintf(match_dev, sizeof(match_dev), "%s", dev);
++			snprintf(match_root, sizeof(match_root), "%s", root);
++			found = true;
++			break;
++		}
++	}
++	// A filesystem-root mount ("/") cannot be told apart from unrelated
++	// mounts of the same device by root alone; leave that case alone.
++	if (found && strlen(match_root) > 1) {
++		size_t match_root_len = strlen(match_root);
++		rewind(fp);
++		while (fgets(line, sizeof(line), fp) != NULL) {
++			if (sscanf(line, "%*u %*u %31s %4095s %4095s", dev, root, mnt) < 3) {
++				continue;
++			}
++			if (strcmp(dev, match_dev) != 0) {
++				continue;
++			}
++			if (strncmp(root, match_root, match_root_len) != 0 ||
++				(root[match_root_len] != '\0' && root[match_root_len] != '/')) {
++				continue;
++			}
++			char decoded[PATH_MAX];
++			decode_octal_escapes(mnt, decoded, sizeof(decoded));
++			ruri_panic_on_error(mount("none", decoded, NULL, MS_REC | MS_PRIVATE, NULL), 0, "{red}Error: failed to isolate propagated container mount QwQ\n");
++		}
++	}
++	fclose(fp);
++}
+ static void mount_mountpoints(struct RURI_CONTAINER *_Nonnull container)
+ {
+ 	/*
+@@ -933,11 +991,26 @@ static void mount_mountpoints(struct RURI_CONTAINER *_Nonnull container)
+ 		// '/' should be a mountpoint in container.
+ 		mount(container->container_dir, container->container_dir, NULL, MS_BIND | MS_REC, NULL);
+ 	}
++	if (!container->enable_unshare && !container->rootless) {
++		// A plain chroot shares the host mount namespace, where the same
++		// shared peer groups apply: mounts created while propagation is
++		// still shared replicate into other namespaces, and unmounts
++		// propagate back. Isolate the container dir's mount tree before
++		// stacking the binds and runtime mounts on top. The mount above
++		// may already have replicated once; propagation flags cannot be
++		// set at creation time.
++		ruri_panic_on_error(mount("none", container->container_dir, NULL, MS_REC | MS_PRIVATE, NULL), 0, "{red}Error: failed to isolate container mounts QwQ\n");
++	}
+ 	mount_extra_mountpoints(container, container->container_dir);
+ 	// If rootfs_source is not empty, we bind mount it now.
+ 	if (container->rootfs_source != NULL) {
+ 		mount(container->container_dir, container->container_dir, NULL, MS_BIND | MS_REC, NULL);
+ 	}
++	if (!container->enable_unshare && !container->rootless) {
++		// The binds above ran under a shared parent before the tree was
++		// isolated; sweep their propagated copies as well.
++		privatize_mount_aliases(container);
++	}
+ }
+ // Mount this invocation's extra mountpoints into a running container.
+ // Used when joining an existing unshare container: its mount namespace is
+@@ -951,6 +1024,10 @@ void ruri_mount_foreign_mountpoints(struct RURI_CONTAINER *_Nonnull container)
+ 	if (snprintf(prefix, sizeof(prefix), "/proc/%d/root", container->ns_pid) >= (int)sizeof(prefix)) {
+ 		ruri_error("{red}Error: ns pid path is too long QwQ\n");
+ 	}
++	// A container initialized before the propagation isolation can still
++	// have shared peer groups; mounts added below would replicate back to
++	// the host. Isolate its whole tree first — children inherit the flags.
++	ruri_panic_on_error(mount("none", prefix, NULL, MS_REC | MS_PRIVATE, NULL), 0, "{red}Error: failed to isolate container mounts QwQ\n");
+ 	mount_extra_mountpoints(container, prefix);
+ }
+ // Copy qemu static binary.
+@@ -1273,6 +1350,11 @@ void ruri_run_chroot_container(struct RURI_CONTAINER *_Nonnull container)
+ 			// apply them now while the container dir is still reachable.
+ 			if (!container->enable_unshare) {
+ 				mount_extra_mountpoints(container, container->container_dir);
++				if (!container->rootless) {
++					// Heal propagation state left by a container initialized
++					// before the isolation existed.
++					privatize_mount_aliases(container);
++				}
+ 			}
+ 		}
+ 	}
+diff --git a/src/include/ruri.h b/src/include/ruri.h
+index 03926d9..d1cb33a 100644
+--- a/src/include/ruri.h
++++ b/src/include/ruri.h
+@@ -329,6 +329,7 @@ void ruri_run_rootless_chroot_container(struct RURI_CONTAINER *_Nonnull containe
+ int ruri_trymount(const char *_Nonnull source, const char *_Nonnull target, unsigned int mountflags);
+ void ruri_mount_foreign_mountpoints(struct RURI_CONTAINER *_Nonnull container);
+ void ruri_umount_container(const char *_Nonnull container_dir);
++void decode_octal_escapes(const char *_Nonnull in, char *_Nonnull out, size_t out_size);
+ void ruri_read_config(struct RURI_CONTAINER *_Nonnull container, const char *_Nonnull path);
+ void ruri_set_limit(const struct RURI_CONTAINER *_Nonnull container);
+ struct RURI_ID_MAP ruri_get_idmap(uid_t uid, gid_t gid);
+diff --git a/src/mount.c b/src/mount.c
+index b81ff6b..72c367d 100644
+--- a/src/mount.c
++++ b/src/mount.c
+@@ -1025,6 +1025,17 @@ static const char *parse_mount_flags(const char *source, unsigned int *mountflag
+ 	}
+ 	return source;
+ }
++// Isolate a mount ruri just created from host propagation groups.
++static void isolate_container_mount(const char *_Nonnull target)
++{
++	/*
++	 * A bind mount clones its source's peer group, so a mount made from
++	 * a shared source (e.g. BIND:/sdcard on Android) joins the host's
++	 * propagation group even under a private parent: anything mounted
++	 * underneath it later would replicate back into the host namespace.
++	 */
++	ruri_panic_on_error(mount("none", target, NULL, MS_REC | MS_PRIVATE, NULL), 0, "{red}Error: failed to isolate container mounts QwQ\n");
++}
+ // Mount dev/dir/img to target.
+ int ruri_trymount(const char *_Nonnull source, const char *_Nonnull target, unsigned int mountflags)
+ {
+@@ -1087,6 +1098,9 @@ int ruri_trymount(const char *_Nonnull source, const char *_Nonnull target, unsi
+ 			if (ret == 0 && ((mountflags_new & MS_RDONLY) != 0)) {
+ 				ret = mount(source, target, NULL, mountflags_new | MS_BIND | MS_REMOUNT, NULL);
+ 			}
++			if (ret == 0) {
++				isolate_container_mount(target);
++			}
+ 			return ret;
+ 		}
+ 		// Image file.
+@@ -1136,5 +1150,8 @@ int ruri_trymount(const char *_Nonnull source, const char *_Nonnull target, unsi
+ 		ruri_log("{red}Error: {base}Unsupported file type.\n");
+ 		ret = -1;
+ 	}
++	if (ret == 0) {
++		isolate_container_mount(target);
++	}
+ 	return ret;
+ }
+diff --git a/src/rootless.c b/src/rootless.c
+index 29e168f..6bea3f5 100644
+--- a/src/rootless.c
++++ b/src/rootless.c
+@@ -472,6 +472,10 @@ void ruri_run_rootless_container(struct RURI_CONTAINER *_Nonnull container)
+ 		}
+ 		// We need to own mount namespace.
+ 		try_unshare(CLONE_NEWNS);
++		// Same propagation isolation as init_unshare_container(): the new
++		// namespace inherits the host's shared mounts, and everything
++		// mounted below would replicate back without this.
++		ruri_panic_on_error(mount("none", "/", NULL, MS_REC | MS_PRIVATE, NULL), 0, "{red}Failed to isolate container mount propagation QwQ\n");
+ 		// Seems we need to own a new pid namespace for mount procfs.
+ 		try_unshare(CLONE_NEWPID);
+ 		if (unshare(CLONE_NEWUTS) == -1) {
+diff --git a/src/umount.c b/src/umount.c
+index 9da85d9..4f6f0de 100644
+--- a/src/umount.c
++++ b/src/umount.c
+@@ -45,7 +45,7 @@ static bool ruri_created_mountpoint(const struct RURI_CONTAINER *_Nonnull contai
+ }
+ // Decode the \NNN octal escapes getmntent(3) keeps in mnt_dir, so paths
+ // containing spaces, tabs or backslashes compare and unmount correctly.
+-static void decode_octal_escapes(const char *_Nonnull in, char *_Nonnull out, size_t out_size)
++void decode_octal_escapes(const char *_Nonnull in, char *_Nonnull out, size_t out_size)
+ {
+ 	size_t o = 0;
+ 	for (size_t i = 0; in[i] != '\0' && o + 1 < out_size; i++) {
+diff --git a/src/unshare.c b/src/unshare.c
+index 0d478ac..c0b5d6b 100644
+--- a/src/unshare.c
++++ b/src/unshare.c
+@@ -52,6 +52,11 @@ static pid_t init_unshare_container(struct RURI_CONTAINER *_Nonnull container)
+ 	int unshare_ret = 0;
+ 	unshare_ret = unshare(CLONE_NEWNS);
+ 	ruri_panic_on_error(unshare_ret, 0, "{red}Unshare container need at least mount ns support QwQ\n");
++	// The new mount namespace inherits the host's shared mounts: everything
++	// mounted before try_pivot_root() cuts propagation would replicate back
++	// into the host namespace. Isolate first, before forking.
++	unshare_ret = mount("none", "/", NULL, MS_REC | MS_PRIVATE, NULL);
++	ruri_panic_on_error(unshare_ret, 0, "{red}Failed to isolate container mount propagation QwQ\n");
+ 	if (!ruri_flag(no_uts_ns)) {
+ 		unshare_ret = unshare(CLONE_NEWUTS);
+ 		ruri_warn_on_error(unshare_ret, 0, !ruri_flag(disable_warnings), "{yellow}Warning: seems that uts namespace is not supported on this device QwQ{clear}\n");
