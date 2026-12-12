@@ -215,6 +215,9 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         requireSameEnvironment(source, targetParent)
         if (source.path.isEmpty()) throw FileNotFoundException(sourceDocumentId)
         if (!targetParent.file.isDirectory) throw FileNotFoundException(targetParentDocumentId)
+        // Same rule as copyDocument: rename would refuse the move anyway, but with a
+        // bare not-found naming the source instead of the offending parent.
+        if (isInsideRoot(source.file, targetParent.file)) throw FileNotFoundException(targetParentDocumentId)
         val desired = File(targetParent.file, source.file.name)
         val alreadyThere = runCatching { desired.canonicalFile == source.file.canonicalFile }
             .getOrDefault(false)

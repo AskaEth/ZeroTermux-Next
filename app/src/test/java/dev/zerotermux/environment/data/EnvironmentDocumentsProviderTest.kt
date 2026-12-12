@@ -175,6 +175,24 @@ class EnvironmentDocumentsProviderTest {
     }
 
     @Test
+    fun `move refuses a target inside the moved tree`() {
+        // copyDocument rejects a target inside the source's own subtree up front;
+        // moveDocument must name the same rule instead of relying on rename(2)'s bare
+        // failure, which reports the source as not-found rather than the parent.
+        val source = File(
+            "src/main/java/dev/zerotermux/environment/data/EnvironmentDocumentsProvider.kt",
+        ).readText()
+        val move = Regex(
+            """override fun moveDocument\((?<body>.*?)\n    \}""",
+            RegexOption.DOT_MATCHES_ALL,
+        ).find(source)?.groups?.get("body")?.value ?: error("moveDocument not found")
+        assertTrue(
+            "moveDocument must reject a target inside the moved tree like copyDocument does",
+            move.contains("isInsideRoot("),
+        )
+    }
+
+    @Test
     fun `onCreate leaves the backend to the first query`() {
         // Providers run before MainActivity can read the launch intent. Building the
         // backend in onCreate scanned and cleaned plugins even on a repair-mode cold
