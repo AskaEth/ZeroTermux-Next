@@ -1,24 +1,36 @@
-Adapt selection toolbar to theme, promote paste, and forward mouse and TUI gestures
+Use unified icon buttons for selection toolbar, enable reflow on resize, and keep IME stable
 
-Replace the hardcoded white selection FABs with a theme-adaptive horizontal
-pill toolbar (Copy | Paste | More) sized dynamically so it stays within bounds
-at large font sizes, and connect tap, drag and vertical scroll gestures to
-libvterm mouse reporting (for dialog, htop, vim, tmux) or alternate-screen
-arrow keys (for whiptail, less, man).
+Enable libvterm text reflow during resize so pinching to zoom no longer truncates
+characters, replace the selection toolbar with unified icon buttons (copy, paste,
+more) whose overflow menu uses focusable=false to keep the soft keyboard stable,
+and forward tap, drag and vertical scroll to mouse reporting or alternate screen.
 
-
+diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
+index 6926334..832d99b 100644
+--- a/lib/src/main/cpp/Terminal.cpp
++++ b/lib/src/main/cpp/Terminal.cpp
+@@ -211,7 +211,7 @@ Terminal::Terminal(JNIEnv* env, jobject callbacks, int rows, int cols)
+     if (!mVts) return;
+     vterm_screen_enable_altscreen(mVts, 1);
+     // Reflow is disabled until scrollback, wide cells and metadata survive resizing.
+-    vterm_screen_enable_reflow(mVts, false);
++    vterm_screen_enable_reflow(mVts, true);
+ 
+     // Initialize callback structure as member variable so it doesn't go out of scope.
+     // These callbacks run while mLock may be held by the native entrypoint that
+diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+index 2e2ae4f..cb15c3e 100644
 --- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-@@ -37,6 +37,8 @@
+@@ -37,6 +37,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
  import androidx.compose.foundation.gestures.awaitFirstDown
  import androidx.compose.foundation.gestures.calculatePan
  import androidx.compose.foundation.gestures.calculateZoom
-+import androidx.compose.foundation.BorderStroke
 +import androidx.compose.foundation.clickable
  import androidx.compose.foundation.layout.Arrangement
  import androidx.compose.foundation.layout.Box
  import androidx.compose.foundation.layout.ExperimentalLayoutApi
-@@ -45,15 +47,21 @@
+@@ -45,15 +46,25 @@ import androidx.compose.foundation.layout.WindowInsets
  import androidx.compose.foundation.layout.fillMaxSize
  import androidx.compose.foundation.layout.fillMaxWidth
  import androidx.compose.foundation.layout.height
@@ -31,7 +43,11 @@ arrow keys (for whiptail, less, man).
  import androidx.compose.material3.DropdownMenu
  import androidx.compose.material3.DropdownMenuItem
 -import androidx.compose.material3.FloatingActionButton
++import androidx.activity.compose.BackHandler
++import androidx.compose.foundation.gestures.detectTapGestures
 +import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
++import androidx.compose.ui.window.PopupProperties
  import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.Surface
  import androidx.compose.material3.Text
@@ -41,7 +57,7 @@ arrow keys (for whiptail, less, man).
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.DisposableEffect
  import androidx.compose.runtime.LaunchedEffect
-@@ -139,6 +147,8 @@
+@@ -139,6 +150,8 @@ private val CURLY_UNDERLINE_PATH = ThreadLocal.withInitial { Path() }
  private enum class GestureType {
      Undetermined,
      Scroll,
@@ -50,7 +66,16 @@ arrow keys (for whiptail, less, man).
      Page,
      Selection,
      Zoom,
-@@ -1515,18 +1525,34 @@
+@@ -505,6 +518,8 @@ internal fun TerminalWithAccessibility(
+ 
+     val terminalEmulator: TerminalEmulatorImpl = terminalEmulator
+ 
++    val selectionHandleColor = MaterialTheme.colorScheme.primary
++
+     // Remember updated callbacks to avoid stale lambdas inside pointerInput
+     val currentOnPageGesture by rememberUpdatedState(onPageGesture)
+     val currentOnTerminalTap by rememberUpdatedState(onTerminalTap)
+@@ -1515,18 +1530,34 @@ internal fun TerminalWithAccessibility(
  
                                          if (!isGracePeriod && panAccumulator.getDistanceSquared() > touchSlopSquared) {
                                              longPressJob?.cancel()
@@ -92,13 +117,10 @@ arrow keys (for whiptail, less, man).
                                              }
                                              // Adjust initialScrollOffset so (initial + panAccumulator) matches current offset
                                              initialScrollOffset = scrollOffset.value - panAccumulator.y
-@@ -1538,6 +1564,40 @@
-                                         GestureType.Selection -> {
-                                             if (selectionManager.isSelecting && change.pressed) {
-                                                 selectAt(change.position, change.uptimeMillis)
-+                                            }
-+                                        }
-+
+@@ -1541,6 +1572,40 @@ internal fun TerminalWithAccessibility(
+                                             }
+                                         }
+ 
 +                                        GestureType.AlternateScroll -> {
 +                                            if (singleTouch) {
 +                                                pendingPageDrag += dragAmount.y
@@ -130,10 +152,13 @@ arrow keys (for whiptail, less, man).
 +                                                val curRow = (change.position.y / baseCharHeight).toInt()
 +                                                    .coerceIn(0, screenState.snapshot.rows - 1)
 +                                                terminalEmulator.dispatchMouseMove(curRow, curCol, 0)
-                                             }
-                                         }
- 
-@@ -1659,6 +1719,10 @@
++                                            }
++                                        }
++
+                                         GestureType.Page -> {
+                                             // Stop paging for the rest of a gesture if another finger joins.
+                                             if (singleTouch) {
+@@ -1659,6 +1724,10 @@ internal fun TerminalWithAccessibility(
                                      }
                                  }
  
@@ -144,7 +169,7 @@ arrow keys (for whiptail, less, man).
                                  GestureType.Selection -> {
                                      showMagnifier = false
                                      if (selectionManager.isSelecting) {
-@@ -1672,7 +1736,7 @@
+@@ -1672,7 +1741,7 @@ internal fun TerminalWithAccessibility(
  
                                  GestureType.Undetermined -> {
                                      // This is a tap. If a selection is active, clear it.
@@ -153,7 +178,7 @@ arrow keys (for whiptail, less, man).
                                      if (selectionManager.mode != SelectionMode.NONE) {
                                          selectionManager.clearSelection()
                                      } else {
-@@ -1690,6 +1754,10 @@
+@@ -1690,6 +1759,10 @@ internal fun TerminalWithAccessibility(
                                          if (hyperlinkUrl != null) {
                                              // User tapped on a hyperlink
                                              currentOnHyperlinkClick(hyperlinkUrl)
@@ -164,7 +189,23 @@ arrow keys (for whiptail, less, man).
                                          } else {
                                              // Request focus when terminal is tapped to show keyboard
                                              if (currentKeyboardEnabled) {
-@@ -1934,16 +2002,18 @@
+@@ -1847,6 +1920,7 @@ internal fun TerminalWithAccessibility(
+                                     pointingDown = false,
+                                     lineMode = selectionManager.mode == SelectionMode.LINE,
+                                     sameRow = sameRow,
++                                    color = selectionHandleColor,
+                                 )
+                             }
+                             val endRow = endPosition.first - firstVisible
+@@ -1859,6 +1933,7 @@ internal fun TerminalWithAccessibility(
+                                     pointingDown = true,
+                                     lineMode = selectionManager.mode == SelectionMode.LINE,
+                                     sameRow = sameRow,
++                                    color = selectionHandleColor,
+                                 )
+                             }
+                         }
+@@ -1934,16 +2009,18 @@ internal fun TerminalWithAccessibility(
              )
          }
  
@@ -187,7 +228,7 @@ arrow keys (for whiptail, less, man).
                      .coerceAtLeast(0f)
  
                  // Try placing below the selection first
-@@ -1954,121 +2024,154 @@
+@@ -1954,121 +2031,148 @@ internal fun TerminalWithAccessibility(
                  var buttonY = (endViewportRow + 1) * baseCharHeight + handleHeightPx + marginPx
  
                  if (buttonY + buttonHeightPx > availableHeight) {
@@ -200,6 +241,18 @@ arrow keys (for whiptail, less, man).
                  val context = LocalContext.current
                  var overflowMenuExpanded by remember { mutableStateOf(false) }
 +                val colors = MaterialTheme.colorScheme
++                BackHandler(enabled = overflowMenuExpanded) {
++                    overflowMenuExpanded = false
++                }
++                if (overflowMenuExpanded) {
++                    Box(
++                        modifier = Modifier
++                            .fillMaxSize()
++                            .pointerInput(Unit) {
++                                detectTapGestures { overflowMenuExpanded = false }
++                            },
++                    )
++                }
  
                  Box(
                      modifier = Modifier
@@ -228,19 +281,22 @@ arrow keys (for whiptail, less, man).
 -                        Box {
 -                            val moreOptionsLabel = stringResource(R.string.terminal_selection_more_options_description)
 -                            FloatingActionButton(
--                                onClick = {
--                                    overflowMenuExpanded = true
--                                },
 +                    Surface(
 +                        shape = CircleShape,
 +                        color = colors.surfaceContainerHigh,
 +                        contentColor = colors.onSurface,
-+                        border = BorderStroke(1.dp, colors.outlineVariant),
-+                        shadowElevation = 6.dp,
++                        shadowElevation = 3.dp,
 +                    ) {
 +                        Row(verticalAlignment = Alignment.CenterVertically) {
-+                            Box(
-                                 modifier = Modifier
++                            IconButton(
+                                 onClick = {
+-                                    overflowMenuExpanded = true
++                                    val selectedText =
++                                        selectionManager.getSelectedText(screenState.snapshot, screenState.scrollbackPosition)
++                                    clipboardManager.setText(AnnotatedString(selectedText))
++                                    selectionManager.clearSelection()
+                                 },
+-                                modifier = Modifier
 -                                    .size(COPY_BUTTON_SIZE)
 -                                    .semantics {
 -                                        contentDescription = moreOptionsLabel
@@ -248,22 +304,12 @@ arrow keys (for whiptail, less, man).
 -                                    },
 -                                containerColor = Color.White,
 -                                contentColor = Color.Black,
-+                                    .heightIn(min = 48.dp)
-+                                    .clickable {
-+                                        val selectedText =
-+                                            selectionManager.getSelectedText(screenState.snapshot, screenState.scrollbackPosition)
-+                                        clipboardManager.setText(AnnotatedString(selectedText))
-+                                        selectionManager.clearSelection()
-+                                    }
-+                                    .padding(horizontal = 16.dp),
-+                                contentAlignment = Alignment.Center,
                              ) {
 -                                Text(stringResource(R.string.terminal_selection_more_options), style = MaterialTheme.typography.labelSmall)
-+                                Text(
-+                                    stringResource(R.string.terminal_selection_copy),
-+                                    style = MaterialTheme.typography.labelLarge,
-+                                    color = colors.onSurface,
-+                                    maxLines = 1,
++                                Icon(
++                                    painter = painterResource(R.drawable.ic_copy),
++                                    contentDescription = stringResource(R.string.terminal_selection_copy),
++                                    modifier = Modifier.size(20.dp),
 +                                )
                              }
  
@@ -279,21 +325,22 @@ arrow keys (for whiptail, less, man).
 -                                        selectionController.selectAll()
 -                                        overflowMenuExpanded = false
 -                                    },
-+                            if (onPasteRequest != null) {
-+                                VerticalDivider(
-+                                    modifier = Modifier.height(20.dp),
-+                                    color = colors.outlineVariant,
-                                 )
+-                                )
 -                                DropdownMenuItem(
 -                                    text = { Text(stringResource(R.string.terminal_selection_select_all_visible)) },
 -                                    onClick = {
 -                                        selectionController.selectAllVisible()
 -                                        overflowMenuExpanded = false
 -                                    },
--                                )
++                            if (onPasteRequest != null) {
++                                VerticalDivider(
++                                    modifier = Modifier.height(20.dp),
++                                    color = colors.outlineVariant,
+                                 )
 -                                DropdownMenuItem(
 -                                    text = { Text(stringResource(R.string.terminal_selection_share)) },
--                                    onClick = {
++                                IconButton(
+                                     onClick = {
 -                                        val selectedText = selectionManager.getSelectedText(
 -                                            screenState.snapshot,
 -                                            screenState.scrollbackPosition,
@@ -311,27 +358,16 @@ arrow keys (for whiptail, less, man).
 -                                            // No app available to handle the share intent; silently ignore
 -                                        }
 -                                        overflowMenuExpanded = false
--                                    },
++                                        selectionManager.clearSelection()
++                                        onPasteRequest()
+                                     },
 -                                )
 -                                if (onPasteRequest != null) {
--                                    DropdownMenuItem(
--                                        text = { Text(stringResource(R.string.terminal_selection_paste)) },
--                                        onClick = {
-+                                Box(
-+                                    modifier = Modifier
-+                                        .heightIn(min = 48.dp)
-+                                        .clickable {
-                                             selectionManager.clearSelection()
-                                             onPasteRequest()
-+                                        }
-+                                        .padding(horizontal = 16.dp),
-+                                    contentAlignment = Alignment.Center,
 +                                ) {
-+                                    Text(
-+                                        stringResource(R.string.terminal_selection_paste),
-+                                        style = MaterialTheme.typography.labelLarge,
-+                                        color = colors.onSurface,
-+                                        maxLines = 1,
++                                    Icon(
++                                        painter = painterResource(R.drawable.ic_paste),
++                                        contentDescription = stringResource(R.string.terminal_selection_paste),
++                                        modifier = Modifier.size(20.dp),
 +                                    )
 +                                }
 +                            }
@@ -343,20 +379,12 @@ arrow keys (for whiptail, less, man).
 +
 +                            Box {
 +                                val moreOptionsLabel = stringResource(R.string.terminal_selection_more_options_description)
-+                                Box(
-+                                    modifier = Modifier
-+                                        .size(48.dp)
-+                                        .clickable { overflowMenuExpanded = true }
-+                                        .semantics {
-+                                            contentDescription = moreOptionsLabel
-+                                            role = Role.Button
-+                                        },
-+                                    contentAlignment = Alignment.Center,
++                                IconButton(
++                                    onClick = { overflowMenuExpanded = true },
 +                                ) {
 +                                    Icon(
 +                                        painter = painterResource(R.drawable.ic_more_vert),
-+                                        contentDescription = null,
-+                                        tint = colors.onSurface,
++                                        contentDescription = moreOptionsLabel,
 +                                        modifier = Modifier.size(20.dp),
 +                                    )
 +                                }
@@ -365,14 +393,15 @@ arrow keys (for whiptail, less, man).
 +                                    expanded = overflowMenuExpanded,
 +                                    onDismissRequest = { overflowMenuExpanded = false },
 +                                    containerColor = colors.surfaceContainerHigh,
++                                    properties = PopupProperties(focusable = false),
 +                                ) {
 +                                    DropdownMenuItem(
 +                                        text = { Text(stringResource(R.string.terminal_selection_select_all), color = colors.onSurface) },
 +                                        onClick = {
 +                                            selectionController.selectAll()
-                                             overflowMenuExpanded = false
-                                         },
-                                     )
++                                            overflowMenuExpanded = false
++                                        },
++                                    )
 +                                    DropdownMenuItem(
 +                                        text = { Text(stringResource(R.string.terminal_selection_select_all_visible), color = colors.onSurface) },
 +                                        onClick = {
@@ -380,9 +409,12 @@ arrow keys (for whiptail, less, man).
 +                                            overflowMenuExpanded = false
 +                                        },
 +                                    )
-+                                    DropdownMenuItem(
+                                     DropdownMenuItem(
+-                                        text = { Text(stringResource(R.string.terminal_selection_paste)) },
 +                                        text = { Text(stringResource(R.string.terminal_selection_share), color = colors.onSurface) },
-+                                        onClick = {
+                                         onClick = {
+-                                            selectionManager.clearSelection()
+-                                            onPasteRequest()
 +                                            val selectedText = selectionManager.getSelectedText(
 +                                                screenState.snapshot,
 +                                                screenState.scrollbackPosition,
@@ -399,9 +431,9 @@ arrow keys (for whiptail, less, man).
 +                                            } catch (_: ActivityNotFoundException) {
 +                                                // No app available to handle the share intent; silently ignore
 +                                            }
-+                                            overflowMenuExpanded = false
-+                                        },
-+                                    )
+                                             overflowMenuExpanded = false
+                                         },
+                                     )
 +                                    DropdownMenuItem(
 +                                        text = {
 +                                            val modeLabel = when (selectionManager.mode) {

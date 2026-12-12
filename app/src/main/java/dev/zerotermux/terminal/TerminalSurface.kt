@@ -1,5 +1,14 @@
 package dev.zerotermux.terminal
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import dev.zerotermux.common.InlineTag
+import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import kotlinx.coroutines.delay
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -82,8 +91,17 @@ internal fun TerminalSurface(
     var pinchScale by remember { mutableFloatStateOf(1f) }
     var pinchOrigin by remember { mutableStateOf(TransformOrigin.Center) }
     var pendingFontSize by remember { mutableStateOf<Int?>(null) }
+    var gestureHint by remember { mutableStateOf<String?>(null) }
+    var gestureHintSeq by remember { mutableStateOf(0) }
     val currentFontSize by rememberUpdatedState(fontSize)
     val currentOnFontSize by rememberUpdatedState(onFontSize)
+
+    LaunchedEffect(gestureHintSeq) {
+        if (gestureHint != null) {
+            delay(550)
+            gestureHint = null
+        }
+    }
 
     // Keep the preview scale until the committed font size actually recomposes, avoiding a
     // one-frame snap back to the old size before the resized cells draw.
@@ -158,6 +176,8 @@ internal fun TerminalSurface(
                 maxFontSize = fontSize.sp,
                 backgroundColor = background,
                 foregroundColor = terminalColor(terminalColors.foreground),
+                selectionBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                selectionForegroundColor = terminalColor(terminalColors.foreground),
                 keyboardEnabled = inputEnabled,
                 // The screen opens the IME itself for the terminal's input view: termlib's own
                 // show goes through window insets and can run before the input view is the
@@ -167,6 +187,10 @@ internal fun TerminalSurface(
                 onHyperlinkClick = { url -> openTerminalUrl(context, url) },
                 resizeSuspended = resizeSuspended,
                 gestureMode = gestureMode,
+                onGestureKey = { label ->
+                    gestureHint = label
+                    gestureHintSeq++
+                },
                 focusRequester = focusRequester,
                 modifierManager = runtime.modifierManager,
                 accessibilityState = runtime.accessibility,
@@ -181,6 +205,14 @@ internal fun TerminalSurface(
                 onPasteRequest = onPasteRequest,
                 onComposeControllerAvailable = { runtime.composeController = it },
             )
+        }
+        AnimatedVisibility(
+            visible = gestureHint != null,
+            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS / 2)),
+            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+        ) {
+            InlineTag(text = gestureHint.orEmpty())
         }
     }
 

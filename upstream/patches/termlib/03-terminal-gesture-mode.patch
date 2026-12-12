@@ -1,44 +1,59 @@
-Add optional terminal gesture mode (swipe up/down for arrows, double-tap for Tab)
+Add Termius-style single-fire terminal gesture mode with key feedback
 
 When gestureMode is enabled on the primary screen (outside mouse reporting),
-a single-finger swipe up sends Up arrow, swipe down sends Down arrow, and a
-double-tap sends Tab.
+each complete single-finger swipe up fires Up arrow once, swipe down fires
+Down arrow once, and double-tap fires Tab once, reporting the triggered key
+label through onGestureKey.
 
+diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+index cb15c3e..06c1f95 100644
 --- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-@@ -358,6 +358,7 @@
+@@ -151,6 +151,7 @@ private enum class GestureType {
+     Undetermined,
+     Scroll,
+     AlternateScroll,
++    GestureMode,
+     MouseDrag,
+     Page,
+     Selection,
+@@ -361,6 +362,8 @@ fun Terminal(
      delKeyMode: DelKeyMode = DelKeyMode.Delete,
      onInterceptKey: ((ComposeKeyEvent) -> Boolean)? = null,
      resizeSuspended: Boolean = false,
 +    gestureMode: Boolean = false,
++    onGestureKey: (String) -> Unit = {},
      onPageGesture: ((Int) -> Unit)? = null,
      accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
      onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
-@@ -395,6 +396,7 @@
+@@ -398,6 +401,8 @@ fun Terminal(
          selectionForegroundColor = selectionForegroundColor,
          delKeyMode = delKeyMode,
          resizeSuspended = resizeSuspended,
 +        gestureMode = gestureMode,
++        onGestureKey = onGestureKey,
          onPageGesture = onPageGesture,
          accessibilityOptions = accessibilityOptions,
          onAccessibilityControllerAvailable = onAccessibilityControllerAvailable,
-@@ -499,6 +501,7 @@
+@@ -502,6 +507,8 @@ internal fun TerminalWithAccessibility(
      selectionForegroundColor: Color = Color.Unspecified,
      delKeyMode: DelKeyMode = DelKeyMode.Delete,
      resizeSuspended: Boolean = false,
 +    gestureMode: Boolean = false,
++    onGestureKey: (String) -> Unit = {},
      onPageGesture: ((Int) -> Unit)? = null,
      accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
      onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
-@@ -517,6 +520,7 @@
+@@ -522,6 +529,8 @@ internal fun TerminalWithAccessibility(
  
      // Remember updated callbacks to avoid stale lambdas inside pointerInput
      val currentOnPageGesture by rememberUpdatedState(onPageGesture)
 +    val currentGestureMode by rememberUpdatedState(gestureMode)
++    val currentOnGestureKey by rememberUpdatedState(onGestureKey)
      val currentOnTerminalTap by rememberUpdatedState(onTerminalTap)
      val currentOnHyperlinkClick by rememberUpdatedState(onHyperlinkClick)
      val currentOnInterceptKey by rememberUpdatedState(onInterceptKey)
-@@ -1267,7 +1271,7 @@
+@@ -1272,7 +1281,7 @@ internal fun TerminalWithAccessibility(
                              val isDoubleTap = (down.uptimeMillis - tapTracker.lastTimestamp) < viewConfiguration.doubleTapTimeoutMillis &&
                                  (down.position - tapTracker.lastPosition).getDistanceSquared() < touchSlopSquared
  
@@ -47,25 +62,47 @@ double-tap sends Tab.
                                  gestureType = GestureType.Selection
                                  val target = selectionPoint(down.position)
                                  val tapCol = (target.x / baseCharWidth).toInt()
-@@ -1532,7 +1536,7 @@
-                                                     GestureType.AlternateScroll
-                                                 singleTouch && (mouseMode == TerminalMouseMode.DRAG || mouseMode == TerminalMouseMode.MOVE) ->
+@@ -1480,6 +1489,7 @@ internal fun TerminalWithAccessibility(
+                             var initialScrollOffset = 0f
+                             var singleTouch = true
+                             var pendingPageDrag = 0f
++                            var gestureFired = false
+                             val pagingCandidate = currentOnPageGesture != null &&
+                                 down.position.x <= size.width / 3f &&
+                                 selectionManager.mode == SelectionMode.NONE
+@@ -1539,6 +1549,8 @@ internal fun TerminalWithAccessibility(
                                                      GestureType.MouseDrag
--                                                singleTouch && screenState.snapshot.alternateScreen && verticalDrag ->
-+                                                singleTouch && (screenState.snapshot.alternateScreen || currentGestureMode) && verticalDrag ->
+                                                 singleTouch && screenState.snapshot.alternateScreen && verticalDrag ->
                                                      GestureType.AlternateScroll
++                                                singleTouch && currentGestureMode && verticalDrag ->
++                                                    GestureType.GestureMode
                                                  pagingCandidate && singleTouch &&
                                                      currentOnPageGesture != null &&
-@@ -1582,6 +1586,8 @@
-                                                         if (useMouse) {
-                                                             terminalEmulator.dispatchMouseMove(curRow, curCol, 0)
-                                                             terminalEmulator.dispatchMouseButton(if (rows > 0) 4 else 5, true, 0)
-+                                                        } else if (!screenState.snapshot.alternateScreen && currentGestureMode) {
-+                                                            terminalEmulator.dispatchKey(0, if (rows < 0) VTermKey.UP else VTermKey.DOWN)
-                                                         } else {
-                                                             terminalEmulator.dispatchKey(0, if (rows > 0) VTermKey.UP else VTermKey.DOWN)
-                                                         }
-@@ -1759,17 +1765,25 @@
+                                                     abs(panAccumulator.y) > abs(panAccumulator.x) ->
+@@ -1572,6 +1584,22 @@ internal fun TerminalWithAccessibility(
+                                             }
+                                         }
+ 
++                                        GestureType.GestureMode -> {
++                                            if (singleTouch && !gestureFired) {
++                                                val thresholdPx = with(density) { 36.dp.toPx() }
++                                                if (abs(panAccumulator.y) >= thresholdPx) {
++                                                    gestureFired = true
++                                                    if (panAccumulator.y < 0f) {
++                                                        terminalEmulator.dispatchKey(0, VTermKey.UP)
++                                                        currentOnGestureKey("↑")
++                                                    } else {
++                                                        terminalEmulator.dispatchKey(0, VTermKey.DOWN)
++                                                        currentOnGestureKey("↓")
++                                                    }
++                                                }
++                                            }
++                                        }
++
+                                         GestureType.AlternateScroll -> {
+                                             if (singleTouch) {
+                                                 pendingPageDrag += dragAmount.y
+@@ -1764,17 +1792,26 @@ internal fun TerminalWithAccessibility(
                                              terminalEmulator.dispatchMouseButton(1, true, 0)
                                              terminalEmulator.dispatchMouseButton(1, false, 0)
                                          } else {
@@ -79,6 +116,7 @@ double-tap sends Tab.
 +                                                (down.position - tapTracker.lastPosition).getDistanceSquared() <= touchSlopSquared * 4f
 +                                            if (isDoubleTap && currentKeyboardEnabled) {
 +                                                terminalEmulator.dispatchKey(0, VTermKey.TAB)
++                                                currentOnGestureKey("TAB")
 +                                                tapTracker.lastTimestamp = 0L
 +                                            } else {
 +                                                // Request focus when terminal is tapped to show keyboard

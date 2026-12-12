@@ -41,15 +41,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.union
+import androidx.compose.ui.window.PopupProperties
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Checkbox
@@ -228,7 +230,8 @@ internal fun TerminalScreen(
     var showAi by rememberSaveable { mutableStateOf(false) }
     var showSessions by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
-    var showLoginShell by remember { mutableStateOf(false) }
+    var loginShellOptions by remember { mutableStateOf<LoginShellOptions?>(null) }
+    var loadingLoginShells by remember { mutableStateOf(false) }
     var termuxConfigPresent by remember { mutableStateOf(false) }
     var termuxConfigReport by remember { mutableStateOf<TermuxConfigReport?>(null) }
     val menuScope = rememberCoroutineScope()
@@ -241,7 +244,7 @@ internal fun TerminalScreen(
     var confirmCloseAi by rememberSaveable { mutableStateOf(false) }
     // Any layer over the terminal takes the screen reader's attention; output read meanwhile
     // would talk over it.
-    val overlayOpen = showAi || showSessions || showMenu || showLoginShell ||
+    val overlayOpen = showAi || showSessions || showMenu || loginShellOptions != null ||
         termuxConfigReport != null || confirmClose != null
     // Closing a session that still runs a program or has the AI operating ends that work, so ask first.
     fun requestClose(key: String) {
@@ -293,7 +296,15 @@ internal fun TerminalScreen(
     val keyboardEpoch = remember { mutableStateOf(0) }
     fun hideKeyboard() {
         keyboardEpoch.value++
-        context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+        // Clear AndroidView input focus together with the IME so the system's IME back controller
+        // does not stay armed and swallow the next Back press after the keyboard is already down.
+        view.findFocus()?.takeIf { it !== view }?.clearFocus()
+        val window = (context as? android.app.Activity)?.window
+        if (window != null) {
+            WindowInsetsControllerCompat(window, view).hide(WindowInsetsCompat.Type.ime())
+        } else {
+            context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+        }
     }
     fun showKeyboard(key: String = current.key) {
         // The request lands the terminal's input view on Android focus synchronously; the IME
@@ -344,9 +355,19 @@ internal fun TerminalScreen(
     val density = LocalDensity.current
     val containerWidthDp = with(density) { windowSize.width.toDp() }
     val containerHeightDp = with(density) { windowSize.height.toDp() }
-    // Wide screens have room for a tab strip, except compact phone landscape where vertical height is scarce.
+    // Compact phone landscape embeds SessionTabStrip right inside the single 44dp top bar so
+    // tabs stay expanded without sacrificing a second row of vertical terminal space.
     val compactLandscape = landscape && containerHeightDp < 600.dp
     val showTabStrip = containerWidthDp >= 600.dp && !compactLandscape
+    // Always handle Back inside the terminal page in one deterministic step: close open menu,
+    // hide visible keyboard, or leave the terminal page immediately on the first press.
+    BackHandler(enabled = true) {
+        when {
+            showMenu -> showMenu = false
+            imeVisible -> hideKeyboard()
+            else -> onBack()
+        }
+    }
     val inputEnabled = sessionConnected && !agentActive
     // The keyboard follows the session's input state: it opens when the session can take
     // input on a touch screen and closes when it cannot — the AI working the session or a
@@ -381,13 +402,9 @@ internal fun TerminalScreen(
     // The terminal takes the keyboard's final height as soon as the keyboard starts to move,
     // instead of following the animation: every intermediate height resized the terminal and
     // reflowed its whole screen, which showed as a flash. The keyboard then slides in below.
-    // Union imeAnimationTarget with ime so the terminal still takes the target height on frame
-    // one during animated opens while never collapsing to zero on theme/configuration changes
-    // where no insets animation ran.
-    Column(
-        Modifier.fillMaxSize().background(terminalBg)
-            .windowInsetsPadding(WindowInsets.imeAnimationTarget.union(WindowInsets.ime)),
-    ) {
+    // Smoothly track the IME height frame by frame so hiding/showing the keyboard expands the terminal seamlessly.
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(terminalBg).imePadding()) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = if (compactLandscape) 44.dp else 64.dp).padding(end = 4.dp),
@@ -398,12 +415,14 @@ internal fun TerminalScreen(
                 }
                 if (!compactLandscape) Box(Modifier.padding(end = 12.dp)) { leading() }
                 if (compactLandscape) {
-                    Text(
-                        facts(title, stringResource(R.string.session_number, current.number), current.directory),
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(end = 4.dp),
+                    SessionTabStrip(
+                        tabs = tabs,
+                        currentKey = current.key,
+                        aiWaiting = waitingBadges,
+                        onSelect = onSelect,
+                        onNew = onNew,
+                        onClose = ::requestClose,
+                        modifier = Modifier.weight(1f),
                     )
                 } else {
                     Column(Modifier.weight(1f)) {
@@ -423,7 +442,7 @@ internal fun TerminalScreen(
                         AppIcon(if (imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard, description = keyboardLabel)
                     }
                 }
-                if (!showTabStrip) ActionIconButton(onClick = { showSessions = true }) {
+                if (!showTabStrip && !compactLandscape) ActionIconButton(onClick = { showSessions = true }) {
                     // The count sits inside the tab outline, in the icon's own color, so it does not read as a notification.
                     Box(contentAlignment = Alignment.Center) {
                         AppIcon(R.drawable.ic_tab_outline, description = switchLabel)
@@ -459,7 +478,12 @@ internal fun TerminalScreen(
                     }) {
                         AppIcon(R.drawable.ic_more_vert, description = stringResource(R.string.more_options))
                     }
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        // Do not steal window focus so opening the menu never collapses the soft keyboard.
+                        properties = PopupProperties(focusable = false),
+                    ) {
                         if (!agentActive) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.reset_terminal)) },
@@ -506,9 +530,20 @@ internal fun TerminalScreen(
                         if (loadLoginShells != null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.default_shell)) },
+                                enabled = !loadingLoginShells,
                                 onClick = {
                                     showMenu = false
-                                    showLoginShell = true
+                                    // Preload options before opening the dialog so it appears once at
+                                    // its final size and centered position without spinner-to-list jumps.
+                                    loadingLoginShells = true
+                                    hideKeyboard()
+                                    menuScope.launch {
+                                        try {
+                                            loginShellOptions = loadLoginShells.invoke()
+                                        } finally {
+                                            loadingLoginShells = false
+                                        }
+                                    }
                                 },
                             )
                         }
@@ -548,14 +583,14 @@ internal fun TerminalScreen(
         termuxConfigReport?.let { report ->
             TermuxConfigReportDialog(report, onDismiss = { termuxConfigReport = null })
         }
-        if (showLoginShell && loadLoginShells != null) {
+        loginShellOptions?.let { options ->
             LoginShellDialog(
-                load = loadLoginShells,
+                initialOptions = options,
                 onSave = onSetLoginShell,
-                onDismiss = { showLoginShell = false },
+                onDismiss = { loginShellOptions = null },
                 onReport = onReportLoginShell?.let { report ->
                     {
-                        showLoginShell = false
+                        loginShellOptions = null
                         report()
                     }
                 },
@@ -716,6 +751,15 @@ internal fun TerminalScreen(
             }
         }
         }
+    }
+    if (showMenu) {
+        // Intercept outside taps without stealing focus so the menu closes cleanly while the IME stays up.
+        Box(
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                detectTapGestures { showMenu = false }
+            },
+        )
+    }
     }
 
     confirmClose?.let { key ->
@@ -905,9 +949,10 @@ private fun SessionTabStrip(
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onClose: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(color = colors.surface) {
+    Surface(color = colors.surface, modifier = modifier) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

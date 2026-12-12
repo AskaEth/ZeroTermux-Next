@@ -223,24 +223,17 @@ internal fun AppearancePage(
             )
         }
         item {
-            // Opened at the bottom of the page, the options would appear below the screen edge;
-            // once they have expanded, the list scrolls them into view.
-            val reveal = remember { BringIntoViewRequester() }
-            val shown = remember { MutableTransitionState(advanced) }
-            shown.targetState = advanced
-            var opened by remember { mutableStateOf(false) }
-            LaunchedEffect(opened, shown.isIdle) {
-                if (opened && shown.isIdle) {
-                    reveal.bringIntoView()
-                    opened = false
-                }
-            }
             AdvancedToggle(advanced) {
                 advanced = !advanced
-                opened = advanced
             }
-            AnimatedVisibility(shown) {
-                Column(Modifier.selectableGroup().bringIntoViewRequester(reveal)) {
+            AnimatedVisibility(
+                visible = advanced,
+                enter = androidx.compose.animation.expandVertically(tween(SHORT_UI_TRANSITION_MS)) +
+                    androidx.compose.animation.fadeIn(tween(SHORT_UI_TRANSITION_MS)),
+                exit = androidx.compose.animation.shrinkVertically(tween(SHORT_UI_TRANSITION_MS)) +
+                    androidx.compose.animation.fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+            ) {
+                Column(Modifier.selectableGroup()) {
                     MotionScaleSlider(motionScale, onMotionScale)
                     SectionHeading(
                         stringResource(R.string.terminal_colors_heading),
