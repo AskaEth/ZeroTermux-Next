@@ -3,6 +3,7 @@ package dev.zerotermux.sync.data
 import dev.zerotermux.ssh.HostKey
 import dev.zerotermux.ssh.HostQuestions
 import dev.zerotermux.ssh.SshConnectCallbacks
+import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKey
@@ -105,6 +106,26 @@ class SftpSyncStoreTest {
             val store = SftpSyncStore(connection.openSftp(), tempDir.toString())
             assertNull(store.read(SyncObject.Config))
             assertNull(store.stat(SyncObject.Keys))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `makeDirectories refuses a path that runs through a regular file`() = runBlocking {
+        val server = startServer()
+        val tempDir = Files.createTempDirectory("sftp-sync-test")
+        val blocker = tempDir.resolve("blocker")
+        Files.write(blocker, byteArrayOf(1))
+        val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
+        try {
+            val store = SftpSyncStore(connection.openSftp(), "$blocker/nested")
+            try {
+                store.makeDirectories()
+                fail("expected the non-directory segment to be refused")
+            } catch (e: SshConnectException) {
+                assertEquals(SshConnectException.Kind.Session, e.kind)
+            }
         } finally {
             connection.disconnect()
         }

@@ -25,7 +25,7 @@ internal interface SshFileStore {
     /** Replaces [path] with [data], creating it when missing. */
     suspend fun write(path: String, data: ByteArray)
 
-    /** Creates [path] and any missing parents; an existing directory is fine. */
+    /** Creates [path] and any missing parents; an existing directory is fine, anything else fails. */
     suspend fun makeDirectories(path: String)
 
     /** Moves [path] to [target], replacing an existing file there when the server allows it. */
@@ -123,7 +123,7 @@ internal class SftpClientStore(private val sftp: SftpClient) : SshFileStore {
         for (segment in path.split('/').filter { it.isNotEmpty() }) {
             current = if (current == "/") "/$segment" else "$current/$segment"
             when (val result = sftp.stat(current)) {
-                is SftpResult.Success -> Unit
+                is SftpResult.Success -> requireDirectory(result.value, current)
                 is SftpResult.ServerError -> {
                     if (result.statusCode != SftpStatusCode.NO_SUCH_FILE) throw result.toConnectException()
                     when (val made = sftp.mkdir(current)) {
@@ -131,7 +131,7 @@ internal class SftpClientStore(private val sftp: SftpClient) : SshFileStore {
                         is SftpResult.ServerError -> {
                             // Another writer may have created it between the stat and the mkdir.
                             when (val again = sftp.stat(current)) {
-                                is SftpResult.Success -> Unit
+                                is SftpResult.Success -> requireDirectory(again.value, current)
                                 else -> throw made.toConnectException()
                             }
                         }
@@ -218,6 +218,23 @@ internal class SftpClientStore(private val sftp: SftpClient) : SshFileStore {
             )
         }
 
+    /**
+     * A stat hit only counts as "already there" for a directory: the file type rides in the
+     * permissions' mode bits, and a segment that is a regular file must stop the walk — the
+     * mkdir below would only fail later with a less precise error. Servers that report
+     * permission bits without the type nibble keep the old lenient path.
+     */
+    private fun requireDirectory(attrs: SftpAttributes, path: String) {
+        val mode = attrs.permissions ?: return
+        val type = mode and S_IFMT
+        if (type != 0 && type != S_IFDIR) {
+            throw SshConnectException(
+                SshConnectException.Kind.Session,
+                "$path exists and is not a directory",
+            )
+        }
+    }
+
     private fun SftpResult.ServerError.toConnectException(): SshConnectException = SshConnectException(
         if (statusCode == SftpStatusCode.PERMISSION_DENIED) {
             SshConnectException.Kind.AuthFailed
@@ -229,5 +246,7 @@ internal class SftpClientStore(private val sftp: SftpClient) : SshFileStore {
 
     private companion object {
         const val READ_CHUNK = 256 * 1024
+        const val S_IFMT = 0xF000
+        const val S_IFDIR = 0x4000
     }
 }
