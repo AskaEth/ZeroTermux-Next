@@ -91,7 +91,7 @@ class SftpSyncStoreTest {
                 assertEquals(SyncFailure.RemoteChanged, e.failure)
             }
             // The remote content is untouched by the rejected write.
-            assertEquals("other", String(sftp.read("$base/config.json")!!))
+            assertEquals("other", String(sftp.read("$base/config.json", MAX_SYNC_FILE_BYTES)!!))
         } finally {
             connection.disconnect()
         }
@@ -128,6 +128,34 @@ class SftpSyncStoreTest {
             }
         } finally {
             connection.disconnect()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `read refuses an oversized remote object`() = runBlocking {
+        val server = startServer()
+        val tempDir = Files.createTempDirectory("sftp-sync-test")
+        val base = tempDir.resolve("sync").toString()
+        val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
+        try {
+            val store = SftpSyncStore(connection.openSftp(), base)
+            store.makeDirectories()
+            Files.write(
+                tempDir.resolve("sync/config.json"),
+                ByteArray(MAX_SYNC_FILE_BYTES.toInt() + 1),
+            )
+            assertFailure(SyncFailure.Format) { store.read(SyncObject.Config) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private suspend fun assertFailure(kind: SyncFailure, block: suspend () -> Unit) {
+        try {
+            block()
+            fail("expected a SyncException with $kind")
+        } catch (e: SyncException) {
+            assertEquals(kind, e.failure)
         }
     }
 

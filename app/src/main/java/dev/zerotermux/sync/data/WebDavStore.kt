@@ -71,7 +71,7 @@ internal class WebDavStore(
         val response = execute("PROPFIND", "${base}/${obj.fileName}", PROPFIND_BODY)
         try {
             when (response.code) {
-                207 -> parseStat(response.body?.string().orEmpty())
+                207 -> parseStat(String(response.body.readSyncBytes(), Charsets.UTF_8))
                 404 -> null
                 401, 403 ->
                     throw SyncException(SyncFailure.Auth, "the WebDAV server refused the credentials")
@@ -89,7 +89,7 @@ internal class WebDavStore(
                 // The ETag is the version token a later conditional PUT presents back; a
                 // server that sends none leaves it null and the write fails as Unsupported.
                 200 -> SyncFileRead(
-                    data = response.body?.bytes() ?: ByteArray(0),
+                    data = response.body.readSyncBytes(),
                     version = response.header("ETag"),
                 )
                 404 -> null

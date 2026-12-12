@@ -69,7 +69,7 @@ internal class WorkersStore(
             when (response.code) {
                 // X-Sync-Version is the token a later conditional PUT presents back.
                 200 -> SyncFileRead(
-                    data = response.body?.bytes() ?: ByteArray(0),
+                    data = response.body.readSyncBytes(),
                     version = response.header("X-Sync-Version"),
                 )
                 404 -> null
@@ -126,7 +126,8 @@ internal class WorkersStore(
      */
     private fun workerError(response: okhttp3.Response): SyncFailure? {
         val kind = response.header("X-Sync-Error") ?: runCatching {
-            JSONObject(response.body?.string().orEmpty()).optString("error").ifBlank { null }
+            // The error kind is a few bytes; peek so an oversized error body is never buffered.
+            JSONObject(response.peekBody(ERROR_BODY_LIMIT).string()).optString("error").ifBlank { null }
         }.getOrNull()
         return when (kind) {
             "missing_kv_binding" -> SyncFailure.WorkerNoStorage
@@ -159,5 +160,6 @@ internal class WorkersStore(
 
     private companion object {
         const val TIMEOUT_MS = 30_000L
+        const val ERROR_BODY_LIMIT = 8L * 1024
     }
 }

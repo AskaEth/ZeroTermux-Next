@@ -19,8 +19,11 @@ internal interface SshFileStore {
     /** Attributes of [path], or null when nothing exists there. */
     suspend fun stat(path: String): SshFileInfo?
 
-    /** The whole content of [path], or null when nothing exists there. */
-    suspend fun read(path: String): ByteArray?
+    /**
+     * The whole content of [path] up to [maxBytes], or null when nothing exists there; a file
+     * past the cap fails rather than buffering whatever the server sends.
+     */
+    suspend fun read(path: String, maxBytes: Long): ByteArray?
 
     /** Replaces [path] with [data], creating it when missing. */
     suspend fun write(path: String, data: ByteArray)
@@ -64,11 +67,12 @@ internal class SftpClientStore(private val sftp: SftpClient) : SshFileStore {
         return SshFileInfo(attrs.size ?: 0L, (attrs.mtime ?: 0) * 1000L)
     }
 
-    override suspend fun read(path: String): ByteArray? {
+    override suspend fun read(path: String, maxBytes: Long): ByteArray? {
         val handle = open(path, SftpOpenFlag.READ) ?: return null
         try {
             val out = java.io.ByteArrayOutputStream()
             var offset = 0L
+            var total = 0L
             while (true) {
                 val chunk = when (val result = sftp.read(handle, offset, READ_CHUNK)) {
                     is SftpResult.Success -> result.value
@@ -83,6 +87,13 @@ internal class SftpClientStore(private val sftp: SftpClient) : SshFileStore {
                     )
                 } ?: break
                 if (chunk.isEmpty()) break
+                total += chunk.size
+                if (total > maxBytes) {
+                    throw SshConnectException(
+                        SshConnectException.Kind.Session,
+                        "$path exceeds the read limit",
+                    )
+                }
                 out.write(chunk)
                 offset += chunk.size
             }

@@ -131,6 +131,14 @@ class SyncStoresTest {
         }
     }
 
+    @Test(timeout = 30_000)
+    fun `webdav read refuses an oversized object`() = runBlocking {
+        val server = server()
+        val store = WebDavStore("${server.base}/d", "", null, allowInsecureHttp = true)
+        server.putFile("/d/config.json", ByteArray(MAX_SYNC_FILE_BYTES.toInt() + 1))
+        assertFailure(SyncFailure.Format) { store.read(SyncObject.Config) }
+    }
+
     // ---- Workers ----
 
     @Test(timeout = 30_000)
@@ -219,6 +227,14 @@ class SyncStoresTest {
         val fresh = store.read(SyncObject.Config)!!
         store.write(SyncObject.Config, "v2".toByteArray(), SyncExpectation.Match(fresh.version))
         assertEquals("v2", String(store.read(SyncObject.Config)!!.data))
+    }
+
+    @Test(timeout = 30_000)
+    fun `workers read refuses an oversized object`() = runBlocking {
+        val server = server(webdav = false)
+        val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
+        server.putFile("/v1/config", ByteArray(MAX_SYNC_FILE_BYTES.toInt() + 1))
+        assertFailure(SyncFailure.Format) { store.read(SyncObject.Config) }
     }
 
     private suspend fun assertFailure(kind: SyncFailure, block: suspend () -> Unit) {

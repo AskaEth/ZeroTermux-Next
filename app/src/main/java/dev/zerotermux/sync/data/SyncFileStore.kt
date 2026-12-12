@@ -1,6 +1,8 @@
 package dev.zerotermux.sync.data
 
 import dev.zerotermux.sync.SyncFailure
+import java.io.ByteArrayOutputStream
+import okhttp3.ResponseBody
 
 /** The two files every sync destination holds; transports map them onto their own layout. */
 internal enum class SyncObject(val fileName: String) {
@@ -9,6 +11,15 @@ internal enum class SyncObject(val fileName: String) {
 }
 
 internal data class SyncFileStat(val size: Long, val modifiedAtMs: Long?)
+
+/**
+ * The largest sync object a store reads back; a bigger remote answer fails as
+ * [SyncFailure.Format] instead of being buffered whole. The files are small JSON lists and
+ * sealed keys, so anything near this size is not a sync file this app wrote.
+ */
+internal const val MAX_SYNC_FILE_BYTES = 8L * 1024 * 1024
+
+private const val READ_BUFFER = 64 * 1024
 
 /**
  * What [SyncFileStore.read] returns: the bytes plus the version token a later conditional
@@ -55,6 +66,32 @@ internal interface SyncFileStore {
 
     /** Releases the store's resources; HTTP stores hold none, SFTP closes its session. */
     suspend fun close() = Unit
+}
+
+/**
+ * Reads a response body under the sync size cap: a declared length past
+ * [MAX_SYNC_FILE_BYTES] fails before a byte is pulled, and bodies without one are capped
+ * while streaming, so a hostile or broken server cannot make the app buffer it whole.
+ */
+internal fun ResponseBody?.readSyncBytes(): ByteArray {
+    this ?: return ByteArray(0)
+    if (contentLength() > MAX_SYNC_FILE_BYTES) {
+        throw SyncException(SyncFailure.Format, "the sync file is too large")
+    }
+    val input = byteStream()
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(READ_BUFFER)
+    var total = 0L
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > MAX_SYNC_FILE_BYTES) {
+            throw SyncException(SyncFailure.Format, "the sync file is too large")
+        }
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
 }
 
 /** A sync failure already classified for the settings page; [cause] keeps the transport detail. */
