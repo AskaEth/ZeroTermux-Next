@@ -76,7 +76,10 @@ internal object ChrootLaunch {
      * proves nothing is left — running [teardownProbeSpec] and, on residue,
      * [recoverSpec] before judging again. rm -rf follows a live bind mount and
      * has destroyed internal storage before (doc/runtime.md), so the caller
-     * must not delete while the probe still reports state.
+     * must not delete while the probe still reports state. Whether teardown is
+     * owed at all is the caller's call: only the su-side probe can see the
+     * mount-master namespace's mounts, so the app must not pre-judge it from
+     * its own /proc/mounts.
      */
     fun teardownSteps(paths: RuntimePaths, rootfs: String): List<ChrootTeardownStep> =
         listOf(
@@ -152,24 +155,6 @@ internal object ChrootLaunch {
             rm -f $fsPath/${RURI_ENV_FILE} $fsPath/${RURI_UMOUNTED_FILE} 2>/dev/null || true
         """.trimIndent() + "\n"
         return suScriptSpec(paths, script, mountMaster = true)
-    }
-
-    /**
-     * Whether [rootfs] still holds what only `ruri -U` can undo: the container's
-     * tracking file — which ruri marks immutable, so even root's rm cannot remove
-     * it — or mounts under it. The check keys on ruri's own state, not on which
-     * runtime the environment record currently names: an environment switched
-     * away from chroot keeps both until `ruri -U` runs. A missing directory or
-     * a rootfs that never ran under ruri has nothing to tear down — and `ruri
-     * -U` exits nonzero on a missing directory, so it must not be invoked there.
-     * [mounts] is the caller's /proc/mounts text; null means unreadable and
-     * counts as possibly mounted, the same verdict [mountsUnder] callers apply.
-     */
-    fun teardownNeeded(rootfs: String, mounts: String?): Boolean {
-        val dir = File(rootfs)
-        if (!dir.isDirectory) return false
-        return File(dir, RURI_ENV_FILE).isFile ||
-            mounts == null || mountsUnder(rootfs, mounts).isNotEmpty()
     }
 
     /**
@@ -337,29 +322,55 @@ internal object ChrootLaunch {
         suScriptSpec(paths, "exec $command\n", mountMaster)
 
     /**
-     * Check the same mount namespace used by ruri before touching a root-owned tree.
-     * Besides the canonical spelling, mount fields recorded through the
-     * /data/user/0 or /data_mirror aliases of the app directory are refused via
-     * the shared [mountAnchor] tail — they are the same mounts.
+     * The /proc/mounts guard every root-namespace mount check shares, as shell
+     * lines ending in a newline: it scans the table for a mount at [directory]
+     * itself or anywhere under it and exits nonzero — running nothing after it —
+     * when the table cannot be read or a mount is found. The caller appends the
+     * command the guard protects, so the verdict and the dangerous operation
+     * happen inside the same su process and mount namespace; an app-side read
+     * of /proc/mounts cannot stand in for it because su's namespace can hold
+     * mounts the app's does not (KernelSU).
+     *
+     * [directory] is resolved to its canonical path because /proc/mounts lists
+     * resolved paths, and the match covers both the canonical prefix and the
+     * path tail every alias spelling of the app directory shares — mount
+     * propagation records the same mount under /data/data, /data/user/0 and
+     * /data_mirror spellings alike. The kernel writes space, tab, newline and
+     * backslash in mount fields as \NNN octal, so the needle is escaped the
+     * same way rather than the fields being decoded: the comparison then
+     * needs no unescaping step that a minimal sh could get wrong. [mountsFile]
+     * defaults to the real table; tests point it at a fixture.
      */
-    fun unmountedSpec(paths: RuntimePaths, directory: String, command: String): LaunchSpec {
-        val mountPoint = procMountsEscape(normalizeRootfs(directory))
+    fun mountGuardScript(directory: String, mountsFile: String = "/proc/mounts"): String {
+        val root = normalizeRootfs(directory)
+        val mountPoint = procMountsEscape(root)
         val quoted = shellQuote(mountPoint)
         val anchorArms = mountAnchor(mountPoint)
             ?.let { "|*\"/$it\"|*\"/$it/\"*" }
             .orEmpty()
-        val script = """
-            while read -r device mount rest; do
+        return """
+            while read -r _mnt_dev mount _mnt_rest; do
                 case "${'$'}mount" in
                     $quoted|$quoted/*$anchorArms)
-                        printf '%s\n' 'Mounts remain under the environment directory' >&2
+                        printf '%s\n' ${shellQuote("Mounts remain under $root")} >&2
                         exit 1 ;;
                 esac
-            done < /proc/mounts || exit 1
-            $command
+            done < ${shellQuote(mountsFile)} || exit 1
         """.trimIndent() + "\n"
-        return suScriptSpec(paths, script, mountMaster = true)
     }
+
+    /**
+     * Check the same mount namespace used by ruri before touching a root-owned
+     * tree: [mountGuardScript] runs inside su with `--mount-master`, so the
+     * verdict covers the global namespace the mounts actually live in, and
+     * [command] — already shell-quoted by the caller — only runs when the
+     * table proves nothing is mounted at or under [directory]. Besides the
+     * canonical spelling, mount fields recorded through the /data/user/0 or
+     * /data_mirror aliases of the app directory are refused via the shared
+     * [mountAnchor] tail — they are the same mounts.
+     */
+    fun unmountedSpec(paths: RuntimePaths, directory: String, command: String): LaunchSpec =
+        suScriptSpec(paths, mountGuardScript(directory) + command + "\n", mountMaster = true)
 
     /**
      * The `no_*_cgroup` feature flags for the controllers [options] leaves

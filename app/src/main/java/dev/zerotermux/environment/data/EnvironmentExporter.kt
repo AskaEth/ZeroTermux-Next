@@ -601,7 +601,8 @@ internal class EnvironmentExporter(
  * excludes — would be archived. The guard re-takes that verdict inside su,
  * immediately before tar, and fails honestly instead. su keeps the app's mount
  * view — the namespace tar reads through — so the guard sees exactly what the
- * packer would cross.
+ * packer would cross; it is the shared ChrootLaunch.mountGuardScript, only the
+ * mounts file and the guarded directory differ from the chown/rm checks.
  */
 internal fun chrootExportScript(
     envDir: File,
@@ -627,7 +628,7 @@ internal fun chrootExportScript(
         .append(ChrootLaunch.shellQuote(socketsRaw.path))
         .append(" > ").append(ChrootLaunch.shellQuote(socketsXcl.path))
         .append(" || exit $?").append('\n')
-    append(mountGuardScript(rootfs))
+    append(ChrootLaunch.mountGuardScript(rootfs.path))
     append("tar --exclude=").append(ChrootLaunch.shellQuote(guestLibExclude))
         .append(" -X ").append(ChrootLaunch.shellQuote(socketsXcl.path))
         .append(" -cf -")
@@ -639,28 +640,13 @@ internal fun chrootExportScript(
 }
 
 /**
- * The /proc/mounts guard [chrootExportScript] runs immediately before tar: the same
- * verdict the plan-time mountsUnder check takes, re-taken inside su so a mount
- * landing between plan and pack still fails honestly. The match arms are
- * unmountedSpec's — the escaped canonical path plus the path-tail anchor every
- * /proc/mounts alias spelling shares.
+ * /proc/mounts as text, or null when it cannot be read. The export plan-time
+ * check treats null as "cannot prove clean" and refuses the export; the
+ * authoritative verdict still comes from the guard inside the su script,
+ * which reads the same mount view tar packs through.
  */
-private fun mountGuardScript(rootfs: File): String {
-    val mountPoint = ChrootLaunch.procMountsEscape(rootfs.canonicalPath)
-    val quoted = ChrootLaunch.shellQuote(mountPoint)
-    val anchorArms = ChrootLaunch.mountAnchor(rootfs.canonicalPath)
-        ?.let { "|*\"/$it\"|*\"/$it/\"*" }
-        .orEmpty()
-    return """
-        while read -r device mount rest; do
-            case "${'$'}mount" in
-                $quoted|$quoted/*$anchorArms)
-                    printf '%s\n' 'Mounts remain under the environment rootfs' >&2
-                    exit 1 ;;
-            esac
-        done < /proc/mounts || exit 1
-    """.trimIndent() + "\n"
-}
+internal fun procMounts(): String? =
+    runCatching { File("/proc/mounts").readText() }.getOrNull()
 
 /**
  * awk program turning socket paths into literal tar `-X` patterns: every fnmatch

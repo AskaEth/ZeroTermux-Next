@@ -96,26 +96,33 @@ class ChrootOwnershipTest {
     }
 
     @Test
-    fun restorePlanRefusesMountsAndChmodsTheTopBeforeChowning() {
+    fun restoreSpecGuardsMountsAndPlanChmodsTheTopBeforeChowning() {
         // The bulk chown must never see a mount under the rootfs: chowning a
         // mountpoint writes into the mounted filesystem — a dead fuse bind
         // fails the whole pass — and -xdev only stops find descending, not the
-        // mountpoint entry itself or same-device binds. The script therefore
-        // scans /proc/mounts first and refuses, matching the path tail every
-        // spelling (/data/data, /data/user/0, /data_mirror) shares. chmod 755
-        // on the top directory runs before the chown pass so a later failure
-        // cannot leave the app locked out of its own rootfs.
+        // mountpoint entry itself or same-device binds. The guard is not in
+        // the script itself: restoreSpec wraps it in the same su command — in
+        // the mount-master namespace, where the app's own /proc/mounts cannot
+        // see the mounts — right before `sh` starts this script, matching the
+        // path tail every spelling (/data/data, /data/user/0, /data_mirror)
+        // shares. chmod 755 on the top directory runs before the chown pass so
+        // a later failure cannot leave the app locked out of its own rootfs.
         val rootfs = File(temporaryFolder.root, "files/environments/6/rootfs")
         rootfs.mkdirs()
         val plan = ChrootOwnership.planRestore(rootfs, emptyList())
         val lines = plan.script.lines()
-        val guard = lines.indexOfFirst { it.contains("done < /proc/mounts") }
+        // One guard, one place: the script itself names no mount check — the
+        // su wrapper's guard is the only scan, so the two can never disagree.
+        assertFalse("the plan script must not carry its own mount scan", plan.script.contains("/proc/mounts"))
         val topChmod = lines.indexOfFirst { it.startsWith("chmod 755 ") }
         val bulk = lines.indexOfFirst { it.startsWith("find ") }
-        assertTrue("the script must scan /proc/mounts before touching the tree", guard >= 0)
-        assertTrue("chmod 755 must precede the bulk chown", topChmod in guard + 1 until bulk)
-        assertTrue(plan.script.contains("\"/files/environments/6/rootfs\""))
-        assertTrue(plan.script.contains("\"/files/environments/6/rootfs/\""))
+        assertTrue("chmod 755 must precede the bulk chown", topChmod in 1 until bulk)
+        val script = ChrootOwnership.restoreSpec(paths(), "/data/x/.restore-owners.sh", rootfs.path)
+            ?.stdinScript.orEmpty()
+        assertTrue(script.contains("done < /proc/mounts || exit 1"))
+        assertTrue(script.contains("\"/files/environments/6/rootfs\""))
+        assertTrue(script.contains("\"/files/environments/6/rootfs/\""))
+        assertTrue(script.endsWith("exec sh /data/x/.restore-owners.sh\n"))
     }
 
     @Test
@@ -123,18 +130,18 @@ class ChrootOwnershipTest {
         // A guest running as root can flag any file immutable; chown and chmod
         // then fail with EPERM even as root and `set -e` aborts the pass, leaving
         // the environment at "ownership could not be restored" forever. The
-        // script clears flags recursively first — after the mount guard proved
-        // nothing under the rootfs is mounted — and a failed chattr aborts with
-        // its diagnostics, the same contract deleteCommand keeps.
+        // script clears flags recursively first — restoreSpec's mount guard has
+        // already proven nothing under the rootfs is mounted before `sh` starts
+        // this script — and a failed chattr aborts with its diagnostics, the
+        // same contract deleteCommand keeps.
         val rootfs = File(temporaryFolder.root, "files/environments/7/rootfs")
         rootfs.mkdirs()
         val plan = ChrootOwnership.planRestore(rootfs, emptyList())
         val lines = plan.script.lines()
-        val guard = lines.indexOfFirst { it.contains("done < /proc/mounts") }
         val strip = lines.indexOfFirst { it.startsWith("if command -v chattr") }
         val topChmod = lines.indexOfFirst { it.startsWith("chmod 755 ") }
         val bulk = lines.indexOfFirst { it.startsWith("find ") }
-        assertTrue("the script must strip immutable bits", strip > guard)
+        assertTrue("the script must strip immutable bits", strip >= 0)
         assertTrue("stripping must precede the first chmod", strip < topChmod)
         assertTrue("stripping must precede the bulk chown", strip < bulk)
         val line = lines[strip]

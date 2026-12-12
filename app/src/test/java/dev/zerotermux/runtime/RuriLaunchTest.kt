@@ -557,56 +557,122 @@ class RuriLaunchTest {
 
     // endregion
 
-    // region teardownNeeded
+    // region mountGuardScript
 
-    private fun realRootfs(): File = temporaryFolder.newFolder("rootfs")
+    /**
+     * Runs the generated guard plus a marker command through the real sh: the
+     * marker file exists exactly when the guard let the script continue, which
+     * is the contract every su spec relies on — refuse means nothing after the
+     * guard runs.
+     */
+    private fun runGuard(directory: String, mounts: File): Pair<Int, File> {
+        val marker = File(temporaryFolder.root, "guard-ran-${System.nanoTime()}")
+        val script = ChrootLaunch.mountGuardScript(directory, mounts.path) +
+            "touch ${ChrootLaunch.shellQuote(marker.path)}\n"
+        val process = ProcessBuilder("/bin/sh", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+        process.waitFor()
+        return process.exitValue() to marker
+    }
+
+    private fun mountsFixture(text: String): File =
+        File(temporaryFolder.root, "mounts-${System.nanoTime()}").apply { writeText(text) }
 
     @Test
-    fun `teardownNeeded skips a missing rootfs`() {
-        // ruri -U exits nonzero on a missing directory; nothing can be mounted
-        // or tracked where no rootfs exists, so teardown is already done.
-        val missing = File(temporaryFolder.root, "missing/rootfs").path
-        assertFalse(ChrootLaunch.teardownNeeded(missing, ""))
-        assertFalse(ChrootLaunch.teardownNeeded(missing, null))
+    fun `mount guard refuses a mount at the directory itself`() {
+        val dir = temporaryFolder.newFolder("rootfs")
+        val mounts = mountsFixture("tmpfs ${dir.canonicalPath} tmpfs rw,relatime 0 0\n")
+        val (exit, marker) = runGuard(dir.path, mounts)
+        assertTrue(exit != 0)
+        assertFalse(marker.exists())
     }
 
     @Test
-    fun `teardownNeeded skips a rootfs ruri never ran`() {
-        val dir = realRootfs()
-        assertFalse(ChrootLaunch.teardownNeeded(dir.path, ""))
-        assertFalse(
-            ChrootLaunch.teardownNeeded(
-                dir.path,
-                "tmpfs /other tmpfs rw,relatime 0 0\n" +
-                    "tmpfs ${dir.canonicalPath}-sibling tmpfs rw,relatime 0 0\n",
-            ),
+    fun `mount guard refuses a mount under the directory`() {
+        val dir = temporaryFolder.newFolder("rootfs")
+        val mounts = mountsFixture(
+            "tmpfs ${dir.canonicalPath}/sdcard fuse rw,relatime 0 0\n" +
+                "tmpfs /other tmpfs rw,relatime 0 0\n",
         )
+        val (exit, marker) = runGuard(dir.path, mounts)
+        assertTrue(exit != 0)
+        assertFalse(marker.exists())
     }
 
     @Test
-    fun `teardownNeeded sees the immutable tracking file`() {
-        // .rurienv survives rm -rf (ruri marks it immutable), so its presence alone
-        // means ruri -U must run — whatever runtime the record currently names.
-        val dir = realRootfs()
-        File(dir, ChrootLaunch.RURI_ENV_FILE).writeText("{}")
-        assertTrue(ChrootLaunch.teardownNeeded(dir.path, ""))
+    fun `mount guard matches the octal-escaped spelling`() {
+        // /proc/mounts writes space as \040; a directory whose canonical path
+        // contains one must still be caught, or a spaced env dir reads clean.
+        val dir = temporaryFolder.newFolder("my env")
+        val escaped = ChrootLaunch.procMountsEscape(dir.canonicalPath)
+        val mounts = mountsFixture("tmpfs $escaped/proc proc rw,relatime 0 0\n")
+        val (exit, marker) = runGuard(dir.path, mounts)
+        assertTrue(exit != 0)
+        assertFalse(marker.exists())
     }
 
     @Test
-    fun `teardownNeeded sees mounts under the rootfs`() {
-        // Mounts can outlive .rurienv (a restarted session reuses them without
-        // rewriting the file), so the mounts table decides on its own.
-        val dir = realRootfs()
-        val mounts = "proc ${dir.canonicalPath}/proc proc rw,relatime 0 0\n"
-        assertTrue(ChrootLaunch.teardownNeeded(dir.path, mounts))
+    fun `mount guard matches aliased spellings by path tail`() {
+        // Mount propagation records the same tree under every alias of the app
+        // directory; only the tail below them is common to all spellings.
+        val dir = File(temporaryFolder.root, "files/environments/4/rootfs")
+        dir.mkdirs()
+        val mounts = mountsFixture(
+            "fuse /data/user/0/other.pkg/files/environments/4/rootfs/sdcard fuse rw 0 0\n",
+        )
+        val (exit, marker) = runGuard(dir.path, mounts)
+        assertTrue(exit != 0)
+        assertFalse(marker.exists())
     }
 
     @Test
-    fun `teardownNeeded treats unreadable mounts as possibly mounted`() {
-        // Null cannot prove the rootfs is clean; ruri -U runs and the verify step
-        // refuses the delete if the table stays unreadable.
-        val dir = realRootfs()
-        assertTrue(ChrootLaunch.teardownNeeded(dir.path, null))
+    fun `mount guard resolves a symlinked directory`() {
+        assumeTrue(
+            "symlinks need a POSIX filesystem",
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+        )
+        val real = temporaryFolder.newFolder("real")
+        val link = File(temporaryFolder.root, "link")
+        Files.createSymbolicLink(link.toPath(), real.toPath())
+        val mounts = mountsFixture("tmpfs ${real.canonicalPath}/proc proc rw 0 0\n")
+        val (exit, marker) = runGuard(link.path, mounts)
+        assertTrue(exit != 0)
+        assertFalse(marker.exists())
+    }
+
+    @Test
+    fun `mount guard lets unrelated and sibling mounts through`() {
+        val dir = File(temporaryFolder.root, "files/environments/4/rootfs")
+        dir.mkdirs()
+        val canon = dir.canonicalPath
+        val mounts = mountsFixture(
+            "/dev/block/dm-4 / ext4 ro,relatime 0 0\n" +
+                "tmpfs $canon-sibling/proc tmpfs rw 0 0\n" +
+                "tmpfs ${canon}2/data tmpfs rw 0 0\n" +
+                "tmpfs /data/user/0/other.pkg/files/environments/40/rootfs/proc tmpfs rw 0 0\n",
+        )
+        val (exit, marker) = runGuard(dir.path, mounts)
+        assertEquals(0, exit)
+        assertTrue(marker.exists())
+    }
+
+    @Test
+    fun `mount guard refuses when the mounts table is unreadable`() {
+        val dir = temporaryFolder.newFolder("rootfs")
+        val missing = File(temporaryFolder.root, "no-such-mounts")
+        val (exit, marker) = runGuard(dir.path, missing)
+        assertTrue(exit != 0)
+        assertFalse(marker.exists())
+    }
+
+    @Test
+    fun `mount guard lets an empty mounts table through`() {
+        val dir = temporaryFolder.newFolder("rootfs")
+        val mounts = mountsFixture("")
+        val (exit, marker) = runGuard(dir.path, mounts)
+        assertEquals(0, exit)
+        assertTrue(marker.exists())
     }
 
     // endregion
