@@ -319,6 +319,9 @@ internal fun ZeroTermuxApp(
     fun closePage() {
         // Leaving the import confirm any way but a finished install drops the pending package.
         if (nav.page == Page.PluginImport) clearPendingPluginImport()
+        // Repair context ends with the page however it was left — the exit button or the
+        // back gesture — so plugins and the work repair deferred come back together.
+        if (nav.page == Page.Repair) model.exitRepairMode()
         nav.back(environmentExists = environment != null)
     }
     fun importPlugin(uri: Uri) {
@@ -550,6 +553,9 @@ internal fun ZeroTermuxApp(
         reauthSessionId = null
         showBatchDelete = false
         exportRequestedIds = emptyList()
+        // Any shortcut but repair leaves repair context too: resetToTop already dropped
+        // the repair page without closePage, so the exit runs here explicitly.
+        if (request.action != ShortcutAction.Repair) model.exitRepairMode()
         when (request.action) {
             ShortcutAction.Continue -> {
                 nav.destination = Destination.Environments
@@ -1230,7 +1236,7 @@ internal fun ZeroTermuxApp(
                             pluginsDisabled = true
                         },
                         onExit = {
-                            model.plugins.exitRepair()
+                            model.exitRepairMode()
                             closePage()
                         },
                         modifier = modifier,

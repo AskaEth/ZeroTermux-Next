@@ -9,6 +9,9 @@ import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.plugins.data.PluginStateStore
+import dev.zerotermux.plugins.data.PluginStore
+import dev.zerotermux.plugins.data.SavedPluginState
 import dev.zerotermux.runtime.data.TermuxBootstrap
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -117,6 +121,18 @@ class EnvironmentBackendTest {
         val installer: RootfsInstaller,
         val fetches: AtomicInteger,
     )
+
+    /** A plugin state store with nothing saved; PluginStore only needs the interface. */
+    private class EmptyPluginStates : PluginStateStore {
+        override fun readStates(): Map<String, SavedPluginState> = emptyMap()
+        override fun writeStates(states: Map<String, SavedPluginState>) = Unit
+        override fun readIntegrity(): Map<String, Map<String, String>> = emptyMap()
+        override fun writeIntegrity(integrity: Map<String, Map<String, String>>) = Unit
+        override fun readSelection(key: String): String? = null
+        override fun writeSelection(key: String, value: String?) = Unit
+        override fun readToggle(key: String): Boolean? = null
+        override fun writeToggle(key: String, value: Boolean?) = Unit
+    }
 
     /**
      * A first backend whose install is parked inside [fetch] — the `.installing` marker it
@@ -571,6 +587,46 @@ class EnvironmentBackendTest {
             restarted.installer.stateOf(id),
         )
         assertEquals(EnvironmentStatus.Stopped, env(restarted.backend, id).status)
+    }
+
+    @Test
+    fun `leaving repair mode through the plugin store resumes installs`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val prefs = FakePreferences(emptyMap())
+        val (_, id) = backendWithParkedInstall(prefs, scope) { _, _, _ -> awaitCancellation() }
+
+        val restarted = restartedBackend(prefs)
+        // The cold repair launch: the flag is set before the dormant store exists, and
+        // resumeInstalls — the app layer's entry call — leaves the install alone.
+        RepairMode.requested = true
+        val store = PluginStore(
+            File(filesDir, "plugins"),
+            File(filesDir, "plugin-data"),
+            EmptyPluginStates(),
+            showExamples = false,
+            repairMode = true,
+        )
+        try {
+            restarted.backend.resumeInstalls()
+            assertEquals(0, restarted.fetches.get())
+
+            // The repair page's exit goes through the store: the flag must clear or the
+            // resume the app layer runs next would stay blocked forever.
+            withTimeout(5_000) { store.exitRepair().join() }
+            assertFalse(RepairMode.requested)
+
+            restarted.backend.resumeInstalls()
+            val deadline = System.currentTimeMillis() + 10_000
+            while (restarted.installer.stateOf(id) !is RootfsInstall.Installed &&
+                System.currentTimeMillis() < deadline
+            ) {
+                Thread.sleep(10)
+            }
+            assertEquals(RootfsInstall.Installed, restarted.installer.stateOf(id))
+            assertEquals(1, restarted.fetches.get())
+        } finally {
+            RepairMode.requested = false
+        }
     }
 
     @Test

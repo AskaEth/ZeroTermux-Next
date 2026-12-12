@@ -489,6 +489,18 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 
     /**
+     * Leaves repair mode however the repair page was exited — its button, the back
+     * gesture, or a shortcut that reset navigation. The plugin store's exit moves both
+     * repair flags and rescans; the installs repair deferred resume here. A no-op
+     * outside repair mode, so callers need no check of their own.
+     */
+    fun exitRepairMode() {
+        if (!plugins.inRepair) return
+        plugins.exitRepair()
+        backend.resumeInstalls()
+    }
+
+    /**
      * Long operations run on the view model's scope so a rotation cannot cancel them; their
      * results are published as state the pages collect, since composition state dies on rotation.
      */

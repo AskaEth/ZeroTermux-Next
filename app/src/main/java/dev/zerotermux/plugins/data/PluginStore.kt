@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import dev.zerotermux.BuildConfig
 import dev.zerotermux.R
+import dev.zerotermux.common.RepairMode
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.DEFAULT_SCROLLBACK_LINES
@@ -210,6 +211,10 @@ internal class PluginStore(
     @Volatile
     private var repairSession = repairMode
 
+    /** Whether plugins are dormant for repair mode; the app layer's exit path checks it
+     *  before running the work repair deferred, which a plain [exitRepair] cannot see. */
+    val inRepair: Boolean get() = repairSession
+
     init {
         scope.launch {
             if (!repairSession) {
@@ -226,9 +231,12 @@ internal class PluginStore(
 
     /**
      * Repair mode entered on a warm start, where the store was built normally: every plugin
-     * disappears for the session without touching saved choices.
+     * disappears for the session without touching saved choices. The process-wide
+     * [RepairMode.requested] moves here too — enter and exit are the single place both
+     * flags change, so the backends gating on it cannot disagree with the store.
      */
     fun enterRepair() {
+        RepairMode.requested = true
         if (repairSession) return
         repairSession = true
         publish()
@@ -236,9 +244,12 @@ internal class PluginStore(
 
     /**
      * Leaves repair mode: the plugins root is scanned again and everything republishes. The
-     * returned [Job] completes once every flow has been published.
+     * returned [Job] completes once every flow has been published. Clearing
+     * [RepairMode.requested] here is what lets the environment backend resume the installs
+     * and plugin work repair deferred.
      */
     fun exitRepair(): Job {
+        RepairMode.requested = false
         if (!repairSession) return Job().apply { complete() }
         repairSession = false
         return scope.launch { rescan() }
