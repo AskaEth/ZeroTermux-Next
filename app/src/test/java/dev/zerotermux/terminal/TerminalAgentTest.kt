@@ -94,8 +94,12 @@ class TerminalAgentTest {
     private fun markerOf(input: String, step: Int): String =
         Regex("__ZT_AI_END_${step}_[0-9a-z]+_").find(input)!!.value
 
-    private fun finishedScreen(commandLine: String, outputLine: String, marker: String, code: Int = 0) =
-        "user@host:~$ $commandLine\n$outputLine\n$marker$code\nuser@host:~$ "
+    /**
+     * The screen after a step: the command's echo, its output, then the marker echo typed
+     * as its own input line and the shell's marker+status answer.
+     */
+    private fun finishedScreen(command: String, outputLine: String, marker: String, code: Int = 0) =
+        "user@host:~$ $command\n$outputLine\nuser@host:~$ echo ${marker}\$?\n$marker$code\nuser@host:~$ "
 
     // region step sequencing ---------------------------------------------------
 
@@ -126,7 +130,7 @@ class TerminalAgentTest {
             assertEquals(1, calls.size)
 
             val marker = markerOf(transport.input.toString(), 1)
-            screen = finishedScreen("echo one; echo ${marker}\$?", "output one", marker)
+            screen = finishedScreen("echo one", "output one", marker)
             assertTrue(await { calls.size == 2 })
             val first = calls[1].single()
             assertEquals("echo one", first.step.command)
@@ -137,12 +141,50 @@ class TerminalAgentTest {
             // The second step gets its own marker; only its marker completes it.
             assertTrue(await { transport.input.contains("echo two") && transport.input.endsWith("\r") })
             val marker2 = markerOf(transport.input.toString(), 2)
-            screen = finishedScreen("echo two; echo ${marker2}\$?", "output two", marker2, code = 1)
+            screen = finishedScreen("echo two", "output two", marker2, code = 1)
             assertTrue(await { calls.size == 3 })
             assertTrue(await { agent.state is AgentState.Finished })
             assertTrue(calls[2].last().output.any { it.contains("[exit code: 1]") })
             // Nothing was interrupted along the way.
             assertFalse(transport.input.contains(Char(3)))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun theEndMarkerRidesItsOwnLineSoShellSyntaxCannotSwallowIt() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        val (agent, scope) = agent(transport, { screen })
+        val replies = ArrayDeque(
+            listOf(
+                AgentReply.Run(AgentStep("echo done # trailing comment", AgentText.Literal("x"))),
+                AgentReply.Run(AgentStep("sleep 0.01 &", AgentText.Literal("y"))),
+                AgentReply.Finished(AgentText.Literal("done")),
+            ),
+        )
+        agent.start("task", { _, _ -> replies.removeFirst() }, AiApproval.None)
+        try {
+            // The command is submitted alone; the marker echo is a second input line of
+            // its own, so a `#` comment, a trailing `&` or an unclosed quote cannot
+            // comment it out or turn it into a syntax error.
+            assertTrue(await { transport.input.contains("echo done # trailing comment") })
+            var marker = ""
+            assertTrue(await {
+                marker = Regex("__ZT_AI_END_1_[0-9a-z]+_").find(transport.input)?.value ?: ""
+                marker.isNotEmpty() && transport.input.contains("$marker\$?\r")
+            })
+            assertFalse(transport.input.contains("; echo $marker"))
+            screen = finishedScreen("echo done # trailing comment", "done", marker)
+            assertTrue(await { transport.input.contains("sleep 0.01 &\r") })
+            var marker2 = ""
+            assertTrue(await {
+                marker2 = Regex("__ZT_AI_END_2_[0-9a-z]+_").find(transport.input)?.value ?: ""
+                marker2.isNotEmpty() && transport.input.contains("$marker2\$?\r")
+            })
+            screen = finishedScreen("sleep 0.01 &", "", marker2)
+            assertTrue(await { agent.state is AgentState.Finished })
         } finally {
             scope.cancel()
         }
@@ -168,7 +210,7 @@ class TerminalAgentTest {
             // The first command finishes; the second request is in flight when the session exits.
             assertTrue(await { transport.input.contains("echo hi") && transport.input.endsWith("\r") })
             val marker = markerOf(transport.input.toString(), 1)
-            screen = finishedScreen("echo hi; echo ${marker}\$?", "hi", marker)
+            screen = finishedScreen("echo hi", "hi", marker)
             assertTrue(await { calls == 2 })
             transport.exit.value = 0
             assertTrue(await { agent.state is AgentState.Ended })
@@ -262,7 +304,7 @@ class TerminalAgentTest {
             // The real step then runs to completion as usual.
             assertTrue(await { transport.input.contains("echo hi") && transport.input.endsWith("\r") })
             val marker = markerOf(transport.input.toString(), 1)
-            screen = finishedScreen("echo hi; echo ${marker}\$?", "hi", marker)
+            screen = finishedScreen("echo hi", "hi", marker)
             assertTrue(await { agent.state is AgentState.Finished })
             // The probe reached the terminal but never became a turn.
             assertTrue(transport.input.contains("__ZT_AI_PROBE_"))
@@ -395,8 +437,9 @@ class TerminalAgentTest {
 
     @Test
     fun markerLineBecomesTheExitStatus() {
-        val before = "user@host:~$ echo hi; echo __ZT_AI_END_1_x_\$?\n"
-        val after = before + "hi there\n__ZT_AI_END_1_x_0\nuser@host:~$ "
+        // The marker echo is its own input line after the command's Enter.
+        val before = "user@host:~$ echo hi"
+        val after = "user@host:~$ echo hi\nhi there\nuser@host:~$ echo __ZT_AI_END_1_x_\$?\n__ZT_AI_END_1_x_0\nuser@host:~$ "
         val out = agentStepOutputLines(before, after, "echo hi", "__ZT_AI_END_1_x_")
         assertTrue(out.contains("hi there"))
         assertTrue(out.contains("[exit code: 0]"))
@@ -404,9 +447,11 @@ class TerminalAgentTest {
     }
 
     @Test
-    fun wrappedMarkerSuffixIsNotOutput() {
-        val before = "user@host:~$ echo hi; echo __ZT_AI_END_1_x_\$?\n"
-        val after = before + "out\n; echo __ZT_AI_END_1_x_\$?\n__ZT_AI_END_1_x_130\nuser@host:~$ "
+    fun wrappedMarkerEchoIsNotOutput() {
+        // The typed `echo <marker>$?` wraps on a narrow screen; its first row still
+        // carries "echo " plus a marker prefix and must not leak into the output.
+        val before = "user@host:~$ echo hi"
+        val after = before + "\nout\nuser@host:~$ echo __ZT_AI_END_1\n_x_\$?\n__ZT_AI_END_1_x_130\nuser@host:~$ "
         val out = agentStepOutputLines(before, after, "echo hi", "__ZT_AI_END_1_x_")
         assertTrue(out.contains("out"))
         assertTrue(out.contains("[exit code: 130]"))
@@ -418,8 +463,8 @@ class TerminalAgentTest {
         // A long command wraps the typed `echo <marker>$?` over several rows; the pieces —
         // one holding marker text, one ending in the literal `$?` — are not command output.
         val marker = "__ZT_AI_END_1_abc123_"
-        val before = "u@h:~$ looooooong; echo __ZT\n_AI_END_1_abc\nc123_\$?\n"
-        val after = before + "ok\n$marker" + "0\nu@h:~$ "
+        val before = "u@h:~$ looooooong"
+        val after = before + "\nok\nu@h:~$ echo __ZT\n_AI_END_1_abc\nc123_\$?\n$marker" + "0\nu@h:~$ "
         val out = agentStepOutputLines(before, after, "looooooong", marker)
         assertTrue(out.contains("ok"))
         assertTrue(out.contains("[exit code: 0]"))

@@ -194,23 +194,29 @@ internal class TerminalAgent(
             enterForAi(step)
             return step.output
         }
-        // The command carries its own end marker, so "finished" is the shell saying so rather
-        // than the screen merely going quiet.
+        // The command's end marker rides its own input line: `;`-appending broke on a
+        // trailing comment, operator or quote, while a second line lets the shell run
+        // the marker after whatever the command did — `$?` still reads its status.
         val marker = newEndMarker()
         lineDirty = true
-        if (!typeForAi(step.command + endMarkerSuffix(marker))) return null
+        if (!typeForAi(step.command)) return null
         val before = screenText()
         if (!writeOrTimeout("\r".toByteArray(StandardCharsets.UTF_8))) return null
-        lineDirty = false
         stepInFlight = true
+        // lineDirty stays set through the marker line: a cancel mid-typing leaves a
+        // partial `echo …` on the shell's input line for the next start() to ^C away.
+        if (!typeForAi("echo ${marker}\$?")) return null
+        if (!writeOrTimeout("\r".toByteArray(StandardCharsets.UTF_8))) return null
+        lineDirty = false
         // If the wait is cancelled the marker may never arrive, so the flag stays set: the
         // command can still be running and the next start() must interrupt it first.
         return awaitStepOutput(before, step.command, marker).also { stepInFlight = false }
     }
 
     /**
-     * Waits for the command's end marker — the `echo <marker>$?` appended to the typed line —
-     * so the next step only goes out once the shell is back at a prompt. A marker that never
+     * Waits for the command's end marker — the `echo <marker>$?` sent as its own input
+     * line after the command's Enter — so the next step only goes out once the shell is
+     * back at a prompt. A marker that never
      * comes (a password prompt, a syntax error, `exec`) is interrupted with ^C after
      * [stepTimeoutMs], and the partial output still reaches the AI. Null means the session
      * ended while waiting.
@@ -283,9 +289,6 @@ internal class TerminalAgent(
 
     /** Unique per step, so a marker still in the scrollback can never pass for this step's. */
     private fun newEndMarker(): String = "__ZT_AI_END_${++stepSeq}_${markerToken}_"
-
-    /** Typed after the command: the shell prints the marker plus the command's exit status. */
-    private fun endMarkerSuffix(marker: String): String = "; echo ${marker}\$?"
 
     /** The marker as printed — followed by the exit status digits, unlike the typed `$?`. */
     private fun endMarkerPattern(marker: String): Regex =
@@ -430,7 +433,8 @@ internal class TerminalAgent(
  * the line the command echoed on. When that line cannot be found — a cleared screen, the
  * alternate screen — the lines the text gained stand in, and a command that changed nothing
  * reports no output. With [endMarker], the marker line becomes the step's exit status and a
- * wrapped piece of the typed suffix drops out. Capped so one step cannot flood the request.
+ * wrapped piece of the typed `echo <marker>$?` line drops out — including its first row,
+ * which still carries "echo " plus a marker prefix. Capped so one step cannot flood the request.
  */
 internal fun agentStepOutputLines(
     before: String,
@@ -460,12 +464,17 @@ internal fun agentStepOutputLines(
         val done = Regex("(" + Regex.escape(endMarker) + ")(\\d+)")
         output = output.mapNotNull { line ->
             val piece = line.trim()
+            // The marker echo's wrapped first row reads "<prompt>echo <marker prefix>":
+            // whatever follows the last "echo " and begins the marker is the typed line,
+            // not the command's output.
+            val echoTail = piece.substringAfterLast("echo ", "")
             when {
                 done.containsMatchIn(line) -> done.replace(line) { "[exit code: ${it.groupValues[2]}]" }
                 line.contains(endMarker) -> null
                 // A wrapped row of the typed `echo <marker>$?` can hold a piece of the marker
                 // or end in the literal `$?`; it belongs to the command line, not its output.
                 piece.length >= MIN_MARKER_PIECE && endMarker.contains(piece) -> null
+                echoTail.length >= MIN_ECHO_FRAGMENT && endMarker.startsWith(echoTail) -> null
                 TYPED_MARKER_TAIL.matches(piece) -> null
                 else -> line
             }
@@ -481,5 +490,7 @@ private const val ECHO_TAIL_CHARS = 24
 private const val MIN_SEARCH_CHARS = 12
 /** Shorter pieces could be ordinary output that happens to sit inside the marker. */
 private const val MIN_MARKER_PIECE = 6
+/** Shorter "echo "-tails could be ordinary output; "__ZT" already cannot. */
+private const val MIN_ECHO_FRAGMENT = 4
 /** The typed suffix's tail: word characters closed by a literal `$?`. */
 private val TYPED_MARKER_TAIL = Regex("[A-Za-z0-9_]*\\$\\?$")
