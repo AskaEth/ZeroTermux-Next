@@ -5,7 +5,9 @@ import dev.zerotermux.ssh.RemoteSystem
 import dev.zerotermux.ssh.SshAuthMethod
 import dev.zerotermux.ssh.SshAuthentication
 import dev.zerotermux.ssh.SshHost
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -79,5 +81,38 @@ class SshHostJsonTest {
         """.trimIndent()
         val decoded = SshHostJson.decode(json).single()
         assertNull(decoded.authentication.keyId)
+    }
+
+    @Test
+    fun `the sync form omits the per-device records`() {
+        val synced = SshHostJson.encodeForSync(listOf(host()))
+        val entry = JSONArray(synced).getJSONObject(0)
+        assertFalse(entry.has("systemId"))
+        assertFalse(entry.has("systemName"))
+        assertFalse(entry.has("lastConnectedAt"))
+        // The configured fields still travel, trusted host key included.
+        val decoded = SshHostJson.decodeForSync(synced).single()
+        assertEquals("h1", decoded.id)
+        assertEquals(SshAuthMethod.Key, decoded.authentication.method)
+        assertEquals("key-1", decoded.authentication.keyId)
+        assertEquals(HostKey("ED25519", "SHA256:abc"), decoded.hostKey)
+        assertNull(decoded.system)
+        assertNull(decoded.lastConnectedAt)
+    }
+
+    @Test
+    fun `sync decode ignores device records an older file may carry`() {
+        // A sync file written before the split still holds the writer's probe results;
+        // they describe that device, so this device must not adopt them.
+        val json = """
+            [{"id":"h1","name":"NAS","address":"nas.local","username":"admin","port":2222,
+              "authentication":"Key","keyId":"key-1",
+              "systemId":"debian","systemName":"Debian GNU/Linux 12","lastConnectedAt":1700000000000,
+              "hostKeyAlgorithm":"ED25519","hostKeyFingerprint":"SHA256:abc"}]
+        """.trimIndent()
+        val decoded = SshHostJson.decodeForSync(json).single()
+        assertNull(decoded.system)
+        assertNull(decoded.lastConnectedAt)
+        assertEquals(HostKey("ED25519", "SHA256:abc"), decoded.hostKey)
     }
 }

@@ -292,4 +292,20 @@ class SyncMergeTest {
         val kept = merge.keys { SyncConflictChoice.Remote }
         assertEquals(1, kept.size)
     }
+
+    @Test
+    fun `certain removals list only the deletions no conflict answer can change`() {
+        val k1 = keyMaterial("k1", "a")
+        val k2Local = keyMaterial("k2", "local")
+        val k2Remote = keyMaterial("k2", "remote")
+        val base = mapOf(
+            "k1" to SyncFileCodec.keyFingerprint(k1),
+            "k2" to SyncFileCodec.keyFingerprint(keyMaterial("k2", "base")),
+        )
+        // k1: the remote dropped it while local kept it unchanged — a certain removal.
+        // k2: both sides changed it differently — contested, answered through the conflict.
+        val merge = SyncMerge.mergeKeys(base, listOf(k1, k2Local), listOf(k2Remote))
+        assertEquals(listOf("k2"), merge.conflicts.map { it.key.removePrefix("keys:") })
+        assertEquals(listOf("k1"), merge.certainRemovalIds())
+    }
 }

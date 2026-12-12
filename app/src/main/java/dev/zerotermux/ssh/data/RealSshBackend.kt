@@ -240,21 +240,41 @@ internal class RealSshBackend(
         }
     }
 
-    /** The persisted hosts as the sync file's `sshHosts` array; example hosts never leave. */
-    fun exportHosts(): String = SshHostJson.encode(hosts.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) })
+    /**
+     * The persisted hosts as the sync file's `sshHosts` array; example hosts never leave, and
+     * neither do this device's own records — the probed remote system and the last connect
+     * time stay local so they cannot mark the synced configuration as changed.
+     */
+    fun exportHosts(): String =
+        SshHostJson.encodeForSync(hosts.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) })
 
     /**
-     * Replaces the host list with the synced [json]; the remote list wins wholesale, including
-     * each host's trusted host key — the same server presents the same key on every device.
+     * Replaces the host list with the synced [json]; the remote list wins for every configured
+     * field, including each host's trusted host key — the same server presents the same key on
+     * every device. The synced entries carry no device records, so a host keeps what this
+     * device already recorded for the same id — but only while the endpoint is unchanged,
+     * the same rule [save] applies: the probed system and last connect describe the server
+     * they were read from, not the id.
      */
     fun importHosts(json: String) {
-        val imported = SshHostJson.decode(json).filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
-        val importedById = imported.associateBy { it.id }
+        val decoded = SshHostJson.decodeForSync(json).filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
         var previousHosts: List<SshHost> = emptyList()
+        var imported: List<SshHost> = emptyList()
         hostStore.update { current ->
             previousHosts = current
+            val localById = current.associateBy { it.id }
+            imported = decoded.map { entry ->
+                localById[entry.id]?.let { local ->
+                    if (local.address.equals(entry.address, ignoreCase = true) && local.port == entry.port) {
+                        entry.copy(system = local.system, lastConnectedAt = local.lastConnectedAt)
+                    } else {
+                        entry
+                    }
+                } ?: entry
+            }
             imported
         }
+        val importedById = imported.associateBy { it.id }
         for (old in previousHosts) {
             val next = importedById[old.id]
             if (next == null || !old.hasSameEndpointAs(next)) {

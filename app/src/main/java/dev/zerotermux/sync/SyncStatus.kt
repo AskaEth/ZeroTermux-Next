@@ -97,10 +97,13 @@ internal data class SyncConflict(
 /**
  * A run paused on conflicts: the items needing a per-side choice plus the categories that
  * differ between the two sides, so the dialog can show the whole picture before writing.
+ * [keysRemoved] names this device's private keys the run deletes no matter how the conflicts
+ * resolve — contested keys are already listed as conflicts themselves.
  */
 internal data class SyncConflictRequest(
     val conflicts: List<SyncConflict>,
     val sections: List<SyncSection>,
+    val keysRemoved: List<String> = emptyList(),
 )
 
 /**
@@ -108,8 +111,10 @@ internal data class SyncConflictRequest(
  * [incoming] are the categories this device takes from the merge, [outgoing] the ones the
  * remote takes; both are empty on an up-to-date run. Keys travel separately: [keysIncoming]
  * is how many keys this device's set will hold after the run (null leaves it untouched),
- * [keysOutgoing] the same for the remote file. [restore] marks the wholesale remote-over-local
- * run, where [incoming] alone describes the overwrite.
+ * [keysOutgoing] the same for the remote file. [keysRemoved] names this device's private keys
+ * the run deletes — key material cannot be recovered, so the confirmation lists them.
+ * [restore] marks the wholesale remote-over-local run, where [incoming] alone describes the
+ * overwrite.
  */
 internal data class SyncPlan(
     val incoming: List<SyncSection>,
@@ -118,6 +123,7 @@ internal data class SyncPlan(
     val keysOutgoing: Int?,
     /** Whether the remote already holds a keys file, for the clear-vs-set wording. */
     val remoteHasKeys: Boolean,
+    val keysRemoved: List<String>,
     val restore: Boolean,
 )
 
