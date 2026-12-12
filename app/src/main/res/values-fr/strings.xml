@@ -863,6 +863,7 @@
     <string name="terminal_font_size">Taille du texte</string>
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">Vous pouvez aussi pincer le terminal pour la modifier.</string>
+    <string name="terminal_bell_vibrate">Vibration sur bip</string>
     <string name="advanced_options">Options avancées</string>
     <string name="expanded">Développé</string>
     <string name="collapsed">Réduit</string>

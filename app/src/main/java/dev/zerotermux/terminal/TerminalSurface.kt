@@ -1,5 +1,9 @@
 package dev.zerotermux.terminal
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import kotlin.math.roundToInt
 import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.R
@@ -63,6 +67,8 @@ internal fun TerminalSurface(
     announce: Boolean = true,
     /** Shows termlib's review and input controls under the terminal, from the terminal settings. */
     accessibilityControls: Boolean = false,
+    /** Holds terminal dimensions steady while a menu, sheet or dialog covers the terminal. */
+    resizeSuspended: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val background = terminalColor(terminalColors.background)
@@ -156,6 +162,8 @@ internal fun TerminalSurface(
                 // served target, leaving the keyboard up with nothing to type into.
                 showSoftKeyboard = false,
                 onTerminalTap = onTerminalTap,
+                onHyperlinkClick = { url -> openTerminalUrl(context, url) },
+                resizeSuspended = resizeSuspended,
                 focusRequester = focusRequester,
                 modifierManager = runtime.modifierManager,
                 accessibilityState = runtime.accessibility,
@@ -187,6 +195,18 @@ internal fun TerminalSurface(
 
 /** Space between the terminal's cells and the bars and screen edges around it. */
 private val TERMINAL_MARGIN = 4.dp
+
+/** Opens http/https links tapped in the terminal; other schemes are ignored to keep untrusted output safe. */
+private fun openTerminalUrl(context: Context, url: String) {
+    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+    val scheme = uri.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return
+    val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+    }
+}
 
 /** ARGB int to a Compose color; plugin schemes carry the same packing. */
 internal fun terminalColor(argb: Int): Color = Color(argb.toLong() and 0xFFFF_FFFFL)

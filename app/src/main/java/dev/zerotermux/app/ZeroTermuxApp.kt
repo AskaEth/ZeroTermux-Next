@@ -267,6 +267,7 @@ internal fun ZeroTermuxApp(
     val terminalColors = BuiltInSchemes.resolve(colorSelection, colorSchemes, customColors)
     val terminalFontSize by model.plugins.fontSize.collectAsStateWithLifecycle()
     val terminalA11yControls by model.plugins.accessibilityControls.collectAsStateWithLifecycle()
+    val terminalBellVibrate by model.bellVibrate.collectAsStateWithLifecycle()
     val recordsExample by ReportExamples.recordsUnreadable.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
@@ -799,6 +800,7 @@ internal fun ZeroTermuxApp(
                         extraKeyRows = extraKeyRows,
                         terminalColors = terminalColors,
                         fontSize = terminalFontSize,
+                        bellVibrate = terminalBellVibrate,
                         accessibilityControls = terminalA11yControls,
                         onFontSize = model.plugins::setFontSize,
                         pluginActions = pluginActions,
@@ -920,6 +922,7 @@ internal fun ZeroTermuxApp(
                     TerminalScreen(
                         terminalColors = terminalColors,
                         fontSize = terminalFontSize,
+                        bellVibrate = terminalBellVibrate,
                         accessibilityControls = terminalA11yControls,
                         onFontSize = model.plugins::setFontSize,
                         aiModel = ai.connection?.model?.takeIf { ai.ready },

@@ -980,6 +980,7 @@
     <string name="terminal_font_size">Font size</string>
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">You can also pinch the terminal to change it.</string>
+    <string name="terminal_bell_vibrate">Bell vibration</string>
     <string name="advanced_options">Advanced options</string>
     <string name="expanded">Expanded</string>
     <string name="collapsed">Collapsed</string>

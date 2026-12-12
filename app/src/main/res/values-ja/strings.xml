@@ -863,6 +863,7 @@
     <string name="terminal_font_size">文字サイズ</string>
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">ターミナルをピンチして変えることもできます。</string>
+    <string name="terminal_bell_vibrate">ベルの振動</string>
     <string name="advanced_options">詳細オプション</string>
     <string name="expanded">展開</string>
     <string name="collapsed">折りたたみ</string>

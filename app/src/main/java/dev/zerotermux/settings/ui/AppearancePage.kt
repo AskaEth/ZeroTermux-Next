@@ -92,6 +92,8 @@ internal fun AppearancePage(
     onBarDark: (Boolean) -> Unit,
     fontSize: Int,
     onFontSize: (Int) -> Unit,
+    bellVibrate: Boolean,
+    onBellVibrate: (Boolean) -> Unit,
     /** Transition length relative to standard, one of [MotionScale.CHOICES]. */
     motionScale: Float,
     onMotionScale: (Float) -> Unit,
@@ -202,6 +204,12 @@ internal fun AppearancePage(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SwitchRow(
+                label = stringResource(R.string.terminal_bell_vibrate),
+                checked = bellVibrate,
+                onChecked = onBellVibrate,
+                modifier = Modifier.padding(top = 8.dp),
             )
         }
         item {

@@ -863,6 +863,7 @@
     <string name="terminal_font_size">Ukuran huruf</string>
     <string name="terminal_font_size_value">%1$d</string>
     <string name="terminal_font_size_body">Anda juga dapat mencubit terminal untuk mengubahnya.</string>
+    <string name="terminal_bell_vibrate">Getaran bel</string>
     <string name="advanced_options">Opsi lanjutan</string>
     <string name="expanded">Dibuka</string>
     <string name="collapsed">Ditutup</string>

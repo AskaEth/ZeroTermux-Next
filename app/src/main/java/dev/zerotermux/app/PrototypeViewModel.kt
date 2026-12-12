@@ -293,10 +293,19 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     ).also { MotionScale.factor = it.value }
     val motionScale = motionScaleState.asStateFlow()
 
+    /** Whether terminal BEL triggers light haptic feedback; kept on this device. */
+    private val bellVibrateState = MutableStateFlow(preferences.getBoolean(KEY_BELL_VIBRATE, true))
+    val bellVibrate = bellVibrateState.asStateFlow()
+
     fun setMotionScale(factor: Float) {
         motionScaleState.value = factor
         MotionScale.factor = factor
         preferences.edit { putFloat(KEY_MOTION_SCALE, factor) }
+    }
+
+    fun setBellVibrate(enabled: Boolean) {
+        bellVibrateState.value = enabled
+        preferences.edit { putBoolean(KEY_BELL_VIBRATE, enabled) }
     }
     private val navigationState = MutableStateFlow(
         NavigationSettings(
@@ -990,3 +999,4 @@ internal sealed interface SshConnectResult {
 }
 
 private const val KEY_MOTION_SCALE = "motion_scale"
+private const val KEY_BELL_VIBRATE = "terminal_bell_vibrate"

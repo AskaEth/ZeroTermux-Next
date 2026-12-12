@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.zerotermux.plugins.PluginTerminalColors
 import org.connectbot.terminal.ComposeController
+import org.connectbot.terminal.InlineImages
 import org.connectbot.terminal.ModifierManager
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
@@ -45,10 +46,14 @@ internal class TerminalRuntime(
         defaultForeground = TerminalForeground,
         defaultBackground = TerminalBackground,
         onKeyboardInput = { bytes -> send(bytes) },
+        onBell = { onBell?.invoke() },
         onResize = { dimensions ->
             transport.resize(dimensions.columns, dimensions.rows)
             screenText.resize(dimensions.columns, dimensions.rows)
         },
+        onClipboardCopy = { text -> onClipboardCopy?.invoke(text) },
+        autoDetectUrls = true,
+        inlineImages = InlineImages.On(),
     ).also {
         it.setAnsiPalette(TerminalAnsiColors)
         TermlibScrollback.set(it, scrollbackLines)
@@ -88,6 +93,12 @@ internal class TerminalRuntime(
 
     /** Set by the surface: a disconnected session keeps its screen but takes no input. */
     var connected = true
+
+    /** Set by the visible terminal screen: haptic feedback on BEL when enabled in Appearance. */
+    var onBell: (() -> Unit)? = null
+
+    /** Set by the visible terminal screen: writes OSC 52 clipboard payloads to the system clipboard. */
+    var onClipboardCopy: ((String) -> Unit)? = null
 
     fun start() {
         applyCursorBlink()

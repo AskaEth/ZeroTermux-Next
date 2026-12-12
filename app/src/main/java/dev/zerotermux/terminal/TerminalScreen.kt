@@ -8,7 +8,9 @@ import dev.zerotermux.ai.AiApproval
 import dev.zerotermux.ai.ui.AiTaskSheet
 import dev.zerotermux.common.pluralStringResource
 import androidx.compose.ui.platform.LocalContext
+import android.content.ClipData
 import android.content.ClipboardManager
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -174,6 +176,8 @@ internal fun TerminalScreen(
     /** The terminal font size in sp, set on the Appearance page or by pinching the terminal. */
     fontSize: Int = DEFAULT_TERMINAL_FONT_SIZE,
     onFontSize: (Int) -> Unit = {},
+    /** Whether terminal BEL triggers a light haptic tick; toggled on the Appearance page. */
+    bellVibrate: Boolean = true,
     /** Plugin "More" menu entries that apply to this session's environment. */
     pluginActions: List<TerminalPluginAction> = emptyList(),
     /** Runs a plugin action: a script call or a panel, decided by the app layer. */
@@ -533,11 +537,24 @@ internal fun TerminalScreen(
                 val shownAgentActive = workspace.agentActive(key)
                 val requester = remember(key) { FocusRequester() }
                 DisposableEffect(key) {
-                    onDispose { focusRequests.remove(key) }
+                    onDispose {
+                        focusRequests.remove(key)
+                        shownRuntime.onBell = null
+                        shownRuntime.onClipboardCopy = null
+                    }
                 }
                 SideEffect {
                     shownRuntime.userPaused = shownAgentActive
                     shownRuntime.connected = sessionConnected
+                    shownRuntime.onBell = if (bellVibrate) {
+                        { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    } else {
+                        null
+                    }
+                    shownRuntime.onClipboardCopy = { text ->
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
+                    }
                     focusRequests[key] = requester
                 }
                 TerminalSurface(
@@ -557,6 +574,7 @@ internal fun TerminalScreen(
                     onFontSize = onFontSize,
                     announce = !overlayOpen,
                     accessibilityControls = accessibilityControls,
+                    resizeSuspended = overlayOpen,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

@@ -113,6 +113,7 @@ internal fun SettingsRoute(
     val keySelection by model.plugins.keySelection.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val motionScale by model.motionScale.collectAsStateWithLifecycle()
+    val bellVibrate by model.bellVibrate.collectAsStateWithLifecycle()
     val customColors by model.plugins.customColors.collectAsStateWithLifecycle()
     // Custom colors start from what the terminal shows now, so the first edit changes one color only.
     fun startCustomColors() {
@@ -177,6 +178,8 @@ internal fun SettingsRoute(
             onBarDark = model.plugins::setBarDark,
             fontSize = fontSize,
             onFontSize = model.plugins::setFontSize,
+            bellVibrate = bellVibrate,
+            onBellVibrate = model::setBellVibrate,
             motionScale = motionScale,
             onMotionScale = model::setMotionScale,
             startPage = navigation.startPage,
