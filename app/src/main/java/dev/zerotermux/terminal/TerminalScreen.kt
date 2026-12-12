@@ -94,6 +94,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
+import dev.zerotermux.common.actionRepeatableRow
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.actionSelection
 import dev.zerotermux.common.facts
@@ -777,6 +778,16 @@ internal fun CloseSessionDialog(number: Int, running: String?, aiActive: Boolean
     )
 }
 
+/** Keys that repeat while held, matching hardware keyboard auto-repeat for cursor and paging motion. */
+internal fun isRepeatableExtraKey(label: String): Boolean = label.trim() in REPEATABLE_EXTRA_KEYS
+
+private val REPEATABLE_EXTRA_KEYS = setOf(
+    "↑", "↓", "←", "→",
+    "UP", "DOWN", "LEFT", "RIGHT",
+    "PGUP", "PGDN",
+    "BKSP", "DEL", "SPACE",
+)
+
 @Composable
 private fun ExtraKey(label: String, active: Boolean, onClick: () -> Unit, color: Color, modifier: Modifier) {
     // Screen readers get the key's full name; arrows and abbreviations read poorly on their own.
@@ -791,9 +802,14 @@ private fun ExtraKey(label: String, active: Boolean, onClick: () -> Unit, color:
         "-" -> stringResource(R.string.key_minus)
         else -> label
     }
+    val pressModifier = if (isRepeatableExtraKey(label)) {
+        Modifier.actionRepeatableRow(onClick = onClick)
+    } else {
+        Modifier.actionRow(onClick = onClick)
+    }
     Box(
         // Ctrl and Alt stay held for the next key, as in Termux, and show it.
-        modifier.background(if (active) TerminalActiveKey else Color.Transparent).actionRow(onClick = onClick).clearAndSetSemantics {
+        modifier.background(if (active) TerminalActiveKey else Color.Transparent).then(pressModifier).clearAndSetSemantics {
             role = Role.Button
             contentDescription = spoken
             if (label == "CTRL" || label == "ALT") selected = active
