@@ -67,6 +67,38 @@ private fun makeOwnerWritable(dir: Path) {
     }
 }
 
+/**
+ * Copies the tree at [source] to [target], which must not exist yet. Symbolic links are
+ * copied as links and never followed; files and directories keep their permission bits
+ * where the filesystem has them, so a copy through the file picker does not silently
+ * lose the executable bit. Directory bits land after the children so a read-only source
+ * directory cannot block writing into its copy.
+ */
+internal fun copyTree(source: Path, target: Path) {
+    if (Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) {
+        Files.createDirectory(target)
+        // Paths keep dirent bytes end to end, so names java.io cannot represent
+        // still copy under their real names.
+        listDirEntries(source).forEach { copyTree(it, target.resolve(it.fileName)) }
+        copyPermissions(source, target)
+    } else {
+        Files.copy(source, target, LinkOption.NOFOLLOW_LINKS)
+        // chmod on a link would hit its target, possibly outside the copied tree.
+        if (!Files.isSymbolicLink(source)) copyPermissions(source, target)
+    }
+}
+
+/** POSIX permission bits only; filesystems without them keep the copy's defaults. */
+private fun copyPermissions(source: Path, target: Path) {
+    if (!POSIX_SUPPORTED) return
+    runCatching {
+        Files.setPosixFilePermissions(
+            target,
+            Files.getPosixFilePermissions(source, LinkOption.NOFOLLOW_LINKS),
+        )
+    }
+}
+
 private val OWNER_DIR_BITS = setOf(
     PosixFilePermission.OWNER_READ,
     PosixFilePermission.OWNER_WRITE,

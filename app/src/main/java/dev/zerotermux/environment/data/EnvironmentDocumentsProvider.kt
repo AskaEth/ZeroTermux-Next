@@ -12,6 +12,7 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import android.webkit.MimeTypeMap
 import dev.zerotermux.R
+import dev.zerotermux.common.copyTree
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.common.listDirEntries
 import dev.zerotermux.environment.LinuxEnvironment
@@ -23,8 +24,6 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
-import java.nio.file.LinkOption
-import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -308,17 +307,6 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         if (!Files.isSymbolicLink(file.toPath())) return true
         val home = environmentHome(environment) ?: return false
         return isInsideRoot(home, file)
-    }
-
-    private fun copyTree(source: Path, target: Path) {
-        if (Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) {
-            Files.createDirectory(target)
-            // Paths keep dirent bytes end to end, so names java.io cannot represent
-            // still copy under their real names.
-            listDirEntries(source).forEach { copyTree(it, target.resolve(it.fileName)) }
-        } else {
-            Files.copy(source, target, LinkOption.NOFOLLOW_LINKS)
-        }
     }
 
     /** Names become path segments and document ID parts, so separators and dot segments are refused. */
