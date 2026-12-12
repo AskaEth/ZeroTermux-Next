@@ -69,8 +69,19 @@ internal fun isExecutableFile(file: File): Boolean {
  * the link's own directory — so a rootfs's `/bin/zsh -> /usr/bin/zsh` lands on
  * `<rootfs>/usr/bin/zsh`, never on the device's /usr/bin. The depth cap mirrors the
  * kernel's ELOOP: a cyclic chain resolves to its last file and fails the checks.
+ *
+ * [hostRoot] is the rootfs's own directory when the guest view is one: an absolute
+ * link target that resolves to nothing guest-side may still be a host path —
+ * PRoot's link2symlink and the unpacker's hard-link groups leave member names as
+ * symlinks to ".l2s."/".proot.l2s." intermediates whose texts only exist on the
+ * host — so those are resolved host-side, confined to [hostRoot].
  */
-private fun resolveGuestPath(mapGuestPath: (String) -> File, guestPath: String, depth: Int = 0): File {
+private fun resolveGuestPath(
+    mapGuestPath: (String) -> File,
+    guestPath: String,
+    hostRoot: File? = null,
+    depth: Int = 0,
+): File {
     if (depth > 40) return mapGuestPath(guestPath)
     val host = mapGuestPath(guestPath)
     if (!Files.isSymbolicLink(host.toPath())) return host
@@ -80,17 +91,48 @@ private fun resolveGuestPath(mapGuestPath: (String) -> File, guestPath: String, 
         logWarn("cannot read symlink ${host.path}: ${e.message}", e)
         return host
     }
-    val resolved = if (target.startsWith("/")) {
-        target
-    } else {
-        normalizeGuestPath("${guestPath.substringBeforeLast('/').ifEmpty { "" }}/$target")
+    if (target.startsWith("/")) {
+        val guestResolved = resolveGuestPath(mapGuestPath, target, hostRoot, depth + 1)
+        if (guestResolved.exists() || Files.isSymbolicLink(guestResolved.toPath())) {
+            return guestResolved
+        }
+        return resolveLink2SymlinkTarget(hostRoot, target) ?: guestResolved
     }
-    return resolveGuestPath(mapGuestPath, resolved, depth + 1)
+    val resolved = normalizeGuestPath("${guestPath.substringBeforeLast('/').ifEmpty { "" }}/$target")
+    return resolveGuestPath(mapGuestPath, resolved, hostRoot, depth + 1)
+}
+
+/**
+ * The host file a link2symlink member's absolute link text names, or null when
+ * [target] is not link2symlink machinery or resolves outside [hostRoot]. Only
+ * ".l2s."/".proot.l2s." intermediate names qualify — the same recognition
+ * proot-distro's l2s rewrite uses — so an ordinary absolute link that happens to
+ * land inside the rootfs keeps its guest-dangling verdict.
+ */
+private fun resolveLink2SymlinkTarget(hostRoot: File?, target: String): File? {
+    if (hostRoot == null) return null
+    val name = target.substringAfterLast('/')
+    if (!name.startsWith(".l2s.") && !name.startsWith(".proot.l2s.")) return null
+    val resolved = try {
+        File(target).canonicalFile
+    } catch (e: IOException) {
+        logWarn("cannot resolve link2symlink target $target (${e.message})", e)
+        return null
+    }
+    val root = try {
+        hostRoot.canonicalFile
+    } catch (e: IOException) {
+        logWarn("cannot resolve rootfs ${hostRoot.path} (${e.message})", e)
+        return null
+    }
+    return resolved.takeIf {
+        it.toPath() == root.toPath() || it.toPath().startsWith(root.toPath())
+    }
 }
 
 /** The host file behind a guest-absolute path inside a rootfs environment. */
 private fun rootfsGuestFile(rootfsDir: File, guestPath: String): File =
-    resolveGuestPath({ File(rootfsDir, it.removePrefix("/")) }, guestPath)
+    resolveGuestPath({ File(rootfsDir, it.removePrefix("/")) }, guestPath, hostRoot = rootfsDir)
 
 // -- rootfs /etc/passwd -------------------------------------------------------
 
