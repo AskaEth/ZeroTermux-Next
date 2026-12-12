@@ -17,7 +17,11 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.res.Configuration
+import android.os.SystemClock
 import android.view.inputmethod.InputMethodManager
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -337,6 +341,19 @@ internal fun TerminalScreen(
             context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
         }
     }
+    suspend fun awaitMenuAndImeSettled(hadIme: Boolean) {
+        // Wait for the closing dropdown menu and receding IME so centered AlertDialogs appear
+        // once at their final center without overlapping the menu or dropping mid-entry.
+        val minWaitMs = if (hadIme) SHORT_UI_TRANSITION_MS * 2L else SHORT_UI_TRANSITION_MS.toLong()
+        val start = SystemClock.uptimeMillis()
+        while (true) {
+            val elapsed = SystemClock.uptimeMillis() - start
+            val imeStillUp = hadIme &&
+                ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            if (elapsed >= minWaitMs && (!imeStillUp || elapsed >= 380L)) break
+            delay(16L)
+        }
+    }
     fun showKeyboard(key: String = current.key) {
         // The request lands the terminal's input view on Android focus synchronously; the IME
         // call itself waits a loop turn so the input method's own focus bookkeeping settles.
@@ -556,8 +573,16 @@ internal fun TerminalScreen(
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.load_termux_config)) },
                                 onClick = {
+                                    val hadIme = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true || imeVisible
                                     showMenu = false
-                                    menuScope.launch { termuxConfigReport = loadTermuxConfig() }
+                                    hideKeyboard()
+                                    menuScope.launch {
+                                        coroutineScope {
+                                            val loaded = async { loadTermuxConfig() }
+                                            awaitMenuAndImeSettled(hadIme)
+                                            termuxConfigReport = loaded.await()
+                                        }
+                                    }
                                 },
                             )
                         }
@@ -566,14 +591,19 @@ internal fun TerminalScreen(
                                 text = { Text(stringResource(R.string.default_shell)) },
                                 enabled = !loadingLoginShells,
                                 onClick = {
+                                    val hadIme = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true || imeVisible
                                     showMenu = false
-                                    // Preload options before opening the dialog so it appears once at
-                                    // its final size and centered position without spinner-to-list jumps.
+                                    // Preload options in parallel with menu fade-out and IME hide so the
+                                    // dialog appears once at its final centered size with zero jump.
                                     loadingLoginShells = true
                                     hideKeyboard()
                                     menuScope.launch {
                                         try {
-                                            loginShellOptions = loadLoginShells.invoke()
+                                            coroutineScope {
+                                                val loaded = async { loadLoginShells.invoke() }
+                                                awaitMenuAndImeSettled(hadIme)
+                                                loginShellOptions = loaded.await()
+                                            }
                                         } finally {
                                             loadingLoginShells = false
                                         }
