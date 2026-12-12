@@ -34,7 +34,7 @@ internal data class AiConnection(
 )
 
 /**
- * [sendContext]: requests carry the environment's distribution and current folder. The output of
+ * [sendContext]: requests carry the environment's system and distribution. The output of
  * the commands the AI runs is always sent, since the AI decides each next step from it.
  */
 internal data class AiSettings(
@@ -97,12 +97,13 @@ internal sealed interface AgentReply {
 
 /**
  * Where a task runs; sent only while "environment details" is on, and each part may be absent.
+ * There is no working-directory field: the session record never learns the real cwd, so a
+ * directory sent to the model would be a claim, not a reading — better absent than wrong.
  * [distribution] is the environment's bucket — it names the package manager in the request —
  * and stays null for an unknown or uncategorized system.
  */
 internal data class AgentContext(
     val system: String?,
-    val directory: String?,
     val distribution: Distribution? = null,
 )
 

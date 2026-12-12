@@ -133,12 +133,11 @@ internal class RealAi(
         if (sendContext) {
             append("\nEnvironment:\n")
             val packageManager = PackageManager.of(context.distribution)
-            if (context.system == null && context.directory == null && packageManager == null) {
+            if (context.system == null && packageManager == null) {
                 append("- (unknown)\n")
             } else {
                 context.system?.let { append("- system: ").append(it).append('\n') }
                 packageManager?.let { append("- package manager: ").append(it.tool).append('\n') }
-                context.directory?.let { append("- directory: ").append(it).append('\n') }
             }
         }
         append("\nSteps so far:\n")

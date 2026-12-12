@@ -152,13 +152,13 @@ class RealAiTest {
     @Test
     fun nextWithoutAConnectionFails() = runBlocking {
         settings.value = settings.value.copy(connection = null)
-        assertEquals(AgentReply.Failed(AiFailure.NoConnection), ai().next("task", emptyList(), AgentContext(null, null)))
+        assertEquals(AgentReply.Failed(AiFailure.NoConnection), ai().next("task", emptyList(), AgentContext(null)))
     }
 
     @Test
     fun nextWithoutAKeyFails() = runBlocking {
         keys.clear()
-        assertEquals(AgentReply.Failed(AiFailure.NoKey), ai().next("task", emptyList(), AgentContext(null, null)))
+        assertEquals(AgentReply.Failed(AiFailure.NoKey), ai().next("task", emptyList(), AgentContext(null)))
         assertTrue(requests.isEmpty())
     }
 
@@ -167,7 +167,7 @@ class RealAiTest {
         val history = (1..25).map {
             AgentTurn(AgentStep("ls", AgentText.Literal("list")), ran = true, output = emptyList())
         }
-        val reply = ai().next("task", history, AgentContext(null, null))
+        val reply = ai().next("task", history, AgentContext(null))
         val finished = reply as AgentReply.Finished
         assertTrue(finished.summary is AgentText.Res)
         assertTrue(requests.isEmpty())
@@ -180,7 +180,7 @@ class RealAiTest {
             AgentTurn(AgentStep("uname -a", AgentText.Literal("system info")), ran = true, output = listOf("Linux test 6.1")),
             AgentTurn(AgentStep("rm -rf /", AgentText.Literal("clean")), ran = false, output = emptyList()),
         )
-        val reply = ai().next("show system info", history, AgentContext("debian", "/root"))
+        val reply = ai().next("show system info", history, AgentContext("debian"))
         assertEquals(AgentText.Literal("ok"), (reply as AgentReply.Finished).summary)
 
         assertEquals(1, requests.size)
@@ -196,7 +196,7 @@ class RealAiTest {
         val user = messages.getJSONObject(1).getString("content")
         assertTrue(user.contains("show system info"))
         assertTrue(user.contains("system: debian"))
-        assertTrue(user.contains("directory: /root"))
+        assertTrue(!user.contains("directory"))
         assertTrue(user.contains("uname -a"))
         assertTrue(user.contains("Linux test 6.1"))
         assertTrue(user.contains("skipped by the user"))
@@ -207,19 +207,19 @@ class RealAiTest {
         responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
         ai().next(
             "task", emptyList(),
-            AgentContext(system = "archlinux", directory = "/root", distribution = Distribution.Arch),
+            AgentContext(system = "archlinux", distribution = Distribution.Arch),
         )
         val user = JSONObject(requests[0].body).getJSONArray("messages").getJSONObject(1).getString("content")
         assertTrue(user.contains("- system: archlinux"))
         assertTrue(user.contains("- package manager: pacman"))
-        assertTrue(user.contains("- directory: /root"))
+        assertTrue(!user.contains("directory"))
     }
 
     @Test
     fun nextOmitsThePackageManagerForOtherAndUnknown() = runBlocking {
         responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
-        ai().next("task", emptyList(), AgentContext("other", "/root", Distribution.Other))
-        ai().next("task", emptyList(), AgentContext("debian", "/root"))
+        ai().next("task", emptyList(), AgentContext("other", Distribution.Other))
+        ai().next("task", emptyList(), AgentContext("debian"))
         assertEquals(2, requests.size)
         requests.forEach { request ->
             val user = JSONObject(request.body).getJSONArray("messages").getJSONObject(1).getString("content")
@@ -228,18 +228,29 @@ class RealAiTest {
     }
 
     @Test
+    fun nextNeverSendsADirectoryItCannotKnow() = runBlocking {
+        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
+        ai().next("task", emptyList(), AgentContext("debian"))
+        val user = JSONObject(requests[0].body).getJSONArray("messages").getJSONObject(1).getString("content")
+        // The session record only ever knew "~" — a claim, not a reading — so
+        // AgentContext carries no directory at all and the request must not grow one.
+        assertTrue(!user.contains("directory"))
+        assertTrue(!user.contains("/root"))
+    }
+
+    @Test
     fun nextOmitsTheEnvironmentWhenContextIsOff() = runBlocking {
         settings.value = settings.value.copy(sendContext = false)
         responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
-        ai().next("task", emptyList(), AgentContext("debian", "/root"))
+        ai().next("task", emptyList(), AgentContext("debian"))
         val user = JSONObject(requests[0].body).getJSONArray("messages").getJSONObject(1).getString("content")
-        assertTrue(!user.contains("debian") && !user.contains("/root"))
+        assertTrue(!user.contains("debian"))
     }
 
     @Test
     fun nextReturnsACommandStep() = runBlocking {
         responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"command\",\"command\":\"df -h\",\"purpose\":\"disk usage\"}"}}]}""" }
-        val reply = ai().next("task", emptyList(), AgentContext(null, null))
+        val reply = ai().next("task", emptyList(), AgentContext(null))
         val run = reply as AgentReply.Run
         assertEquals(AgentStep("df -h", AgentText.Literal("disk usage")), run.step)
     }
@@ -247,12 +258,12 @@ class RealAiTest {
     @Test
     fun nextMapsHttpAndParseFailures() = runBlocking {
         responder = { 500 to "{}" }
-        assertEquals(AgentReply.Failed(AiFailure.Server), ai().next("t", emptyList(), AgentContext(null, null)))
+        assertEquals(AgentReply.Failed(AiFailure.Server), ai().next("t", emptyList(), AgentContext(null)))
         responder = { 200 to """{"choices":[{"message":{"content":"not json at all"}}]}""" }
-        assertEquals(AgentReply.Failed(AiFailure.Malformed), ai().next("t", emptyList(), AgentContext(null, null)))
+        assertEquals(AgentReply.Failed(AiFailure.Malformed), ai().next("t", emptyList(), AgentContext(null)))
         responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"x\"}"}}]}""" }
         // A readable done reply is not a failure; sanity that the last responder wins.
-        assertTrue(ai().next("t", emptyList(), AgentContext(null, null)) is AgentReply.Finished)
+        assertTrue(ai().next("t", emptyList(), AgentContext(null)) is AgentReply.Finished)
     }
 
     @Test
@@ -262,7 +273,7 @@ class RealAiTest {
         )
         assertEquals(
             AgentReply.Failed(AiFailure.Unreachable),
-            ai().next("t", emptyList(), AgentContext(null, null)),
+            ai().next("t", emptyList(), AgentContext(null)),
         )
     }
 
@@ -277,7 +288,7 @@ class RealAiTest {
                 output = (1..200).map { "line $it" } + longLine,
             ),
         )
-        ai().next("task", history, AgentContext(null, null))
+        ai().next("task", history, AgentContext(null))
         val user = JSONObject(requests[0].body).getJSONArray("messages").getJSONObject(1).getString("content")
         assertTrue(user.contains("[output truncated]"))
         assertTrue(!user.contains(longLine))

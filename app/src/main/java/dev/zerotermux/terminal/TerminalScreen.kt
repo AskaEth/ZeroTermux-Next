@@ -916,7 +916,6 @@ internal fun TerminalScreen(
             model = aiModel,
             includes = listOfNotNull(
                 aiSystem.takeIf { aiSendsContext },
-                current.directory.takeIf { aiSendsContext },
                 outputLabel,
             ),
             onStart = { task ->
