@@ -215,6 +215,10 @@ internal class PluginStore(
      *  before running the work repair deferred, which a plain [exitRepair] cannot see. */
     val inRepair: Boolean get() = repairSession
 
+    /** True while the store is dormant for a repair session; file imports wait for [exitRepair]. */
+    private val _repairing = MutableStateFlow(repairSession)
+    val repairing = _repairing.asStateFlow()
+
     init {
         scope.launch {
             if (!repairSession) {
@@ -239,6 +243,7 @@ internal class PluginStore(
         RepairMode.requested = true
         if (repairSession) return
         repairSession = true
+        _repairing.value = true
         publish()
     }
 
@@ -252,6 +257,7 @@ internal class PluginStore(
         RepairMode.requested = false
         if (!repairSession) return Job().apply { complete() }
         repairSession = false
+        _repairing.value = false
         return scope.launch { rescan() }
     }
 
