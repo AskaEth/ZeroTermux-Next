@@ -132,6 +132,13 @@ internal fun tilingSegments(ctx: DownloadContext): List<DownloadSegment> {
  * segments, and trusting them blindly would surface only as a whole-file mismatch
  * that wipes the download. Returns the file ranges of blocks whose bytes do not
  * match; they go back into the hole list and are fetched again.
+ *
+ * The scan re-hashes every covered block on each resume — deliberately, since a
+ * cheaper "already checked" record would have to live in the state file and could
+ * itself be corrupted. On a mostly-complete multi-GB file that is seconds of disk
+ * reads, so [checkActive] runs before every block and the caller wires it to the
+ * download's stop signal: a cancelled resume aborts the scan instead of sitting
+ * through the rest of it.
  */
 internal fun rejectedBlockRanges(
     covered: List<Pair<Long, Long>>,
@@ -139,6 +146,7 @@ internal fun rejectedBlockRanges(
     expectedSha256: List<String>,
     fileSize: Long,
     partFile: File,
+    checkActive: () -> Unit = {},
 ): List<Pair<Long, Long>> {
     val trusted = mergeHoles(covered)
     fun coversBlock(start: Long, end: Long): Boolean =
@@ -146,6 +154,7 @@ internal fun rejectedBlockRanges(
     val rejected = mutableListOf<Pair<Long, Long>>()
     var index = 0
     while (index * chunkSize < fileSize && index < expectedSha256.size) {
+        checkActive()
         val start = index * chunkSize
         val end = minOf(start + chunkSize, fileSize)
         if (coversBlock(start, end) &&

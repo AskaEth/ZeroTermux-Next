@@ -303,12 +303,16 @@ internal fun ZeroTermuxApp(
         }
     }
     // A verified catalog package hands off to the same confirm page a picked file uses.
-    val readyPluginDownload = pluginDownloadStates.entries
-        .firstOrNull { it.value is PluginDownloadState.Ready }
-    LaunchedEffect(readyPluginDownload?.key) {
+    // While that page is open it belongs to the package it shows, so a second Ready
+    // download waits for the page to close instead of replacing it under the user's eyes.
+    val readyPluginDownload = pluginImportHandoff(
+        pluginDownloadStates,
+        importPageOpen = nav.page == Page.PluginImport,
+    )
+    LaunchedEffect(readyPluginDownload?.first) {
         val ready = readyPluginDownload ?: return@LaunchedEffect
-        val state = ready.value as PluginDownloadState.Ready
-        model.pluginDownloads.consume(ready.key)
+        val state = ready.second
+        model.pluginDownloads.consume(ready.first)
         pendingPluginScope = state.installScope?.toList()
         pendingPluginImport = state.file.absolutePath
         nav.page = Page.PluginImport

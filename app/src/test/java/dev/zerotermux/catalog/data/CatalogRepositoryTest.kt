@@ -187,6 +187,31 @@ class CatalogRepositoryTest {
     }
 
     @Test
+    fun aSiteThrowingUnexpectedlyDoesNotAbortTheRace() = runBlocking {
+        // A platform-level exception inside one site's fetch must read as "this site
+        // failed": before the guard it escaped fetchVerified, surfaced through the
+        // race's onAwait and killed load(), leaving the state Loading forever.
+        val bytesB = catalogBytes("from-b")
+        val repository = repository(listOf(siteA, siteB)) { site ->
+            when (site) {
+                siteA -> throw RuntimeException("platform blew up")
+                else -> {
+                    delay(50)
+                    bytesB to sign(bytesB)
+                }
+            }
+        }
+        val state = awaitState(repository)
+        assertEquals(listOf("from-b"), rootfsIds(state))
+    }
+
+    @Test
+    fun aSiteThrowingUnexpectedlyLeavesUnreachableNotACrash() = runBlocking {
+        val repository = repository(listOf(siteA)) { throw RuntimeException("boom") }
+        assertEquals(CatalogState.Unreachable, awaitState(repository))
+    }
+
+    @Test
     fun noSitesMeansUnconfigured() = runBlocking {
         val repository = repository(emptyList()) { null }
         assertEquals(CatalogState.Unconfigured, awaitState(repository))

@@ -8,6 +8,7 @@ import dev.zerotermux.download.DownloadSite
 import dev.zerotermux.download.data.SiteSelector
 import dev.zerotermux.download.data.SiteSelector.Fetch
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -128,9 +129,12 @@ internal class CatalogRepository(
     /**
      * One site's pair: both files must arrive, the signature must verify, the JSON must
      * parse, and the catalog must not be older than [minGeneratedAt] — an older one is a
-     * replayed rollback, so the site counts as failed and the race moves on.
+     * replayed rollback, so the site counts as failed and the race moves on. Any
+     * unexpected exception also counts as this site failing: letting it escape would
+     * surface through `select`'s onAwait and kill load() instead of degrading to the
+     * next site or an honest Unreachable.
      */
-    private suspend fun fetchVerified(site: DownloadSite, minGeneratedAt: Long): VerifiedCatalog? {
+    private suspend fun fetchVerified(site: DownloadSite, minGeneratedAt: Long): VerifiedCatalog? = try {
         val (bytes, sig) = fetchSite?.invoke(site) ?: fetchSitePair(site) ?: return null
         if (!CatalogStore.verifySignature(bytes, sig, publicKey)) {
             logWarn("catalog signature verification failed for site ${site.rootUrl}")
@@ -148,7 +152,12 @@ internal class CatalogRepository(
             )
             return null
         }
-        return VerifiedCatalog(catalog, bytes, sig)
+        VerifiedCatalog(catalog, bytes, sig)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logWarn("catalog fetch from ${site.rootUrl} failed unexpectedly", e)
+        null
     }
 
     /**
@@ -187,6 +196,6 @@ internal class CatalogRepository(
 
 private const val TAG = "CatalogRepository"
 
-private fun logWarn(message: String) {
-    Log.w(TAG, message)
+private fun logWarn(message: String, error: Throwable? = null) {
+    if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error)
 }
