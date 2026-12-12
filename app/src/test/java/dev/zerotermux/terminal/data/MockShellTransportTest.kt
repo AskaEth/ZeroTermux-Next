@@ -1,6 +1,7 @@
 package dev.zerotermux.terminal.data
 
 import dev.zerotermux.terminal.ScriptedTransport
+import dev.zerotermux.terminal.TerminalSize
 import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -24,7 +25,7 @@ class MockShellTransportTest {
         val out = StringBuilder()
         val job = launch { transport.output.collect { out.append(String(it, StandardCharsets.UTF_8)) } }
         try {
-            transport.resize(columns, 24)
+            transport.resize(TerminalSize(columns, 24))
             block(transport)
             // The collector shares this dispatcher; a few yields drain everything emitted so far.
             repeat(5) { yield() }
@@ -57,7 +58,7 @@ class MockShellTransportTest {
             repeat(5) { yield() }
             // Typed input and the sample transcript both wait for the real size.
             assertTrue(out.isEmpty())
-            transport.resize(54, 24)
+            transport.resize(TerminalSize(54, 24))
             repeat(5) { yield() }
             assertTrue(out.contains("htop"))
             assertTrue(out.contains("dev@host"))
@@ -124,7 +125,7 @@ class MockShellTransportTest {
     fun columnChangeRedrawsTheInputLine() {
         val out = session {
             type(it, "ls")
-            it.resize(40, 24)
+            it.resize(TerminalSize(40, 24))
             type(it, "x")
         }
         // The SIGWINCH-style redraw reprints prompt and line once at the new width.

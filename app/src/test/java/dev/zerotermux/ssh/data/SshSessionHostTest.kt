@@ -6,6 +6,7 @@ import dev.zerotermux.ssh.SshConnectCallbacks
 import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -65,9 +66,12 @@ class SshSessionHostTest {
         override val disconnected: Flow<Throwable?> = dropped
         val disconnects = AtomicInteger()
         val transports = CopyOnWriteArrayList<FakeTransport>()
+        val openedSizes = CopyOnWriteArrayList<TerminalSize>()
 
-        override suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport =
-            FakeTransport().also(transports::add)
+        override suspend fun openTerminal(size: TerminalSize): TerminalTransport {
+            openedSizes += size
+            return FakeTransport().also(transports::add)
+        }
 
         override suspend fun readOsRelease() = null
 
@@ -92,7 +96,7 @@ class SshSessionHostTest {
         val gate = CompletableDeferred<Unit>()
         val openCalls = AtomicInteger()
 
-        override suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport {
+        override suspend fun openTerminal(size: TerminalSize): TerminalTransport {
             if (openCalls.incrementAndGet() < 3) {
                 throw SshConnectException(SshConnectException.Kind.Session, "refused")
             }
@@ -118,7 +122,7 @@ class SshSessionHostTest {
         val closes = AtomicInteger()
 
         override suspend fun write(bytes: ByteArray) = Unit
-        override fun resize(columns: Int, rows: Int) = Unit
+        override fun resize(size: TerminalSize) = Unit
         override fun close() {
             closes.incrementAndGet()
         }
@@ -167,6 +171,28 @@ class SshSessionHostTest {
         awaitTrue { first.disconnects.get() == 1 }
         delay(300)
         assertEquals(0, second.disconnects.get())
+    }
+
+    /**
+     * The first channel opens at the placeholder size; a reconnect asks for the size the
+     * surface last reported, so the remote pty is right before the first window-change.
+     */
+    @Test(timeout = 30_000)
+    fun `a reconnect opens its channel at the size the surface last reported`() = runBlocking {
+        val f = Fixture()
+        val id = f.host.open(sshHost, null, keyStore)!!
+        val first = f.made.single()
+        // The entry reads Connected before its channel job runs; the open itself is the signal.
+        awaitTrue { first.openedSizes.isNotEmpty() }
+        assertEquals(TerminalSize(80, 24), first.openedSizes.single())
+
+        val size = TerminalSize(columns = 100, rows = 40, widthPixels = 800, heightPixels = 600)
+        f.host.transport(id)!!.resize(size)
+
+        first.drop()
+        awaitTrue { f.made.size >= 2 }
+        awaitTrue { f.made[1].openedSizes.isNotEmpty() }
+        assertEquals(size, f.made[1].openedSizes.single())
     }
 
     @Test(timeout = 30_000)

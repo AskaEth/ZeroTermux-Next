@@ -14,6 +14,7 @@ import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.SyncConflictChoice
 import dev.zerotermux.sync.data.SyncFileCodec
 import dev.zerotermux.sync.data.SyncMerge
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -67,7 +68,7 @@ class RealSshBackendTest {
         val disconnects = AtomicInteger()
         val transports = CopyOnWriteArrayList<FakeTransport>()
 
-        override suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport =
+        override suspend fun openTerminal(size: TerminalSize): TerminalTransport =
             FakeTransport().also(transports::add)
 
         /** What /etc/os-release answers; null means the probe finds nothing. */
@@ -95,7 +96,7 @@ class RealSshBackendTest {
         val closes = AtomicInteger()
 
         override suspend fun write(bytes: ByteArray) = Unit
-        override fun resize(columns: Int, rows: Int) = Unit
+        override fun resize(size: TerminalSize) = Unit
         override fun close() {
             closes.incrementAndGet()
         }

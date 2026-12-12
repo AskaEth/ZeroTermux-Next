@@ -11,6 +11,7 @@ import dev.zerotermux.ssh.SshConnectCallbacks
 import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshKeyType
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -56,7 +57,7 @@ class SshConnectFlowTest {
 
     private class FakeSession : SshClientSession {
         override val disconnected: Flow<Throwable?> = MutableStateFlow<Throwable?>(null)
-        override suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport =
+        override suspend fun openTerminal(size: TerminalSize): TerminalTransport =
             throw UnsupportedOperationException()
         override suspend fun readOsRelease() = null
         override suspend fun openSftp(): SshFileStore = throw UnsupportedOperationException()

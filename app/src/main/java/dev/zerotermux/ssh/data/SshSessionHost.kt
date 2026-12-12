@@ -16,6 +16,7 @@ import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshPreviewSession
 import dev.zerotermux.ssh.hasSameEndpointAs
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import dev.zerotermux.terminal.data.TerminalSessionService
 import java.util.UUID
@@ -340,7 +341,12 @@ internal class SshSessionHost(
                 // publish over the connection that replaced it.
                 coroutineContext.ensureActive()
                 try {
-                    val transport = entry.client.openTerminal(INITIAL_COLUMNS, INITIAL_ROWS)
+                    // A reconnect already knows the surface's size; the first attach does not
+                    // and the placeholder is corrected by the first window-change.
+                    val transport = entry.client.openTerminal(
+                        entry.transport.reportedSize
+                            ?: TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS),
+                    )
                     entry.transport.swapChannel(transport)
                     setConnection(entry, SshConnection.Connected)
                     return@launch

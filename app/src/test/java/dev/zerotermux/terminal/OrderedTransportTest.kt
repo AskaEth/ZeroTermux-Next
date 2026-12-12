@@ -30,13 +30,16 @@ class OrderedTransportTest {
     /** Parks each write for a random short span, like a channel waiting on the network. */
     private class StallingTransport : TerminalTransport {
         val received = CopyOnWriteArrayList<String>()
+        val resizes = CopyOnWriteArrayList<TerminalSize>()
         override val output: Flow<ByteArray> = emptyFlow()
         override val exitStatus: StateFlow<Int?> = MutableStateFlow(null)
         override suspend fun write(bytes: ByteArray) {
             delay(Random.nextLong(1, STALL_MAX_MS))
             received += String(bytes, Charsets.UTF_8)
         }
-        override fun resize(columns: Int, rows: Int) = Unit
+        override fun resize(size: TerminalSize) {
+            resizes += size
+        }
         override fun close() = Unit
     }
 
@@ -90,6 +93,22 @@ class OrderedTransportTest {
         }
     }
 
+    /** A resize carries the whole reported size — characters and pixels — to the delegate. */
+    @Test
+    fun resizeReachesTheDelegateUnchanged() = runBlocking {
+        val delegate = StallingTransport()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val transport = OrderedTransport(delegate, scope)
+        try {
+            val size = TerminalSize(columns = 100, rows = 40, widthPixels = 800, heightPixels = 600)
+            transport.resize(size)
+            assertEquals(listOf(size), delegate.resizes.toList())
+        } finally {
+            transport.close()
+            scope.cancel()
+        }
+    }
+
     /**
      * A transport that stops draining must not let the queue grow without bound: input
      * past the byte cap is dropped like a full terminal buffer, and what was accepted
@@ -108,7 +127,7 @@ class OrderedTransportTest {
                 gate.await()
                 received += bytes.size
             }
-            override fun resize(columns: Int, rows: Int) = Unit
+            override fun resize(size: TerminalSize) = Unit
             override fun close() = Unit
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -143,7 +162,7 @@ class OrderedTransportTest {
                 gate.await()
                 received += String(bytes, Charsets.UTF_8)
             }
-            override fun resize(columns: Int, rows: Int) = Unit
+            override fun resize(size: TerminalSize) = Unit
             override fun close() = Unit
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

@@ -1,5 +1,6 @@
 package dev.zerotermux.ssh.data
 
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -43,7 +44,10 @@ internal class SshSessionTransport(
     /** Mirrors the live channel's exit status; cancelled by [close] so it cannot outlive it. */
     private var exitMirror: Job? = null
 
-    private var pendingResize: Pair<Int, Int>? = null
+    private var pendingResize: TerminalSize? = null
+
+    /** The newest size the surface reported; the next channel's pty-req asks for it. */
+    internal val reportedSize: TerminalSize? get() = pendingResize
 
     /** The shell channel; the first call attaches, later calls replace the dead one. */
     @Synchronized
@@ -58,7 +62,7 @@ internal class SshSessionTransport(
                 // reported — a StateFlow never re-emits, and the exit would be lost.
                 _exitStatus.value = null
                 _slot.value = Slot.Live(Channel(transport))
-                pendingResize?.let { (columns, rows) -> transport.resize(columns, rows) }
+                pendingResize?.let { transport.resize(it) }
             }
         }
     }
@@ -118,9 +122,9 @@ internal class SshSessionTransport(
         }
     }
 
-    override fun resize(columns: Int, rows: Int) {
-        pendingResize = columns to rows
-        (_slot.value as? Slot.Live)?.channel?.transport?.resize(columns, rows)
+    override fun resize(size: TerminalSize) {
+        pendingResize = size
+        (_slot.value as? Slot.Live)?.channel?.transport?.resize(size)
     }
 
     @Synchronized

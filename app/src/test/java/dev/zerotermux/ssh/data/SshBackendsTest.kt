@@ -3,6 +3,7 @@ package dev.zerotermux.ssh.data
 import dev.zerotermux.ssh.SshAuthMethod
 import dev.zerotermux.ssh.SshAuthentication
 import dev.zerotermux.ssh.SshHostDraft
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +50,7 @@ class SshBackendsTest {
         override val disconnected: Flow<Throwable?> = dropped
         val disconnects = AtomicInteger()
 
-        override suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport =
+        override suspend fun openTerminal(size: TerminalSize): TerminalTransport =
             FakeTransport()
 
         override suspend fun readOsRelease() = null
@@ -68,7 +69,7 @@ class SshBackendsTest {
         override val output: Flow<ByteArray> = _output
 
         override suspend fun write(bytes: ByteArray) = Unit
-        override fun resize(columns: Int, rows: Int) = Unit
+        override fun resize(size: TerminalSize) = Unit
         override fun close() = Unit
     }
 

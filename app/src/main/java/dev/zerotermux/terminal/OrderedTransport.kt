@@ -102,7 +102,7 @@ internal open class OrderedTransport(
         }
     }
 
-    override fun resize(columns: Int, rows: Int) = delegate.resize(columns, rows)
+    override fun resize(size: TerminalSize) = delegate.resize(size)
 
     /**
      * Stops this wrapper's writer without touching the process-owned [delegate].

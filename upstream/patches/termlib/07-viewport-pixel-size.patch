@@ -1,0 +1,22 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+index 1c9ef52..9bd8522 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+@@ -497,7 +497,16 @@ internal class TerminalEmulatorImpl(
+ 
+     override fun onImageQuery(query: Int) {
+         val response = when (query) {
+-            14 -> "\u001b[4;${imageStore.rows.toLong() * imageStore.cellHeight};${imageStore.cols.toLong() * imageStore.cellWidth}t"
++            // 14 asks for the text area in pixels: report the measured viewport once
++            // the Compose surface has published it, cell-derived extent before that.
++            14 -> run {
++                val viewport = publishedDimensions
++                val height = viewport.heightPixels.takeIf { it > 0 }?.toLong()
++                    ?: imageStore.rows.toLong() * imageStore.cellHeight
++                val width = viewport.widthPixels.takeIf { it > 0 }?.toLong()
++                    ?: imageStore.cols.toLong() * imageStore.cellWidth
++                "\u001b[4;${height};${width}t"
++            }
+             16 -> "\u001b[6;${imageStore.cellHeight};${imageStore.cellWidth}t"
+             18 -> "\u001b[8;${imageStore.rows};${imageStore.cols}t"
+             else -> return

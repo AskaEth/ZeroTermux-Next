@@ -1,5 +1,6 @@
 package dev.zerotermux.ssh.data
 
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -50,12 +51,16 @@ internal class SshTerminalTransport(
         session.write(bytes)
     }
 
-    override fun resize(columns: Int, rows: Int) {
+    override fun resize(size: TerminalSize) {
         // Serialized so window-change requests reach the server in order; only the last one
         // matters, but sending each keeps the logic obvious.
         scope.launch {
             resizeLock.withLock {
-                if (session.isOpen) session.resizeTerminal(columns, rows, 0, 0)
+                if (session.isOpen) {
+                    session.resizeTerminal(
+                        size.columns, size.rows, size.widthPixels, size.heightPixels,
+                    )
+                }
             }
         }
     }

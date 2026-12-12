@@ -1,5 +1,6 @@
 package dev.zerotermux.ssh.data
 
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,9 +33,12 @@ class SshSessionTransportTest {
         private val _exitStatus = MutableStateFlow<Int?>(null)
         override val exitStatus: StateFlow<Int?> = _exitStatus
         val closes = MutableStateFlow(0)
+        val resizes = mutableListOf<TerminalSize>()
 
         override suspend fun write(bytes: ByteArray) = Unit
-        override fun resize(columns: Int, rows: Int) = Unit
+        override fun resize(size: TerminalSize) {
+            resizes += size
+        }
         override fun close() {
             closes.value++
             outputChannel.close()
@@ -70,6 +74,36 @@ class SshSessionTransportTest {
             awaitTrue { collected.size == 2 }
             assertEquals(1, first.closes.value)
             job.cancel()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /**
+     * The size the surface reports must reach the live channel and be replayed onto the
+     * channel a reconnect swaps in — with the pixel fields intact.
+     */
+    @Test(timeout = 15_000)
+    fun `the reported size reaches every channel including a swapped one`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val transport = SshSessionTransport(scope)
+            val size = TerminalSize(columns = 100, rows = 40, widthPixels = 800, heightPixels = 600)
+            transport.resize(size)
+
+            val first = FakeChannel()
+            transport.swapChannel(first)
+            assertEquals(listOf(size), first.resizes)
+
+            val resized = TerminalSize(columns = 120, rows = 50, widthPixels = 1024, heightPixels = 768)
+            transport.resize(resized)
+            awaitTrue { first.resizes.size == 2 }
+            assertEquals(resized, first.resizes.last())
+            assertEquals(resized, transport.reportedSize)
+
+            val second = FakeChannel()
+            transport.swapChannel(second)
+            assertEquals(listOf(resized), second.resizes)
         } finally {
             scope.cancel()
         }

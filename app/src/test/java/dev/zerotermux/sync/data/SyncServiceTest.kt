@@ -18,6 +18,7 @@ import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.sync.SyncFailure
 import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.SyncOutcome
+import dev.zerotermux.terminal.TerminalSize
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
@@ -132,7 +133,7 @@ class SyncServiceTest {
         var disconnects = 0
             private set
         override val disconnected = emptyFlow<Throwable?>()
-        override suspend fun openTerminal(columns: Int, rows: Int) = error("unexpected shell")
+        override suspend fun openTerminal(size: TerminalSize) = error("unexpected shell")
         override suspend fun readOsRelease() = error("unexpected os-release")
         override suspend fun openSftp(): SshFileStore =
             throw SshConnectException(SshConnectException.Kind.Session, "SFTP subsystem refused")
