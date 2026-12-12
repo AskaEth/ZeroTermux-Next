@@ -263,23 +263,36 @@ internal class RealSshBackend(
      * every device. The synced entries carry no device records, so a host keeps what this
      * device already recorded for the same id — but only while the endpoint is unchanged,
      * the same rule [save] applies: the probed system and last connect describe the server
-     * they were read from, not the id.
+     * they were read from, not the id. A synced `keyId` that names no key this device
+     * holds is dropped: the reference would dangle while key sync is off or the key was
+     * never exchanged.
      */
     fun importHosts(json: String) {
         val decoded = SshHostJson.decodeForSync(json).filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
+        // A synced keyId resolves only while this device holds the key: key sync being off
+        // or the key simply absent would leave a reference no sign-in can use, so it is
+        // dropped and the host asks for a sign-in method again.
+        val localKeyIds = keyStore.keys.value.mapTo(HashSet()) { it.id }
         var previousHosts: List<SshHost> = emptyList()
         var imported: List<SshHost> = emptyList()
         hostStore.update { current ->
             previousHosts = current
             val localById = current.associateBy { it.id }
             imported = decoded.map { entry ->
-                localById[entry.id]?.let { local ->
-                    if (local.address.equals(entry.address, ignoreCase = true) && local.port == entry.port) {
-                        entry.copy(system = local.system, lastConnectedAt = local.lastConnectedAt)
+                val synced = if (entry.authentication.keyId != null &&
+                    entry.authentication.keyId !in localKeyIds
+                ) {
+                    entry.copy(authentication = entry.authentication.copy(keyId = null))
+                } else {
+                    entry
+                }
+                localById[synced.id]?.let { local ->
+                    if (local.address.equals(synced.address, ignoreCase = true) && local.port == synced.port) {
+                        synced.copy(system = local.system, lastConnectedAt = local.lastConnectedAt)
                     } else {
-                        entry
+                        synced
                     }
-                } ?: entry
+                } ?: synced
             }
             imported
         }

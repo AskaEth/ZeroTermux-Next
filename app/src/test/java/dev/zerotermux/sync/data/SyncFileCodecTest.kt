@@ -32,25 +32,24 @@ class SyncFileCodecTest {
     @Test
     fun `a full config round-trips through encode and decode`() {
         val config = sampleConfig()
-        val decoded = SyncFileCodec.decodeConfig(SyncFileCodec.encodeConfig(config, MODIFIED_AT))
+        val decoded = SyncFileCodec.decodeConfig(SyncFileCodec.encodeConfig(config))
 
         // JSONObject does not preserve key order, so the raw host/profile arrays compare by
         // fingerprint; the structured sections compare directly.
         assertEquals(
             SyncFileCodec.configFingerprint(config),
-            SyncFileCodec.configFingerprint(decoded.config),
+            SyncFileCodec.configFingerprint(decoded),
         )
-        assertEquals(config.plugins, decoded.config.plugins)
-        assertEquals(config.appearance, decoded.config.appearance)
-        assertEquals(config.navigation, decoded.config.navigation)
-        assertEquals(config.language, decoded.config.language)
-        assertEquals(MODIFIED_AT, decoded.modifiedAt)
+        assertEquals(config.plugins, decoded.plugins)
+        assertEquals(config.appearance, decoded.appearance)
+        assertEquals(config.navigation, decoded.navigation)
+        assertEquals(config.language, decoded.language)
     }
 
     @Test
     fun `an empty config decodes to all-null sections`() {
-        val decoded = SyncFileCodec.decodeConfig(SyncFileCodec.encodeConfig(SyncAppConfig(), 1L))
-        assertEquals(SyncAppConfig(), decoded.config)
+        val decoded = SyncFileCodec.decodeConfig(SyncFileCodec.encodeConfig(SyncAppConfig()))
+        assertEquals(SyncAppConfig(), decoded)
     }
 
     @Test
@@ -149,25 +148,56 @@ class SyncFileCodecTest {
     }
 
     @Test
-    fun `unreadable key entries are skipped, security keys never decode`() {
-        val array = JSONArray()
-        array.put(JSONObject().put("id", "")) // blank id
-        array.put(JSONObject().put("id", "sec").put("type", "Ed25519Sk").put("material", "AAAA"))
-        array.put(JSONObject().put("id", "bad").put("type", "Ed25519").put("material", "!!!not-base64!!!"))
-        array.put(JSONObject().put("id", "ok").put("type", "Ed25519").put("material", "a2V5"))
-        val decoded = SyncFileCodec.decodeKeys(JSONObject().put("keys", array).toString().toByteArray())
-        assertEquals(listOf("ok"), decoded.map { it.key.id })
+    fun `an unreadable key entry fails the whole decode`() {
+        fun payload(vararg entries: Any) = JSONObject()
+            .put("keys", JSONArray().also { array -> entries.forEach { array.put(it) } })
+            .toString()
+            .toByteArray()
+
+        // A blank id, an unknown or security-key type and an undecodable material all fail.
+        assertFormatFailure {
+            SyncFileCodec.decodeKeys(payload(JSONObject().put("id", "")))
+        }
+        assertFormatFailure {
+            SyncFileCodec.decodeKeys(
+                payload(JSONObject().put("id", "sec").put("type", "Ed25519Sk").put("material", "AAAA")),
+            )
+        }
+        assertFormatFailure {
+            SyncFileCodec.decodeKeys(
+                payload(JSONObject().put("id", "bad").put("type", "Ed25519").put("material", "!!!")),
+            )
+        }
+        // A non-object element fails the same way.
+        assertFormatFailure { SyncFileCodec.decodeKeys(payload("junk")) }
+        // One bad entry fails the file even beside a readable one: nothing is silently dropped.
+        assertFormatFailure {
+            SyncFileCodec.decodeKeys(
+                payload(
+                    JSONObject().put("id", "ok").put("type", "Ed25519").put("material", "a2V5"),
+                    JSONObject().put("id", "broken"),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `a keys payload without a key list is a format failure`() {
+        assertFormatFailure { SyncFileCodec.decodeKeys("{}".toByteArray()) }
+        assertFormatFailure { SyncFileCodec.decodeKeys("""{"keys":"nope"}""".toByteArray()) }
+        // An empty list is a real answer — the remote deleted every key.
+        assertTrue(SyncFileCodec.decodeKeys("""{"keys":[]}""".toByteArray()).isEmpty())
     }
 
     @Test
     fun `absent sections stay absent rather than decoding to defaults`() {
         val decoded = SyncFileCodec.decodeConfig(
-            SyncFileCodec.encodeConfig(SyncAppConfig(language = AppLanguage.Korean), 5L),
+            SyncFileCodec.encodeConfig(SyncAppConfig(language = AppLanguage.Korean)),
         )
-        assertNull(decoded.config.sshHostsJson)
-        assertNull(decoded.config.plugins)
-        assertNull(decoded.config.appearance)
-        assertEquals(AppLanguage.Korean, decoded.config.language)
+        assertNull(decoded.sshHostsJson)
+        assertNull(decoded.plugins)
+        assertNull(decoded.appearance)
+        assertEquals(AppLanguage.Korean, decoded.language)
     }
 
     private fun assertFormatFailure(block: () -> Unit) {
@@ -204,8 +234,4 @@ class SyncFileCodecTest {
         ),
         material = byteArrayOf(1, 2, 3, id[0].code.toByte()),
     )
-
-    private companion object {
-        const val MODIFIED_AT = 1_700_000_000_000L
-    }
 }

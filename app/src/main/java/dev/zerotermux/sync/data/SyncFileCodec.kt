@@ -35,38 +35,39 @@ internal object SyncFileCodec {
     const val CONFIG_NAME = "config.json"
     const val KEYS_NAME = "keys.ztenc"
 
-    /** A decoded `config.json`: the sections plus the `modifiedAt` the file claims. */
-    data class RemoteConfig(val config: SyncAppConfig, val modifiedAt: Long)
-
-    fun encodeConfig(config: SyncAppConfig, modifiedAt: Long): ByteArray =
+    fun encodeConfig(config: SyncAppConfig): ByteArray =
         JSONObject()
             .put("format", FORMAT)
             .put("schema", SCHEMA)
-            .put("modifiedAt", modifiedAt)
             .put("config", configJson(config))
             .toString()
             .toByteArray(Charsets.UTF_8)
 
-    fun decodeConfig(bytes: ByteArray): RemoteConfig {
+    fun decodeConfig(bytes: ByteArray): SyncAppConfig {
         val root = parse(bytes)
         if (root.optString("format") != FORMAT || root.optInt("schema") != SCHEMA) {
             throw SyncException(SyncFailure.Format, "unsupported sync file format")
         }
-        return RemoteConfig(
-            config = configFromJson(root.optJSONObject("config") ?: JSONObject()),
-            modifiedAt = root.optLong("modifiedAt"),
-        )
+        return configFromJson(root.optJSONObject("config") ?: JSONObject())
     }
 
     /** The plaintext inside a `keys.ztenc` envelope: just the key list. */
     fun encodeKeys(keys: List<SyncKeyMaterial>): ByteArray =
         JSONObject().put("keys", keysJson(keys)).toString().toByteArray(Charsets.UTF_8)
 
-    /** Decodes the plaintext; entries that cannot be read are skipped, not fatal. */
+    /**
+     * Decodes the plaintext. Every entry must read: a skipped key would be deleted by the
+     * wholesale replace the merge writes, so one unreadable entry fails the whole file as
+     * [SyncFailure.Format] instead of silently dropping keys.
+     */
     fun decodeKeys(plain: ByteArray): List<SyncKeyMaterial> {
         val root = parse(plain)
-        val array = root.optJSONArray("keys") ?: return emptyList()
-        return (0 until array.length()).mapNotNull { index -> entry(array.optJSONObject(index)) }
+        val array = root.optJSONArray("keys")
+            ?: throw SyncException(SyncFailure.Format, "the keys file has no key list")
+        return (0 until array.length()).map { index ->
+            entry(array.optJSONObject(index))
+                ?: throw SyncException(SyncFailure.Format, "the keys file holds an unreadable entry")
+        }
     }
 
     /** The `config` object inside `config.json`; the baseline file stores the same shape. */

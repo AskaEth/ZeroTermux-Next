@@ -16,7 +16,7 @@ class SyncCipherTest {
     @Test
     fun `seal then open returns the plaintext`() {
         val plain = "private-key-material".toByteArray()
-        val sealed = SyncCipher.seal(plain, PASSPHRASE, MODIFIED_AT)
+        val sealed = SyncCipher.seal(plain, PASSPHRASE)
         assertArrayEquals(plain, SyncCipher.open(sealed, PASSPHRASE))
     }
 
@@ -24,21 +24,21 @@ class SyncCipherTest {
     fun `sealing twice produces different envelopes`() {
         val plain = "same".toByteArray()
         assertFalse(
-            SyncCipher.seal(plain, PASSPHRASE, 1L).contentEquals(
-                SyncCipher.seal(plain, PASSPHRASE, 1L),
+            SyncCipher.seal(plain, PASSPHRASE).contentEquals(
+                SyncCipher.seal(plain, PASSPHRASE),
             ),
         )
     }
 
     @Test
     fun `a wrong passphrase fails as Passphrase`() {
-        val sealed = SyncCipher.seal("data".toByteArray(), PASSPHRASE, 0L)
+        val sealed = SyncCipher.seal("data".toByteArray(), PASSPHRASE)
         assertFailure(SyncFailure.Passphrase) { SyncCipher.open(sealed, "wrong") }
     }
 
     @Test
     fun `a tampered ciphertext fails as Passphrase`() {
-        val sealed = SyncCipher.seal("data".toByteArray(), PASSPHRASE, 0L)
+        val sealed = SyncCipher.seal("data".toByteArray(), PASSPHRASE)
         val text = String(sealed, Charsets.UTF_8)
         // Flip a character inside the base64 data field; the envelope stays valid JSON.
         val marker = "\"data\":\""
@@ -69,17 +69,11 @@ class SyncCipherTest {
 
     @Test
     fun `an absurd iteration count is refused before deriving`() {
-        val sealed = String(SyncCipher.seal("x".toByteArray(), PASSPHRASE, 0L), Charsets.UTF_8)
+        val sealed = String(SyncCipher.seal("x".toByteArray(), PASSPHRASE), Charsets.UTF_8)
             .replace("\"iterations\":210000", "\"iterations\":99999999")
         assertFailure(SyncFailure.Format) { SyncCipher.open(sealed.toByteArray(), PASSPHRASE) }
     }
 
-    @Test
-    fun `modifiedAt is readable without the passphrase`() {
-        val sealed = SyncCipher.seal("data".toByteArray(), PASSPHRASE, MODIFIED_AT)
-        assertEquals(MODIFIED_AT, SyncCipher.modifiedAt(sealed))
-        assertEquals(null, SyncCipher.modifiedAt("junk".toByteArray()))
-    }
 
     private fun assertFailure(kind: SyncFailure, block: () -> Unit) {
         try {
@@ -92,6 +86,5 @@ class SyncCipherTest {
 
     private companion object {
         const val PASSPHRASE = "correct horse battery staple"
-        const val MODIFIED_AT = 1_700_000_000_000L
     }
 }

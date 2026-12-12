@@ -419,4 +419,27 @@ class RealSshBackendTest {
         assertNull(moved.system)
         assertNull(moved.lastConnectedAt)
     }
+
+    @Test(timeout = 30_000)
+    fun `sync import drops key ids this device does not hold`() = runBlocking {
+        val f = Fixture()
+        val key = f.keyStore.generateKey("laptop", SshKeyType.Ed25519, null)
+        f.backend.importHosts(
+            """
+            [
+              {"id":"kept","name":"kept","address":"kept.local","username":"u","port":22,
+               "authentication":"Key","keyId":"${key.id}"},
+              {"id":"dangling","name":"dangling","address":"dang.local","username":"u","port":22,
+               "authentication":"Key","keyId":"key-that-never-arrived"},
+              {"id":"password","name":"password","address":"pw.local","username":"u","port":22,
+               "authentication":"Password","keyId":"key-that-never-arrived"}
+            ]
+            """.trimIndent(),
+        )
+
+        val hosts = f.hostStore.hosts.value.associateBy { it.id }
+        assertEquals(key.id, hosts.getValue("kept").authentication.keyId)
+        assertNull(hosts.getValue("dangling").authentication.keyId)
+        assertNull(hosts.getValue("password").authentication.keyId)
+    }
 }

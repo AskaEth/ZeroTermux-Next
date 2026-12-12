@@ -116,8 +116,9 @@ internal class SyncEngine(
             finish(SyncOutcome.Failed(e.failure))
             return@runIfIdle
         }
-        entry.config?.let { importConfig(it) }
+        // Keys land first: the configuration being applied can name them by id.
         keys?.let { importKeys(it) }
+        entry.config?.let { importConfig(it) }
     }
 
     suspend fun setSyncPassphrase(passphrase: String): SyncFailure? = updatePassphrase(passphrase) {
@@ -141,7 +142,7 @@ internal class SyncEngine(
                     ?: throw SyncException(SyncFailure.Missing, "the remote holds no keys file")
                 val sealed = withContext(Dispatchers.Default) {
                     val plain = SyncCipher.open(keys.data, oldPassphrase)
-                    SyncCipher.seal(plain, newPassphrase, now())
+                    SyncCipher.seal(plain, newPassphrase)
                 }
                 store.write(SyncObject.Keys, sealed, expectFor(keys))
             } finally {
@@ -242,7 +243,7 @@ internal class SyncEngine(
             val remoteRead = store.read(SyncObject.Config)
             val remote = remoteRead?.let { SyncFileCodec.decodeConfig(it.data) }
             // An absent remote file claims the baseline's content, like the manual merge.
-            val remoteConfig = remote?.config ?: baseConfig
+            val remoteConfig = remote ?: baseConfig
             val remoteChanged = SyncFileCodec.configFingerprint(remoteConfig) !=
                 SyncFileCodec.configFingerprint(baseConfig)
             val conflicts = remoteChanged &&
@@ -255,7 +256,7 @@ internal class SyncEngine(
                     store.makeDirectories()
                     store.write(
                         SyncObject.Config,
-                        SyncFileCodec.encodeConfig(localConfig, now()),
+                        SyncFileCodec.encodeConfig(localConfig),
                         expectFor(remoteRead),
                     )
                     // Keys bookkeeping carries over untouched: automatic runs never touch keys.
@@ -319,7 +320,7 @@ internal class SyncEngine(
             val configRead = store.read(SyncObject.Config)
             val remote = configRead?.let { SyncFileCodec.decodeConfig(it.data) }
             // An absent config file claims whatever the baseline last exchanged.
-            val remoteConfig = remote?.config ?: baseline?.config ?: SyncAppConfig()
+            val remoteConfig = remote ?: baseline?.config ?: SyncAppConfig()
 
             val keysRead = if (keysEnabled) store.read(SyncObject.Keys) else null
             val verifiedPassphrase = keysRead?.let { passphrase(SyncPassphrasePurpose.DecryptKeys) }
@@ -458,7 +459,7 @@ internal class SyncEngine(
                     SyncSnapshotStore.Origin.Remote,
                     at = at,
                     sections = sections,
-                    config = remote?.config,
+                    config = remote,
                     keysEnvelope = if (writeKeys) keysRead?.data else null,
                 )
             }
@@ -470,7 +471,7 @@ internal class SyncEngine(
                     at = at,
                     sections = sections,
                     config = localConfig,
-                    keysEnvelope = snapshotKeysPlain?.let { SyncCipher.seal(it, passphrase!!, at) },
+                    keysEnvelope = snapshotKeysPlain?.let { SyncCipher.seal(it, passphrase!!) },
                 )
             }
 
@@ -478,19 +479,20 @@ internal class SyncEngine(
             if (writeConfig) {
                 store.write(
                     SyncObject.Config,
-                    SyncFileCodec.encodeConfig(mergedConfig, at),
+                    SyncFileCodec.encodeConfig(mergedConfig),
                     expectFor(configRead),
                 )
             }
             if (writeKeys) {
                 store.write(
                     SyncObject.Keys,
-                    SyncCipher.seal(SyncFileCodec.encodeKeys(mergedKeys!!), passphrase!!, at),
+                    SyncCipher.seal(SyncFileCodec.encodeKeys(mergedKeys!!), passphrase!!),
                     expectFor(keysRead),
                 )
             }
-            if (incoming.isNotEmpty()) importConfig(mergedConfig)
+            // Keys land first: the configuration being applied can name them by id.
             if (keysIncoming) importKeys(mergedKeys!!)
+            if (incoming.isNotEmpty()) importConfig(mergedConfig)
             baselineStore.write(
                 config,
                 SyncBaselineStore.Baseline(
@@ -535,7 +537,7 @@ internal class SyncEngine(
             }
             val keysSkipped = keysRead != null && remoteKeys == null
 
-            val incoming = SyncFileCodec.differingSections(localConfig, remote.config)
+            val incoming = SyncFileCodec.differingSections(localConfig, remote)
                 .toMutableSet()
             if (remoteKeys != null) incoming += SyncSection.Keys
             // A wholesale restore deletes every local key the remote set lacks; name them.
@@ -573,7 +575,7 @@ internal class SyncEngine(
                     sections = incoming,
                     config = localConfig,
                     keysEnvelope = snapshotKeys?.let { plain ->
-                        SyncCipher.seal(plain, passphrase!!, at)
+                        SyncCipher.seal(plain, passphrase!!)
                     },
                 )
             }
@@ -590,12 +592,13 @@ internal class SyncEngine(
                     at,
                 )
             }
-            importConfig(remote.config)
+            // Keys land first: the configuration being applied can name them by id.
             if (remoteKeys != null) importKeys(remoteKeys)
+            importConfig(remote)
             baselineStore.write(
                 config,
                 SyncBaselineStore.Baseline(
-                    config = remote.config,
+                    config = remote,
                     keyFingerprints = remoteKeys?.let(::keyFingerprints)
                         ?: baseline?.keyFingerprints.orEmpty(),
                     savedAt = at,

@@ -6,6 +6,7 @@ import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.plugins.data.SavedPluginState
 import dev.zerotermux.plugins.data.decodeKeyLayout
 import dev.zerotermux.plugins.data.encodeKeyLayout
+import dev.zerotermux.sync.SyncPluginEntry
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -487,6 +488,32 @@ class PluginStoreTest {
         } finally {
             RepairMode.requested = false
         }
+    }
+
+    @Test
+    fun applySyncedOnlyTouchesInstalledPluginsAndNeverInRepair() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+
+        // The remote disables the installed plugin and names one this device never had.
+        store.applySynced(
+            listOf(
+                SyncPluginEntry("dev.example.test", "1.0.0", enabled = false),
+                SyncPluginEntry("dev.example.remote-only", "2.0.0", enabled = false),
+            ),
+        )
+
+        assertFalse(store.plugins.value.single().enabled)
+        assertEquals(false, states.states["dev.example.test"]?.enabled)
+        // No dormant state survives for a plugin this device does not have.
+        assertFalse(states.states.containsKey("dev.example.remote-only"))
+
+        // Repair mode's disable-all must survive a sync: nothing is applied then.
+        store.disableAll()
+        store.enterRepair()
+        store.applySynced(listOf(SyncPluginEntry("dev.example.test", "1.0.0", enabled = true)))
+        assertEquals(false, states.states["dev.example.test"]?.enabled)
     }
 
     @Test

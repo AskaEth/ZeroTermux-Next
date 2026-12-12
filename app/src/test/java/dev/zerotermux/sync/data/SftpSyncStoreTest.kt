@@ -3,6 +3,7 @@ package dev.zerotermux.sync.data
 import dev.zerotermux.ssh.HostKey
 import dev.zerotermux.ssh.HostQuestions
 import dev.zerotermux.ssh.SshConnectCallbacks
+import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKey
@@ -90,7 +91,7 @@ class SftpSyncStoreTest {
                 assertEquals(SyncFailure.RemoteChanged, e.failure)
             }
             // The remote content is untouched by the rejected write.
-            assertEquals("other", String(sftp.read("$base/config.json")!!))
+            assertEquals("other", String(sftp.read("$base/config.json", MAX_SYNC_FILE_BYTES)!!))
         } finally {
             connection.disconnect()
         }
@@ -107,6 +108,54 @@ class SftpSyncStoreTest {
             assertNull(store.stat(SyncObject.Keys))
         } finally {
             connection.disconnect()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `makeDirectories refuses a path that runs through a regular file`() = runBlocking {
+        val server = startServer()
+        val tempDir = Files.createTempDirectory("sftp-sync-test")
+        val blocker = tempDir.resolve("blocker")
+        Files.write(blocker, byteArrayOf(1))
+        val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
+        try {
+            val store = SftpSyncStore(connection.openSftp(), "$blocker/nested")
+            try {
+                store.makeDirectories()
+                fail("expected the non-directory segment to be refused")
+            } catch (e: SshConnectException) {
+                assertEquals(SshConnectException.Kind.Session, e.kind)
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `read refuses an oversized remote object`() = runBlocking {
+        val server = startServer()
+        val tempDir = Files.createTempDirectory("sftp-sync-test")
+        val base = tempDir.resolve("sync").toString()
+        val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
+        try {
+            val store = SftpSyncStore(connection.openSftp(), base)
+            store.makeDirectories()
+            Files.write(
+                tempDir.resolve("sync/config.json"),
+                ByteArray(MAX_SYNC_FILE_BYTES.toInt() + 1),
+            )
+            assertFailure(SyncFailure.Format) { store.read(SyncObject.Config) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private suspend fun assertFailure(kind: SyncFailure, block: suspend () -> Unit) {
+        try {
+            block()
+            fail("expected a SyncException with $kind")
+        } catch (e: SyncException) {
+            assertEquals(kind, e.failure)
         }
     }
 

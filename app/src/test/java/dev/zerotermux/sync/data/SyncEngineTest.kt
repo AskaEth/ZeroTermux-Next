@@ -60,6 +60,7 @@ class SyncEngineTest {
     private var passphraseRequests = 0
     private var localKeys = emptyList<SyncKeyMaterial>()
     private var importKeysFailure = false
+    private val appliedOrder = mutableListOf<String>()
 
     @Before
     fun setUp() {
@@ -75,12 +76,14 @@ class SyncEngineTest {
         snapshotStore = SyncSnapshotStore(File(root, "snapshots")),
         exportConfig = { localConfig },
         importConfig = {
+            appliedOrder += "config"
             importedConfig = it
             localConfig = it
         },
         exportKeys = { localKeys },
         importKeys = {
             check(!importKeysFailure)
+            appliedOrder += "keys"
             localKeys = it
         },
         requestPassphrase = {
@@ -177,7 +180,7 @@ class SyncEngineTest {
 
         assertEquals(SyncOutcome.Failed(SyncFailure.Passphrase), runSync())
         assertArrayEquals(envelope, remoteFor(configA).read(SyncObject.Keys)!!.data)
-        assertEquals(SyncAppConfig(), SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data).config)
+        assertEquals(SyncAppConfig(), SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data))
     }
 
     @Test
@@ -249,9 +252,9 @@ class SyncEngineTest {
         settings.setKeySyncEnabled(true)
         val remote = remoteFor(configA)
         val envelope = SyncCipher.seal(
-            SyncFileCodec.encodeKeys(listOf(key("remote"))), "correct passphrase", 1L,
+            SyncFileCodec.encodeKeys(listOf(key("remote"))), "correct passphrase",
         )
-        remote.write(SyncObject.Config, SyncFileCodec.encodeConfig(remoteConfig, 1L), SyncExpectation.Absent)
+        remote.write(SyncObject.Config, SyncFileCodec.encodeConfig(remoteConfig), SyncExpectation.Absent)
         remote.write(SyncObject.Keys, envelope, SyncExpectation.Absent)
         return envelope
     }
@@ -316,7 +319,7 @@ class SyncEngineTest {
         assertTrue(request!!.conflicts.any { it.key == "hosts:h1" })
         val written = SyncFileCodec.decodeConfig(
             remoteFor(configA).read(SyncObject.Config)!!.data,
-        ).config
+        )
         assertEquals(setOf("h1"), hostIds(written.sshHostsJson))
         assertEquals(
             "local-edit",
@@ -332,7 +335,7 @@ class SyncEngineTest {
         remoteFor(configC).write(
             SyncObject.Config,
             SyncFileCodec.encodeConfig(
-                config(hostsJson(host("h2", name = "remote"))), 1L,
+                config(hostsJson(host("h2", name = "remote"))),
             ),
             SyncExpectation.Absent,
         )
@@ -345,7 +348,7 @@ class SyncEngineTest {
         assertEquals(setOf("h1", "h2"), hostIds(importedConfig?.sshHostsJson))
         val written = SyncFileCodec.decodeConfig(
             remoteFor(configC).read(SyncObject.Config)!!.data,
-        ).config
+        )
         assertEquals(setOf("h1", "h2"), hostIds(written.sshHostsJson))
     }
 
@@ -372,7 +375,7 @@ class SyncEngineTest {
         assertEquals(SyncOutcome.RemoteNewer, deviceA.engine.status.value.outcome)
         val remote = SyncFileCodec.decodeConfig(
             remoteFor(configA).read(SyncObject.Config)!!.data,
-        ).config
+        )
         assertEquals(setOf("h-a", "h-b"), hostIds(remote.sshHostsJson))
         val names = JSONArray(remote.sshHostsJson).let { array ->
             (0 until array.length()).map { array.getJSONObject(it).getString("name") }
@@ -413,7 +416,7 @@ class SyncEngineTest {
         val current = remote.read(SyncObject.Keys)!!
         remote.write(
             SyncObject.Keys,
-            SyncCipher.seal(SyncFileCodec.encodeKeys(emptyList()), "correct passphrase", 2L),
+            SyncCipher.seal(SyncFileCodec.encodeKeys(emptyList()), "correct passphrase"),
             SyncExpectation.Match(current.version),
         )
 
@@ -440,7 +443,6 @@ class SyncEngineTest {
             SyncCipher.seal(
                 SyncFileCodec.encodeKeys(listOf(key("k2", name = "remote-edit"))),
                 "correct passphrase",
-                2L,
             ),
             SyncExpectation.Match(current.version),
         )
@@ -453,6 +455,52 @@ class SyncEngineTest {
         assertTrue(request!!.conflicts.any { it.key == "keys:k2" })
         assertEquals(listOf("first-key"), request.keysRemoved)
         assertEquals(listOf("k2"), localKeys.map { it.key.id })
+    }
+
+    @Test
+    fun `a keys file with an unreadable entry fails the run and touches nothing`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("local"))
+        val remote = remoteFor(configA)
+        remote.write(
+            SyncObject.Config,
+            SyncFileCodec.encodeConfig(SyncAppConfig()),
+            SyncExpectation.Absent,
+        )
+        val plain = JSONObject()
+            .put(
+                "keys",
+                JSONArray()
+                    .put(JSONObject().put("id", "remote").put("type", "Ed25519").put("material", "a2V5"))
+                    .put(JSONObject().put("id", "broken")),
+            )
+            .toString()
+            .toByteArray()
+        val envelope = SyncCipher.seal(plain, "correct passphrase")
+        remote.write(SyncObject.Keys, envelope, SyncExpectation.Absent)
+
+        assertEquals(SyncOutcome.Failed(SyncFailure.Format), runSync())
+
+        // Nothing was applied and nothing was written back over the corrupt file.
+        assertEquals(listOf("local"), localKeys.map { it.key.id })
+        assertArrayEquals(envelope, remote.read(SyncObject.Keys)!!.data)
+    }
+
+    @Test
+    fun `keys land before the configuration that can reference them`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("local"))
+        localConfig = config(hostsJson(host("h-local", name = "local")))
+        seedRemote(config(hostsJson(host("h-remote", name = "remote"))))
+
+        assertEquals(SyncOutcome.Synced, runSync())
+
+        // A synced host may name a synced key; the key set must be in place first.
+        assertEquals(listOf("keys", "config"), appliedOrder)
     }
 
     /** An in-memory [SyncFileStore]; the version token is a counter, like the real transports'. */
