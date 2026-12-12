@@ -340,6 +340,14 @@ internal class SyncEngine(
                 null
             }
             val allConflicts = configMerge.conflicts + (keysMerge?.conflicts ?: emptyList())
+            val keyNames = localKeys.associate { it.key.id to it.key.name.ifBlank { it.key.id } }
+            // Deletions no conflict answer can change, warned about before any choice is made.
+            val certainRemovedIds = when {
+                keysMerge != null -> keysMerge.certainRemovalIds()
+                keyRestorePending && remoteKeys != null ->
+                    (localKeyFps.keys - remoteKeyFps.keys).toList()
+                else -> emptyList()
+            }
             val choices = if (allConflicts.isEmpty()) {
                 null
             } else {
@@ -350,6 +358,7 @@ internal class SyncEngine(
                     SyncConflictRequest(
                         conflicts = allConflicts,
                         sections = SyncSection.entries.filter { it in sections },
+                        keysRemoved = certainRemovedIds.map { keyNames.getValue(it) },
                     ),
                 ) ?: run {
                     finish(SyncOutcome.Canceled)
@@ -371,6 +380,13 @@ internal class SyncEngine(
             val keysIncoming = mergedKeyFps != null && mergedKeyFps != localKeyFps
             val keysOutgoing = !keyRestorePending && mergedKeyFps != null && mergedKeyFps != remoteKeyFps
             val restoreStillPending = keyRestorePending && remoteKeys == null
+            // Private keys the run deletes cannot be recovered, so the confirmation names them.
+            val removedKeyNames = mergedKeyFps
+                ?.takeIf { it != localKeyFps }
+                ?.let { merged ->
+                    localKeys.filter { it.key.id !in merged }.map { it.key.name.ifBlank { it.key.id } }
+                }
+                .orEmpty()
 
             if (incoming.isEmpty() && outgoing.isEmpty() && !keysIncoming && !keysOutgoing) {
                 // Nothing to exchange; still refresh the baseline so a first sync that found
@@ -396,6 +412,7 @@ internal class SyncEngine(
                     keysIncoming = if (keysIncoming) mergedKeyFps!!.size else null,
                     keysOutgoing = if (keysOutgoing) mergedKeyFps!!.size else null,
                     remoteHasKeys = keysRead != null,
+                    keysRemoved = removedKeyNames,
                     restore = false,
                 )
                 if (!awaitConfirmation(plan)) {
@@ -521,6 +538,12 @@ internal class SyncEngine(
             val incoming = SyncFileCodec.differingSections(localConfig, remote.config)
                 .toMutableSet()
             if (remoteKeys != null) incoming += SyncSection.Keys
+            // A wholesale restore deletes every local key the remote set lacks; name them.
+            val removedKeyNames = remoteKeys?.let { synced ->
+                val syncedIds = synced.mapTo(HashSet()) { it.key.id }
+                localKeys.filter { it.key.id !in syncedIds }
+                    .map { it.key.name.ifBlank { it.key.id } }
+            }.orEmpty()
             if (incoming.isNotEmpty()) {
                 val plan = SyncPlan(
                     incoming = incoming.toList(),
@@ -528,6 +551,7 @@ internal class SyncEngine(
                     keysIncoming = remoteKeys?.size,
                     keysOutgoing = null,
                     remoteHasKeys = keysRead != null,
+                    keysRemoved = removedKeyNames,
                     restore = true,
                 )
                 if (!awaitConfirmation(plan)) {

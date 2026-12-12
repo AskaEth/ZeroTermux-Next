@@ -53,6 +53,7 @@ class SyncEngineTest {
     private var localConfig = SyncAppConfig()
     private var importedConfig: SyncAppConfig? = null
     private var sawConflicts: SyncConflictRequest? = null
+    private var lastPlan: SyncPlan? = null
     private var passphrase: String? = null
     private var passphraseRequests = 0
     private var localKeys = emptyList<SyncKeyMaterial>()
@@ -134,6 +135,8 @@ class SyncEngineTest {
         assertEquals(SyncOutcome.Restored, engine.status.value.outcome)
         assertFalse(engine.status.value.keysSkippedForPassphrase)
         assertEquals(listOf("remote"), localKeys.map { it.key.id })
+        // The wholesale restore deleted the local-only key; the plan named it up front.
+        assertEquals(listOf("local"), lastPlan?.keysRemoved)
     }
 
     @Test
@@ -202,9 +205,10 @@ class SyncEngineTest {
 
     private suspend fun restore() {
         withTimeout(5_000) {
+            lastPlan = null
             val restored = async { engine.restoreRemote() }
             val confirmed = async {
-                engine.plan.filterNotNull().first()
+                engine.plan.filterNotNull().first().also { lastPlan = it }
                 engine.confirmPlan()
             }
             restored.await()
@@ -224,30 +228,34 @@ class SyncEngineTest {
         return envelope
     }
 
-    private fun key(id: String) = SyncKeyMaterial(
-        SshKey(id, id, SshKeyType.Ed25519, SshKeyOrigin.Imported, false, false, 1L, blob = "blob-$id"),
+    private fun key(id: String, name: String = id) = SyncKeyMaterial(
+        SshKey(id, name, SshKeyType.Ed25519, SshKeyOrigin.Imported, false, false, 1L, blob = "blob-$id"),
         byteArrayOf(id.length.toByte()),
     )
     /**
      * Runs one manual sync to its end, answering the confirmation or conflict dialog the
      * moment it appears; conflicts are always resolved for the local side.
      */
-    private suspend fun runSync(): SyncOutcome = withTimeout(15_000) {
+    private suspend fun runSync(target: SyncEngine = engine): SyncOutcome = withTimeout(15_000) {
         coroutineScope {
             sawConflicts = null
-            val job = async { engine.syncNow() }
+            lastPlan = null
+            val job = async { target.syncNow() }
             while (!job.isCompleted) {
-                engine.plan.value?.let { engine.confirmPlan() }
-                engine.conflicts.value?.let { request ->
+                target.plan.value?.let {
+                    lastPlan = it
+                    target.confirmPlan()
+                }
+                target.conflicts.value?.let { request ->
                     sawConflicts = request
-                    engine.resolveConflicts(
+                    target.resolveConflicts(
                         request.conflicts.associate { it.key to SyncConflictChoice.Local },
                     )
                 }
                 delay(5)
             }
             job.await()
-            engine.status.value.outcome ?: error("the sync ended without an outcome")
+            target.status.value.outcome ?: error("the sync ended without an outcome")
         }
     }
 
@@ -311,6 +319,80 @@ class SyncEngineTest {
             remoteFor(configC).read(SyncObject.Config)!!.data,
         ).config
         assertEquals(setOf("h1", "h2"), hostIds(written.sshHostsJson))
+    }
+
+    @Test
+    fun `first sync unions the key sets instead of dropping local keys`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("local"))
+        seedRemote()
+
+        assertEquals(SyncOutcome.Synced, runSync())
+
+        // The first sync merges against an empty baseline, so both keys survive on both sides.
+        assertEquals(setOf("local", "remote"), localKeys.map { it.key.id }.toSet())
+        val remoteKeys = SyncFileCodec.decodeKeys(
+            SyncCipher.open(remoteFor(configA).read(SyncObject.Keys)!!.data, "correct passphrase"),
+        )
+        assertEquals(setOf("local", "remote"), remoteKeys.map { it.key.id }.toSet())
+        assertTrue(lastPlan?.keysRemoved.isNullOrEmpty())
+    }
+
+    @Test
+    fun `the plan names the local keys a sync deletes`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("k1", name = "first-key"))
+        assertEquals(SyncOutcome.Synced, runSync())
+
+        // Another device deleted k1 on the remote: rewrite the keys file without it.
+        val remote = remoteFor(configA)
+        val current = remote.read(SyncObject.Keys)!!
+        remote.write(
+            SyncObject.Keys,
+            SyncCipher.seal(SyncFileCodec.encodeKeys(emptyList()), "correct passphrase", 2L),
+            SyncExpectation.Match(current.version),
+        )
+
+        assertEquals(SyncOutcome.Synced, runSync())
+
+        assertEquals(listOf("first-key"), lastPlan?.keysRemoved)
+        assertTrue(localKeys.isEmpty())
+    }
+
+    @Test
+    fun `the conflict request names keys the remote deleted while others are contested`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("k1", name = "first-key"), key("k2", name = "second-key"))
+        assertEquals(SyncOutcome.Synced, runSync())
+
+        // The remote dropped k1 outright and changed k2; this device changed k2 its own way.
+        localKeys = listOf(key("k1", name = "first-key"), key("k2", name = "local-edit"))
+        val remote = remoteFor(configA)
+        val current = remote.read(SyncObject.Keys)!!
+        remote.write(
+            SyncObject.Keys,
+            SyncCipher.seal(
+                SyncFileCodec.encodeKeys(listOf(key("k2", name = "remote-edit"))),
+                "correct passphrase",
+                2L,
+            ),
+            SyncExpectation.Match(current.version),
+        )
+
+        assertEquals(SyncOutcome.Synced, runSync())
+
+        // k2 is a conflict the person resolves; k1's deletion needs no answer, only the warning.
+        val request = sawConflicts
+        assertNotNull(request)
+        assertTrue(request!!.conflicts.any { it.key == "keys:k2" })
+        assertEquals(listOf("first-key"), request.keysRemoved)
+        assertEquals(listOf("k2"), localKeys.map { it.key.id })
     }
 
     /** An in-memory [SyncFileStore]; the version token is a counter, like the real transports'. */

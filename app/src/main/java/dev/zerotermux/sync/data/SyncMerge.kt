@@ -109,6 +109,14 @@ internal object SyncMerge {
         fun fingerprints(sideFor: (String) -> SyncConflictChoice): Map<String, String> =
             merge.resolve(sideFor)
 
+        /**
+         * Local key ids the merge removes no matter how the conflicts resolve: the remote
+         * side dropped them and nothing contested the deletion. Contested keys are already
+         * named by [conflicts], so this is what a paused run can warn about up front.
+         */
+        fun certainRemovalIds(): List<String> =
+            localFps.keys.filter { id -> id !in merge.values && id !in merge.conflicts }
+
         private fun materialFor(id: String, fp: String): SyncKeyMaterial {
             val local = localMaterials[id]
             if (local != null && localFps[id] == fp) return local
