@@ -23,10 +23,12 @@ import org.junit.Test
 /** The workspace's ended-state bookkeeping: a transport's exit marks its tab, closing clears it. */
 class TerminalWorkspaceTest {
 
+    // Scripted so the agent skips its real-session prompt probe: this fake only ever sits
+    // at a prompt, like the mock shell it stands in for.
     private class FakeTransport(
         private val status: MutableStateFlow<Int?>,
         override val output: Flow<ByteArray> = emptyFlow(),
-    ) : TerminalTransport {
+    ) : ScriptedTransport {
         val writes = mutableListOf<String>()
         var closes = 0
         override val exitStatus: StateFlow<Int?> = status
@@ -37,6 +39,8 @@ class TerminalWorkspaceTest {
         override fun close() {
             closes++
         }
+        override fun markAiInput() = Unit
+        override fun programOutput(text: String) = Unit
     }
 
     private fun workspace() = TerminalWorkspace(
@@ -141,7 +145,9 @@ class TerminalWorkspaceTest {
         workspace.attach("1", second)
         assertTrue(cancelled)
         assertEquals(AgentState.Ended, workspace.existingAgent("1")?.state)
-        assertTrue(first.writes.isEmpty())
+        // A scripted transport gets one ^C when a task starts, by design; the ended task
+        // typed nothing else, and the replacement transport has seen nothing yet.
+        assertEquals(listOf("\u0003"), first.writes)
         assertTrue(second.writes.isEmpty())
 
         workspace.start("1", "new task", { _, _ -> awaitCancellation() }, AiApproval.Every)

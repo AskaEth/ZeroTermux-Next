@@ -27,6 +27,8 @@ import org.junit.Test
  */
 class TerminalAgentTest {
 
+    private val probeMarkerPattern = Regex("__ZT_AI_PROBE_\\d+_[0-9a-z]+_")
+
     /** Records everything written; [screenText] is whatever the test last put on screen. */
     private class FakeTransport : TerminalTransport {
         val input = StringBuilder()
@@ -45,12 +47,32 @@ class TerminalAgentTest {
         screen: () -> String,
         alive: () -> Boolean = { true },
         stepTimeoutMs: Long = 300_000,
+        probeTimeoutMs: Long = 500,
+        answerProbe: Boolean = true,
     ): Pair<TerminalAgent, CoroutineScope> {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         // Same combination the workspace makes: the transport's exit status plus the app's link state.
+        // A real shell answers the startup probe with marker+digit on screen; the fake does the
+        // same so step tests run unchanged — answerProbe = false leaves the foreground "busy".
+        var probeAnswered = false
+        val screenText = {
+            val base = screen()
+            if (!answerProbe || probeAnswered) {
+                base
+            } else {
+                val marker = probeMarkerPattern.findAll(transport.input).lastOrNull()?.value
+                if (marker == null) {
+                    base
+                } else {
+                    probeAnswered = true
+                    "$base\n$marker" + "0\n"
+                }
+            }
+        }
         val agent = TerminalAgent(
-            scope, transport, screen, { transport.exitStatus.value == null && alive() },
-            typingDelayMs = 1, pollDelayMs = 10, watchDelayMs = 20, stepTimeoutMs = stepTimeoutMs,
+            scope, transport, screenText, { transport.exitStatus.value == null && alive() },
+            typingDelayMs = 1, pollDelayMs = 10, watchDelayMs = 20,
+            stepTimeoutMs = stepTimeoutMs, probeTimeoutMs = probeTimeoutMs,
         )
         return agent to scope
     }
@@ -139,7 +161,7 @@ class TerminalAgentTest {
         )
         try {
             // The first command finishes; the second request is in flight when the session exits.
-            assertTrue(await { transport.input.endsWith("\r") })
+            assertTrue(await { transport.input.contains("echo hi") && transport.input.endsWith("\r") })
             val marker = markerOf(transport.input.toString(), 1)
             screen = finishedScreen("echo hi; echo ${marker}\$?", "hi", marker)
             assertTrue(await { calls == 2 })
@@ -170,6 +192,78 @@ class TerminalAgentTest {
             assertTrue(await { transport.input.endsWith("\r") })
             alive = false
             assertTrue(await { agent.state is AgentState.Ended })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    // endregion
+
+    // region prompt probe -----------------------------------------------------
+
+    @Test
+    fun aProgramHoldingTheForegroundEndsTheTaskAsNotAtPrompt() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        var calls = 0
+        val histories = mutableListOf<List<AgentTurn>>()
+        val (agent, scope) = agent(
+            transport, { screen },
+            probeTimeoutMs = 80, answerProbe = false,
+        )
+        agent.start(
+            "task",
+            next = { _, history ->
+                calls++
+                histories += history.toList()
+                AgentReply.Finished(AgentText.Literal("done"))
+            },
+            approval = AiApproval.None,
+        )
+        try {
+            // vim, python or a password prompt never answers the probe: the task ends fast.
+            assertTrue(await(2_000) { agent.state is AgentState.NotAtPrompt })
+            // The probe was the only input — no AI command, no interrupt, no AI request.
+            assertEquals(0, calls)
+            assertTrue(histories.isEmpty())
+            assertTrue(transport.input.contains("__ZT_AI_PROBE_"))
+            assertFalse(transport.input.contains(Char(3)))
+            assertTrue(
+                Regex("""echo __ZT_AI_PROBE_\d+_[0-9a-z]+_\$\?""" + "\r")
+                    .matches(transport.input.toString()),
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun theStartupProbeNeverEntersTheStepHistory() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        val (agent, scope) = agent(transport, { screen })
+        val replies = ArrayDeque(
+            listOf(
+                AgentReply.Run(AgentStep("echo hi", AgentText.Literal("say hi"))),
+                AgentReply.Finished(AgentText.Literal("done")),
+            ),
+        )
+        val calls = mutableListOf<List<AgentTurn>>()
+        agent.start("task", { _, history -> calls += history.toList(); replies.removeFirst() }, AiApproval.None)
+        try {
+            // The probe answered itself; the AI's first request sees an empty history.
+            assertTrue(await { calls.size == 1 })
+            assertTrue(calls[0].isEmpty())
+            // The real step then runs to completion as usual.
+            assertTrue(await { transport.input.contains("echo hi") && transport.input.endsWith("\r") })
+            val marker = markerOf(transport.input.toString(), 1)
+            screen = finishedScreen("echo hi; echo ${marker}\$?", "hi", marker)
+            assertTrue(await { agent.state is AgentState.Finished })
+            // The probe reached the terminal but never became a turn.
+            assertTrue(transport.input.contains("__ZT_AI_PROBE_"))
+            calls.forEach { history ->
+                history.forEach { assertFalse(it.step.command.contains("__ZT_AI_PROBE")) }
+            }
         } finally {
             scope.cancel()
         }
@@ -212,7 +306,7 @@ class TerminalAgentTest {
             approval = AiApproval.None,
         )
         try {
-            assertTrue(await { transport.input.endsWith("\r") })
+            assertTrue(await { transport.input.contains("sleep 100") && transport.input.endsWith("\r") })
             agent.stop()
             assertEquals(AgentState.Stopped, agent.state)
             assertTrue(await { transport.input.contains(Char(3)) })

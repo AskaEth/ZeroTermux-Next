@@ -28,6 +28,11 @@ internal sealed interface AgentState {
     data object Stopped : AgentState
     /** The session ended or its link dropped while the task ran; it did not finish. */
     data object Ended : AgentState
+    /**
+     * A program holds the terminal's foreground instead of a shell prompt, so the task
+     * never started; only the startup probe reached it.
+     */
+    data object NotAtPrompt : AgentState
 }
 
 /**
@@ -36,9 +41,11 @@ internal sealed interface AgentState {
  * transport, and repeats until the AI reports the task done or the person stops it. On a real
  * session a step only counts as done once the command's own end marker comes back on screen —
  * there is no exit status on a terminal — and a session that ends or drops its link stops the
- * task at once instead of typing into the void. While it runs, the person's own input is paused;
- * a real transport's program output simply arrives, and the lines it added to the screen become
- * the step's output for the next request.
+ * task at once instead of typing into the void. Before the first step a probe command proves
+ * the session sits at a shell prompt; a program holding the foreground ends the task as
+ * [AgentState.NotAtPrompt] rather than receiving the AI's commands. While it runs, the
+ * person's own input is paused; a real transport's program output simply arrives, and the
+ * lines it added to the screen become the step's output for the next request.
  */
 @Stable
 internal class TerminalAgent(
@@ -55,6 +62,7 @@ internal class TerminalAgent(
     private val pollDelayMs: Long = OUTPUT_POLL_MS,
     private val watchDelayMs: Long = SESSION_WATCH_MS,
     private val stepTimeoutMs: Long = STEP_TIMEOUT_MS,
+    private val probeTimeoutMs: Long = PROBE_TIMEOUT_MS,
 ) {
     var state by mutableStateOf<AgentState>(AgentState.Idle)
         private set
@@ -67,6 +75,7 @@ internal class TerminalAgent(
     /** Characters were typed but Enter has not been sent: the line is only half a command. */
     private var lineDirty = false
     private var stepSeq = 0
+    private var probeSeq = 0
     private val markerToken = System.nanoTime().toString(36)
 
     val active: Boolean get() = state is AgentState.Working || state is AgentState.Asking
@@ -100,6 +109,22 @@ internal class TerminalAgent(
     ) {
         val history = mutableListOf<AgentTurn>()
         try {
+            // A real session must prove it sits at a shell prompt before the AI's first command
+            // goes out; a scripted transport only ever shows its own prompt, so it skips this.
+            if (scripted == null) {
+                state = AgentState.Working(task, null)
+                when (probePrompt()) {
+                    PromptProbe.AtPrompt -> Unit
+                    PromptProbe.Busy -> {
+                        state = AgentState.NotAtPrompt
+                        return
+                    }
+                    PromptProbe.Gone -> {
+                        state = AgentState.Ended
+                        return
+                    }
+                }
+            }
             while (true) {
                 if (sessionEnded()) return
                 state = AgentState.Working(task, null)
@@ -205,6 +230,51 @@ internal class TerminalAgent(
             delay(pollDelayMs)
         }
     }
+
+    /**
+     * Types `echo <marker>$?` and waits for the shell's answer before the task's first step.
+     * The `$?` keeps the typed line itself from ever matching — only a shell that ran the
+     * command prints marker+digit — so vim, python or a password prompt swallowing the line
+     * simply never answers. The probe is the only input a refused start sends: no ^C, which
+     * would land on the program the person is running. The probe never becomes a turn, so it
+     * stays out of the AI's conversation and the step history.
+     */
+    private suspend fun probePrompt(): PromptProbe {
+        if (!sessionAlive()) return PromptProbe.Gone
+        val marker = newProbeMarker()
+        lineDirty = true
+        if (!typeForAi("echo $marker\$?")) return PromptProbe.Gone
+        if (!writeOrTimeout("\r".toByteArray(StandardCharsets.UTF_8))) return PromptProbe.Gone
+        lineDirty = false
+        stepInFlight = true
+        val answered = awaitProbeMarker(marker)
+        stepInFlight = false
+        return when {
+            answered -> PromptProbe.AtPrompt
+            sessionAlive() -> PromptProbe.Busy
+            else -> PromptProbe.Gone
+        }
+    }
+
+    /**
+     * Polls for the probe's marker the way [awaitStepOutput] polls for a step's, but bounded
+     * by [probeTimeoutMs] and without the interrupt: no marker in time means a program owns
+     * the foreground, and ^C would hit it. False also covers the session dying mid-wait; the
+     * caller tells the two apart through [sessionAlive].
+     */
+    private suspend fun awaitProbeMarker(marker: String): Boolean {
+        val done = endMarkerPattern(marker)
+        val deadline = System.nanoTime() + probeTimeoutMs * NANOS_PER_MS
+        while (true) {
+            if (!sessionAlive()) return false
+            if (done.containsMatchIn(screenText())) return true
+            if (System.nanoTime() >= deadline) return false
+            delay(pollDelayMs)
+        }
+    }
+
+    /** Unique per probe like an end marker, under its own prefix and counter. */
+    private fun newProbeMarker(): String = "__ZT_AI_PROBE_${++probeSeq}_${markerToken}_"
 
     /** Unique per step, so a marker still in the scrollback can never pass for this step's. */
     private fun newEndMarker(): String = "__ZT_AI_END_${++stepSeq}_${markerToken}_"
@@ -321,6 +391,9 @@ internal class TerminalAgent(
         state = AgentState.Idle
     }
 
+    /** What the startup probe found on the session. */
+    private enum class PromptProbe { AtPrompt, Busy, Gone }
+
     private companion object {
         const val AI_TYPING_MS = 18L
         const val AI_OUTPUT_LINE_MS = 160L
@@ -328,6 +401,8 @@ internal class TerminalAgent(
         const val SESSION_WATCH_MS = 400L
         /** One command gets this long to print its end marker before the AI interrupts it. */
         const val STEP_TIMEOUT_MS = 300_000L
+        /** The startup probe's wait for the shell's marker; a program holding the foreground never answers. */
+        const val PROBE_TIMEOUT_MS = 3_000L
         /** How long to wait for the shell to show ^C and a fresh prompt after interrupting. */
         const val INTERRUPT_SETTLE_MS = 400L
         /** One write into the session; a channel this quiet is dead for interactive purposes. */

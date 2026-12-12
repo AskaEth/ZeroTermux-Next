@@ -153,6 +153,13 @@ internal fun AgentBar(
                 text = stringResource(R.string.ai_agent_session_ended),
                 onDismiss = onDismiss,
             )
+            AgentState.NotAtPrompt -> Ending(
+                icon = R.drawable.ic_close,
+                tint = MaterialTheme.colorScheme.error,
+                // No dedicated string for this state yet; the generic failure text stands in.
+                text = stringResource(R.string.ai_fail_unexpected),
+                onDismiss = onDismiss,
+            )
         }
     }
 }
