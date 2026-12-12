@@ -680,7 +680,6 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         val dir = PickedBackups.dir(context.filesDir)
         dir.mkdirs()
         PickedBackups.sweep(context.filesDir, backend.snapshot.value.environments)
-        val file = File(dir, "picked-${System.currentTimeMillis()}.tar")
         // A document whose size is known and does not fit is refused before a byte is
         // copied; a provider that reports no size still gets the copy, where a full
         // disk fails the write honestly instead of leaving a truncated pick behind.
@@ -688,6 +687,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         if (size != null && size > dir.usableSpace) {
             return@withContext null
         }
+        // createTempFile's unique name keeps two picks in the same millisecond from
+        // sharing — and overwriting or deleting — one staged copy.
+        val file = File.createTempFile("picked-", ".tar", dir)
         val job = coroutineContext
         val copied = try {
             context.contentResolver.openInputStream(uri)?.use { input ->
