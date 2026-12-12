@@ -832,6 +832,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 val app = getApplication<Application>()
                 val resolver = app.contentResolver
                 val exporter = EnvironmentExports.exporter(app)
+                // createDocument rejects the bare tree URI OpenDocumentTree returns and
+                // the plain /document/ form sits outside the tree grant; the folder has
+                // to be addressed through the tree, and handing it the tree form is what
+                // made every batch export write nothing.
+                val folderUri = exportFolderDocumentUri(treeUri.toString())?.let(Uri::parse)
                 for (environment in environments) {
                     val displayName = names[environment.id]
                         ?: environment.customName
@@ -852,12 +857,14 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                     ) {
                         continue
                     }
-                    val doc = runCatching {
-                        DocumentsContract.createDocument(
-                            resolver, treeUri,
-                            BACKUP_MIME, backupFilename(displayName),
-                        )
-                    }.getOrNull()
+                    val doc = folderUri?.let { dir ->
+                        runCatching {
+                            DocumentsContract.createDocument(
+                                resolver, dir,
+                                BACKUP_MIME, backupFilename(displayName),
+                            )
+                        }.getOrNull()
+                    }
                     if (doc == null) break
                     PendingExportDocuments.track(app, doc)
                     val ok = try {
@@ -1079,6 +1086,33 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
 /** A batch export in flight or finished; [exported] stays null while it runs. */
 internal data class BatchExport(val requested: Int, val exported: Int? = null)
+
+/**
+ * The document URI of the folder a picked tree URI points at, expressed through the
+ * tree: content://<authority>/tree/<docId>/document/<docId>. DocumentsContract
+ * .createDocument needs a document URI — the bare tree form is rejected provider-side
+ * with "Invalid URI", which is what made every batch export report "Exported 0 of N" —
+ * and the tree grant only covers URIs under /tree/, so the plain
+ * /document/<docId> form is denied as well. The tree-document form satisfies both:
+ * getDocumentId resolves the folder and the prefix grant reaches it. This builds the
+ * same URI DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId) would.
+ * Null for anything that is not a content tree URI carrying exactly one encoded
+ * docId segment.
+ */
+internal fun exportFolderDocumentUri(treeUri: String): String? {
+    val prefix = "content://"
+    if (!treeUri.startsWith(prefix)) return null
+    val rest = treeUri.removePrefix(prefix)
+    val authority = rest.substringBefore('/')
+    if (authority.isEmpty() || authority == rest) return null
+    val path = rest.substringAfter('/').substringBefore('?').substringBefore('#')
+    if (!path.startsWith("tree/")) return null
+    val docId = path.removePrefix("tree/")
+    // A real tree URI's docId is one percent-encoded segment; a literal '/' means the
+    // path is not the form OpenDocumentTree returns.
+    if (docId.isEmpty() || '/' in docId) return null
+    return "$prefix$authority/tree/$docId/document/$docId"
+}
 
 /** What a connect attempt produced; the page opens the session, signs in, or edits the host. */
 internal sealed interface SshConnectResult {
