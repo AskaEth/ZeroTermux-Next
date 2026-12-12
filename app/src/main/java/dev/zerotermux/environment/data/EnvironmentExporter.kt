@@ -18,6 +18,7 @@ import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.runtime.TERMUX_FILES
 import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ChrootNgLaunch
@@ -118,6 +119,24 @@ internal class EnvironmentExporter(
 
     /** Ids with an export still running; the install service's timeout cancels them all. */
     fun activeIds(): List<Long> = jobs.filterValues { !it.done.isCompleted }.keys.toList()
+
+    /**
+     * Whether [environment] can be packed at all — the same checks [export] runs before it
+     * touches the destination, so a caller can refuse before creating a document. The
+     * plan's scratch files are removed again immediately.
+     */
+    suspend fun canExport(environment: LinuxEnvironment, displayName: String): Boolean =
+        try {
+            exportPlan(environment, displayName)?.let { plan ->
+                plan.cleanup()
+                true
+            } ?: false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "export plan check failed for environment ${environment.id}", e) }
+            false
+        }
 
     /**
      * Exports [environment] to the stream [openOutput] opens (a SAF document in the app).
@@ -354,12 +373,29 @@ internal class EnvironmentExporter(
      * The launch that produces this environment's tar stream, or null when the runtime cannot
      * pack (AVF, a plugin runtime, a missing tar binary, chroot without su).
      */
-    private suspend fun exportPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? =
-        when (environment.runtime) {
-            RuntimeKind.Termux -> termuxPlan(environment, displayName)
-            RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> distroPlan(environment, displayName)
-            RuntimeKind.Avf, RuntimeKind.Plugin -> null
+    private suspend fun exportPlan(environment: LinuxEnvironment, displayName: String): ExportPlan? {
+        val plan = try {
+            when (environment.runtime) {
+                RuntimeKind.Termux -> termuxPlan(environment, displayName)
+                RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> distroPlan(environment, displayName)
+                RuntimeKind.Avf, RuntimeKind.Plugin -> null
+            }
+        } catch (e: Exception) {
+            // A plan that dies mid-build is a refusal too; its manifest must not stay.
+            runCatching {
+                File(filesDir, "environments/${environment.id}/$MANIFEST_NAME").delete()
+            }
+            throw e
         }
+        if (plan == null) {
+            // The plans write their manifest before every refusal is known; a plan that
+            // never launches must not leave it behind in the environment directory.
+            runCatching {
+                File(filesDir, "environments/${environment.id}/$MANIFEST_NAME").delete()
+            }
+        }
+        return plan
+    }
 
     // ---- distro environments ----------------------------------------------------
 
@@ -541,7 +577,6 @@ internal class EnvironmentExporter(
         const val MANIFEST_NAME = "zerotermux-next.json"
         const val GUEST_META = "/ztpkg"
         const val EXPORT_META_DIR = "ztpkg"
-        const val TERMUX_FILES = "/data/data/com.termux/files"
         // ruri's umount marker is runtime state, not part of the rootfs: it would
         // otherwise be packed into every export taken after `ruri -U`.
         val EXPORT_EXCLUDED_TOP = setOf(

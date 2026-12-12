@@ -8,6 +8,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.ChrootExportGate
+import dev.zerotermux.environment.data.ImportSessionGuard
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.runtime.data.findSuPath
@@ -38,7 +39,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * stays so the tab can show it. Environments without real files return null and the caller
  * attaches the mock shell instead — the boundary is the files on disk, not a flag.
  */
-internal class SessionHost(context: Context) {
+internal class SessionHost(context: Context) : ImportSessionGuard {
 
     private val appContext = context.applicationContext
     private val paths: RuntimePaths = runtimePaths(appContext)
@@ -49,6 +50,8 @@ internal class SessionHost(context: Context) {
     private val sessions = mutableMapOf<Long, TerminalTransport>()
     /** Sessions whose process is still alive; an exited one keeps its tab but not the service. */
     private val live = mutableMapOf<Long, PtyProcess>()
+    /** The environment each live process belongs to; file-replacing jobs read it first. */
+    private val liveEnvironments = mutableMapOf<Long, Long>()
     /** Environment ids being deleted; no new process may spawn for them mid-delete. */
     private val blockedEnvironments = mutableSetOf<Long>()
     /**
@@ -126,7 +129,7 @@ internal class SessionHost(context: Context) {
             onLaunchFailure(spec.executable, e)
             return false
         }
-        register(session.id, process)
+        register(session.id, process, environment.id)
         return true
     }
 
@@ -154,14 +157,15 @@ internal class SessionHost(context: Context) {
         } catch (e: Exception) {
             return FailedTransport
         }
-        register(session.id, process)
+        register(session.id, process, environment.id)
         return process
     }
 
     /** Books a fresh process as the session's live one and arms its exit watcher. */
-    private fun register(sessionId: Long, process: PtyProcess) {
+    private fun register(sessionId: Long, process: PtyProcess, environmentId: Long) {
         sessions[sessionId] = process
         live[sessionId] = process
+        liveEnvironments[sessionId] = environmentId
         _runningCount.value = live.size
         _changes.value++
         // The service exists exactly while a live process does; it stops itself at zero.
@@ -206,14 +210,18 @@ internal class SessionHost(context: Context) {
 
     /** Marks [ids] as being deleted: transports and ensures refuse them until [unblockEnvironments]. */
     @Synchronized
-    fun blockEnvironments(ids: Set<Long>) {
+    override fun blockEnvironments(ids: Set<Long>) {
         blockedEnvironments += ids
     }
 
     @Synchronized
-    fun unblockEnvironments(ids: Set<Long>) {
+    override fun unblockEnvironments(ids: Set<Long>) {
         blockedEnvironments -= ids
     }
+
+    /** Environment ids with a live session process; a restore checks it before replacing files. */
+    @Synchronized
+    override fun liveEnvironmentIds(): Set<Long> = liveEnvironments.values.toSet()
 
     /** Removes the session's process bookkeeping without closing it; the caller holds the lock. */
     private fun detach(sessionId: Long): TerminalTransport? {
@@ -224,6 +232,7 @@ internal class SessionHost(context: Context) {
 
     private fun markStopped(sessionId: Long) {
         overrides.remove(sessionId)?.onEnd?.invoke()
+        liveEnvironments.remove(sessionId)
         if (live.remove(sessionId) != null) {
             _runningCount.value = live.size
             _changes.value++

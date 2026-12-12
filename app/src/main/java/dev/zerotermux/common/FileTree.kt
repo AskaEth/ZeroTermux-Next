@@ -5,6 +5,7 @@ import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermission
 
 /**
@@ -74,3 +75,71 @@ private val OWNER_DIR_BITS = setOf(
 
 private val POSIX_SUPPORTED =
     FileSystems.getDefault().supportedFileAttributeViews().contains("posix")
+
+/**
+ * One directory replace inside a set swap: [source] takes [target]'s place while the old
+ * tree first steps aside to [aside] — the marker an interrupted replace leaves behind for
+ * startup recovery. All three paths must share one filesystem; nothing is copied.
+ */
+internal class TreeSwap(
+    val source: Path,
+    val target: Path,
+    val aside: Path,
+)
+
+/**
+ * Replaces every [TreeSwap.target] with its [TreeSwap.source] through renames alone:
+ * each existing target first moves to its aside, then every source takes its place, so
+ * a failure can still put every old tree back. A failed step rolls the set back and the
+ * error propagates — the caller deletes the asides only once it knows the whole set
+ * landed, so until then they mark the replace as unfinished for startup recovery.
+ * Rollback is best-effort per tree: a tree it cannot restore keeps its aside, and a
+ * placed new tree returns to its staging slot so the source's presence still tells
+ * recovery the target was never swapped.
+ *
+ * The aside directories are created before the first move even when no target exists:
+ * their presence is what tells recovery a swap started, since a placed new tree and an
+ * untouched old one leave the same residue otherwise.
+ */
+internal fun swapTreesInPlace(swaps: List<TreeSwap>) {
+    if (swaps.isEmpty()) return
+    val placed = BooleanArray(swaps.size)
+    fun rollback() {
+        for (i in swaps.indices.reversed()) {
+            val swap = swaps[i]
+            runCatching {
+                if (placed[i] && Files.exists(swap.target, LinkOption.NOFOLLOW_LINKS)) {
+                    // Hand the placed tree back to its staging slot: the source's
+                    // presence is what recovery reads as "never swapped", so a
+                    // rolled-back tree must look untouched, not half-placed.
+                    if (Files.exists(swap.source, LinkOption.NOFOLLOW_LINKS)) {
+                        deleteTree(swap.target)
+                    } else {
+                        Files.move(swap.target, swap.source, StandardCopyOption.ATOMIC_MOVE)
+                    }
+                }
+                if (Files.exists(swap.aside, LinkOption.NOFOLLOW_LINKS) &&
+                    !Files.exists(swap.target, LinkOption.NOFOLLOW_LINKS)
+                ) {
+                    Files.move(swap.aside, swap.target)
+                }
+            }
+        }
+    }
+    try {
+        swaps.forEach { Files.createDirectories(it.aside.parent) }
+        // Every old tree steps aside before any new one lands, so a mid-set failure
+        // still has each old tree available to put back.
+        swaps.forEach { swap ->
+            if (!Files.exists(swap.target, LinkOption.NOFOLLOW_LINKS)) return@forEach
+            Files.move(swap.target, swap.aside, StandardCopyOption.ATOMIC_MOVE)
+        }
+        swaps.forEachIndexed { i, swap ->
+            Files.move(swap.source, swap.target, StandardCopyOption.ATOMIC_MOVE)
+            placed[i] = true
+        }
+    } catch (e: Exception) {
+        rollback()
+        throw e
+    }
+}

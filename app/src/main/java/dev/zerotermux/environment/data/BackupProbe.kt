@@ -20,6 +20,7 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.json.JSONObject
 import org.tukaani.xz.XZInputStream
 import java.util.zip.GZIPInputStream
+import kotlinx.coroutines.CancellationException
 
 /**
  * Identifies a picked backup file before anything is unpacked (doc/runtime.md, "备份的导入与导出"):
@@ -34,9 +35,24 @@ internal object BackupProbe {
     private const val MAX_INFO_BYTES = 64 * 1024
     private const val MAX_OS_RELEASE_BYTES = 64 * 1024
     private const val MAX_SCRIPT_BYTES = 256 * 1024
-    private const val MAX_SCRIPTS = 64
     private const val MAX_ELF_SAMPLES = 8000
     private const val ELF_SAMPLE_BYTES = 64
+
+    /**
+     * Scan budgets: a hostile or corrupt archive cannot make the probe collect without
+     * bound. Hitting one fails the file as unrecognizable rather than silently degrading
+     * the inspection — a Termux tree missing half its launcher scripts would still look
+     * importable while its review page lies. Tests shrink them to exercise the paths.
+     */
+    internal class ProbeLimits(
+        val maxEntries: Int = 262_144,
+        val maxTexts: Int = 128,
+        val maxOsReleases: Int = 32,
+        val maxScripts: Int = 64,
+    )
+
+    /** A scan budget was exceeded; the file reads as unrecognizable, like any bad tar. */
+    private class ProbeLimitExceeded : Exception()
 
     /**
      * The compression the file's magic bytes say it is: zstd, xz, gz, bz2 or none for a bare
@@ -92,10 +108,20 @@ internal object BackupProbe {
     /**
      * Scans [file] once and classifies it. [deviceArch] is this device's CPU for the
      * architecture check; the result tells the review page what can be imported and how.
+     * [checkActive] runs once per archive member so a cancelled pick stops decompressing;
+     * a thrown [CancellationException] propagates instead of reading as "unsupported".
      */
-    fun probe(file: File, compression: String, deviceArch: ElfArchitecture): BackupInspection {
+    fun probe(
+        file: File,
+        compression: String,
+        deviceArch: ElfArchitecture,
+        limits: ProbeLimits = ProbeLimits(),
+        checkActive: () -> Unit = {},
+    ): BackupInspection {
         val scan = try {
-            scan(file, compression)
+            scan(file, compression, checkActive, limits)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return BackupInspection.Unsupported
         } ?: return BackupInspection.Unsupported
@@ -103,9 +129,16 @@ internal object BackupProbe {
     }
 
     /** The first embedded distro subtree of a zerotermux-backup archive, for catalog installs. */
-    fun embeddedRootfsPrefix(archive: File, compression: String): String? {
+    fun embeddedRootfsPrefix(
+        archive: File,
+        compression: String,
+        limits: ProbeLimits = ProbeLimits(),
+        checkActive: () -> Unit = {},
+    ): String? {
         val scan = try {
-            scan(archive, compression)
+            scan(archive, compression, checkActive, limits)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return null
         } ?: return null
@@ -175,12 +208,22 @@ internal object BackupProbe {
         return String(bytes, Charsets.UTF_8)
     }
 
-    private fun scan(file: File, compression: String): Scan? {
+    private fun scan(
+        file: File,
+        compression: String,
+        checkActive: () -> Unit,
+        limits: ProbeLimits,
+    ): Scan? {
         val tar = tarStream(file, compression) ?: return null
         return try {
             val scan = Scan()
             // home/<dir>/ prefixes discovered so far, for the subtree byte totals.
             val homeDirs = mutableSetOf<String>()
+            var entries = 0
+            var osReleases = 0
+            var scripts = 0
+            var manifestChecked = false
+            var exitEarly = false
             fun addSubtree(name: String, size: Long) {
                 for (prefix in homeDirs) {
                     if (name.startsWith(prefix)) {
@@ -192,12 +235,20 @@ internal object BackupProbe {
                 }
                 scan.totalBytes += size
             }
+            fun putText(key: String, value: String?) {
+                if (key !in scan.texts && scan.texts.size >= limits.maxTexts) {
+                    throw ProbeLimitExceeded()
+                }
+                scan.texts[key] = value ?: ""
+            }
             var entry = tar.nextEntry
             while (entry != null) {
+                checkActive()
                 val raw = entry.name ?: ""
                 val name = normalize(raw)
                 if (name.isNotEmpty()) {
                     scan.names += name
+                    if (++entries > limits.maxEntries) throw ProbeLimitExceeded()
                     if (name.startsWith("rootfs/")) scan.hasRootfsPrefix = true
                     if (name == TERMUX_USR_ENTRY || name.startsWith("$TERMUX_USR_ENTRY/")) {
                         scan.hasUsr = true
@@ -226,14 +277,18 @@ internal object BackupProbe {
                             name == MANIFEST_FILE_NAME && scan.manifestText == null ->
                                 scan.manifestText = readText(tar, entry, MAX_MANIFEST_BYTES)
                             name == TERMUX_INFO_JSON_ENTRY ->
-                                scan.texts[name] = readText(tar, entry, MAX_INFO_BYTES) ?: ""
+                                putText(name, readText(tar, entry, MAX_INFO_BYTES))
                             isOsRelease(name) &&
                                 (name.startsWith("$TERMUX_HOME_ENTRY/") ||
                                     name.startsWith("rootfs/") ||
-                                    name == "etc/os-release" || name == "usr/lib/os-release") ->
-                                scan.texts[name] = readText(tar, entry, MAX_OS_RELEASE_BYTES) ?: ""
-                            isLauncherScript(name) && scan.texts.size < MAX_SCRIPTS ->
-                                scan.texts[name] = readText(tar, entry, MAX_SCRIPT_BYTES) ?: ""
+                                    name == "etc/os-release" || name == "usr/lib/os-release") -> {
+                                if (++osReleases > limits.maxOsReleases) throw ProbeLimitExceeded()
+                                putText(name, readText(tar, entry, MAX_OS_RELEASE_BYTES))
+                            }
+                            isLauncherScript(name) -> {
+                                if (++scripts > limits.maxScripts) throw ProbeLimitExceeded()
+                                putText(name, readText(tar, entry, MAX_SCRIPT_BYTES))
+                            }
                             isElfCandidate(name) && scan.bytes.size < MAX_ELF_SAMPLES -> {
                                 val sample = ByteArray(minOf(ELF_SAMPLE_BYTES.toLong(), size).toInt())
                                 var off = 0
@@ -254,9 +309,22 @@ internal object BackupProbe {
                 } else {
                     tar.skip(entry.size)
                 }
+                // This app's own rootfs export carries every field the review page needs
+                // in the manifest, and its arch is part of that manifest — once the
+                // rootfs/ subtree shows up the rest of the archive cannot change the
+                // verdict, so the scan stops decompressing it. Without a manifest arch
+                // the ELF samples still have to be collected, so it keeps reading.
+                if (!manifestChecked && scan.manifestText != null) {
+                    manifestChecked = true
+                    val manifest = parseNextManifest(scan.manifestText!!)
+                    exitEarly = manifest?.format == "zerotermux-rootfs" && manifest.arch != null
+                }
+                if (exitEarly && scan.hasRootfsPrefix) break
                 entry = tar.nextEntry
             }
             scan
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         } finally {
@@ -377,7 +445,10 @@ internal object BackupProbe {
                 format = "zerotermux-rootfs",
                 compression = compression,
                 entryPrefix = null,
-                installedSize = scan.subtreeBytes["rootfs/"] ?: scan.totalBytes,
+                // The scan may stop at the first rootfs/ member, so the subtree total is
+                // only a lower bound; the compressed archive size is one too, and the
+                // larger of the two is the honest floor for the space check.
+                installedSize = maxOf(scan.subtreeBytes["rootfs/"] ?: scan.totalBytes, archiveSize),
                 termuxOffered = termuxTree,
                 createdAt = manifest.createdAt,
             )

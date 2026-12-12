@@ -52,6 +52,7 @@ import dev.zerotermux.settings.Destination
 import dev.zerotermux.settings.data.AppLanguages
 import dev.zerotermux.settings.data.PermissionReminders
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.common.ThemeMode
+import dev.zerotermux.common.documentSize
 import dev.zerotermux.common.supportsSystemColors
 import dev.zerotermux.common.MotionScale
 import dev.zerotermux.environment.RuntimeSupport
@@ -80,6 +82,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlin.coroutines.coroutineContext
 import dev.zerotermux.plugins.data.PluginCatalog
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginPackageDownloads
@@ -650,17 +654,41 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         dir.mkdirs()
         PickedBackups.sweep(context.filesDir, backend.snapshot.value.environments)
         val file = File(dir, "picked-${System.currentTimeMillis()}.tar")
-        val copied = runCatching {
+        // A document whose size is known and does not fit is refused before a byte is
+        // copied; a provider that reports no size still gets the copy, where a full
+        // disk fails the write honestly instead of leaving a truncated pick behind.
+        val size = documentSize(context, uri)
+        if (size != null && size > dir.usableSpace) {
+            return@withContext null
+        }
+        val job = coroutineContext
+        val copied = try {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                file.outputStream().use { input.copyTo(it) }
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
+                    while (true) {
+                        if (!job.isActive) throw CancellationException()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                    }
+                }
             } != null
-        }.getOrDefault(false)
+        } catch (e: CancellationException) {
+            // A cancelled pick leaves no partial copy behind either.
+            file.delete()
+            throw e
+        } catch (e: Exception) {
+            false
+        }
         if (!copied || file.length() == 0L) {
             file.delete()
             return@withContext null
         }
         val compression = BackupProbe.detectCompression(file)
-        val inspection = BackupProbe.probe(file, compression, EnvironmentExports.deviceArchProbe(context))
+        val inspection = BackupProbe.probe(file, compression, EnvironmentExports.deviceArchProbe(context)) {
+            if (!job.isActive) throw CancellationException()
+        }
         if (inspection is BackupInspection.Unsupported || inspection is BackupInspection.ArchMismatch) {
             file.delete()
             null
@@ -716,6 +744,28 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         }
         viewModelScope.launch {
             val exporter = EnvironmentExports.exporter(getApplication())
+            // An environment that cannot be packed at all is refused before the
+            // document is touched; the created empty file is removed like any other
+            // export that never wrote a byte — and like those, one that cannot be
+            // removed is reported as a write failure so the leftover is not silently kept.
+            val exportable = try {
+                withContext(Dispatchers.IO) {
+                    exporter.canExport(environment, name)
+                }
+            } catch (e: CancellationException) {
+                // The picker already created the empty document; a cancelled check must
+                // not leave it behind any more than a cancelled pack may.
+                deleteExportDocument(getApplication<Application>().contentResolver, uri)
+                throw e
+            }
+            if (!exportable) {
+                val removed = deleteExportDocument(getApplication<Application>().contentResolver, uri)
+                manifestExport.publish(
+                    environmentId,
+                    if (removed) ManifestExport.Outcome.Unsupported else ManifestExport.Outcome.WriteFailed,
+                )
+                return@launch
+            }
             val succeeded = withContext(Dispatchers.IO) {
                 val app = getApplication<Application>()
                 val resolver = app.contentResolver
@@ -756,22 +806,25 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 val resolver = app.contentResolver
                 val exporter = EnvironmentExports.exporter(app)
                 for (environment in environments) {
+                    val displayName = names[environment.id]
+                        ?: environment.customName
+                        ?: getApplication<Application>().getString(environment.distribution.label)
                     // A live filesystem cannot be packed consistently; running environments
                     // are skipped and the result count tells the user what was written. AVF
-                    // has no in-guest tar to pack with, so it is skipped the same way.
+                    // has no in-guest tar to pack with, and an environment that cannot be
+                    // packed at all (no rootfs yet, no tar inside, no su) is skipped the
+                    // same way — before a document is even created for it.
                     if (environment.status == EnvironmentStatus.Running ||
                         environment.status == EnvironmentStatus.Starting ||
                         environment.runtime == RuntimeKind.Avf ||
                         // The picked folder can be one environment's own SAF root; packing
                         // that environment into it would feed the backup into itself. The
                         // rest still export into the folder fine — only this one is skipped.
-                        safUriInsideEnvironment(app, treeUri, environment.id, tree = true)
+                        safUriInsideEnvironment(app, treeUri, environment.id, tree = true) ||
+                        !exporter.canExport(environment, displayName)
                     ) {
                         continue
                     }
-                    val displayName = names[environment.id]
-                        ?: environment.customName
-                        ?: getApplication<Application>().getString(environment.distribution.label)
                     val doc = runCatching {
                         DocumentsContract.createDocument(
                             resolver, treeUri,
@@ -1003,3 +1056,4 @@ internal sealed interface SshConnectResult {
 
 private const val KEY_PREDICTIVE_BACK = "predictive_back"
 private const val KEY_MOTION_SCALE = "motion_scale"
+private const val COPY_BUFFER_BYTES = 64 * 1024

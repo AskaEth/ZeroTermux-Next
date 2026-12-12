@@ -255,6 +255,8 @@ internal class MockEnvironmentBackend(
         // Repair mode leaves every install alone: resuming one is exactly what a broken
         // setup must not do, and the flag was set from the launch intent before this ran.
         if (RepairMode.requested) return
+        // A killed import leaves swap residue behind; settle it before any install resumes.
+        imports?.resumeInterrupted()
         // Only an install the last process left mid-run resumes by itself, through the
         // same install() a manual retry uses; a recorded failure waits for that retry.
         state.value.environments
@@ -307,7 +309,9 @@ internal class MockEnvironmentBackend(
     override suspend fun start(id: Long) {
         val environment = state.value.environments.find { it.id == id } ?: return
         if (environment.isNativeTermux) {
-            if (environment.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready)) {
+            if (environment.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready) &&
+                imports?.importing(id) != true
+            ) {
                 termux.install(id)
             }
             return

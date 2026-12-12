@@ -610,9 +610,17 @@ internal object RootfsInstalls {
             },
             unpack = { archive, staging, finalRoot, source, ownershipFile, onBytes ->
                 // A zerotermux-backup catalog item needs its embedded-distro prefix resolved
-                // from the archive itself before the unpacker can pick the subtree.
+                // from the archive itself before the unpacker can pick the subtree. The scan
+                // is a second decompress pass over the whole archive, so it answers to the
+                // install job's cancellation like the unpack's own progress callback does.
+                val installContext = coroutineContext
+                val checkActive = {
+                    if (!installContext.isActive) throw CancellationException()
+                }
                 val resolved = if (source.format == "zerotermux-backup" && source.entryPrefix == null) {
-                    val prefix = BackupProbe.embeddedRootfsPrefix(archive, source.compression)
+                    val prefix = BackupProbe.embeddedRootfsPrefix(
+                        archive, source.compression, checkActive = checkActive,
+                    )
                     if (prefix == null) {
                         RootfsUnpack.Result.Failure(
                             UnpackFailure.Unsupported,

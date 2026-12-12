@@ -668,4 +668,40 @@ class EnvironmentExporterTest {
         val state = exporter.states.value[99L] as ExportJob.Failed
         assertEquals(ExportJob.Reason.Io, state.reason)
     }
+
+    // ---- canExport: the pre-flight a caller runs before creating a document --------
+
+    @Test
+    fun canExportRefusesWhatCannotBePacked() = runBlocking {
+        val exporter = exporter { error("must not launch") }
+        // No rootfs on disk, and runtimes with no in-guest tar to pack with.
+        assertFalse(exporter.canExport(environment(), "Alpine"))
+        assertFalse(
+            exporter.canExport(environment().copy(runtime = RuntimeKind.Avf), "Avf"),
+        )
+        termuxEnv()
+        assertTrue(exporter.canExport(termuxEnvironment(), "Termux"))
+    }
+
+    @Test
+    fun canExportLeavesNoManifestBehind() = runBlocking {
+        // Chroot without su is refused only after distroPlan wrote the manifest scratch
+        // file; the pre-flight must not leave it in the environment directory.
+        val envDir = File(filesDir, "environments/98")
+        File(envDir, "rootfs/etc").mkdirs()
+        val exporter = exporter(paths = paths(suPath = null)) { error("must not launch") }
+        assertFalse(
+            exporter.canExport(environment(98L).copy(runtime = RuntimeKind.Chroot), "Alpine"),
+        )
+        assertFalse(File(envDir, "zerotermux-next.json").exists())
+    }
+
+    @Test
+    fun canExportCleansItsScratch() = runBlocking {
+        rootfsEnv()
+        val exporter = exporter { error("must not launch") }
+        assertTrue(exporter.canExport(environment(), "Alpine"))
+        assertFalse(File(filesDir, "environments/99/zerotermux-next.json").exists())
+        assertFalse(File(filesDir, "environments/99/rootfs/ztpkg").exists())
+    }
 }

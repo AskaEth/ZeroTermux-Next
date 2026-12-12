@@ -193,6 +193,9 @@ internal class RealEnvironmentBackend(
         // Repair mode leaves every install alone: resuming one is exactly what a broken
         // setup must not do, and the flag was set from the launch intent before this ran.
         if (RepairMode.requested) return
+        // A killed import leaves swap residue behind; settle it before any install
+        // resumes so the recovery job — not a racing bootstrap — owns the files.
+        imports.resumeInterrupted()
         // Only an install the last process left mid-run resumes by itself, through the
         // same install() a manual retry uses; a recorded failure waits for that retry.
         records.filter { it.rootfs != null }
@@ -249,6 +252,8 @@ internal class RealEnvironmentBackend(
         // A chroot export is packing the rootfs; a start now would mount it
         // mid-tar. The environment stays Stopped and the tap can be retried.
         if (ChrootExportGate.exporting(id)) return
+        // A backup restore owns the prefix; a start now would race its file swap.
+        if (env.runtime == RuntimeKind.Termux && imports.importing(id)) return
         // A start supersedes whatever a refused delete last reported.
         synchronized(lock) { deleteFailures.remove(id) }
         if (env.runtime == RuntimeKind.Termux && !termux.installed(id)) {

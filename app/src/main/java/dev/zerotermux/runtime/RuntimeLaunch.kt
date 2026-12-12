@@ -9,6 +9,12 @@ import java.nio.charset.StandardCharsets
  */
 internal const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
 
+/**
+ * The com.termux files directory as the guest sees it: the Termux prefix's parent, and
+ * the guest-absolute path a restored Termux backup's staging tree stands for.
+ */
+internal const val TERMUX_FILES = "/data/data/com.termux/files"
+
 /** Engines a rootfs environment can run under; the Termux environment always uses PRoot. */
 internal enum class RootfsEngine { PRoot, ChrootNg }
 
