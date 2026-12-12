@@ -513,8 +513,10 @@ internal fun TerminalScreen(
                     DropdownMenu(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false },
-                        // Do not steal window focus so opening the menu never collapses the soft keyboard.
-                        properties = PopupProperties(focusable = false),
+                        // Do not steal window focus so opening the menu never collapses the soft keyboard;
+                        // outside taps are handled by the transparent tap layer so edge back swipes don't
+                        // dismiss the menu before BackHandler sees it.
+                        properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
                     ) {
                         if (!agentActive) {
                             DropdownMenuItem(

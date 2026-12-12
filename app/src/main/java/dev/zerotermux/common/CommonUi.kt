@@ -151,7 +151,27 @@ internal fun AppActionRow(
         layout(placeable.width - inset * 2, placeable.height) { placeable.place(-inset, 0) }
     } else Modifier
     BoxWithConstraints(modifier.then(bleed).fillMaxWidth()) {
-        val stackValue = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.4f
+        val density = LocalDensity.current
+        val measurer = rememberTextMeasurer()
+        val headlineStyle = MaterialTheme.typography.bodyLarge
+        val valueStyle = MaterialTheme.typography.bodyMedium
+        val leadingReserve = if (leading != null || icon != null) 40.dp else 0.dp
+        val tagReserve = if (tag != null) {
+            with(density) {
+                measurer.measure(tag, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false).size.width.toDp()
+            } + 24.dp
+        } else {
+            0.dp
+        }
+        // Stack the status value beneath the label whenever both cannot sit cleanly on one line,
+        // so long multi-part values never squeeze the label into narrow wrapped lines.
+        val valueOverflowsRow = value != null && with(density) {
+            val labelWidth = measurer.measure(label, style = headlineStyle, maxLines = 1, softWrap = false).size.width.toDp()
+            val valueWidth = measurer.measure(value, style = valueStyle, maxLines = 1, softWrap = false).size.width.toDp()
+            val available = maxWidth - ListItemInset * 2 - leadingReserve - tagReserve - 24.dp
+            labelWidth + valueWidth > available
+        }
+        val stackValue = maxWidth < 320.dp || density.fontScale >= 1.4f || valueOverflowsRow
         val valueContent: (@Composable () -> Unit)? = value?.let { status ->
             {
                 Text(

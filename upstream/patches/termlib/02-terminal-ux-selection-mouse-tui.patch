@@ -393,7 +393,7 @@ index 2e2ae4f..cb15c3e 100644
 +                                    expanded = overflowMenuExpanded,
 +                                    onDismissRequest = { overflowMenuExpanded = false },
 +                                    containerColor = colors.surfaceContainerHigh,
-+                                    properties = PopupProperties(focusable = false),
++                                    properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
 +                                ) {
 +                                    DropdownMenuItem(
 +                                        text = { Text(stringResource(R.string.terminal_selection_select_all), color = colors.onSurface) },
