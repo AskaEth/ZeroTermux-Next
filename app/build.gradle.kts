@@ -1,6 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -544,6 +546,47 @@ val checkNativeAlignment = tasks.register<JavaExec>("checkNativeAlignment") {
     mainClass.set("dev.zerotermux.runtime.NativeLibAlignmentKt")
     args(debugApk.get().asFile.absolutePath)
     inputs.file(debugApk).withPropertyName("packagedApk")
+}
+
+// licenses.json must cover every third-party module an APK can ship, transitives
+// included. The resolved runtime classpath of each build type is the honest source:
+// api/implementation and future configurations all land there, while dependencies
+// that never ship (unit tests, androidTest, compileOnly) stay out.
+val runtimeClasspathNames = android.buildTypes.map { "${it.name}RuntimeClasspath" }
+val dependencyConfigurations = configurations
+val shippedDependenciesFile = layout.buildDirectory.file("generated/shipped-dependencies.txt")
+
+val generateShippedDependencies = tasks.register("generateShippedDependencies") {
+    group = "verification"
+    description = "Writes the group:artifact coordinates resolved on every build type's runtime classpath"
+    outputs.file(shippedDependenciesFile)
+    // Resolution inputs are not files, so without this the task would stay
+    // up-to-date after a dependency change and the test would read stale data.
+    outputs.upToDateWhen { false }
+    doLast {
+        val coordinates = runtimeClasspathNames
+            .flatMap { dependencyConfigurations.getByName(it).incoming.resolutionResult.allDependencies }
+            .filterIsInstance<ResolvedDependencyResult>()
+            .mapNotNull { it.selected.id as? ModuleComponentIdentifier }
+            .map { "${it.group}:${it.module}" }
+            .toSortedSet()
+        shippedDependenciesFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(coordinates.joinToString("\n", postfix = "\n"))
+        }
+    }
+}
+
+val licenseAssets = fileTree("src/main/assets") {
+    include("licenses.json", "licenses/**")
+}
+
+// LicenseManifestTest reads the generated list and the manifest through plain file
+// paths, so neither is a test input by default; declare both or edits would not
+// re-run the tests.
+tasks.withType<Test>().configureEach {
+    dependsOn(generateShippedDependencies)
+    inputs.files(shippedDependenciesFile, licenseAssets)
 }
 
 abstract class GenerateUpstreamAssetsTask : DefaultTask() {

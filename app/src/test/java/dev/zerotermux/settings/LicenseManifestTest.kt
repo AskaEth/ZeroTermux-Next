@@ -34,7 +34,10 @@ class LicenseManifestTest {
 
     private fun upstreamDir(): File = repoFile("../upstream", "upstream")
 
-    private fun gradleFile(): File = repoFile("build.gradle.kts", "app/build.gradle.kts")
+    private fun shippedDependenciesFile(): File = repoFile(
+        "build/generated/shipped-dependencies.txt",
+        "app/build/generated/shipped-dependencies.txt",
+    )
 
     private fun loadManifest(): LicenseCatalog {
         val parsed = LicenseAssets.parse(manifestFile().readText())
@@ -47,14 +50,16 @@ class LicenseManifestTest {
         ?.toSet()
         ?: emptySet()
 
-    /** "group:artifact" coordinates declared by implementation/debugImplementation in the app module. */
-    private fun gradleCoordinates(): Set<String> {
-        val pattern = Regex("""(?:implementation|debugImplementation)\(\s*(?:platform\()?\s*"([^"]+)"""")
-        return gradleFile().readLines()
-            .mapNotNull { pattern.find(it)?.groupValues?.get(1) }
-            .map { it.split(":").take(2).joinToString(":") }
+    /**
+     * "group:artifact" coordinates resolved on the runtime classpath of every build type,
+     * transitives included. Written by the generateShippedDependencies Gradle task, which
+     * every unit test task depends on.
+     */
+    private fun shippedCoordinates(): Set<String> =
+        shippedDependenciesFile().readLines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
             .toSet()
-    }
 
     @Test
     fun manifestListsEveryUpstreamRegistry() {
@@ -73,7 +78,9 @@ class LicenseManifestTest {
     @Test
     fun manifestListsEveryShippedGradleDependency() {
         val covered = manifest.components.flatMap { it.maven }.toSet()
-        val missing = gradleCoordinates() - covered
+        val shipped = shippedCoordinates()
+        assertTrue("resolved dependency list is empty", shipped.isNotEmpty())
+        val missing = shipped - covered
         assertTrue("Gradle dependencies missing from licenses.json: ${missing.joinToString()}", missing.isEmpty())
     }
 
