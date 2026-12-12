@@ -148,14 +148,45 @@ class SyncFileCodecTest {
     }
 
     @Test
-    fun `unreadable key entries are skipped, security keys never decode`() {
-        val array = JSONArray()
-        array.put(JSONObject().put("id", "")) // blank id
-        array.put(JSONObject().put("id", "sec").put("type", "Ed25519Sk").put("material", "AAAA"))
-        array.put(JSONObject().put("id", "bad").put("type", "Ed25519").put("material", "!!!not-base64!!!"))
-        array.put(JSONObject().put("id", "ok").put("type", "Ed25519").put("material", "a2V5"))
-        val decoded = SyncFileCodec.decodeKeys(JSONObject().put("keys", array).toString().toByteArray())
-        assertEquals(listOf("ok"), decoded.map { it.key.id })
+    fun `an unreadable key entry fails the whole decode`() {
+        fun payload(vararg entries: Any) = JSONObject()
+            .put("keys", JSONArray().also { array -> entries.forEach { array.put(it) } })
+            .toString()
+            .toByteArray()
+
+        // A blank id, an unknown or security-key type and an undecodable material all fail.
+        assertFormatFailure {
+            SyncFileCodec.decodeKeys(payload(JSONObject().put("id", "")))
+        }
+        assertFormatFailure {
+            SyncFileCodec.decodeKeys(
+                payload(JSONObject().put("id", "sec").put("type", "Ed25519Sk").put("material", "AAAA")),
+            )
+        }
+        assertFormatFailure {
+            SyncFileCodec.decodeKeys(
+                payload(JSONObject().put("id", "bad").put("type", "Ed25519").put("material", "!!!")),
+            )
+        }
+        // A non-object element fails the same way.
+        assertFormatFailure { SyncFileCodec.decodeKeys(payload("junk")) }
+        // One bad entry fails the file even beside a readable one: nothing is silently dropped.
+        assertFormatFailure {
+            SyncFileCodec.decodeKeys(
+                payload(
+                    JSONObject().put("id", "ok").put("type", "Ed25519").put("material", "a2V5"),
+                    JSONObject().put("id", "broken"),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `a keys payload without a key list is a format failure`() {
+        assertFormatFailure { SyncFileCodec.decodeKeys("{}".toByteArray()) }
+        assertFormatFailure { SyncFileCodec.decodeKeys("""{"keys":"nope"}""".toByteArray()) }
+        // An empty list is a real answer — the remote deleted every key.
+        assertTrue(SyncFileCodec.decodeKeys("""{"keys":[]}""".toByteArray()).isEmpty())
     }
 
     @Test

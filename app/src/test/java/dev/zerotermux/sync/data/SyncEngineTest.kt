@@ -454,6 +454,37 @@ class SyncEngineTest {
         assertEquals(listOf("k2"), localKeys.map { it.key.id })
     }
 
+    @Test
+    fun `a keys file with an unreadable entry fails the run and touches nothing`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("local"))
+        val remote = remoteFor(configA)
+        remote.write(
+            SyncObject.Config,
+            SyncFileCodec.encodeConfig(SyncAppConfig()),
+            SyncExpectation.Absent,
+        )
+        val plain = JSONObject()
+            .put(
+                "keys",
+                JSONArray()
+                    .put(JSONObject().put("id", "remote").put("type", "Ed25519").put("material", "a2V5"))
+                    .put(JSONObject().put("id", "broken")),
+            )
+            .toString()
+            .toByteArray()
+        val envelope = SyncCipher.seal(plain, "correct passphrase")
+        remote.write(SyncObject.Keys, envelope, SyncExpectation.Absent)
+
+        assertEquals(SyncOutcome.Failed(SyncFailure.Format), runSync())
+
+        // Nothing was applied and nothing was written back over the corrupt file.
+        assertEquals(listOf("local"), localKeys.map { it.key.id })
+        assertArrayEquals(envelope, remote.read(SyncObject.Keys)!!.data)
+    }
+
     /** An in-memory [SyncFileStore]; the version token is a counter, like the real transports'. */
     private class MemoryStore : SyncFileStore {
         private val objects = mutableMapOf<SyncObject, SyncFileRead>()

@@ -55,11 +55,19 @@ internal object SyncFileCodec {
     fun encodeKeys(keys: List<SyncKeyMaterial>): ByteArray =
         JSONObject().put("keys", keysJson(keys)).toString().toByteArray(Charsets.UTF_8)
 
-    /** Decodes the plaintext; entries that cannot be read are skipped, not fatal. */
+    /**
+     * Decodes the plaintext. Every entry must read: a skipped key would be deleted by the
+     * wholesale replace the merge writes, so one unreadable entry fails the whole file as
+     * [SyncFailure.Format] instead of silently dropping keys.
+     */
     fun decodeKeys(plain: ByteArray): List<SyncKeyMaterial> {
         val root = parse(plain)
-        val array = root.optJSONArray("keys") ?: return emptyList()
-        return (0 until array.length()).mapNotNull { index -> entry(array.optJSONObject(index)) }
+        val array = root.optJSONArray("keys")
+            ?: throw SyncException(SyncFailure.Format, "the keys file has no key list")
+        return (0 until array.length()).map { index ->
+            entry(array.optJSONObject(index))
+                ?: throw SyncException(SyncFailure.Format, "the keys file holds an unreadable entry")
+        }
     }
 
     /** The `config` object inside `config.json`; the baseline file stores the same shape. */
