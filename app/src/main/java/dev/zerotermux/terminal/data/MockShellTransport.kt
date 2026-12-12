@@ -7,6 +7,7 @@ import dev.zerotermux.terminal.TerminalAi
 import dev.zerotermux.terminal.TerminalDirectory
 import dev.zerotermux.terminal.TerminalMuted
 import dev.zerotermux.terminal.TerminalPrompt
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.channels.Channel
@@ -120,7 +121,9 @@ internal class MockShellTransport(
      * redraws the input line the way a shell handles SIGWINCH. Row changes alone move no cell
      * of the input area, so they need no redraw.
      */
-    override fun resize(columns: Int, rows: Int) {
+    override fun resize(size: TerminalSize) {
+        val columns = size.columns
+        val rows = size.rows
         if (columns <= 0 || rows <= 0) return
         if (!sized) {
             sized = true

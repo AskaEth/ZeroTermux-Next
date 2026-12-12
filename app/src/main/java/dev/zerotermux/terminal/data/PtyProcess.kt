@@ -7,6 +7,7 @@ import android.system.OsConstants
 import android.system.StructPollfd
 import android.util.Log
 import dev.zerotermux.runtime.LaunchSpec
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import java.io.File
 import java.io.FileDescriptor
@@ -187,9 +188,12 @@ internal class PtyProcess private constructor(
             System.loadLibrary("ztpty")
         }
 
-        fun start(spec: LaunchSpec, columns: Int, rows: Int): PtyProcess {
-            require(columns in 1..MAX_WINDOW_SIZE && rows in 1..MAX_WINDOW_SIZE) {
-                "window size out of range: ${columns}x$rows"
+        fun start(spec: LaunchSpec, size: TerminalSize): PtyProcess {
+            require(size.columns in 1..MAX_WINDOW_SIZE && size.rows in 1..MAX_WINDOW_SIZE) {
+                "window size out of range: ${size.columns}x${size.rows}"
+            }
+            require(size.widthPixels in 0..MAX_WINDOW_SIZE && size.heightPixels in 0..MAX_WINDOW_SIZE) {
+                "window pixel size out of range: ${size.widthPixels}x${size.heightPixels}"
             }
             // su implementations may rebuild the PTY and flush input during startup.
             // Run the script as the requested root shell so the PTY carries only guest input.
@@ -214,8 +218,10 @@ internal class PtyProcess private constructor(
                     arguments = ptyArgv(launch),
                     environment = ptyEnv(launch),
                     workingDirectory = execField(launch.workingDirectory),
-                    rows = rows,
-                    columns = columns,
+                    rows = size.rows,
+                    columns = size.columns,
+                    widthPixels = size.widthPixels,
+                    heightPixels = size.heightPixels,
                     pidOut = pidOut,
                 )
                 if (fd < 0) throw IOException(Os.strerror(-fd))
@@ -242,6 +248,8 @@ internal class PtyProcess private constructor(
             workingDirectory: ByteArray,
             rows: Int,
             columns: Int,
+            widthPixels: Int,
+            heightPixels: Int,
             pidOut: IntArray,
         ): Int
 
@@ -252,7 +260,13 @@ internal class PtyProcess private constructor(
         private external fun nativeKill(pid: Int, signal: Int): Int
 
         @JvmStatic
-        private external fun nativeSetWindowSize(fd: Int, rows: Int, columns: Int): Int
+        private external fun nativeSetWindowSize(
+            fd: Int,
+            rows: Int,
+            columns: Int,
+            widthPixels: Int,
+            heightPixels: Int,
+        ): Int
 
         @JvmStatic
         private external fun nativeClose(fd: Int): Int
@@ -359,10 +373,18 @@ internal class PtyProcess private constructor(
         }
     }
 
-    override fun resize(columns: Int, rows: Int) {
-        if (columns !in 1..MAX_WINDOW_SIZE || rows !in 1..MAX_WINDOW_SIZE) return
+    override fun resize(size: TerminalSize) {
+        if (size.columns !in 1..MAX_WINDOW_SIZE || size.rows !in 1..MAX_WINDOW_SIZE ||
+            size.widthPixels !in 0..MAX_WINDOW_SIZE || size.heightPixels !in 0..MAX_WINDOW_SIZE
+        ) {
+            return
+        }
         synchronized(inputLock) {
-            if (fdOpen) nativeSetWindowSize(masterFd, rows, columns)
+            if (fdOpen) {
+                nativeSetWindowSize(
+                    masterFd, size.rows, size.columns, size.widthPixels, size.heightPixels,
+                )
+            }
         }
     }
 

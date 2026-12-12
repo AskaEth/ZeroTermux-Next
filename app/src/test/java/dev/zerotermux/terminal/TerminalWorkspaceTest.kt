@@ -35,7 +35,7 @@ class TerminalWorkspaceTest {
         override suspend fun write(bytes: ByteArray) {
             writes += bytes.decodeToString()
         }
-        override fun resize(columns: Int, rows: Int) = Unit
+        override fun resize(size: TerminalSize) = Unit
         override fun close() {
             closes++
         }

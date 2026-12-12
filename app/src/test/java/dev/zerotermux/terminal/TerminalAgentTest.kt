@@ -43,7 +43,7 @@ class TerminalAgentTest {
         override suspend fun write(bytes: ByteArray) {
             input.append(String(bytes, StandardCharsets.UTF_8))
         }
-        override fun resize(columns: Int, rows: Int) {}
+        override fun resize(size: TerminalSize) {}
         override fun close() {}
     }
 

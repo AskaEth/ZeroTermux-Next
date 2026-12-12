@@ -4,6 +4,7 @@ import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
 import dev.zerotermux.ssh.data.SshConnector
 import dev.zerotermux.ssh.data.SshKeyStore
+import dev.zerotermux.terminal.TerminalSize
 import java.io.InputStream
 import java.io.OutputStream
 import java.math.BigInteger
@@ -32,7 +33,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import net.i2p.crypto.eddsa.EdDSASecurityProvider
+import org.apache.sshd.common.channel.Channel
+import org.apache.sshd.common.channel.ChannelFactory
+import org.apache.sshd.common.channel.PtyMode
+import org.apache.sshd.common.channel.RequestHandler
 import org.apache.sshd.common.keyprovider.KeyPairProvider
+import org.apache.sshd.common.session.Session
 import org.apache.sshd.common.signature.BuiltinSignatures
 import org.apache.sshd.server.Environment
 import org.apache.sshd.server.ExitCallback
@@ -44,6 +50,7 @@ import org.apache.sshd.server.auth.pubkey.PublickeyAuthenticator
 import org.apache.sshd.server.channel.ChannelSession
 import org.apache.sshd.server.command.Command
 import org.apache.sshd.server.command.CommandFactory
+import org.apache.sshd.server.forward.DirectTcpipFactory
 import org.apache.sshd.server.session.ServerSession
 import org.apache.sshd.server.shell.ShellFactory
 import org.junit.After
@@ -82,7 +89,7 @@ class SshConnectorTest {
         assertEquals("ED25519", presented.algorithm)
         assertTrue(Regex("SHA256:[A-Za-z0-9+/]+").matches(presented.fingerprint))
 
-        val transport = connection.openTerminal(80, 24)
+        val transport = connection.openTerminal(SIZE_80X24)
         launch { transport.write("ping\n".toByteArray()) }
         withTimeout(10_000) {
             transport.output.first { String(it, Charsets.UTF_8).contains("ping") }
@@ -329,14 +336,14 @@ class SshConnectorTest {
         }
         val callbacks = TestCallbacks().apply { passwordResult = "anything" }
         val connection = SshConnector().connect(sshHost(server), callbacks)
-        val transport = connection.openTerminal(80, 24)
+        val transport = connection.openTerminal(SIZE_80X24)
 
         withTimeout(10_000) {
             while (shell.command?.environment?.getEnv()?.get(Environment.ENV_TERM) != "xterm-256color") {
                 delay(50)
             }
         }
-        transport.resize(100, 40)
+        transport.resize(SIZE_100X40)
         withTimeout(10_000) {
             while (true) {
                 val env = shell.command?.environment?.getEnv()
@@ -351,6 +358,42 @@ class SshConnectorTest {
         connection.disconnect()
     }
 
+    /**
+     * RFC 4254 carries pixel dimensions in pty-req and window-change; the app must send the
+     * surface's measured viewport, not zeros, or remote programs cannot size images.
+     */
+    @Test(timeout = 60_000)
+    fun `pty request and window change carry the pixel size`() = runBlocking {
+        val channels = CapturingChannelFactory()
+        val server = startServer(hostKeyPair(), EchoShellFactory()) {
+            passwordAuthenticator = PasswordAuthenticator { _, _, _ -> true }
+            channelFactories = listOf(channels, DirectTcpipFactory.INSTANCE)
+        }
+        val callbacks = TestCallbacks().apply { passwordResult = "anything" }
+        val connection = SshConnector().connect(sshHost(server), callbacks)
+        val transport = connection.openTerminal(SIZE_PIXELS)
+
+        withTimeout(10_000) {
+            while (channels.created.firstOrNull()?.ptyRequests?.isNotEmpty() != true) delay(50)
+        }
+        assertEquals(
+            listOf(100, 40, 800, 600),
+            channels.created.first().ptyRequests.single(),
+        )
+
+        transport.resize(SIZE_RESIZED)
+        withTimeout(10_000) {
+            while (channels.created.first().windowChanges.isEmpty()) delay(50)
+        }
+        assertEquals(
+            listOf(120, 50, 1024, 768),
+            channels.created.first().windowChanges.last(),
+        )
+
+        transport.close()
+        connection.disconnect()
+    }
+
     @Test(timeout = 60_000)
     fun `a dropped connection is reported`() = runBlocking {
         val server = startServer(hostKeyPair(), EchoShellFactory()) {
@@ -358,7 +401,7 @@ class SshConnectorTest {
         }
         val callbacks = TestCallbacks().apply { passwordResult = "anything" }
         val connection = SshConnector().connect(sshHost(server), callbacks)
-        val transport = connection.openTerminal(80, 24)
+        val transport = connection.openTerminal(SIZE_80X24)
 
         val dropped = CompletableDeferred<Unit>()
         val watcher = launch { connection.disconnected.collect { dropped.complete(Unit) } }
@@ -382,13 +425,13 @@ class SshConnectorTest {
         }
         val callbacks = TestCallbacks().apply { passwordResult = "anything" }
         val connection = SshConnector().connect(sshHost(server), callbacks)
-        val transport = connection.openTerminal(80, 24)
+        val transport = connection.openTerminal(SIZE_80X24)
 
         transport.close()
         // Give cbssh's channel-close handshake time to run; a wrongful disconnect lands here.
         delay(300)
 
-        val second = connection.openTerminal(80, 24)
+        val second = connection.openTerminal(SIZE_80X24)
         launch { second.write("ping\n".toByteArray()) }
         withTimeout(10_000) {
             second.output.first { String(it, Charsets.UTF_8).contains("ping") }
@@ -431,7 +474,7 @@ class SshConnectorTest {
             return seen.get()
         }
 
-        assertEquals("cancelled", outcomeOf { connection.openTerminal(80, 24) })
+        assertEquals("cancelled", outcomeOf { connection.openTerminal(SIZE_80X24) })
         assertEquals("cancelled", outcomeOf { connection.openSftp() })
         assertEquals("cancelled", outcomeOf { connection.readOsRelease() })
         connection.disconnect()
@@ -829,6 +872,53 @@ class SshConnectorTest {
         override fun createShell(channel: ChannelSession): Command =
             EchoCommand().also { command = it }
     }
+
+    /**
+     * A "session" channel factory whose channels record the raw dimensions of every
+     * pty-req and window-change, the fields [Environment] does not expose.
+     */
+    private class CapturingChannelFactory : ChannelFactory {
+        val created = CopyOnWriteArrayList<CapturingChannelSession>()
+
+        override fun getName() = "session"
+
+        override fun createChannel(session: Session): Channel =
+            CapturingChannelSession().also(created::add)
+    }
+
+    private class CapturingChannelSession : ChannelSession() {
+        /** cols, rows, widthPixels, heightPixels of each pty-req. */
+        val ptyRequests = CopyOnWriteArrayList<List<Int>>()
+
+        /** cols, rows, widthPixels, heightPixels of each window-change. */
+        val windowChanges = CopyOnWriteArrayList<List<Int>>()
+
+        override fun handlePtyReqParsed(
+            term: String,
+            tColumns: Int,
+            tRows: Int,
+            tWidth: Int,
+            tHeight: Int,
+            ptyModes: MutableMap<PtyMode, Int>,
+        ): RequestHandler.Result {
+            ptyRequests += listOf(tColumns, tRows, tWidth, tHeight)
+            return super.handlePtyReqParsed(term, tColumns, tRows, tWidth, tHeight, ptyModes)
+        }
+
+        override fun handleWindowChangeParsed(
+            tColumns: Int,
+            tRows: Int,
+            tWidth: Int,
+            tHeight: Int,
+        ): RequestHandler.Result {
+            windowChanges += listOf(tColumns, tRows, tWidth, tHeight)
+            return super.handleWindowChangeParsed(tColumns, tRows, tWidth, tHeight)
+        }
+    }
 }
 
+private val SIZE_80X24 = TerminalSize(columns = 80, rows = 24)
+private val SIZE_100X40 = TerminalSize(columns = 100, rows = 40)
+private val SIZE_PIXELS = TerminalSize(columns = 100, rows = 40, widthPixels = 800, heightPixels = 600)
+private val SIZE_RESIZED = TerminalSize(columns = 120, rows = 50, widthPixels = 1024, heightPixels = 768)
 private val EXIT_COMMAND = Regex("exit (\\d+)")

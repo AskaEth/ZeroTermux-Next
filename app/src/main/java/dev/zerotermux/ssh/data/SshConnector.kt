@@ -35,6 +35,7 @@ import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKey
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 
 /**
@@ -283,7 +284,7 @@ internal class SshConnector(
 
         override val disconnected: Flow<Throwable?> = client.disconnectedFlow
 
-        override suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport {
+        override suspend fun openTerminal(size: TerminalSize): TerminalTransport {
             // cbssh reports a cancelled openSession as null; surface the cancellation
             // instead of letting it look like a refused channel.
             val session = client.openSession() ?: run {
@@ -294,7 +295,14 @@ internal class SshConnector(
                 )
             }
             try {
-                if (!session.requestPty(SshConnector.TERM_TYPE, columns, rows)) {
+                val ptyGranted = session.requestPty(
+                    SshConnector.TERM_TYPE,
+                    size.columns,
+                    size.rows,
+                    size.widthPixels,
+                    size.heightPixels,
+                )
+                if (!ptyGranted) {
                     throw SshConnectException(
                         SshConnectException.Kind.Session,
                         "the server refused a terminal",

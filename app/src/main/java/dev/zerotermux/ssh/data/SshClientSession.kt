@@ -1,6 +1,7 @@
 package dev.zerotermux.ssh.data
 
 import dev.zerotermux.ssh.RemoteSystem
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import kotlinx.coroutines.flow.Flow
 
@@ -18,10 +19,11 @@ internal interface SshClientSession {
     val disconnected: Flow<Throwable?>
 
     /**
-     * Opens a shell channel with a pseudo-terminal (`TERM=xterm-256color`, the given initial
-     * size in characters). Throws [SshConnectException] when the server refuses.
+     * Opens a shell channel with a pseudo-terminal (`TERM=xterm-256color`, [size] as the
+     * initial window size in characters and pixels). Throws [SshConnectException] when the
+     * server refuses.
      */
-    suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport
+    suspend fun openTerminal(size: TerminalSize): TerminalTransport
 
     /**
      * Reads `/etc/os-release` on the host and returns its `ID` and `PRETTY_NAME`; null when

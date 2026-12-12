@@ -50,7 +50,14 @@ internal class TerminalRuntime(
         onKeyboardInput = { bytes -> send(bytes) },
         onBell = { onBell?.invoke() },
         onResize = { dimensions ->
-            transport.resize(dimensions.columns, dimensions.rows)
+            transport.resize(
+                TerminalSize(
+                    columns = dimensions.columns,
+                    rows = dimensions.rows,
+                    widthPixels = dimensions.widthPixels,
+                    heightPixels = dimensions.heightPixels,
+                ),
+            )
             screenText.resize(dimensions.columns, dimensions.rows)
         },
         onClipboardCopy = { text -> onClipboardCopy?.invoke(text) },

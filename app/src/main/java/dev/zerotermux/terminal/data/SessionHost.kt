@@ -15,6 +15,7 @@ import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import java.io.File
 import java.io.IOException
@@ -125,7 +126,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             return false
         } ?: return false
         val process = try {
-            PtyProcess.start(spec, INITIAL_COLUMNS, INITIAL_ROWS)
+            PtyProcess.start(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
         } catch (e: IOException) {
             onLaunchFailure(spec.executable, e)
             return false
@@ -154,7 +155,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a spawn.
         val process = try {
             val spec = launchSpec(session, environment, profile) ?: return null
-            PtyProcess.start(spec, INITIAL_COLUMNS, INITIAL_ROWS)
+            PtyProcess.start(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
         } catch (e: Exception) {
             return FailedTransport
         }
@@ -296,7 +297,7 @@ private object FailedTransport : TerminalTransport {
     private val status = MutableStateFlow<Int?>(1)
     override val exitStatus: StateFlow<Int?> = status
     override suspend fun write(bytes: ByteArray) = Unit
-    override fun resize(columns: Int, rows: Int) = Unit
+    override fun resize(size: TerminalSize) = Unit
     override fun close() = Unit
 }
 

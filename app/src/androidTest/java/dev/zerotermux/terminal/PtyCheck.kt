@@ -19,7 +19,7 @@ object PtyCheck {
             environment = mapOf("TERM" to "xterm-256color"),
             workingDirectory = "/",
         )
-        val transport = PtyProcess.start(spec, columns = 80, rows = 24)
+        val transport = PtyProcess.start(spec, TerminalSize(columns = 80, rows = 24))
         try {
             val text = runBlocking {
                 withTimeout(TIMEOUT_MS) {

@@ -61,7 +61,8 @@ JNIEXPORT jint JNICALL
 Java_dev_zerotermux_terminal_data_PtyProcess_nativeSpawn(
     JNIEnv *env, jclass clazz,
     jbyteArray executable, jobjectArray arguments, jobjectArray environment,
-    jbyteArray workingDirectory, jint rows, jint columns, jintArray pidOut) {
+    jbyteArray workingDirectory, jint rows, jint columns,
+    jint widthPixels, jint heightPixels, jintArray pidOut) {
     char *path = NULL;
     char *cwd = NULL;
     char **argv = NULL;
@@ -107,6 +108,8 @@ Java_dev_zerotermux_terminal_data_PtyProcess_nativeSpawn(
     memset(&ws, 0, sizeof(ws));
     ws.ws_row = (unsigned short)rows;
     ws.ws_col = (unsigned short)columns;
+    ws.ws_xpixel = (unsigned short)widthPixels;
+    ws.ws_ypixel = (unsigned short)heightPixels;
     if (ioctl(master, TIOCSWINSZ, &ws) != 0) { saved_errno = errno; goto fail; }
 #ifdef IUTF8
     ioctl(master, IUTF8, 1); /* best effort: the line discipline speaks UTF-8 */
@@ -261,11 +264,14 @@ Java_dev_zerotermux_terminal_data_PtyProcess_nativeKill(
 /* ioctl(TIOCSWINSZ) on the pty master; returns 0 or the errno. */
 JNIEXPORT jint JNICALL
 Java_dev_zerotermux_terminal_data_PtyProcess_nativeSetWindowSize(
-    JNIEnv *env, jclass clazz, jint fd, jint rows, jint columns) {
+    JNIEnv *env, jclass clazz, jint fd, jint rows, jint columns,
+    jint widthPixels, jint heightPixels) {
     struct winsize ws;
     memset(&ws, 0, sizeof(ws));
     ws.ws_row = (unsigned short)rows;
     ws.ws_col = (unsigned short)columns;
+    ws.ws_xpixel = (unsigned short)widthPixels;
+    ws.ws_ypixel = (unsigned short)heightPixels;
     if (ioctl((int)fd, TIOCSWINSZ, &ws) != 0) return errno;
     return 0;
 }
