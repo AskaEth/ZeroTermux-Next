@@ -58,6 +58,14 @@ internal interface EnvironmentBackend {
     fun newSession(id: Long, title: String? = null): Long?
     fun closeSession(sessionId: Long)
     fun touchSession(sessionId: Long)
+
+    /**
+     * The program [sessionId]'s session is running right now — a fresh read, not the
+     * sampler's last published [TerminalSession.runningProgram] — or null at an idle
+     * prompt, without a live process, or where the backend cannot inspect one (the mock
+     * answers from its records). Suspending because the real backend reads /proc.
+     */
+    suspend fun sessionRunningProgram(sessionId: Long): String?
     fun createEnvironment(
         distribution: Distribution,
         name: String,
@@ -420,6 +428,9 @@ internal class MockEnvironmentBackend(
         }
         if (touchedUserEnvironment) persistLastUsed()
     }
+
+    override suspend fun sessionRunningProgram(sessionId: Long): String? =
+        state.value.terminals.find { it.id == sessionId }?.runningProgram
 
     private fun persistLastUsed() {
         persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
