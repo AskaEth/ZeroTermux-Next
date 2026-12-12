@@ -309,6 +309,78 @@ class FileTreeTest {
         assertEquals("new-a", File(root, "new-a/y/file").readText())
     }
 
+    // ---- copyTree: the file picker's copy keeps what a bare Files.copy drops ---------
+
+    @Test
+    fun copyKeepsPermissionBits() {
+        assumePosix()
+        val source = File(root, "source")
+        File(source, "sub").mkdirs()
+        File(source, "sub/tool").writeText("#!/bin/sh\n")
+        File(source, "readme.txt").writeText("x")
+        Files.setPosixFilePermissions(
+            File(source, "sub").toPath(), PosixFilePermissions.fromString("rwxr-x---"),
+        )
+        Files.setPosixFilePermissions(
+            File(source, "sub/tool").toPath(), PosixFilePermissions.fromString("rwx------"),
+        )
+        Files.setPosixFilePermissions(
+            File(source, "readme.txt").toPath(), PosixFilePermissions.fromString("rw-------"),
+        )
+        val target = File(root, "target")
+        copyTree(source.toPath(), target.toPath())
+        assertEquals("rwxr-x---", mode(File(target, "sub")))
+        assertEquals("rwx------", mode(File(target, "sub/tool")))
+        assertEquals("rw-------", mode(File(target, "readme.txt")))
+    }
+
+    @Test
+    fun copyAppliesDirectoryBitsAfterChildren() {
+        assumePosix()
+        val source = File(root, "source")
+        File(source, "sealed").mkdirs()
+        File(source, "sealed/inner.txt").writeText("x")
+        // A read-only source directory must not block its own copy: the children land
+        // while the target is still writable, and the bits apply afterwards.
+        Files.setPosixFilePermissions(
+            File(source, "sealed").toPath(), PosixFilePermissions.fromString("r-xr-xr-x"),
+        )
+        val target = File(root, "target")
+        try {
+            copyTree(source.toPath(), target.toPath())
+            assertEquals("x", File(target, "sealed/inner.txt").readText())
+            assertEquals("r-xr-xr-x", mode(File(target, "sealed")))
+        } finally {
+            restorePermissions(source)
+            restorePermissions(target)
+        }
+    }
+
+    @Test
+    fun copyKeepsLinksAsLinksWithoutTouchingTargets() {
+        assumePosix()
+        val outside = temporaryFolder.newFolder("outside")
+        val sentinel = File(outside, "secret.txt").apply {
+            writeText("not ours")
+            Files.setPosixFilePermissions(toPath(), PosixFilePermissions.fromString("rw-------"))
+        }
+        File(root, "source/sub").mkdirs()
+        File(root, "source/sub/data.txt").writeText("x")
+        Files.createSymbolicLink(File(root, "source/link").toPath(), outside.toPath())
+        Files.createSymbolicLink(File(root, "source/sub/escape").toPath(), sentinel.toPath())
+        val target = File(root, "target")
+        copyTree(File(root, "source").toPath(), target.toPath())
+        assertTrue(Files.isSymbolicLink(File(target, "link").toPath()))
+        assertTrue(Files.isSymbolicLink(File(target, "sub/escape").toPath()))
+        assertFalse("the link's target must not be duplicated", File(target, "secret.txt").exists())
+        // chmod has no no-dereference form: the copied link must leave its target's
+        // permission bits alone even when they differ from the copy's defaults.
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(sentinel.toPath())))
+    }
+
+    private fun mode(file: File): String =
+        PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath()))
+
     /** Strips every write bit under [dir], the way installed plugin files are sealed. */
     private fun sealTree(dir: File) {
         dir.walkTopDown().forEach { entry ->

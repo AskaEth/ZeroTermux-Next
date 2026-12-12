@@ -1,56 +1,12 @@
 package dev.zerotermux.runtime.data
 
-import java.time.LocalDateTime
-import java.time.ZoneId
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.EmbeddedRootfs
-import dev.zerotermux.runtime.LegacyBackupFile
 import dev.zerotermux.runtime.LegacyBackupInspection
-import dev.zerotermux.runtime.LegacyCompression
 import dev.zerotermux.runtime.LegacySystemInfo
-
-private const val BACKUP_DIR = "xinhao/data"
-
-/**
- * Both places the original ZeroTermux kept backup packages: shared storage, or its own folder
- * under Android/data when that storage mode was chosen. [appExternalFiles] is the original app's
- * external files directory, not this app's.
- */
-internal fun candidateDirectories(externalStorage: String, appExternalFiles: String): List<String> =
-    listOf(externalStorage, appExternalFiles).map { "${it.trimEnd('/')}/$BACKUP_DIR" }.distinct()
-
-private val BACKUP_TIME = Regex("""^(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})_(\d{2})$""")
-
-/**
- * Recognizes an original backup package by name. Renamed files still count; only the timestamp
- * is lost. Returns null when the name does not end in a backup suffix.
- */
-internal fun recognize(path: String): LegacyBackupFile? {
-    val name = path.substringAfterLast('/')
-    val lowerName = name.lowercase()
-    val (compression, suffix) = when {
-        lowerName.endsWith(".tar.gz") -> LegacyCompression.Gzip to ".tar.gz"
-        lowerName.endsWith(".tar.bz2") -> LegacyCompression.Bzip2 to ".tar.bz2"
-        lowerName.endsWith(".tar.xz") -> LegacyCompression.Xz to ".tar.xz"
-        lowerName.endsWith(".tar.z") -> LegacyCompression.Compress to ".tar.z"
-        else -> return null
-    }
-    return LegacyBackupFile(path, compression, backupTime(name.dropLast(suffix.length)))
-}
-
-/** Parses the timestamp the original app wrote into the file name, in the device time zone. */
-private fun backupTime(stem: String): Long? {
-    val match = BACKUP_TIME.matchEntire(stem) ?: return null
-    val (year, month, day, hour, minute, second) = match.destructured
-    return runCatching {
-        LocalDateTime.of(
-            year.toInt(), month.toInt(), day.toInt(), hour.toInt(), minute.toInt(), second.toInt(),
-        ).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    }.getOrNull()
-}
 
 /** Entries inside the package, under the archived data/data/com.termux/files tree. */
 internal const val TERMUX_USR_ENTRY = "data/data/com.termux/files/usr"
@@ -58,9 +14,6 @@ internal const val TERMUX_HOME_ENTRY = "data/data/com.termux/files/home"
 
 /** The info file the original app writes next to usr/ and home/ when it creates a package. */
 internal const val TERMUX_INFO_JSON_ENTRY = "data/data/com.termux/files/xinhao_system.infoJson"
-
-/** Import keeps only these two; the original restore moves usr and home out and discards the rest. */
-internal val requiredEntries = listOf(TERMUX_USR_ENTRY, TERMUX_HOME_ENTRY)
 
 // e_machine sits at byte 18 of the ELF header in both 32- and 64-bit objects.
 private const val ELF_HEADER_MIN_SIZE = 20
@@ -121,7 +74,7 @@ internal fun inspectBackup(
     return LegacyBackupInspection(
         systemName = info?.systemName,
         embeddedRootfs = findEmbeddedRootfs(entries, readText),
-        usrBinArchitecture = firstElfArchitecture(entries, readBytes),
+        usrBinArchitecture = usrBinElfArchitecture(entries, readBytes),
     )
 }
 
@@ -411,23 +364,39 @@ private fun unquoteOsReleaseValue(value: String): String =
     }
 
 /**
- * Architecture of the first ELF file directly under usr/bin, in archive order. Scripts and
- * entries [readBytes] cannot read are skipped; the caller only needs to return enough leading
- * bytes for the ELF header.
+ * The architecture every readable ELF directly under usr/bin agrees on; archive order
+ * decides nothing. Samples that disagree report Unknown — a mixed package must not be
+ * judged by whichever member the scan reached first. Entries [readBytes] cannot read
+ * and non-ELF files are skipped, as before; the caller only needs enough leading bytes
+ * for the ELF header.
  */
-private fun firstElfArchitecture(
+private fun usrBinElfArchitecture(
     entries: List<String>,
     readBytes: (String) -> ByteArray?,
-): ElfArchitecture {
-    for (entry in entries) {
-        if (!entry.startsWith(USR_BIN_PREFIX)) continue
-        val name = entry.removePrefix(USR_BIN_PREFIX)
-        if (name.isEmpty() || '/' in name) continue
-        val architecture = readBytes(entry)?.let(::elfArchitecture) ?: continue
-        if (architecture != ElfArchitecture.Unknown) return architecture
-    }
-    return ElfArchitecture.Unknown
-}
+): ElfArchitecture = agreedElfArchitecture(
+    entries.asSequence()
+        .filter { it.startsWith(USR_BIN_PREFIX) }
+        .filter {
+            val name = it.removePrefix(USR_BIN_PREFIX)
+            name.isNotEmpty() && '/' !in name
+        }
+        .mapNotNull { readBytes(it)?.let(::elfArchitecture) },
+)
 
+/**
+ * The one architecture every recognizable ELF header agrees on; Unknown when they
+ * disagree or none read — the caller's "cannot tell" answer, which never refuses.
+ */
+internal fun agreedElfArchitecture(architectures: Sequence<ElfArchitecture>): ElfArchitecture {
+    var agreed: ElfArchitecture? = null
+    for (architecture in architectures) {
+        if (architecture == ElfArchitecture.Unknown) continue
+        when {
+            agreed == null -> agreed = architecture
+            agreed != architecture -> return ElfArchitecture.Unknown
+        }
+    }
+    return agreed ?: ElfArchitecture.Unknown
+}
 
 internal const val MANIFEST_FILE_NAME = "zerotermux-next.json"

@@ -300,6 +300,22 @@ class BackupProbeTest {
         assertTrue(probe(archive) is BackupInspection.Distro)
     }
 
+    @Test
+    fun mixedArchitectureDoesNotRefuse() {
+        // The sampled ELFs disagree, so no single architecture can be claimed: like an
+        // unreadable ELF the package is not refused, and archive order decides nothing.
+        val archive = tar(
+            listOf(
+                Entry("etc/", dir = true),
+                Entry("etc/os-release", osRelease("alpine", "3.19.0", "Alpine Linux v3.19")),
+                Entry("bin/", dir = true),
+                Entry("bin/sh", x86_64),
+                Entry("bin/tool", arm64),
+            ),
+        )
+        assertTrue(probe(archive, deviceArch = ElfArchitecture.Arm64) is BackupInspection.Distro)
+    }
+
     // ---- corrupt and unrelated files --------------------------------------------
 
     @Test

@@ -10,6 +10,7 @@ import dev.zerotermux.runtime.data.MANIFEST_FILE_NAME
 import dev.zerotermux.runtime.data.TERMUX_HOME_ENTRY
 import dev.zerotermux.runtime.data.TERMUX_INFO_JSON_ENTRY
 import dev.zerotermux.runtime.data.TERMUX_USR_ENTRY
+import dev.zerotermux.runtime.data.agreedElfArchitecture
 import dev.zerotermux.runtime.data.inspectBackup
 import java.io.File
 import java.io.FileInputStream
@@ -467,20 +468,28 @@ internal object BackupProbe {
         return build()
     }
 
-    /** First recognizable ELF architecture under [prefix]'s bin/sbin directories. */
+    /**
+     * The architecture the sampled ELFs under [prefix]'s bin/sbin directories agree on;
+     * samples that disagree report Unknown, so archive order never decides the verdict.
+     */
     private fun elfUnder(scan: Scan, prefix: String): ElfArchitecture {
         val base = if (prefix.isEmpty()) "" else "$prefix/"
-        for ((path, header) in scan.bytes) {
-            if (!path.startsWith(base)) continue
-            val rest = path.removePrefix(base)
-            val slash = rest.lastIndexOf('/')
-            if (slash < 0) continue
-            val parent = rest.substring(0, slash)
-            if (parent != "bin" && parent != "sbin" && parent != "usr/bin" && parent != "usr/sbin") continue
-            val arch = dev.zerotermux.runtime.data.elfArchitecture(header)
-            if (arch != ElfArchitecture.Unknown) return arch
-        }
-        return ElfArchitecture.Unknown
+        return agreedElfArchitecture(
+            scan.bytes.asSequence()
+                .filter { (path, _) -> path.startsWith(base) }
+                .mapNotNull { (path, header) ->
+                    val rest = path.removePrefix(base)
+                    val slash = rest.lastIndexOf('/')
+                    if (slash < 0) return@mapNotNull null
+                    val parent = rest.substring(0, slash)
+                    if (parent != "bin" && parent != "sbin" &&
+                        parent != "usr/bin" && parent != "usr/sbin"
+                    ) {
+                        return@mapNotNull null
+                    }
+                    dev.zerotermux.runtime.data.elfArchitecture(header)
+                },
+        )
     }
 
     private fun distributionOf(id: String?): Distribution = distributionOfId(id) ?: Distribution.Other

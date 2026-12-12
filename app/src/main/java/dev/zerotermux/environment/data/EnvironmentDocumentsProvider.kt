@@ -12,6 +12,7 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import android.webkit.MimeTypeMap
 import dev.zerotermux.R
+import dev.zerotermux.common.copyTree
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.common.listDirEntries
 import dev.zerotermux.environment.LinuxEnvironment
@@ -23,8 +24,6 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
-import java.nio.file.LinkOption
-import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -215,6 +214,9 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         requireSameEnvironment(source, targetParent)
         if (source.path.isEmpty()) throw FileNotFoundException(sourceDocumentId)
         if (!targetParent.file.isDirectory) throw FileNotFoundException(targetParentDocumentId)
+        // Same rule as copyDocument: rename would refuse the move anyway, but with a
+        // bare not-found naming the source instead of the offending parent.
+        if (isInsideRoot(source.file, targetParent.file)) throw FileNotFoundException(targetParentDocumentId)
         val desired = File(targetParent.file, source.file.name)
         val alreadyThere = runCatching { desired.canonicalFile == source.file.canonicalFile }
             .getOrDefault(false)
@@ -307,17 +309,6 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         return isInsideRoot(home, file)
     }
 
-    private fun copyTree(source: Path, target: Path) {
-        if (Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) {
-            Files.createDirectory(target)
-            // Paths keep dirent bytes end to end, so names java.io cannot represent
-            // still copy under their real names.
-            listDirEntries(source).forEach { copyTree(it, target.resolve(it.fileName)) }
-        } else {
-            Files.copy(source, target, LinkOption.NOFOLLOW_LINKS)
-        }
-    }
-
     /** Names become path segments and document ID parts, so separators and dot segments are refused. */
     private fun validName(displayName: String): String {
         if (displayName.isEmpty() || displayName == "." || displayName == ".." ||
@@ -356,7 +347,7 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
     }
 
     private fun notifyIfRootSetChanged(environments: List<LinuxEnvironment>) {
-        val ids = environments.mapTo(mutableSetOf()) { it.id }
+        val ids = announcedRootIds(environments) { environmentHome(it) }
         val previous = announcedRoots
         announcedRoots = ids
         if (previous != null && previous != ids) {
@@ -369,6 +360,18 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
 }
 
 private class Resolved(val environment: LinuxEnvironment, val path: String, val file: File)
+
+/**
+ * The root ids [queryRoots] would list for [environments]: an environment is a root only
+ * while [homeOf] finds files for it, so a home appearing or vanishing changes the
+ * announced set exactly like an environment add or remove.
+ */
+internal fun announcedRootIds(
+    environments: List<LinuxEnvironment>,
+    homeOf: (LinuxEnvironment) -> File?,
+): Set<Long> = environments.mapNotNullTo(mutableSetOf()) { environment ->
+    homeOf(environment)?.let { environment.id }
+}
 
 /** Document IDs are "<environment id>:<path inside its home>"; the empty path is the home itself. */
 internal fun documentIdFor(environmentId: Long, relativePath: String): String =
