@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -108,6 +110,9 @@ internal class SshConnector(
                 // would bypass the password callback for a password sign-in; ask for the
                 // plain password method first when that is the chosen method.
                 preferPasswordAuth = method == SshAuthMethod.Password
+                // The connection's lifetime is ours: an exec probe or a closed shell must
+                // not take the whole connection down while another channel is still opening.
+                autoDisconnectOnLastChannelClose = false
                 this.handshakeTimeoutMs = handshakeTimeoutMs
             },
         )
@@ -279,11 +284,15 @@ internal class SshConnector(
         override val disconnected: Flow<Throwable?> = client.disconnectedFlow
 
         override suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport {
-            val session = client.openSession()
-                ?: throw SshConnectException(
+            // cbssh reports a cancelled openSession as null; surface the cancellation
+            // instead of letting it look like a refused channel.
+            val session = client.openSession() ?: run {
+                currentCoroutineContext().ensureActive()
+                throw SshConnectException(
                     SshConnectException.Kind.Session,
                     "the server refused a session channel",
                 )
+            }
             try {
                 if (!session.requestPty(SshConnector.TERM_TYPE, columns, rows)) {
                     throw SshConnectException(
@@ -310,7 +319,10 @@ internal class SshConnector(
         }
 
         override suspend fun readOsRelease(): RemoteSystem? {
-            val session = client.openSession() ?: return null
+            val session = client.openSession() ?: run {
+                currentCoroutineContext().ensureActive()
+                return null
+            }
             try {
                 if (!session.requestExec(OS_RELEASE_COMMAND)) return null
                 val text = StringBuilder()
@@ -351,11 +363,17 @@ internal class SshConnector(
                     SshConnectException.Kind.Connect,
                     result.message,
                 )
-                is SftpResult.IoError -> throw SshConnectException(
-                    SshConnectException.Kind.Connect,
-                    result.cause.message ?: "the SFTP connection failed",
-                    result.cause,
-                )
+                is SftpResult.IoError -> {
+                    // cbssh folds a cancelled openSftp into IoError; keep it a cancellation.
+                    val cause = result.cause
+                    if (cause is CancellationException) throw cause
+                    currentCoroutineContext().ensureActive()
+                    throw SshConnectException(
+                        SshConnectException.Kind.Connect,
+                        cause.message ?: "the SFTP connection failed",
+                        cause,
+                    )
+                }
             }
 
         override suspend fun disconnect() {

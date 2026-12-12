@@ -19,12 +19,14 @@ import dev.zerotermux.ssh.hasSameEndpointAs
 import dev.zerotermux.terminal.TerminalTransport
 import dev.zerotermux.terminal.data.TerminalSessionService
 import java.util.UUID
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -331,6 +333,9 @@ internal class SshSessionHost(
         entry.channelJob?.cancel()
         entry.channelJob = scope.launch {
             repeat(CHANNEL_ATTEMPTS) { attempt ->
+                // A job cancelled while cbssh swallowed the cancellation must not retry or
+                // publish over the connection that replaced it.
+                coroutineContext.ensureActive()
                 try {
                     val transport = entry.client.openTerminal(INITIAL_COLUMNS, INITIAL_ROWS)
                     entry.transport.swapChannel(transport)
@@ -340,6 +345,7 @@ internal class SshSessionHost(
                     throw e
                 } catch (e: Exception) {
                     if (attempt == CHANNEL_ATTEMPTS - 1) {
+                        coroutineContext.ensureActive()
                         setConnection(entry, SshConnection.Disconnected)
                     } else {
                         delay(CHANNEL_RETRY_PAUSE_MS)

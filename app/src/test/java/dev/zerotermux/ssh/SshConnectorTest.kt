@@ -21,8 +21,11 @@ import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -364,6 +367,73 @@ class SshConnectorTest {
         withTimeout(10_000) { dropped.await() }
         watcher.cancel()
         transport.close()
+        connection.disconnect()
+    }
+
+    /**
+     * cbssh's default disconnects the whole connection when its last channel closes; the app
+     * owns the connection's lifetime, so a closed shell — or a finished exec probe — must not
+     * take the connection down while it may still be needed.
+     */
+    @Test(timeout = 60_000)
+    fun `closing the only shell channel does not disconnect the connection`() = runBlocking {
+        val server = startServer(hostKeyPair(), EchoShellFactory()) {
+            passwordAuthenticator = PasswordAuthenticator { _, _, _ -> true }
+        }
+        val callbacks = TestCallbacks().apply { passwordResult = "anything" }
+        val connection = SshConnector().connect(sshHost(server), callbacks)
+        val transport = connection.openTerminal(80, 24)
+
+        transport.close()
+        // Give cbssh's channel-close handshake time to run; a wrongful disconnect lands here.
+        delay(300)
+
+        val second = connection.openTerminal(80, 24)
+        launch { second.write("ping\n".toByteArray()) }
+        withTimeout(10_000) {
+            second.output.first { String(it, Charsets.UTF_8).contains("ping") }
+        }
+        second.close()
+        connection.disconnect()
+    }
+
+    /**
+     * cbssh folds a cancelled channel open into null/IoError; the session layer must still
+     * see the cancellation, not a connection failure — a sync cancelled mid-openSftp would
+     * otherwise be reported as a failed connect.
+     */
+    @Test(timeout = 60_000)
+    fun `cancelling a channel open surfaces as cancellation`() = runBlocking {
+        val server = startServer(hostKeyPair(), EchoShellFactory()) {
+            passwordAuthenticator = PasswordAuthenticator { _, _, _ -> true }
+        }
+        val callbacks = TestCallbacks().apply { passwordResult = "anything" }
+        val connection = SshConnector().connect(sshHost(server), callbacks)
+
+        suspend fun outcomeOf(block: suspend () -> Any?): String {
+            val started = CompletableDeferred<Unit>()
+            val seen = AtomicReference("none")
+            val job = launch(Dispatchers.IO) {
+                started.complete(Unit)
+                try {
+                    block()
+                    seen.set("returned")
+                } catch (e: CancellationException) {
+                    seen.set("cancelled")
+                } catch (e: Exception) {
+                    seen.set(e.javaClass.simpleName)
+                }
+            }
+            // The body must be inside the call before the cancel lands, or it never runs.
+            started.await()
+            job.cancel()
+            job.join()
+            return seen.get()
+        }
+
+        assertEquals("cancelled", outcomeOf { connection.openTerminal(80, 24) })
+        assertEquals("cancelled", outcomeOf { connection.openSftp() })
+        assertEquals("cancelled", outcomeOf { connection.readOsRelease() })
         connection.disconnect()
     }
 

@@ -17,6 +17,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import dev.zerotermux.ssh.SshConnectException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertTrue
 
 /**
  * Drives [SshSessionHost] with a scripted `connect` instead of a server: each call produces a
@@ -53,7 +59,7 @@ class SshSessionHostTest {
     }
 
     /** A [SshClientSession] whose disconnects and drops the test counts and triggers. */
-    private class FakeSession : SshClientSession {
+    private open class FakeSession : SshClientSession {
         // Replay keeps a drop that lands before the host's watcher subscribes.
         private val dropped = MutableSharedFlow<Throwable?>(replay = 1, extraBufferCapacity = 8)
         override val disconnected: Flow<Throwable?> = dropped
@@ -74,6 +80,32 @@ class SshSessionHostTest {
         /** The connection dropping, as the client reports it to its watchers. */
         fun drop() {
             dropped.tryEmit(IllegalStateException("connection lost"))
+        }
+    }
+
+    /**
+     * A session whose channel opens fail fast twice, then stall inside the last attempt
+     * until [release] — and report the stall's end as a plain failure even when the job was
+     * cancelled meanwhile, the way cbssh's swallowed CancellationException surfaces.
+     */
+    private class StallSession : FakeSession() {
+        val gate = CompletableDeferred<Unit>()
+        val openCalls = AtomicInteger()
+
+        override suspend fun openTerminal(columns: Int, rows: Int): TerminalTransport {
+            if (openCalls.incrementAndGet() < 3) {
+                throw SshConnectException(SshConnectException.Kind.Session, "refused")
+            }
+            try {
+                gate.await()
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) { gate.await() }
+            }
+            throw SshConnectException(SshConnectException.Kind.Session, "refused")
+        }
+
+        fun release() {
+            gate.complete(Unit)
         }
     }
 
@@ -178,6 +210,29 @@ class SshSessionHostTest {
             awaitTrue { connectionOf(f.host, id) == SshConnection.Ended }
             f.host.close(id)
         }
+    }
+
+    /**
+     * The old channel job, cancelled mid-open by a client swap, must not publish
+     * Disconnected over the connection that replaced it.
+     */
+    @Test(timeout = 30_000)
+    fun `a channel job cancelled mid-open cannot mark the new connection down`() = runBlocking {
+        val f = Fixture()
+        val stalled = StallSession()
+        f.connectImpl = { _, _ -> stalled.also(f.made::add) }
+        val id = f.host.open(sshHost, null, keyStore)!!
+        awaitTrue { stalled.openCalls.get() == 3 }
+
+        // The re-login swaps in a healthy client while the old channel job still waits.
+        val healthy = FakeSession().also(f.made::add)
+        assertTrue(f.host.adoptClient(id, healthy, null, keyStore))
+        awaitTrue { connectionOf(f.host, id) == SshConnection.Connected }
+
+        stalled.release()
+        // The dead job's last failure lands after the swap; give it time to misbehave.
+        delay(500)
+        assertEquals(SshConnection.Connected, connectionOf(f.host, id))
     }
 
     @Test(timeout = 30_000)
