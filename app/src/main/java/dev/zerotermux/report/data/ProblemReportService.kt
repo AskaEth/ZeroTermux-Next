@@ -12,6 +12,7 @@ import dev.zerotermux.report.ReportEnvironment
 import dev.zerotermux.report.boundStackTrace
 import dev.zerotermux.report.crashReportDraft
 import dev.zerotermux.report.sanitizeReportText
+import dev.zerotermux.report.sanitizeStackTrace
 import dev.zerotermux.report.toJson
 import java.io.File
 import dev.zerotermux.common.BuildSigner
@@ -22,7 +23,7 @@ import dev.zerotermux.common.BuildSigner
  * the crash handler and posts reports. Everything is inert when
  * [BuildConfig.PROBLEM_REPORT_URL] is empty — no entry points, no crash file, no sends.
  *
- * [sensitive] lists the values a stack trace must never carry — host addresses, user names,
+ * [sensitive] lists the values report text must never carry — host addresses, user names,
  * environment names, key names — gathered by the caller from the live stores at assembly time.
  */
 internal class ProblemReportService(
@@ -82,8 +83,8 @@ internal class ProblemReportService(
         environment = ReportEnvironment(draft.runtime, draft.distribution, draft.system)
             .takeIf { it.runtime != null || it.distribution != null || it.system != null },
         phase = draft.phase,
-        stack = draft.stack?.let { boundStackTrace(sanitizeReportText(it, sensitive())) },
-        // su output is shell text like a stack trace: same rules, bounded the same way.
+        stack = draft.stack?.let { boundStackTrace(sanitizeStackTrace(it)) },
+        // su and tar output is free text: the content rules and the same size bound apply.
         detail = draft.detail?.let { d ->
             d.copy(output = d.output?.let { boundStackTrace(sanitizeReportText(it, sensitive())) })
         },

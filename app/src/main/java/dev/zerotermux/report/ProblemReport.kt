@@ -1,14 +1,18 @@
 package dev.zerotermux.report
 
 import org.json.JSONObject
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
  * What a problem report is allowed to carry (doc/runtime.md, "Problem reports"): the failure
  * kind and the app's own error code, when it happened, the device and app versions, the
- * runtime method and distribution in use, and — for crashes — the sanitized call stack.
- * Terminal content, commands, file names, host addresses, user names, keys and anything the
- * person typed are never part of it; [sanitizeReportText] strips what a stack trace could
- * still pick up.
+ * runtime method and distribution in use, and — for crashes — the call stack with only
+ * exception class names and frames. Terminal content, commands, file names, host addresses,
+ * user names, keys and anything the person typed are never part of it: a crash trace never
+ * includes exception messages ([Throwable.reportStackTrace]), [sanitizeStackTrace] drops
+ * any line that is not a class name or frame, and [sanitizeReportText] covers the free text
+ * program output in [ReportDetail.output].
  */
 internal const val PROBLEM_REPORT_FORMAT = "zerotermux-problem-report"
 internal const val PROBLEM_REPORT_SCHEMA = 1
@@ -44,8 +48,7 @@ internal data class ReportEnvironment(
  * ownership or launch) and what su itself showed — the resolved su path, its exit
  * code and the head of its output. [su], [exit] and [output] stay null for failures
  * that never reached a running su. [su] is the app's own resolved path, not user
- * content, so it is sent verbatim while [output] goes through the same sanitizing
- * as a stack trace.
+ * content, so it is sent verbatim while [output] goes through [sanitizeReportText].
  */
 internal data class ReportDetail(
     val step: String,
@@ -198,9 +201,10 @@ private const val IP_PLACEHOLDER = "<ip>"
 /** Values shorter than this are too easy to hit by accident inside ordinary words. */
 private const val SENSITIVE_MIN_LENGTH = 3
 
-// Each rule exists because a stack trace can carry it: a path or URL the person touched, a
-// credential in a key=value or Bearer pair, an IP address, or a long opaque token. The
-// configured sensitive values go first so host addresses and names never survive inside URLs.
+// Each rule exists because free text such as su or tar output can carry it: a path or URL
+// the run touched, a credential in a key=value or Bearer pair, an IP address, or a long
+// opaque token. The configured sensitive values go first so host addresses and names never
+// survive inside URLs.
 private fun sensitivePattern(value: String) =
     Regex("(?<![A-Za-z0-9_.])" + Regex.escape(value) + "(?![A-Za-z0-9_.])")
 private val URL_PATTERN = Regex("""https?://[^\s"'<>\)\]]+""")
@@ -218,10 +222,9 @@ private val IP_PATTERN = Regex("""\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b""")
 private val LONG_TOKEN_PATTERN = Regex("""(?<![A-Za-z0-9_])[A-Za-z0-9_-]{40,}(?![A-Za-z0-9_])|\b[0-9a-fA-F]{32,}\b""")
 
 /**
- * Removes what a report must not carry from free text such as a stack trace: the values the
+ * Removes what a report must not carry from free text such as program output: the values the
  * person configured ([sensitive]: host addresses, user names, environment names, key names),
- * URLs, credential pairs, absolute paths, IP addresses and long opaque tokens. Code locations
- * (`at dev.zerotermux.foo(Bar.kt:12)`) and exception class names survive untouched.
+ * URLs, credential pairs, absolute paths, IP addresses and long opaque tokens.
  */
 internal fun sanitizeReportText(text: String, sensitive: List<String>): String {
     var result = text
@@ -259,3 +262,77 @@ internal fun boundStackTrace(stack: String): String {
     if (result.length > STACK_MAX_CHARS) result = result.take(STACK_MAX_CHARS) + "\n…"
     return result
 }
+
+/**
+ * The trace a crash report may carry: exception class names and stack frames only, laid out
+ * like [Throwable.stackTraceToString] minus the messages. [Throwable.message] is never read —
+ * parse and IO failures write the content they failed on into it, and that content is exactly
+ * what a report must not carry. `Caused by:` and `Suppressed:` chains keep their class names
+ * and frames, frames shared with the enclosing trace collapse into "... N more", and a
+ * circular reference is marked instead of recursing forever.
+ */
+internal fun Throwable.reportStackTrace(): String {
+    val out = StringBuilder()
+    // Identity semantics on purpose, as in Throwable.printStackTrace: a hostile equals()
+    // override must not let a cause chain recurse forever.
+    val seen: MutableSet<Throwable> =
+        Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+    seen.add(this)
+    out.append(javaClass.name).append('\n')
+    val trace = stackTrace
+    for (element in trace) out.append("\tat ").append(element).append('\n')
+    for (se in suppressed) se.appendReportTrace(out, trace, "Suppressed: ", "\t", seen)
+    cause?.appendReportTrace(out, trace, "Caused by: ", "", seen)
+    return out.toString()
+}
+
+private fun Throwable.appendReportTrace(
+    out: StringBuilder,
+    enclosingTrace: Array<StackTraceElement>,
+    caption: String,
+    prefix: String,
+    seen: MutableSet<Throwable>,
+) {
+    if (!seen.add(this)) {
+        out.append(prefix).append(caption).append("[CIRCULAR REFERENCE: ")
+            .append(javaClass.name).append("]\n")
+        return
+    }
+    val trace = stackTrace
+    var m = trace.size - 1
+    var n = enclosingTrace.size - 1
+    while (m >= 0 && n >= 0 && trace[m] == enclosingTrace[n]) {
+        m--
+        n--
+    }
+    out.append(prefix).append(caption).append(javaClass.name).append('\n')
+    for (i in 0..m) out.append(prefix).append("\tat ").append(trace[i]).append('\n')
+    val shared = trace.size - 1 - m
+    if (shared != 0) out.append(prefix).append("\t... ").append(shared).append(" more\n")
+    for (se in suppressed) se.appendReportTrace(out, trace, "Suppressed: ", "$prefix\t", seen)
+    cause?.appendReportTrace(out, trace, "Caused by: ", prefix, seen)
+}
+
+// A trace line is a bare exception class name with an optional "Caused by: "/"Suppressed: "
+// caption, an "at " frame ending in its source parenthesis, or a "... N more" collapse marker.
+private val STACK_HEADER_PATTERN = Regex(
+    "\\t*(?:(?:Caused by|Suppressed): )?(?:[A-Za-z_\\$][\\w\\$]*(?:\\.[A-Za-z_\\$][\\w\\$]*)*" +
+        "|\\[CIRCULAR REFERENCE: [A-Za-z_\\$][\\w\\$]*(?:\\.[A-Za-z_\\$][\\w\\$]*)*\\])",
+)
+private val STACK_FRAME_PATTERN = Regex("\\t+at .+\\([^()\\n]*\\)")
+private val STACK_SHARED_PATTERN = Regex("\\t+\\.\\.\\. \\d+ more")
+
+/**
+ * Backstop for a crash trace: [Throwable.reportStackTrace] emits only the shapes above, so a
+ * line that matches none of them — a message that slipped back in, text smuggled through a
+ * hand-built stack element — is dropped rather than sent. Frame contents stay trusted: they
+ * are class, method and file names the runtime produced, never exception messages.
+ */
+internal fun sanitizeStackTrace(stack: String): String =
+    stack.lines()
+        .filter { line ->
+            STACK_HEADER_PATTERN.matches(line) ||
+                STACK_FRAME_PATTERN.matches(line) ||
+                STACK_SHARED_PATTERN.matches(line)
+        }
+        .joinToString("\n")

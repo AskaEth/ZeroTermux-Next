@@ -362,16 +362,100 @@ class ProblemReportTest {
         assertEquals(ProblemKind.Crash, draft.kind)
         assertEquals("java.lang.IllegalStateException", draft.code)
         assertTrue(draft.stack!!.contains("IllegalStateException"))
-        // The assembled report sanitizes the trace.
+        // The assembled report frame-checks the trace; the message never reaches it.
         val assembled = ProblemReport(
             kind = draft.kind,
             code = draft.code,
             occurredAt = draft.occurredAt,
             device = DeviceInfo("m", "m", "15", 35),
             app = AppInfo("0.1", 1, "debug"),
-            stack = boundStackTrace(sanitizeReportText(draft.stack!!, listOf("secret-host"))),
+            stack = boundStackTrace(sanitizeStackTrace(draft.stack!!)),
         )
         assertTrue(assembled.stack!!.isNotBlank())
+        assertFalse(assembled.stack!!.contains("boom"))
+    }
+
+    @Test
+    fun `crash report never carries exception messages, even in caused by chains`() {
+        val cause = IllegalArgumentException(
+            "parse failed for {\"refresh_token\":\"rt_9f8e7d6c5b4a3210\",\"api_key\":\"sk-live-9f8e7d6c\"}" +
+                " host=nas.home.arpa cmd=\"cat ~/Documents/taxes-2025.csv\" passwd: s3cr3t!",
+        )
+        val failure = IllegalStateException(
+            "sync upload to nas.home.arpa failed password=\"hunter2\"",
+            cause,
+        )
+        val draft = crashReportDraft(failure)
+        val assembled = report(
+            kind = draft.kind,
+            code = draft.code,
+            stack = boundStackTrace(sanitizeStackTrace(draft.stack!!)),
+        )
+        val json = assembled.toJson()
+        listOf(
+            "hunter2", "nas.home.arpa", "taxes-2025", "refresh_token", "rt_9f8e7d6c5b4a3210",
+            "api_key", "sk-live-9f8e7d6c", "s3cr3t", "sync upload", "parse failed",
+        ).forEach { secret ->
+            assertFalse("report leaked \"$secret\"", json.contains(secret))
+        }
+        // The diagnosis that is safe stays: class names and frames, including the cause chain.
+        assertTrue(json.contains("java.lang.IllegalStateException"))
+        assertTrue(json.contains("java.lang.IllegalArgumentException"))
+        assertTrue(json.contains("Caused by"))
+        assertTrue(json.contains("ProblemReportTest.kt"))
+    }
+
+    @Test
+    fun `reportStackTrace keeps class names and frames but never messages`() {
+        val failure = IllegalStateException(
+            "do not send hunter2",
+            IllegalArgumentException("nested secret value"),
+        )
+        failure.addSuppressed(java.io.IOException("suppressed secret value"))
+        val trace = failure.reportStackTrace()
+        assertTrue(trace.startsWith("java.lang.IllegalStateException\n"))
+        assertTrue(trace.contains("Caused by: java.lang.IllegalArgumentException\n"))
+        assertTrue(trace.contains("Suppressed: java.io.IOException\n"))
+        assertTrue(trace.contains("\tat "))
+        listOf("do not send", "hunter2", "nested secret", "suppressed secret").forEach {
+            assertFalse(trace.contains(it))
+        }
+    }
+
+    @Test
+    fun `reportStackTrace marks a circular cause instead of recursing forever`() {
+        val a = IllegalStateException("alpha secret")
+        val b = IllegalArgumentException("beta secret")
+        a.initCause(b)
+        b.initCause(a)
+        val trace = a.reportStackTrace()
+        assertTrue(trace.contains("Caused by: java.lang.IllegalArgumentException"))
+        assertTrue(trace.contains("[CIRCULAR REFERENCE: java.lang.IllegalStateException]"))
+        assertFalse(trace.contains("alpha secret"))
+        assertFalse(trace.contains("beta secret"))
+    }
+
+    @Test
+    fun `sanitizeStackTrace keeps only class names frames and chain markers`() {
+        val trace = listOf(
+            "java.lang.IllegalStateException",
+            "\tat dev.zerotermux.Foo.bar(Foo.kt:12)",
+            "Caused by: java.lang.RuntimeException",
+            "\tat dev.zerotermux.Baz.qux(Baz.kt:3)",
+            "\t... 4 more",
+            "java.lang.IllegalStateException: a message that must not survive",
+            "\tat dev.zerotermux.Foo.bar(Foo.kt:99) trailing text",
+            "password=hunter2",
+        ).joinToString("\n")
+        val out = sanitizeStackTrace(trace)
+        assertEquals(5, out.lines().size)
+        assertTrue(out.contains("java.lang.IllegalStateException"))
+        assertTrue(out.contains("Caused by: java.lang.RuntimeException"))
+        assertTrue(out.contains("Foo.kt:12"))
+        assertTrue(out.contains("... 4 more"))
+        assertFalse(out.contains("a message that must not survive"))
+        assertFalse(out.contains("trailing text"))
+        assertFalse(out.contains("hunter2"))
     }
 
     @Test

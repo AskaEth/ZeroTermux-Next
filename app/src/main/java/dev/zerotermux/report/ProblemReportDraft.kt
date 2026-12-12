@@ -19,7 +19,10 @@ internal data class ProblemReportDraft(
     val kind: ProblemKind,
     val code: String,
     val occurredAt: Long = System.currentTimeMillis(),
-    /** Raw stack trace for crashes; sanitized when the report is assembled. */
+    /**
+     * The crash trace for crashes: exception class names and frames only, messages already
+     * removed; frame-checked and bounded when the report is assembled.
+     */
     val stack: String? = null,
     /** The install step that failed: download, unpack or setup. */
     val phase: String? = null,
@@ -145,11 +148,15 @@ internal fun sshReportDraft(kind: SshConnectException.Kind?, system: RemoteSyste
         system = system?.id,
     )
 
-/** The crash handler's draft: the exception's class name is the code, its trace the stack. */
+/**
+ * The crash handler's draft: the exception's class name is the code, its class-name-and-frames
+ * trace the stack. The message never enters the report — it can carry whatever content the
+ * failure was parsing.
+ */
 internal fun crashReportDraft(throwable: Throwable): ProblemReportDraft = ProblemReportDraft(
     kind = ProblemKind.Crash,
     code = throwable.javaClass.name,
-    stack = throwable.stackTraceToString(),
+    stack = throwable.reportStackTrace(),
 )
 
 private fun installReportCode(reason: EnvironmentFailure.Install): String = when (reason) {

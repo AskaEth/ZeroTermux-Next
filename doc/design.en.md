@@ -180,7 +180,7 @@ The app icon is three stacked session cards plus a prompt; the source file is `d
 - Tapping it opens the report preview, which lists every field that will be sent: the kind of problem and error code, the time, the device model, the Android and app versions, the runtime and distribution, the failed install step, the crash call stack, the plugin's identifier and version, a program's exit code and output. Nothing is sent before confirmation, and cancelling leaves nothing behind.
 - At the bottom of the report preview, "Go to community groups" opens the same community groups page, and back returns to the report: some problems are answered faster in the groups.
 - A crash report is saved on the device when the crash happens and the next launch asks whether to review and send it; it is never uploaded automatically. A failed send stays on the page with a retry, and a successful one says so.
-- A report never contains terminal content, commands, file names, host addresses, user names, keys, or anything the person typed; the call stack is sanitized during assembly. The rules and field format are in runtime.md.
+- A report never contains terminal content, commands, file names, host addresses, user names, keys, or anything the person typed; a crash call stack carries only exception class names and frames, never exception messages, and its frame shapes are checked during assembly. The rules and field format are in runtime.md.
 
 ## Mock data and build types
 

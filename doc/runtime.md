@@ -219,10 +219,10 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
   - `device`：`manufacturer`、`model`、`android`（系统版本名）、`sdk`。
   - `environment`（可选）：`runtime`（`proot`、`chroot-ng`、`chroot`、`termux`、`avf`、`plugin`）、`distribution`、`system`（SSH 远端系统 id）。
   - `phase`（可选）：安装失败的步骤，`download`、`unpack` 或 `setup`。
-  - `stack`（可选）：崩溃调用栈，组装时脱敏并限制在 120 行、48 KB 内。
+  - `stack`（可选）：崩溃调用栈，只含异常类名与栈帧（含 `Caused by` 链），不含异常消息；组装时逐行核对栈帧形状并限制在 120 行、48 KB 内。
   - `plugin`（可选，仅 `plugin` 报告）：`id`、`version`（插件目录公开的标识与版本）、`action`（失败的操作 id）；不含脚本输出。
-  - `detail`（可选）：chroot 启动失败的 su 诊断。`step` 是失败步骤：`check`（root 探测）、`ownership`（属主还原）、`launch`（会话启动）；`kind` 是失败种类：`spawn_failed`（su 进程没能启动，未授权或未开传统 SU）、`timed_out`（到点仍在运行被杀）、`exit_nonzero`（su 非零退出，`output` 带它自己的报错）、`exit_zero`（su 退出 0 但没有得到预期结果——check 步即输出里没有 `uid=0`，KernelSU 放行 exec 却没给 root 的情形）、`no_exit`（su 没有产生退出状态）；`su` 是按 PATH 解析到的 su 路径，`exit` 是 su 的退出码（进程被杀或未退出时缺省），`output` 是 su 输出的前五行。未找到 su 时省略路径，无法启动时用 output 记录启动错误。`output` 与调用栈走同一套脱敏规则。检测到需要授权的 root 管理器时，`code` 为 `start.check.root_manager_grant_required`，`detail` 额外带 `manager`（管理器显示名，不含包名）。
-- 不收集：终端内容、命令、文件名、主机地址、用户名、密钥、令牌与任何用户输入。预览页逐项列出将要发送的全部字段，包括 `detail` 里程序的输出。调用栈组装前先按规则脱敏：配置的敏感值（主机地址、用户名、环境名、密钥名）先替换，再去网址、`Bearer` 与 `键=值` 形式的凭据、绝对路径、IP 地址与长令牌；代码位置与异常类名保留。规则在 `report/ProblemReport.kt`，有测试。
+  - `detail`（可选）：chroot 启动失败的 su 诊断。`step` 是失败步骤：`check`（root 探测）、`ownership`（属主还原）、`launch`（会话启动）；`kind` 是失败种类：`spawn_failed`（su 进程没能启动，未授权或未开传统 SU）、`timed_out`（到点仍在运行被杀）、`exit_nonzero`（su 非零退出，`output` 带它自己的报错）、`exit_zero`（su 退出 0 但没有得到预期结果——check 步即输出里没有 `uid=0`，KernelSU 放行 exec 却没给 root 的情形）、`no_exit`（su 没有产生退出状态）；`su` 是按 PATH 解析到的 su 路径，`exit` 是 su 的退出码（进程被杀或未退出时缺省），`output` 是 su 输出的前五行。未找到 su 时省略路径，无法启动时用 output 记录启动错误。`output` 是自由文本，组装前按下文的脱敏规则处理；调用栈不走这套规则，只含异常类名与栈帧。检测到需要授权的 root 管理器时，`code` 为 `start.check.root_manager_grant_required`，`detail` 额外带 `manager`（管理器显示名，不含包名）。
+- 不收集：终端内容、命令、文件名、主机地址、用户名、密钥、令牌与任何用户输入。预览页逐项列出将要发送的全部字段，包括 `detail` 里程序的输出。崩溃调用栈不含异常消息——解析失败的消息会带出被解析的内容——只保留异常类名与栈帧（含 `Caused by` 链的类名与栈帧），组装时逐行核对形状，不合形状的行丢弃。`detail` 里的程序输出是自由文本，组装前按规则脱敏：配置的敏感值（主机地址、用户名、环境名、密钥名）先替换，再去网址、`Bearer` 与 `键=值` 形式的凭据、绝对路径、IP 地址与长令牌。规则在 `report/ProblemReport.kt`，有测试。
 - 崩溃报告存在应用私有目录的一个 JSON 文件里，发送成功或用户拒绝后删除；文件损坏按没有处理。
 
 不采用：
