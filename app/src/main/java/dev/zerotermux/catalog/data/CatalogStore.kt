@@ -53,6 +53,13 @@ internal object CatalogStore {
     private const val MAX_SIGNATURE_BYTES = 1024
     private const val MAX_BASELINE_CHARS = 32
 
+    /**
+     * generatedAt may lead the device clock by at most this much; a stamp further ahead
+     * reads as a maintainer-side clock or script error, and adopting it would pin the
+     * rollback baseline past every real catalog.
+     */
+    private const val GENERATED_AT_MAX_FUTURE_SKEW_SECONDS = 24L * 60 * 60
+
     /** Files larger than this must carry per-block checksums. */
     private const val CHUNK_THRESHOLD = 16L * 1024 * 1024
 
@@ -137,17 +144,19 @@ internal object CatalogStore {
 
     /**
      * Parses catalog.json. Entries that fail validation are skipped and listed in
-     * [Catalog.skipped] with the reason; broken JSON, a schema other than 1, or a missing
-     * or invalid `generatedAt` fails the whole catalog. Plugin manifests go through the
-     * plugin manifest parser; entries it rejects, or whose manifest id or version differs
-     * from the entry's, are skipped.
+     * [Catalog.skipped] with the reason; broken JSON, a schema other than 1, or a missing,
+     * invalid or far-future `generatedAt` fails the whole catalog. Plugin manifests go
+     * through the plugin manifest parser; entries it rejects, or whose manifest id or
+     * version differs from the entry's, are skipped.
      */
     fun parse(catalogBytes: ByteArray): Catalog? {
         val root = runCatching { JSONObject(String(catalogBytes, Charsets.UTF_8)) }.getOrNull() ?: return null
         val schema = root.opt("schema")
         if (!isSchemaOne(schema)) return null
-        // Rollback protection needs a timestamp: a catalog without one is not trusted.
-        val generatedAt = jsonLong(root.opt("generatedAt"))?.takeIf { it >= 0 } ?: return null
+        // Rollback protection needs a timestamp: a catalog without one is not trusted,
+        // and one dated implausibly far ahead is rejected like a missing one.
+        val generatedAt = jsonLong(root.opt("generatedAt"))
+            ?.takeIf { it >= 0 && it <= latestPlausibleGeneratedAt() } ?: return null
         val items = root.optJSONArray("items") ?: return null
         val parsed = mutableListOf<CatalogItem>()
         val skipped = mutableListOf<SkippedItem>()
@@ -438,6 +447,10 @@ internal object CatalogStore {
         is Long -> value == 1L
         else -> false
     }
+
+    /** The furthest generatedAt [parse] accepts: the device clock plus the allowed skew. */
+    private fun latestPlausibleGeneratedAt(): Long =
+        System.currentTimeMillis() / 1000 + GENERATED_AT_MAX_FUTURE_SKEW_SECONDS
 
     /**
      * Catalog urls are site-relative paths or full https addresses; the shape check is

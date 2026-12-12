@@ -321,6 +321,22 @@ class CatalogTest {
     }
 
     @Test
+    fun parseRejectsGeneratedAtTooFarInTheFuture() {
+        // A maintainer clock error stamping years ahead would pin the rollback baseline
+        // past every real catalog; the stamp is capped at a day of clock skew.
+        val now = System.currentTimeMillis() / 1000
+        assertNull(
+            CatalogStore.parse(
+                """{"schema":1,"generatedAt":${now + 25L * 60 * 60},"items":[]}""".toByteArray(),
+            ),
+        )
+        val accepted = CatalogStore.parse(
+            """{"schema":1,"generatedAt":${now + 60},"items":[]}""".toByteArray(),
+        )
+        assertEquals(now + 60, accepted?.generatedAt)
+    }
+
+    @Test
     fun itemUrlsMustBeFetchableByTheDownloader() {
         // CatalogStore.isCatalogUrl and the installers share parseDownloadUrl, so these
         // cases pin the contract from both ends: an accepted url must resolve at download
