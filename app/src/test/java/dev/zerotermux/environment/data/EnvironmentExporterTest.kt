@@ -174,6 +174,7 @@ class EnvironmentExporterTest {
     private fun exporter(
         paths: RuntimePaths = paths(),
         chrootNgPackable: suspend () -> Boolean = { false },
+        suPathResolver: () -> String? = { paths.suPath },
         launch: (dev.zerotermux.runtime.LaunchSpec) -> Process,
     ) = EnvironmentExporter(
         filesDir = filesDir,
@@ -182,6 +183,7 @@ class EnvironmentExporterTest {
         appVersion = "test",
         deviceArch = ElfArchitecture.Arm64,
         chrootNgPackable = chrootNgPackable,
+        suPathResolver = suPathResolver,
         startService = {},
         readMounts = { "" },
         launch = launch,
@@ -449,6 +451,57 @@ class EnvironmentExporterTest {
         assertEquals("exit ${'$'}rc", lines[tarLine + 3])
         // The same script was actually fed to the process's stdin.
         assertEquals(script, process!!.stdinText())
+    }
+
+    @Test
+    fun chrootExportReResolvesSuForGrantsThatArriveLate() = runBlocking {
+        // RuntimePaths.suPath is read once when the process-wide exporter is built; a
+        // KernelSU grant landing afterwards must not leave chroot exports refused until
+        // the app restarts. The backend re-resolves suPaths() per launch for the same
+        // reason, so the export plan resolves su again instead of trusting the snapshot.
+        val envDir = File(filesDir, "environments/98")
+        File(envDir, "rootfs/etc").mkdirs()
+        var spec: LaunchSpec? = null
+        val exporter = exporter(
+            launch = { s -> spec = s; FakeProcess(byteArrayOf(1, 2, 3), eof = true) },
+            paths = paths(suPath = null),
+            suPathResolver = { "/system/bin/su" },
+        )
+        val ok = exporter.export(
+            environment(98L).copy(runtime = RuntimeKind.Chroot), "Alpine",
+            { FileOutputStream(File(filesDir, "late-grant.tar.zst")) },
+            { true },
+        )
+        assertTrue("export state: ${exporter.states.value}", ok)
+        assertEquals("/system/bin/su", spec!!.executable)
+    }
+
+    @Test
+    fun chrootExportRefusesWhenFreshSuResolveFindsNothing() = runBlocking {
+        // The reverse of a late grant: su revoked after startup must refuse the export
+        // rather than launch the stale path the snapshot still names.
+        val envDir = File(filesDir, "environments/98")
+        File(envDir, "rootfs/etc").mkdirs()
+        var launches = 0
+        val exporter = exporter(
+            launch = {
+                launches++
+                FakeProcess(byteArrayOf(1, 2, 3), eof = true)
+            },
+            paths = paths(suPath = "/system/bin/su"),
+            suPathResolver = { null },
+        )
+        var deletes = 0
+        val ok = exporter.export(
+            environment(98L).copy(runtime = RuntimeKind.Chroot), "Alpine",
+            { FileOutputStream(File(filesDir, "revoked.tar.zst")) },
+            { deletes++; true },
+        )
+        assertFalse(ok)
+        assertEquals(0, launches)
+        assertEquals(1, deletes)
+        val state = exporter.states.value[98L]
+        assertTrue(state is ExportJob.Failed && state.reason == ExportJob.Reason.Unsupported)
     }
 
     @Test

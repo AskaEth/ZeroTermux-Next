@@ -24,6 +24,7 @@ import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.ZtLib
+import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.report.sanitizeReportText
@@ -74,6 +75,13 @@ internal class EnvironmentExporter(
      * over. Defaults to false so tests and unusual constructions keep the PRoot packer.
      */
     private val chrootNgPackable: suspend () -> Boolean = { false },
+    /**
+     * Re-resolves su for each chroot export plan, like the backend's suPaths(): su
+     * reachability can change while the app runs (a KernelSU grant lands, a uid changes
+     * after reinstall), and [paths].suPath was read once when this exporter was built —
+     * trusting it would refuse every chroot export until the process restarts.
+     */
+    private val suPathResolver: () -> String? = ::findSuPath,
     private val launch: (LaunchSpec) -> Process = { spec ->
         ProcessBuilder(listOf(spec.executable) + spec.arguments).apply {
             environment().clear()
@@ -436,7 +444,10 @@ internal class EnvironmentExporter(
         val scratch = mutableListOf<File>(manifest)
         return when (environment.runtime) {
             RuntimeKind.Chroot -> {
-                if (paths.suPath == null) return null
+                // The fresh resolve replaces the snapshot's suPath for the spec below:
+                // a grant that arrived after startup must pack, a revoked one must not.
+                val suPaths = paths.copy(suPath = suPathResolver())
+                if (suPaths.suPath == null) return null
                 // Host tar cannot store unix sockets — toybox dies on type '140000' and
                 // the whole export fails (the census hit this on Arch's gpg-agent
                 // sockets). find lists them so tar can exclude exactly those paths; the
@@ -460,7 +471,7 @@ internal class EnvironmentExporter(
                         ),
                     )
                 }
-                ExportPlan(ChrootLaunch.suScriptSpec(paths, script), scratch)
+                ExportPlan(ChrootLaunch.suScriptSpec(suPaths, script), scratch)
             }
             RuntimeKind.PRoot, RuntimeKind.ChrootNg -> {
                 val tar = guestTar(rootfs) ?: return null
