@@ -15,9 +15,6 @@ import org.json.JSONObject
  * parameters carried in the header so iterations can rise later without stranding old files.
  * PBKDF2-HMAC-SHA256 is the same KDF `SshKeyMaterial` already uses for key passphrases — a JDK
  * built-in, so no new dependency — and the passphrase itself is never stored anywhere.
- *
- * The envelope is plain JSON so `modifiedAt` stays readable without the passphrase; only `data`
- * is ciphertext.
  */
 internal object SyncCipher {
     private const val FORMAT = "zerotermux-sync-keys"
@@ -30,14 +27,14 @@ internal object SyncCipher {
     private const val TAG_BITS = 128
     private const val MAX_ITERATIONS = 10_000_000
 
-    /** Seals [plain] under [passphrase]; [modifiedAt] rides along in clear for the engine. */
-    fun seal(plain: ByteArray, passphrase: String, modifiedAt: Long): ByteArray {
+    /** Seals [plain] under [passphrase]. */
+    fun seal(plain: ByteArray, passphrase: String): ByteArray {
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val iv = ByteArray(IV_BYTES).also(random::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(passphrase, salt, ITERATIONS), GCMParameterSpec(TAG_BITS, iv))
         val data = cipher.doFinal(plain)
-        return envelope(salt, iv, ITERATIONS, data, modifiedAt)
+        return envelope(salt, iv, ITERATIONS, data)
     }
 
     /**
@@ -71,13 +68,7 @@ internal object SyncCipher {
         }
     }
 
-    /** The clear `modifiedAt` an envelope carries, without needing the passphrase. */
-    fun modifiedAt(bytes: ByteArray): Long? = runCatching {
-        JSONObject(String(bytes, Charsets.UTF_8)).optLong("modifiedAt", Long.MIN_VALUE)
-            .takeIf { it != Long.MIN_VALUE }
-    }.getOrNull()
-
-    private fun envelope(salt: ByteArray, iv: ByteArray, iterations: Int, data: ByteArray, modifiedAt: Long): ByteArray =
+    private fun envelope(salt: ByteArray, iv: ByteArray, iterations: Int, data: ByteArray): ByteArray =
         JSONObject()
             .put("format", FORMAT)
             .put("schema", SCHEMA)
@@ -85,7 +76,6 @@ internal object SyncCipher {
             .put("iterations", iterations)
             .put("salt", Base64.getEncoder().encodeToString(salt))
             .put("iv", Base64.getEncoder().encodeToString(iv))
-            .put("modifiedAt", modifiedAt)
             .put("data", Base64.getEncoder().encodeToString(data))
             .toString()
             .toByteArray(Charsets.UTF_8)

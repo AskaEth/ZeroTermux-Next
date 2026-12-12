@@ -177,7 +177,7 @@ class SyncEngineTest {
 
         assertEquals(SyncOutcome.Failed(SyncFailure.Passphrase), runSync())
         assertArrayEquals(envelope, remoteFor(configA).read(SyncObject.Keys)!!.data)
-        assertEquals(SyncAppConfig(), SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data).config)
+        assertEquals(SyncAppConfig(), SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data))
     }
 
     @Test
@@ -249,9 +249,9 @@ class SyncEngineTest {
         settings.setKeySyncEnabled(true)
         val remote = remoteFor(configA)
         val envelope = SyncCipher.seal(
-            SyncFileCodec.encodeKeys(listOf(key("remote"))), "correct passphrase", 1L,
+            SyncFileCodec.encodeKeys(listOf(key("remote"))), "correct passphrase",
         )
-        remote.write(SyncObject.Config, SyncFileCodec.encodeConfig(remoteConfig, 1L), SyncExpectation.Absent)
+        remote.write(SyncObject.Config, SyncFileCodec.encodeConfig(remoteConfig), SyncExpectation.Absent)
         remote.write(SyncObject.Keys, envelope, SyncExpectation.Absent)
         return envelope
     }
@@ -316,7 +316,7 @@ class SyncEngineTest {
         assertTrue(request!!.conflicts.any { it.key == "hosts:h1" })
         val written = SyncFileCodec.decodeConfig(
             remoteFor(configA).read(SyncObject.Config)!!.data,
-        ).config
+        )
         assertEquals(setOf("h1"), hostIds(written.sshHostsJson))
         assertEquals(
             "local-edit",
@@ -332,7 +332,7 @@ class SyncEngineTest {
         remoteFor(configC).write(
             SyncObject.Config,
             SyncFileCodec.encodeConfig(
-                config(hostsJson(host("h2", name = "remote"))), 1L,
+                config(hostsJson(host("h2", name = "remote"))),
             ),
             SyncExpectation.Absent,
         )
@@ -345,7 +345,7 @@ class SyncEngineTest {
         assertEquals(setOf("h1", "h2"), hostIds(importedConfig?.sshHostsJson))
         val written = SyncFileCodec.decodeConfig(
             remoteFor(configC).read(SyncObject.Config)!!.data,
-        ).config
+        )
         assertEquals(setOf("h1", "h2"), hostIds(written.sshHostsJson))
     }
 
@@ -372,7 +372,7 @@ class SyncEngineTest {
         assertEquals(SyncOutcome.RemoteNewer, deviceA.engine.status.value.outcome)
         val remote = SyncFileCodec.decodeConfig(
             remoteFor(configA).read(SyncObject.Config)!!.data,
-        ).config
+        )
         assertEquals(setOf("h-a", "h-b"), hostIds(remote.sshHostsJson))
         val names = JSONArray(remote.sshHostsJson).let { array ->
             (0 until array.length()).map { array.getJSONObject(it).getString("name") }
@@ -413,7 +413,7 @@ class SyncEngineTest {
         val current = remote.read(SyncObject.Keys)!!
         remote.write(
             SyncObject.Keys,
-            SyncCipher.seal(SyncFileCodec.encodeKeys(emptyList()), "correct passphrase", 2L),
+            SyncCipher.seal(SyncFileCodec.encodeKeys(emptyList()), "correct passphrase"),
             SyncExpectation.Match(current.version),
         )
 
@@ -440,7 +440,6 @@ class SyncEngineTest {
             SyncCipher.seal(
                 SyncFileCodec.encodeKeys(listOf(key("k2", name = "remote-edit"))),
                 "correct passphrase",
-                2L,
             ),
             SyncExpectation.Match(current.version),
         )

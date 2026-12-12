@@ -35,27 +35,20 @@ internal object SyncFileCodec {
     const val CONFIG_NAME = "config.json"
     const val KEYS_NAME = "keys.ztenc"
 
-    /** A decoded `config.json`: the sections plus the `modifiedAt` the file claims. */
-    data class RemoteConfig(val config: SyncAppConfig, val modifiedAt: Long)
-
-    fun encodeConfig(config: SyncAppConfig, modifiedAt: Long): ByteArray =
+    fun encodeConfig(config: SyncAppConfig): ByteArray =
         JSONObject()
             .put("format", FORMAT)
             .put("schema", SCHEMA)
-            .put("modifiedAt", modifiedAt)
             .put("config", configJson(config))
             .toString()
             .toByteArray(Charsets.UTF_8)
 
-    fun decodeConfig(bytes: ByteArray): RemoteConfig {
+    fun decodeConfig(bytes: ByteArray): SyncAppConfig {
         val root = parse(bytes)
         if (root.optString("format") != FORMAT || root.optInt("schema") != SCHEMA) {
             throw SyncException(SyncFailure.Format, "unsupported sync file format")
         }
-        return RemoteConfig(
-            config = configFromJson(root.optJSONObject("config") ?: JSONObject()),
-            modifiedAt = root.optLong("modifiedAt"),
-        )
+        return configFromJson(root.optJSONObject("config") ?: JSONObject())
     }
 
     /** The plaintext inside a `keys.ztenc` envelope: just the key list. */
