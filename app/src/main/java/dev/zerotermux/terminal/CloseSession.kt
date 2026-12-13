@@ -1,5 +1,8 @@
 package dev.zerotermux.terminal
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -7,7 +10,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionIconButton
+import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 
 /** A session the person asked to close while something still runs in it. */
@@ -49,4 +54,23 @@ internal fun CloseSessionButton(onClick: () -> Unit) {
     ActionIconButton(onClick = onClick) {
         AppIcon(R.drawable.ic_close, description = stringResource(R.string.close_session))
     }
+}
+
+/**
+ * Asks before closing several sessions at once when [busy] of them still run a program or are
+ * operated by the AI; a selection with nothing running closes without asking, as one row does.
+ */
+@Composable
+internal fun CloseSessionsDialog(count: Int, busy: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(pluralStringResource(R.plurals.close_sessions_confirm, count, count)) },
+        text = { Text(pluralStringResource(R.plurals.close_sessions_busy, busy, busy)) },
+        dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = {
+            ActionTextButton(onClick = onConfirm, contentColor = MaterialTheme.colorScheme.error) {
+                Text(stringResource(R.string.close))
+            }
+        },
+    )
 }

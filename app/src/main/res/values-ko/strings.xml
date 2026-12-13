@@ -910,6 +910,12 @@
     <plurals name="sync_keys_import">
         <item quantity="other">개인 키 %1$d개를 가져옵니다</item>
     </plurals>
+    <plurals name="close_sessions_confirm">
+        <item quantity="other">세션 %d개를 닫을까요?</item>
+    </plurals>
+    <plurals name="close_sessions_busy">
+        <item quantity="other">그중 %d개 세션에서 프로그램이 실행 중이거나 AI가 작업 중입니다. 닫으면 종료됩니다.</item>
+    </plurals>
     <plurals name="selection_count">
         <item quantity="other">%d개 선택됨</item>
     </plurals>

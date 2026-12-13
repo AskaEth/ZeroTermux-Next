@@ -910,6 +910,12 @@
     <plurals name="sync_keys_import">
         <item quantity="other">Akan mengimpor %1$d kunci privat</item>
     </plurals>
+    <plurals name="close_sessions_confirm">
+        <item quantity="other">Tutup %d sesi?</item>
+    </plurals>
+    <plurals name="close_sessions_busy">
+        <item quantity="other">%d di antaranya masih menjalankan program atau sedang dioperasikan AI. Menutupnya akan mengakhirinya.</item>
+    </plurals>
     <plurals name="selection_count">
         <item quantity="other">%d item dipilih</item>
     </plurals>

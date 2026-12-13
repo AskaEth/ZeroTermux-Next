@@ -910,6 +910,12 @@
     <plurals name="sync_keys_import">
         <item quantity="other">%1$d 個の秘密鍵をインポートします</item>
     </plurals>
+    <plurals name="close_sessions_confirm">
+        <item quantity="other">%d 個のセッションを閉じますか？</item>
+    </plurals>
+    <plurals name="close_sessions_busy">
+        <item quantity="other">そのうち %d 個のセッションでプログラムが実行中か、AI が操作中です。閉じると終了します。</item>
+    </plurals>
     <plurals name="selection_count">
         <item quantity="other">%d 項目を選択中</item>
     </plurals>

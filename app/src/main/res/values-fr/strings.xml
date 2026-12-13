@@ -918,6 +918,16 @@
         <item quantity="many">Importera %1$d clés privées</item>
         <item quantity="other">Importera %1$d clés privées</item>
     </plurals>
+    <plurals name="close_sessions_confirm">
+        <item quantity="one">Fermer %d session ?</item>
+        <item quantity="many">Fermer %d de sessions ?</item>
+        <item quantity="other">Fermer %d sessions ?</item>
+    </plurals>
+    <plurals name="close_sessions_busy">
+        <item quantity="one">%d d\'entre elles exécute encore un programme ou est utilisée par l\'IA. La fermeture y mettra fin.</item>
+        <item quantity="many">%d d\'entre elles exécutent encore un programme ou sont utilisées par l\'IA. La fermeture y mettra fin.</item>
+        <item quantity="other">%d d\'entre elles exécutent encore un programme ou sont utilisées par l\'IA. La fermeture y mettra fin.</item>
+    </plurals>
     <plurals name="selection_count">
         <item quantity="one">%d élément sélectionné</item>
         <item quantity="many">%d d\'éléments sélectionnés</item>

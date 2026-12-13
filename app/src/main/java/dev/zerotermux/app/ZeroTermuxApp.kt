@@ -61,6 +61,7 @@ import dev.zerotermux.ssh.ui.SshAuthenticationDialog
 import java.io.File
 import java.io.IOException
 import dev.zerotermux.R
+import dev.zerotermux.terminal.CloseSessionsDialog
 import dev.zerotermux.terminal.TerminalPageTheme
 import dev.zerotermux.terminal.BuiltInSchemes
 import dev.zerotermux.common.ActionIconButton
@@ -211,6 +212,9 @@ internal fun ZeroTermuxApp(
     // Environments and SSH hosts share one selection: delete covers both, export only environments.
     var selectedHostIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showBatchDelete by rememberSaveable { mutableStateOf(false) }
+    // The sessions tab's own selection (local and SSH sessions by key); null while not selecting.
+    var selectedSessionKeys by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    var showBatchClose by rememberSaveable { mutableStateOf(false) }
     var showBatchStop by rememberSaveable { mutableStateOf(false) }
     var exportRequestedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val batchExport by model.batchExport.collectAsStateWithLifecycle()
@@ -234,6 +238,11 @@ internal fun ZeroTermuxApp(
     val selectedHosts = ssh.hosts.filter { it.id in selectedHostIds }
     val selectedCount = selected.size + selectedHosts.size
     val selectionVisible = selecting && nav.page == null && nav.destination == Destination.Environments
+    val sessionKeys = snapshot.terminals.associateBy { localSessionKey(it) }
+    val sshSessionKeys = ssh.sessions.associateBy { sshSessionKey(it.id) }
+    // A session closed from elsewhere leaves the selection with it.
+    val selectedSessions = selectedSessionKeys?.filter { it in sessionKeys || it in sshSessionKeys }
+    val sessionSelectionVisible = selectedSessions != null && nav.page == null && nav.destination == Destination.Sessions
     val canBatchDelete = selectedCount > 0 && deletingIds.isEmpty()
     // SSH hosts have nothing to pack or locally start/stop, so any host in the selection turns those actions off.
     val canBatchExport = selected.isNotEmpty() && selectedHosts.isEmpty()
@@ -376,6 +385,23 @@ internal fun ZeroTermuxApp(
     fun toggleSelection(id: Long) {
         selecting = true
         selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+
+    fun stopSelectingSessions() {
+        selectedSessionKeys = null
+        showBatchClose = false
+    }
+
+    fun toggleSessionSelection(key: String) {
+        val current = selectedSessions.orEmpty()
+        selectedSessionKeys = if (key in current) current - key else current + key
+    }
+
+    /** Sessions in the selection that still run a program or that the AI operates; closing them asks first. */
+    fun busySelectedSessions(): Int = selectedSessions.orEmpty().count { key ->
+        sessionKeys[key]?.let { it.runningProgram != null || model.workspace.agentActive(it.id.toString()) }
+            ?: sshSessionKeys[key]?.let { model.workspace.agentActive(it.id) }
+            ?: false
     }
 
     fun toggleHostSelection(id: String) {
@@ -668,10 +694,19 @@ internal fun ZeroTermuxApp(
         if (nav.page == Page.SshTerminal && sshSession == null) closePage()
     }
 
-    BackHandler(enabled = nav.page != null || nav.destination != Destination.Environments || selectionVisible) {
+    // Closing the last session ends the selection: an empty list has nothing left to select.
+    LaunchedEffect(sessionKeys.isEmpty() && sshSessionKeys.isEmpty()) {
+        if (sessionKeys.isEmpty() && sshSessionKeys.isEmpty()) stopSelectingSessions()
+    }
+
+    BackHandler(
+        enabled = nav.page != null || nav.destination != Destination.Environments || selectionVisible ||
+            sessionSelectionVisible,
+    ) {
         when {
             nav.page != null -> closePage()
             selectionVisible -> stopSelecting()
+            sessionSelectionVisible -> stopSelectingSessions()
             else -> nav.destination = Destination.Environments
         }
     }
@@ -1070,10 +1105,17 @@ internal fun ZeroTermuxApp(
                     AppTopBar(
                         title = if (selectionVisible) {
                             pluralStringResource(R.plurals.selection_count, selectedCount, selectedCount)
+                        } else if (sessionSelectionVisible) {
+                            val count = selectedSessions.orEmpty().size
+                            pluralStringResource(R.plurals.selection_count, count, count)
                         } else title,
                         brandMark = !selectionVisible && key.page == null && nav.destination == Destination.Environments,
                         navigationIcon = {
-                            if (selectionVisible) {
+                            if (sessionSelectionVisible) {
+                                ActionIconButton(onClick = ::stopSelectingSessions) {
+                                    AppIcon(R.drawable.ic_back, description = stringResource(R.string.exit_selection))
+                                }
+                            } else if (selectionVisible) {
                                 ActionIconButton(onClick = ::stopSelecting) {
                                     AppIcon(R.drawable.ic_back, description = stringResource(R.string.exit_selection))
                                 }
@@ -1084,7 +1126,15 @@ internal fun ZeroTermuxApp(
                             }
                         },
                         actions = {
-                            if (selectionVisible) {
+                            if (sessionSelectionVisible) {
+                                val all = sessionKeys.keys + sshSessionKeys.keys
+                                val allSelected = selectedSessions.orEmpty().size == all.size
+                                ActionTextButton(onClick = {
+                                    selectedSessionKeys = if (allSelected) emptyList() else all.toList()
+                                }) {
+                                    Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
+                                }
+                            } else if (selectionVisible) {
                                 // Select all covers what the list shows, so a hidden section stays unselected.
                                 val selectable = if (navigation.home.showLocal) {
                                     snapshot.environments.filter { it.canDelete && it.id !in deletingIds }
@@ -1124,10 +1174,28 @@ internal fun ZeroTermuxApp(
                 },
                 bottomBar = {
                     AnimatedContent(
-                        targetState = selectionVisible,
+                        targetState = when {
+                            selectionVisible -> BottomBar.EnvironmentSelection
+                            sessionSelectionVisible -> BottomBar.SessionSelection
+                            else -> BottomBar.Tabs
+                        },
                         transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                         label = "bottom bar",
-                    ) { batch -> if (batch) {
+                    ) { bar -> if (bar == BottomBar.SessionSelection) {
+                        SessionBatchBar(
+                            canClose = selectedSessions.orEmpty().isNotEmpty(),
+                            onClose = {
+                                if (busySelectedSessions() > 0) showBatchClose = true else {
+                                    val keys = selectedSessions.orEmpty()
+                                    stopSelectingSessions()
+                                    keys.forEach { key ->
+                                        sessionKeys[key]?.let(::closeLocalSession)
+                                        sshSessionKeys[key]?.let { closeSshSession(it.id) }
+                                    }
+                                }
+                            },
+                        )
+                    } else if (bar == BottomBar.EnvironmentSelection) {
                         EnvironmentBatchBar(
                             canStart = canBatchStart,
                             canStop = canBatchStop,
@@ -1366,6 +1434,8 @@ internal fun ZeroTermuxApp(
                             onCloseSsh = ::closeSshSession,
                             aiActive = model.workspace::agentActive,
                             onEnvironmentTab = { nav.destination = Destination.Environments },
+                            selectedKeys = if (sessionSelectionVisible) selectedSessions.orEmpty().toSet() else null,
+                            onToggle = ::toggleSessionSelection,
                             modifier = modifier,
                         )
                         Destination.Plugins -> PluginMarket(
@@ -1520,6 +1590,21 @@ internal fun ZeroTermuxApp(
             },
         )
     }
+    if (showBatchClose && sessionSelectionVisible) {
+        val keys = selectedSessions.orEmpty()
+        CloseSessionsDialog(
+            count = keys.size,
+            busy = busySelectedSessions(),
+            onDismiss = { showBatchClose = false },
+            onConfirm = {
+                stopSelectingSessions()
+                keys.forEach { key ->
+                    sessionKeys[key]?.let(::closeLocalSession)
+                    sshSessionKeys[key]?.let { closeSshSession(it.id) }
+                }
+            },
+        )
+    }
     if (showBatchStop && batchStoppable.isNotEmpty()) {
         BatchStopDialog(
             environments = batchStoppable,
@@ -1583,3 +1668,6 @@ private fun MarketCardButton(
         AppIcon(icon, description = stringResource(label))
     }
 }
+
+/** What the home page's bottom bar shows: the tabs or one of the two selection bars. */
+private enum class BottomBar { Tabs, EnvironmentSelection, SessionSelection }
