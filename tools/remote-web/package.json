@@ -15,6 +15,7 @@
     "@xterm/xterm": "5.5.0"
   },
   "devDependencies": {
-    "esbuild": "0.25.5"
+    "esbuild": "0.25.5",
+    "purgecss": "^9.1.0"
   }
 }
