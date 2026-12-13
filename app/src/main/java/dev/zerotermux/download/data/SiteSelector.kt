@@ -5,6 +5,9 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.concurrent.thread
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -23,6 +26,11 @@ internal class SiteSelector(
     private val maxTransientRetries: Int = 2,
     private val retryBaseDelayMs: Long = 200L,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // Test seam: lets a test hand in a connection whose blocking read it controls,
+    // the only way to reproduce the JDK throwing a non-IOException on a killed socket.
+    private val openConnection: (String) -> HttpURLConnection = { url ->
+        URL(url).openConnection() as HttpURLConnection
+    },
 ) {
 
     /**
@@ -72,7 +80,7 @@ internal class SiteSelector(
 
     private suspend fun fetchOnce(url: String): Attempt {
         val conn = try {
-            (URL(url).openConnection() as HttpURLConnection).apply {
+            openConnection(url).apply {
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
             }
@@ -86,10 +94,18 @@ internal class SiteSelector(
             suspendCancellableCoroutine { continuation ->
                 // Coroutine cancellation cannot interrupt a connect or read parked in a
                 // timeout wait; disconnecting the socket is what frees a loser of the
-                // site race instead of letting it run out the slow site's timeouts.
+                // site race instead of letting it run out the slow site's timeouts. The
+                // blocking read runs on its own daemon thread like AiHttp's exchange:
+                // whatever the JDK's HTTP parser throws when the socket dies mid-read —
+                // an NPE on Linux, not only IOException — reaches the continuation as a
+                // failure, which a cancelled fetch discards instead of failing with it.
                 continuation.invokeOnCancellation { runCatching { conn.disconnect() } }
-                if (continuation.isActive) {
-                    continuation.resumeWith(Result.success(readResponse(conn)))
+                thread(isDaemon = true, name = "site-selector") {
+                    try {
+                        continuation.resume(readResponse(conn))
+                    } catch (e: Throwable) {
+                        continuation.resumeWithException(e)
+                    }
                 }
             }
         } finally {
