@@ -60,6 +60,19 @@ internal sealed interface BackupInspection {
         val name: String?,
         val createdAt: Long?,
     ) : BackupInspection
+
+    /**
+     * The pinned Termux bootstrap archive itself: importing it creates a new native Termux
+     * environment installed from this file instead of a download. [version] is the release
+     * the app's registry pins, for display.
+     */
+    data class Bootstrap(val version: String) : BackupInspection
+
+    /**
+     * A bootstrap-shaped archive whose SHA-256 is not the pinned release's: the app accepts
+     * only the bootstrap upstream/termux-bootstrap.json records, so this file cannot import.
+     */
+    data object BootstrapMismatch : BackupInspection
 }
 
 /**

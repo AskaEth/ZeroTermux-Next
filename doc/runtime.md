@@ -11,7 +11,7 @@
 - PRoot、它的加载器和依赖库作为原生库打包进 APK（`lib*.so`），在原生库目录执行；环境里的程序由加载器载入，不直接执行。从 Android 10 起，targetSdk 29 及以上的应用不能执行数据目录里的程序，本项目是 35。依赖库的名称在打包时改写，不在运行时用符号链接指向原生库目录，因为应用更新后这个目录的路径会变。PRoot 本体按 `upstream/proot.json` 登记的固定提交从源码用 Android NDK 编译，本项目的补丁在 `upstream/patches/proot/`、由 `prepare` 在构建前打上，不再分发 Termux 的预编译 deb；libtalloc 与 libandroid-shmem 仍取自锁定的 Termux 包，只提供头文件和链接用的库。
 - 原生库用 `useLegacyPackaging` 打包：安装时解压到原生库目录，PRoot 的加载器是按路径执行的静态程序，必须是磁盘上的真实文件。16 KB 页设备和应用商店的要求不因此放宽：包里每个 `.so` 的 LOAD 段都要按 16 KB 对齐，由 `checkNativeAlignment` 在构建时检查。
 - Termux 环境原样使用官方初始文件包和官方软件源，保留 `/data/data/com.termux/files/usr` 前缀：PRoot 把应用目录绑定到环境目录下的 `usr`、`home` 和 `tcache`（`environments/<id>/`），进入前清空宿主的环境变量，安装后运行初始文件包自带的第二阶段脚本。不必维护改写流程，原版 ZeroTermux 的备份也能直接运行。
-- 初始文件包随 APK 分发：`tools/upstream.py prepare` 按 `upstream/termux-bootstrap.json` 登记的 release 资产下载并校验 sha256，产物打进 `assets/upstream/termux-bootstrap/`（不压缩），安装时从 assets 解出，不再联网下载。运行时没有下载、续传和网络失败路径。
+- 初始文件包不再打进安装包：`upstream/termux-bootstrap.json` 继续登记锁定的 release 与 sha256，是应用认可引导包的唯一依据。新建 Termux 环境时经下载站清单的引导包条目用共享下载器取回（与 rootfs 同一套分段、续传与校验），也可以在导入入口直接选初始文件包文件；两条路径得到的文件都按登记的 sha256 核对，通过才解包。
 - Termux 环境与发行版一样是普通环境记录：可以有多个，各自有独立的环境记录与 `environments/<id>/` 目录（前缀、home、tcache、安装状态分开）；每次“添加 Termux 环境”新建一个，名称按现有重名规则编号；可以重命名、删除，删除清掉该环境的全部目录后可重新创建。备份导入恒建为新环境。旧版的单例布局（`files/` 根下的 `usr`、`home`、`tcache`、`termux`）在首次启动时迁入第一个 Termux 环境的目录。
 - 发行版以 rootfs 为根启动，参数参照 proot-distro（模拟 root、`--link2symlink`、`--sysvipc`、`--kill-on-exit`，绑定 `/dev`、`/proc`、`/sys`、`/dev/shm` 等）；Android 不让应用读取的 `/proc` 文件用假文件代替。
 - 实测（Android 15 模拟器，arm64）：Termux 环境 33 个常用包连同依赖共 126 个包安装后都能运行，C、Go、Rust、Java 能编译，npm、pip 能联网安装；Debian 13 中 apt、gcc、HTTPS、切换用户都正常。代价是启动进程慢：Debian 中启动 1000 个进程 5.7 秒，configure 脚本和大型构建明显变慢，纯计算基本不受影响。
@@ -68,11 +68,12 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 原版 ZeroTermux 的备份包是对 `/data/data/com.termux/files` 打的 tar 包（`.tar.gz`、`.tar.bz2`、`.tar.xz`，更早还有 `.tar.Z`），文件名通常是时间（`2024_05_01_12_30_00.tar.gz`），放在共享存储的 `xinhao/data/`。包内是 `data/data/com.termux/files/usr` 与 `home`，根目录可能有记录系统名称的 `xinhao_system.infoJson`；发行版常常嵌在 `home` 里，由包里的 PRoot 启动脚本运行。
 
-- 导入识别四种格式：
+- 导入识别五种格式：
   - 本应用的 Termux 导出包：与原版布局相同，根目录多一个 `zerotermux-next.json`（`format` 为 `zerotermux-backup`），按记录导入为 Termux 环境，名称预填记录值。
   - 原版备份包（`.tar.gz`、`.tar.bz2`、`.tar.xz`；更早的 `.tar.Z` 不支持）：取出 `usr` 和 `home`。识别出嵌入的发行版（启动脚本的 `-r` 参数，或 `home` 下含 os-release 的目录）时，默认只把发行版导入为独立的发行版环境，Termux 环境作为可选项；没有嵌入发行版时导入为 Termux 环境，名称预填为 `systemName`。
   - 新版的发行版导出包：按包里的说明文件导入，名称、发行版、运行方式预填为记录的值。
   - 普通 rootfs 压缩包（根目录直接是 `etc`、`usr`，或整体放在 `rootfs/` 下）：作为发行版环境导入，发行版从 `etc/os-release` 读取。
+  - Termux 初始文件包（zip，含 `SYMLINKS.txt` 与第二阶段脚本）：先按 `upstream/termux-bootstrap.json` 登记的 sha256 核对，匹配才按新建原生 Termux 环境处理，不匹配按不被本应用认可的引导包拒绝。
 - 包里程序的架构与本机不同时不导入，写明两者的架构。
 - 导出 Termux 环境时写出原版的结构，原版 ZeroTermux 也能恢复，用户可以在新旧应用之间来回迁移；新版需要的信息放在根目录的 `zerotermux-next.json`，原版恢复时忽略它。
 - 导出发行版环境时只含 rootfs：`.tar.zst`（导入还接受 `.tar.xz`、`.tar.gz`、`.tar.bz2` 与未压缩的 tar），根目录只有 `zerotermux-next.json`（`format` 为 `zerotermux-rootfs`，`schema`、名称、发行版、版本、架构、`runtime`、创建时间、应用版本）和 `rootfs/`。`runtime` 记导出时环境的运行方式，取值 `proot`、`chroot-ng`、`chroot`（Termux 包记 `termux`）；没有该字段的旧包导入时按设备默认运行方式处理。体积更小，也不依赖某个版本的 Termux 或 PRoot。
@@ -140,12 +141,12 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 - 应用只从下载站获取可下载的内容。插件和 rootfs 列在同一个清单 `catalog.json` 里，附签名 `catalog.json.sig`：一个清单、一个签名、一套下载与校验代码，应用和下载站都更简单。
 - 下载站有两个内容一致的地址。地址不写入仓库，构建时由维护者通过 Gradle 属性或环境变量提供；没有配置的构建不能下载，也不显示下载入口。路径即文件，支持按范围请求（HTTP 206）；下载站上不使用 `README.md` 这个文件名（站点会把它当作页面）。刷新清单时同时请求两个站，采用先得到且签名有效的结果；大文件的分段可同时从两个站取，失败的段换站重试。
 - 签名：对 `catalog.json` 原始字节做 ECDSA P-384 / SHA-384 签名，DER 编码后 Base64。验签公钥必须位于 secp384r1 曲线，按曲线参数核对而不只看算法名；不再兼容 P-256。验签公钥与下载站地址一样不写入仓库，构建时经 Gradle 属性 `catalogPublicKey` 或环境变量 `ZT_CATALOG_PUBLIC_KEY` 注入；配了下载站而没配公钥的构建直接失败。应用先验签再解析。
-- 清单格式：顶层 `schema`、`generatedAt`（Unix 秒，必填）、`items`。每项有 `kind`（`plugin` 或 `rootfs`）、`id`、`origin`（`official` 或 `community`）、`version`、`url`（站内相对路径，不以 `/` 开头；或完整的 https 地址）、`sha256`、`size`，大于 16 MiB 的文件另有 `chunks`（`chunkSize` 为块字节数，`sha256` 按顺序列出每块的 SHA256）。插件项带完整的 `manifest`、`developerVerified`、`installs`；rootfs 项带 `name`、`summary`、`distribution`、`release`、`arch`、`format`（`zerotermux-backup`、`zerotermux-rootfs`、`rootfs-tar`）、`compression`（`zst`、`xz`、`gz`、`bz2`、`none`）、`installedSize`，可选 `recommended`（布尔，至多一项为真）：首次使用卡片推荐它，名称与下载量取自清单；没有该字段就没有推荐块。社区项另有分享者 `sharedBy` 和发布时间 `publishedAt`（Unix 秒）。任一项可用 `runtimes` 声明支持的运行后端（`proot`、`chroot-ng` 等），没有声明就是都支持：rootfs 项创建和更改运行方式时只能选声明过的后端，插件项只能安装到声明过的后端上的环境。分享者最清楚自己的包在哪些后端上测过，不写则不加限制。rootfs 项的 `name`、`summary` 是同时含 `en` 与 `zh` 的对象；插件的 `manifest` 按 plugin.json 的规则，`en` 必填、其余语言标签不限。
+- 清单格式：顶层 `schema`、`generatedAt`（Unix 秒，必填）、`items`。每项有 `kind`（`plugin`、`rootfs` 或 `bootstrap`）、`id`、`origin`（`official` 或 `community`）、`version`、`url`（站内相对路径，不以 `/` 开头；或完整的 https 地址）、`sha256`、`size`，大于 16 MiB 的文件另有 `chunks`（`chunkSize` 为块字节数，`sha256` 按顺序列出每块的 SHA256）。插件项带完整的 `manifest`、`developerVerified`、`installs`；rootfs 项带 `name`、`summary`、`distribution`、`release`、`arch`、`format`（`zerotermux-backup`、`zerotermux-rootfs`、`rootfs-tar`）、`compression`（`zst`、`xz`、`gz`、`bz2`、`none`）、`installedSize`，可选 `recommended`（布尔，至多一项为真）：首次使用卡片推荐它，名称与下载量取自清单；没有该字段就没有推荐块。社区项另有分享者 `sharedBy` 和发布时间 `publishedAt`（Unix 秒）。任一项可用 `runtimes` 声明支持的运行后端（`proot`、`chroot-ng` 等），没有声明就是都支持：rootfs 项创建和更改运行方式时只能选声明过的后端，插件项只能安装到声明过的后端上的环境。分享者最清楚自己的包在哪些后端上测过，不写则不加限制。rootfs 项的 `name`、`summary` 是同时含 `en` 与 `zh` 的对象；插件的 `manifest` 按 plugin.json 的规则，`en` 必填、其余语言标签不限。bootstrap 项只带公共下载字段，不进任何列表页；它是 Termux 初始文件包的下载坐标，`url`、`sha256`、`size`、`chunks` 与 `upstream/termux-bootstrap.json` 的锁定值一致——下载按清单条目校验，解压前仍以登记文件的 sha256 为验收依据。
 - 回滚保护：只采用 `generatedAt` 不早于本机已接受过的最新值的清单；这个基准随缓存记录保存在本机，缓存本身丢失也不丢。缺 `generatedAt`、它不是非负整数、或超前本机时钟一天以上的清单整体拒绝，较旧的清单在竞速中按失败处理。
 - 社区分享沿用原版 ZeroTermux 的传统：用户把包上传到下载站，维护者审核后收录。官方 rootfs 由下载站的生成工具按上游同步流程取得、校验后写入清单；应用不在运行时读取 images.linuxcontainers.org，列表不会因为第三方页面改版而出错。
 - 清单缓存在本机；联网失败时如实告诉用户无法连接，显示缓存时标明缓存时间。
 - 清单由维护者生成并签名，签名私钥只在维护者手里；生成与签名的工具不在本仓库。
-- 下载器由插件包、rootfs 和以后需要下载的功能共用：小于 4 MB 单个连接；更大的按范围分段，从 8 个连接起步，总速度仍上升超过 10% 就增加，最多 24 个。
+- 下载器由插件包、rootfs、Termux 初始文件包与以后需要下载的功能共用：小于 4 MB 单个连接；更大的按范围分段，从 8 个连接起步，总速度仍上升超过 10% 就增加，最多 24 个。
 - 针对信号弱、频繁断开、网络切换和需要网页登录的公共网络：
   - 断点精确到字节，分段进度每 256 KB 或 2 秒写入本机；
   - 10 秒内无法建立连接或 20 秒没有数据，就断开重连这一段；
@@ -155,7 +156,7 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
   - 每个响应都核对状态码、`Content-Range` 与请求一致且内容不是网页，不一致就当作失败，绝不写入文件；
   - 有 `chunks` 时每完成一块就校验，仅重新下载校验不通过的块，最后仍校验整个文件和 `size`；
   - 大文件在带通知的前台服务里下载，切到后台不中断。
-- 环境安装（rootfs 下载与 Termux 初始文件包解包）可随时取消：rootfs 已下载的分段保留，重新开始时续传，离线暂停超过 30 分钟自动停止，避免前台服务一直占用；Termux 初始文件包随包分发，没有下载阶段，解包中断后重新开始。rootfs 目录要等首次配置写完 `.rootfs-ready` 标记才算安装完成，Termux 的 home 与 tcache 在前缀写入磁盘前创建，会话不会连上配置了一半的系统。
+- 环境安装（rootfs 与 Termux 初始文件包的获取、解包）可随时取消：已下载的分段保留，重新开始时续传，离线暂停超过 30 分钟自动停止，避免前台服务一直占用；从导入文件安装的初始文件包没有下载阶段，拷贝进环境目录完成前被打断的安装续跑时改从下载站取回，解包中断后重新开始。rootfs 目录要等首次配置写完 `.rootfs-ready` 标记才算安装完成，Termux 的 home 与 tcache 在前缀写入磁盘前创建，会话不会连上配置了一半的系统。
 - 两种安装的进度与结果都记在文件里：失败写 `.install-failed`（原因与所处步骤），进行中写 `.installing`（当前步骤）。进程重启后，写了 `.install-failed` 的安装读作失败，等用户重试，不会自动续跑；只剩 `.installing` 的是被打断的安装，正常启动时自动续跑并显示为安装中；修复模式启动不续跑，读作被打断，等退出修复模式后的正常启动再续；rootfs 环境在文件装完前不能启动，启动也不顺带安装。
 - rootfs 包解包到暂存目录、全部写完才改名为环境的 rootfs：条目路径不得越出包根（含符号链接父目录），绝对路径拒绝，反斜杠按普通文件名字符处理（systemd 单元名里的 `\x2d` 转义即此类）；设备节点与 FIFO 直接跳过；符号链接按容器内路径语义解析：绝对目标映射到包内对应路径，相对目标从链接所在目录解析且 ".." 不越过包根，存储为相对链接；硬链接成员在 /data 上无法创建（SELinux 拒绝 link），解包按 PRoot `--link2symlink` 的落盘格式写：组内每个名字是指向同目录 `.l2s.<名字><四位序号>` 间接链接的符号链接，间接链接指向带链接数后缀的数据文件 `.l2s.<名字><序号>.<计数>`（计数为组内名字数），链接文本是最终 rootfs 规范路径下的绝对宿主路径——暂存目录改名后依然有效，PRoot 运行时原生识别，chroot-ng 的 `-l` 也读取这套格式；属主与权限记入清单时以 `.l2s.` 数据文件的路径为准；解压文件总量有上限；包损坏（含头部损坏）按不可恢复失败处理并写入失败标记，不自动重试。
 - rootfs 首次配置（解包收尾、写 `.rootfs-ready` 之前，与 resolv.conf、hosts 同一处）还按发行版身份补几样 guest 侧文件。`/etc/group` 末尾追加应用进程在 Android 侧实际所属各 gid 的 `aid_<组名>:x:<gid>:root,aid_<用户名>` 行——gid 与组名安装时经 JNI 从应用进程读出（getgid 加 getgroups），不写死，与 proot-distro 的 register_android_ids 同一做法；guest 里 `id`、`groups` 与登录脚本能把 3003、9997 这类 Android gid 解析出名字，不再报 cannot find name for group ID。已存在的行跳过，重试幂等；`/etc/group` 缺失就不动，是符号链接则按 resolv.conf 的方式换成实体文件。Arch 系发行版（os-release 的 `arch`、`archarm` 都归入 Arch）的 pacman.conf 把 `DisableSandboxFilesystem`、`DisableSandboxSyscalls` 解开注释，没有这两行就补进 `[options]` 下：PRoot 下 setuid 到 alpm 用户做不了，Landlock 沙箱不可用，不关掉 pacman 直接拒绝工作。keyring 为空装不了包，但 pacman-key 只能在 guest 里跑，所以 Arch 环境首次会话把登录 shell 包装成一次性初始化：`pacman-key --init && pacman-key --populate` 成功后落 `var/lib/pacman/keyring-init` 标记再 exec 真正的登录 shell；标记不在就每次启动先初始化（失败不留标记、下次重试），不每次都跑。三种 rootfs 运行方式共用同一段包装，chroot 下同样需要初始化 keyring。

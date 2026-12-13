@@ -234,12 +234,6 @@ android {
         }
     }
 
-    androidResources {
-        // The bundled Termux bootstrap zips are already compressed; storing them avoids
-        // a second compression pass over ~100 MB for no size gain.
-        noCompress += "zip"
-    }
-
     packaging {
         jniLibs {
             // PRoot and its loader must exist as files in the native library directory to run.
@@ -594,7 +588,7 @@ val runtimeLibPaths = listOf(
     "libruri.so", "libchrootng.so", "libjni_cb_term.so",
 ).map { "arm64-v8a/$it" }
 
-/** Repo-relative outputs declared by release-asset registries, e.g. the bundled Termux zips. */
+/** Repo-relative outputs declared by release-asset registries; empty while none declare any. */
 val bundledAssetPaths = File(rootDir, "upstream").listFiles { file -> file.extension == "json" }
     ?.mapNotNull { file ->
         val registry = groovy.json.JsonSlurper().parse(file) as? Map<*, *> ?: return@mapNotNull null
@@ -610,7 +604,13 @@ val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
     doLast {
         val missingRuntime = runtimeLibPaths.filterNot { File(runtimeJniLibsDir, it).isFile }
         val missingAssets = bundledAssetPaths.filterNot { File(rootDir, it).isFile }
-        if (missingRuntime.isNotEmpty() || missingAssets.isNotEmpty()) {
+        // The Termux bootstrap archive downloads at install time instead of shipping in
+        // the APK; a zip left over from an older prepare would still be packaged, so its
+        // generated directory must stay empty.
+        val staleBootstrap = File(rootDir, "app/src/main/assets/upstream/termux-bootstrap")
+            .listFiles { file -> file.extension == "zip" }
+            .orEmpty()
+        if (missingRuntime.isNotEmpty() || missingAssets.isNotEmpty() || staleBootstrap.isNotEmpty()) {
             throw GradleException(
                 buildString {
                     if (missingRuntime.isNotEmpty()) {
@@ -622,6 +622,11 @@ val checkRuntimeLibs = tasks.register("checkRuntimeLibs") {
                         append("Missing bundled assets: ")
                         append(missingAssets.joinToString())
                         append(". ")
+                    }
+                    if (staleBootstrap.isNotEmpty()) {
+                        append("Stale bundled bootstrap archives: ")
+                        append(staleBootstrap.joinToString { it.name })
+                        append(". Delete app/src/main/assets/upstream/termux-bootstrap/ — the bootstrap downloads at install time. ")
                     }
                     append("Run `python3 tools/upstream.py prepare` first (chroot-ng also needs the Android NDK).")
                 }

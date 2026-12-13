@@ -1,5 +1,6 @@
 package dev.zerotermux.catalog.data
 
+import android.content.Context
 import android.util.Log
 import dev.zerotermux.BuildConfig
 import dev.zerotermux.catalog.Catalog
@@ -192,6 +193,15 @@ internal class CatalogRepository(
     }
 
     private data class VerifiedCatalog(val catalog: Catalog, val bytes: ByteArray, val signature: String)
+
+    companion object {
+        /**
+         * The on-device catalog cache every reader shares: the repository writes it on each
+         * verified fetch and other installs (the Termux bootstrap) read the last verified
+         * copy back through [CatalogStore.readCache].
+         */
+        fun cacheDir(context: Context): File = File(context.cacheDir, "catalog")
+    }
 }
 
 private const val TAG = "CatalogRepository"

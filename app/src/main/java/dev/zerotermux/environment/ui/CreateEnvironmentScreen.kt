@@ -117,9 +117,10 @@ internal fun CreateEnvironmentScreen(
     onCancelInstall: (Long) -> Unit,
     /** Copies the picked backup into the app's storage and classifies it; null when unreadable. */
     probeBackup: suspend (Uri) -> ProbedBackup?,
-    /** Restores a Termux backup into the Termux environment; progress shows on its card. */
     /** Restores a Termux backup into a new environment with the given name. */
     onImportTermux: (ProbedBackup, String) -> Unit = { _, _ -> },
+    /** Installs a new Termux environment from a picked bootstrap archive. */
+    onInstallBootstrap: (ProbedBackup, String) -> Unit = { _, _ -> },
     checks: RuntimeChecks,
     /** Asks for root when the chroot option is picked while unasked or refused. */
     onRequestRoot: () -> Unit = {},
@@ -192,6 +193,8 @@ internal fun CreateEnvironmentScreen(
     var probedDistro by remember { mutableStateOf<ProbedBackup?>(null) }
     // The probed Termux backup; startTransfer hands it to the restore and leaves.
     var probedTermux by remember { mutableStateOf<ProbedBackup?>(null) }
+    // The probed bootstrap archive; startTransfer hands it to the file install and leaves.
+    var probedBootstrap by remember { mutableStateOf<ProbedBackup?>(null) }
     // A legacy backup carrying both a distro and a Termux tree offers the Termux half as a
     // second, optional restore; unchecked by default because the distro is the point.
     var alsoTermux by rememberSaveable { mutableStateOf(false) }
@@ -226,6 +229,7 @@ internal fun CreateEnvironmentScreen(
         archMismatch = null
         probedDistro = null
         probedTermux = null
+        probedBootstrap = null
         alsoTermux = false
         when (val inspection = probed.inspection) {
             is BackupInspection.Distro -> {
@@ -248,6 +252,17 @@ internal fun CreateEnvironmentScreen(
                 probedTermux = probed
                 stage = CreationStage.Review
             }
+            is BackupInspection.Bootstrap -> {
+                // The pinned bootstrap archive installs a fresh native Termux environment
+                // from this file; like a Termux backup there is nothing else to configure.
+                source = CreationSource.Local
+                distribution = Distribution.Termux
+                name = uniqueName(localizedContext.getString(Distribution.Termux.label))
+                filename = probed.displayName
+                probedBootstrap = probed
+                stage = CreationStage.Review
+            }
+            BackupInspection.BootstrapMismatch -> fileError = true
             is BackupInspection.ArchMismatch -> {
                 archMismatch = inspection.packageArch.name.lowercase() to
                     inspection.deviceArch.name.lowercase()
@@ -304,6 +319,12 @@ internal fun CreateEnvironmentScreen(
             onExit()
             return
         }
+        // A bootstrap archive likewise goes straight to its file install.
+        probedBootstrap?.let {
+            onInstallBootstrap(it, name)
+            onExit()
+            return
+        }
         val inspection = (probedDistro?.inspection as? BackupInspection.Distro)
         val packageSource = chosenPackage?.takeIf { source == CreationSource.Cloud }?.source
             ?: inspection?.toSource(probedDistro!!.file)
@@ -342,9 +363,9 @@ internal fun CreateEnvironmentScreen(
     }
     // The probed file does not survive process death; a restored Review would otherwise
     // fall into the simulated path and create an environment with no files behind it.
-    LaunchedEffect(stage, source, probedDistro, probedTermux) {
+    LaunchedEffect(stage, source, probedDistro, probedTermux, probedBootstrap) {
         if (stage == CreationStage.Review && source == CreationSource.Local &&
-            probedDistro == null && probedTermux == null
+            probedDistro == null && probedTermux == null && probedBootstrap == null
         ) {
             stage = CreationStage.LocalFile
         }
@@ -562,9 +583,9 @@ internal fun CreateEnvironmentScreen(
                             label = { Text(stringResource(R.string.environment_name)) },
                             singleLine = true,
                         )
-                        // A Termux backup always restores as Native Termux: runtime and
-                        // configuration choices would change nothing, so they are not offered.
-                        if (probedTermux == null) {
+                        // A Termux backup or bootstrap always installs as Native Termux:
+                        // runtime and configuration choices would change nothing.
+                        if (probedTermux == null && probedBootstrap == null) {
                             Column {
                                 Text(stringResource(R.string.runtime_method), style = MaterialTheme.typography.labelLarge)
                                 // Plugin runtimes need the environment's real files, so they only

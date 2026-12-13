@@ -16,7 +16,7 @@
 | proot | git-source | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
 | ruri | git-source | v3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打包为 arm64 原生库 |
 | termlib | git-source | 0.4.0 | 终端模拟库（libvterm 加 Compose 界面），由源码编译进应用 |
-| termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包，随应用内置：解压后得到 Termux 前缀 |
+| termux-bootstrap | release-asset | bootstrap-2026.12.06-r1+apt.android-7 | Termux 官方初始文件包：应用经下载站下载或作为文件导入，并在解压前按锁定的校验值核对 |
 
 ## 登记格式
 
@@ -30,7 +30,7 @@
   - `git-source` 用 `commit`（完整 40 位提交哈希）与 `tarball_sha256`（该提交源码包的 sha256）。
 - `archive`（可选）：本项目发布页上的存档地址，每个 abi 一个。填写后生成产物只用存档地址，sha256 校验不变。见「存档到发行页」。
 - `source_archive`：对应源码包用的上游源码归档，含 `url` 与 `sha256`；`termux-package` 与 `release-asset` 必填，`source` 子命令据此打包。`git-source` 不需要，直接用 `commit` 对应的 codeload 源码包。
-- `outputs`：生成到仓库相对路径的产物路径。产物可以不入库：`app/src/main/assets/upstream/` 在 `.gitignore` 中排除，打进 APK assets 的文件（如 Termux 初始文件包）由 `prepare` 每次生成。
+- `outputs`：生成到仓库相对路径的产物路径。产物可以不入库：`app/src/main/assets/upstream/` 在 `.gitignore` 中排除，`prepare` 每次重新生成。当前没有上游把文件打进 APK assets——Termux 初始文件包不再随包分发，`termux-bootstrap` 的登记不声明 `outputs`，`prepare` 只把锁定版本下载到缓存并校验 sha256。
 - `verify`：验证条目，写法见下。
 - `notes`：特殊情况，同样是 `en`/`zh` 对象。
 
@@ -75,7 +75,7 @@ NDK 版本只在 `app/build.gradle.kts` 的 `ndkVersion` 改一处：Gradle 的 
 
 在真机或模拟器上用调试版逐条执行，记录结果；任一条失败都不能合入。
 
-1. 安装 Termux 环境并完成第二阶段。期望：安装完成，第二阶段脚本正常结束，Termux 前缀可用。
+1. 安装 Termux 环境（引导包经下载站取回，或从文件导入）并完成第二阶段。期望：安装完成，第二阶段脚本正常结束，Termux 前缀可用。
 2. 在 Termux 环境里运行 `apt update`。期望：软件包列表更新成功，没有报错。
 3. 安装 git 与 python 并运行。期望：`apt install git python` 成功，`git --version` 与 `python --version` 都能输出版本号。
 4. 下载 Debian 13 rootfs 并用 PRoot 引擎启动。期望：进入 Debian shell，`cat /etc/os-release` 显示 Debian 13。

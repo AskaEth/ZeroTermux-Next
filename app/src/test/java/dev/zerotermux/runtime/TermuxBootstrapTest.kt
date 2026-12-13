@@ -340,4 +340,22 @@ class TermuxBootstrapTest {
         assertNull(TermuxBootstrap.parseRelease(noUrl))
         assertNull(TermuxBootstrap.parseRelease(twoAbis))
     }
+
+    @Test
+    fun isBootstrapArchiveRecognizesTheShapeOnly() {
+        // The shape check is what routes a picked file to the bootstrap verdict;
+        // acceptance still belongs to verify() against the pinned release.
+        val good = newZip(
+            "SYMLINKS.txt" to "a←b\n",
+            TermuxBootstrap.SECOND_STAGE_SCRIPT to "#!/bin/sh\n",
+        )
+        assertTrue(TermuxBootstrap.isBootstrapArchive(good))
+
+        val missingScript = newZip("SYMLINKS.txt" to "a←b\n")
+        assertFalse(TermuxBootstrap.isBootstrapArchive(missingScript))
+
+        val text = File(temporaryFolder.root, "notes.txt")
+        text.writeText("not a zip")
+        assertFalse(TermuxBootstrap.isBootstrapArchive(text))
+    }
 }

@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.environment.UnpackFailure
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
@@ -67,7 +68,9 @@ class BackupImportsTest {
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             release = { null },
-            bundledArchive = { _, _ -> false },
+            bootstrapPackage = { null },
+            fetch = { _, _, _ -> DownloadResult.IoError("unused") },
+            networkState = null,
             secondStage = { true },
         )
         return BackupImports(

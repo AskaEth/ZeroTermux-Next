@@ -13,6 +13,7 @@ import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import dev.zerotermux.BuildConfig
+import dev.zerotermux.catalog.BootstrapItem
 import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogChunks
 import dev.zerotermux.catalog.CatalogItem
@@ -271,7 +272,7 @@ internal object CatalogStore {
             null
         }
         val kind = item.opt("kind")
-        if (kind != "plugin" && kind != "rootfs") return reject("invalid kind")
+        if (kind != "plugin" && kind != "rootfs" && kind != "bootstrap") return reject("invalid kind")
         val id = item.nonBlank("id") ?: return reject("invalid id")
         val origin = when (item.opt("origin")) {
             "official" -> CatalogOrigin.Official
@@ -312,10 +313,14 @@ internal object CatalogStore {
             // such backends cannot run here at all.
             names.mapNotNull { CATALOG_RUNTIMES[it] }.toSet().ifEmpty { return reject("no supported runtime") }
         }
-        return if (kind == "plugin") {
-            parsePluginItem(item, id, origin, version, url, sha256, size, chunks, sharedBy, publishedAt, runtimes, reject)
-        } else {
-            parseRootfsItem(item, id, origin, version, url, sha256, size, chunks, sharedBy, publishedAt, runtimes, reject)
+        return when (kind) {
+            "plugin" -> parsePluginItem(item, id, origin, version, url, sha256, size, chunks, sharedBy, publishedAt, runtimes, reject)
+            "rootfs" -> parseRootfsItem(item, id, origin, version, url, sha256, size, chunks, sharedBy, publishedAt, runtimes, reject)
+            else -> BootstrapItem(
+                id = id, origin = origin, version = version, url = url, sha256 = sha256,
+                size = size, chunks = chunks, sharedBy = sharedBy, publishedAt = publishedAt,
+                runtimes = runtimes,
+            )
         }
     }
 

@@ -1277,8 +1277,8 @@ def prepare_release_asset(reg):
     """Download the pinned release assets and install the outputs naming each ABI.
 
     The verified files stay in the cache under their release file names; an output
-    path that contains the abi name (bootstrap-aarch64.zip) receives that abi's file,
-    which is how termux-bootstrap lands in the app's bundled assets.
+    path that contains the abi name receives that abi's file. Registries without
+    outputs (termux-bootstrap) only get the cache download and sha256 check.
     """
     outputs = reg.get("outputs", [])
     claimed = set()
