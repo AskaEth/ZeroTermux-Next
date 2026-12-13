@@ -1,0 +1,160 @@
+package dev.zerotermux.remote.data
+
+import dev.zerotermux.access.CertificateSource
+import dev.zerotermux.access.RemoteCertificate
+import dev.zerotermux.access.data.AccessSealer
+import dev.zerotermux.access.data.RemoteAccessStore
+import dev.zerotermux.remote.CertificateImportResult
+import dev.zerotermux.ssh.data.KeyValueStorage
+import dev.zerotermux.ssh.data.PrivateKeySealer
+import java.security.PrivateKey
+import java.security.PublicKey
+import java.util.Date
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RemoteCertificatesTest {
+
+    private class MemoryStorage : KeyValueStorage {
+        val values = mutableMapOf<String, String>()
+        override fun getString(key: String): String? = values[key]
+        override fun putString(key: String, value: String) {
+            values[key] = value
+        }
+        override fun remove(key: String) {
+            values.remove(key)
+        }
+    }
+
+    private class ReversingSealer : PrivateKeySealer {
+        override fun seal(plain: ByteArray): ByteArray = plain.reversedArray()
+        override fun open(sealed: ByteArray): ByteArray = sealed.reversedArray()
+    }
+
+    /** In-memory key source standing in for AndroidKeyStore. */
+    private class SoftwareKeyPairs : RemoteKeyPairSource {
+        private var pair: java.security.KeyPair? = null
+        override fun privateKey(): PrivateKey? = pair?.private
+        override fun generateKeyPair(): PublicKey {
+            pair = CertificateFixtures.rsaKeyPair()
+            return pair!!.public
+        }
+    }
+
+    private fun newStore(storage: MemoryStorage = MemoryStorage()) =
+        RemoteAccessStore(storage, AccessSealer(ReversingSealer()))
+
+    private fun newCertificates(store: RemoteAccessStore, keyPairs: RemoteKeyPairSource) =
+        RemoteCertificates(store, keyPairs, now = { FIXED_NOW })
+
+    @Test
+    fun generatesSelfSignedCertificateIntoStore() {
+        val store = newStore()
+        val keyPairs = SoftwareKeyPairs()
+        val certificates = newCertificates(store, keyPairs)
+
+        val certificate = certificates.generateSelfSigned(
+            ipAddresses = listOf(java.net.InetAddress.getByName("192.168.1.20")),
+            dnsNames = listOf("phone.local"),
+        )
+
+        assertTrue(certificate is RemoteCertificate.Generated)
+        val config = store.config.value
+        assertEquals(CertificateSource.Generated, config.certificateSource)
+        assertEquals(certificate.metadata, config.certificate!!.metadata)
+        // The metadata describes a parseable certificate with SANs and a sane window.
+        val parsed = CertificateCodec.chain(certificate.data).single()
+        assertEquals(certificate.metadata.fingerprint, CertificateCodec.metadata(parsed).fingerprint)
+        assertTrue(certificate.metadata.notBefore <= FIXED_NOW)
+        assertTrue(certificate.metadata.notAfter > FIXED_NOW)
+        // The generated key is retrievable for the TLS layer but never stored.
+        assertNotNull(keyPairs.privateKey())
+        assertNull(store.privateKey())
+        // SANs made it into the certificate: [type, value] pairs, 7 = iPAddress, 2 = dNSName.
+        val sans = parsed.subjectAlternativeNames
+        assertNotNull(sans)
+        assertTrue(sans.any { it.size == 2 && it[0] == 7 && it[1] == "192.168.1.20" })
+        assertTrue(sans.any { it.size == 2 && it[0] == 2 && it[1] == "phone.local" })
+    }
+
+    @Test
+    fun tlsMaterialServesGeneratedCertificate() {
+        val store = newStore()
+        val keyPairs = SoftwareKeyPairs()
+        newCertificates(store, keyPairs).generateSelfSigned()
+
+        val manager = RemoteTls.keyManager(store, keyPairs)
+        assertNotNull(manager)
+        manager!!
+        assertNotNull(
+            manager.chooseServerAlias(
+                "RSA",
+                emptyArray<java.security.Principal>(),
+                null,
+            ),
+        )
+        assertNotNull(manager.getCertificateChain("remote"))
+        assertNotNull(manager.getPrivateKey("remote"))
+        assertNotNull(RemoteTls.sslContext(store, keyPairs))
+    }
+
+    @Test
+    fun tlsMaterialIsNullWithoutCertificate() {
+        val store = newStore()
+        val keyPairs = SoftwareKeyPairs()
+        assertNull(RemoteTls.keyManager(store, keyPairs))
+        assertNull(RemoteTls.sslContext(store, keyPairs))
+    }
+
+    @Test
+    fun tlsMaterialIsNullWhenGeneratedKeyIsLost() {
+        val store = newStore()
+        val keyPairs = SoftwareKeyPairs()
+        newCertificates(store, keyPairs).generateSelfSigned()
+        // Simulate the Keystore entry being wiped while the certificate stays.
+        val wiped = SoftwareKeyPairs()
+        assertNull(RemoteTls.keyManager(store, wiped))
+    }
+
+    @Test
+    fun importedPemCertificateServesTls() {
+        val store = newStore()
+        val keyPairs = SoftwareKeyPairs()
+        val certificates = newCertificates(store, keyPairs)
+        val pair = CertificateFixtures.rsaKeyPair()
+        val cert = CertificateFixtures.certificate(
+            pair,
+            Date(FIXED_NOW - 1000),
+            Date(FIXED_NOW + 100_000_000),
+        )
+        val pem = CertificateFixtures.certificatePem(cert) +
+            CertificateFixtures.pkcs8Pem(pair.private)
+
+        val result = certificates.importPem(pem)
+        assertTrue(result is CertificateImportResult.Success)
+
+        val config = store.config.value
+        assertEquals(CertificateSource.Uploaded, config.certificateSource)
+        assertTrue(config.certificate is RemoteCertificate.Uploaded)
+        // The sealed key round-trips and the TLS layer can use it.
+        assertNotNull(store.privateKey())
+        assertNotNull(RemoteTls.keyManager(store, keyPairs))
+        assertNotNull(RemoteTls.sslContext(store, keyPairs))
+    }
+
+    @Test
+    fun failedImportChangesNothing() {
+        val store = newStore()
+        val certificates = newCertificates(store, SoftwareKeyPairs())
+        certificates.importPem("garbage")
+        assertNull(store.config.value.certificate)
+        assertNull(store.privateKey())
+    }
+
+    private companion object {
+        const val FIXED_NOW = 1_760_000_000_000L
+    }
+}

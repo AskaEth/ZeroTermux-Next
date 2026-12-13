@@ -1,0 +1,117 @@
+package dev.zerotermux.remote.data
+
+import dev.zerotermux.access.RemoteCertificate
+import dev.zerotermux.access.data.RemoteAccessStore
+import java.net.Socket
+import java.security.KeyFactory
+import java.security.Principal
+import java.security.PrivateKey
+import java.security.SecureRandom
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.security.spec.PKCS8EncodedKeySpec
+import javax.net.ssl.KeyManager
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509KeyManager
+
+/**
+ * The TLS material the remote server needs, derived from `RemoteAccessStore`'s current
+ * certificate: an [X509KeyManager] serving exactly one alias, and an [SSLContext] built on
+ * it. Returns null whenever the configured certificate or its private key is unavailable —
+ * no certificate, a lost Keystore entry, sealed material that cannot be opened — so the
+ * server can report "no usable certificate" instead of failing mid-handshake.
+ */
+internal object RemoteTls {
+
+    private const val ALIAS = "remote"
+
+    /** A key manager for the configured certificate, or null when it cannot serve TLS. */
+    fun keyManager(
+        store: RemoteAccessStore,
+        keyPairs: RemoteKeyPairSource,
+    ): X509KeyManager? {
+        val certificate = store.config.value.certificate ?: return null
+        val chain = try {
+            CertificateCodec.chain(certificate.data)
+        } catch (e: CertificateException) {
+            return null
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        if (chain.isEmpty()) return null
+        val privateKey = when (certificate) {
+            is RemoteCertificate.Generated -> keyPairs.privateKey()
+            is RemoteCertificate.Uploaded ->
+                store.privateKey()?.let(::privateKeyFromPkcs8)
+        } ?: return null
+        return SingleKeyManager(ALIAS, chain.toTypedArray(), privateKey)
+    }
+
+    /** An `SSLContext` initialized with [keyManager]'s result; null under the same conditions. */
+    fun sslContext(
+        store: RemoteAccessStore,
+        keyPairs: RemoteKeyPairSource,
+    ): SSLContext? {
+        val manager = keyManager(store, keyPairs) ?: return null
+        return SSLContext.getInstance("TLS").apply {
+            init(arrayOf<KeyManager>(manager), null, SecureRandom())
+        }
+    }
+
+    /**
+     * The uploaded certificate's sealed PKCS#8 bytes back into a [PrivateKey]; the algorithm
+     * comes from the PKCS#8 algorithm identifier so RSA and EC both work. Null on anything
+     * the JCA cannot parse or an algorithm TLS cannot serve here.
+     */
+    private fun privateKeyFromPkcs8(der: ByteArray): PrivateKey? {
+        val algorithm = when (pkcs8AlgorithmOid(der)) {
+            EcPublicKey.RSA_ENCRYPTION_OID -> "RSA"
+            EcPublicKey.EC_PUBLIC_KEY_OID -> "EC"
+            else -> return null
+        }
+        return try {
+            KeyFactory.getInstance(algorithm).generatePrivate(PKCS8EncodedKeySpec(der))
+        } catch (e: java.security.GeneralSecurityException) {
+            null
+        }
+    }
+
+    /**
+     * Serves one certificate chain and its key; client-alias selection always declines.
+     * Android's `X509KeyManager` differs from the JDK's (`chooseClientAlias` takes the
+     * key-type list, `getCertificateChain` returns `X509Certificate[]`), so this manager is
+     * for the on-device TLS stack; JVM unit tests call the methods directly rather than
+     * handshaking.
+     */
+    private class SingleKeyManager(
+        private val alias: String,
+        private val chain: Array<X509Certificate>,
+        private val privateKey: PrivateKey,
+    ) : X509KeyManager {
+        override fun chooseServerAlias(
+            keyType: String,
+            issuers: Array<Principal>,
+            socket: Socket?,
+        ): String? = alias
+
+        // Android's interface is asymmetric here: the client alias takes the key-type
+        // list, the server alias a single type — both differ from the JDK's uniform shape.
+        override fun chooseClientAlias(
+            keyTypes: Array<String>,
+            issuers: Array<Principal>,
+            socket: Socket?,
+        ): String? = null
+
+        override fun getCertificateChain(alias: String): Array<X509Certificate>? =
+            if (alias == this.alias) chain else null
+
+        override fun getPrivateKey(alias: String): PrivateKey? =
+            if (alias == this.alias) privateKey else null
+
+        override fun getServerAliases(keyType: String, issuers: Array<Principal>): Array<String> =
+            arrayOf(alias)
+
+        override fun getClientAliases(keyType: String, issuers: Array<Principal>): Array<String> =
+            emptyArray()
+    }
+}
