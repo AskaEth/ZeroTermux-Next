@@ -332,6 +332,13 @@ internal class TerminalAgent(
      * honored before the next model request; while idle a standalone pass summarizes the
      * entries as they are. Without a compaction backend it does nothing.
      */
+    /**
+     * Whether [requestCompaction] would compress anything now: there is a backend for it and
+     * the conversation is long enough past its last mark to leave the recency window live.
+     * The interface offers compaction only while this holds.
+     */
+    val canCompact: Boolean get() = chatOps != null && compactionSplit(entries) != null
+
     fun requestCompaction() {
         if (chatOps == null) return
         if (active) {

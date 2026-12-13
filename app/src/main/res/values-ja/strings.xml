@@ -80,6 +80,7 @@
     <string name="debug_records_unreadable">環境の記録を読み取れない</string>
     <string name="debug_login_shell_fails">既定のシェルを保存できない</string>
     <string name="debug_ai_unreadable">AI の応答を読み取れない</string>
+    <string name="debug_ai_no_context_limit">AI がコンテキストの上限を報告しない</string>
     <string name="runtime_experimental">実験的</string>
     <string name="runtime_no_root_environment_unsupported">root は不要ですが、選択した環境はサポート対象外です</string>
     <string name="runtime_no_root_device_unsupported">root は不要ですが、この Android デバイスはサポート対象外です</string>
@@ -898,6 +899,27 @@
     <string name="terminal_a11y_controls_body">端末の下に、出力の見直し、出力の検索、テキスト欄でのコマンド作成、入力に戻る、のボタンを表示します。ボタンがなくても読み上げ機能からこれらの操作を使えます。</string>
     <string name="terminal_scrollback">さかのぼれる行数</string>
     <string name="terminal_scrollback_body">ターミナルがさかのぼって見られるように残す出力の行数です。新しいセッションから反映されます。</string>
+    <string name="ai_chat_hint">返信するか、AI に新しいタスクを渡す</string>
+    <string name="ai_chat_send">送信</string>
+    <string name="ai_chat_open">会話を開く</string>
+    <string name="ai_context_percent">コンテキスト %1$d%%</string>
+    <string name="ai_context_tokens">コンテキスト %1$s トークン</string>
+    <string name="ai_context_title">コンテキストの使用量</string>
+    <string name="ai_context_used">使用済み</string>
+    <string name="ai_context_limit">上限</string>
+    <string name="ai_context_last_request">最新のリクエスト</string>
+    <string name="ai_usage_input">入力 %1$s</string>
+    <string name="ai_usage_output">出力 %1$s</string>
+    <string name="ai_usage_cache_read">キャッシュ読み取り %1$s</string>
+    <string name="ai_usage_cache_write">キャッシュ書き込み %1$s</string>
+    <string name="ai_tokens">%1$s トークン</string>
+    <string name="ai_compact">コンテキストを圧縮</string>
+    <string name="ai_compacting">コンテキストを圧縮中</string>
+    <string name="ai_compacted_mark">これより前の内容は圧縮済み</string>
+    <string name="ai_model_switched">%1$s に切り替えました</string>
+    <string name="ai_command_skipped">スキップ済み</string>
+    <string name="ai_command_no_output">出力なし</string>
+    <string name="ai_models_loading">モデル一覧を取得中</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
@@ -978,5 +1000,8 @@
     </plurals>
     <plurals name="terminal_scrollback_value">
         <item quantity="other">%d 行</item>
+    </plurals>
+    <plurals name="ai_command_output_lines">
+        <item quantity="other">出力 %d 行</item>
     </plurals>
 </resources>

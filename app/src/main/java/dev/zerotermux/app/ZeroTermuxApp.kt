@@ -856,6 +856,9 @@ internal fun ZeroTermuxApp(
                 TerminalPageTheme(barDark, appearance.color) {
                     TerminalScreen(
                         aiModel = ai.connection?.model?.takeIf { ai.ready },
+                        aiLoadModels = ai.connection?.takeIf { ai.ready }?.let { connection ->
+                            suspend { model.aiClient.models(connection.format, connection.address) }
+                        },
                         aiSendsContext = ai.sendContext,
                         aiSystem = terminalEnvironment.rootfs?.distribution
                             ?: terminalEnvironment.distribution.name.lowercase(),
@@ -1022,6 +1025,9 @@ internal fun ZeroTermuxApp(
                         accessibilityControls = terminalA11yControls,
                         onFontSize = model.plugins::setFontSize,
                         aiModel = ai.connection?.model?.takeIf { ai.ready },
+                        aiLoadModels = ai.connection?.takeIf { ai.ready }?.let { connection ->
+                            suspend { model.aiClient.models(connection.format, connection.address) }
+                        },
                         aiSendsContext = ai.sendContext,
                         aiSystem = sshHost.system?.id,
                         aiEnabled = ai.ready,

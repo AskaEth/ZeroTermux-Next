@@ -80,6 +80,7 @@
     <string name="debug_records_unreadable">환경 기록을 읽을 수 없음</string>
     <string name="debug_login_shell_fails">기본 셸을 저장할 수 없음</string>
     <string name="debug_ai_unreadable">AI 응답을 읽을 수 없음</string>
+    <string name="debug_ai_no_context_limit">AI가 컨텍스트 한도를 알려 주지 않음</string>
     <string name="runtime_experimental">실험적</string>
     <string name="runtime_no_root_environment_unsupported">root가 필요 없지만 선택한 환경은 지원되지 않습니다</string>
     <string name="runtime_no_root_device_unsupported">root가 필요 없지만 이 Android 기기는 지원되지 않습니다</string>
@@ -898,6 +899,27 @@
     <string name="terminal_a11y_controls_body">터미널 아래에 출력 다시 보기, 출력 검색, 텍스트 칸에서 명령 작성, 입력으로 돌아가기 버튼을 표시합니다. 버튼이 없어도 화면 낭독기로 이 작업을 사용할 수 있습니다.</string>
     <string name="terminal_scrollback">되돌아보기 줄 수</string>
     <string name="terminal_scrollback_body">터미널이 위로 스크롤해 볼 수 있도록 남겨 두는 출력 줄 수입니다. 새 세션부터 적용됩니다.</string>
+    <string name="ai_chat_hint">답하거나 AI에게 새 작업 맡기기</string>
+    <string name="ai_chat_send">보내기</string>
+    <string name="ai_chat_open">대화 열기</string>
+    <string name="ai_context_percent">컨텍스트 %1$d%%</string>
+    <string name="ai_context_tokens">컨텍스트 %1$s토큰</string>
+    <string name="ai_context_title">컨텍스트 사용량</string>
+    <string name="ai_context_used">사용됨</string>
+    <string name="ai_context_limit">한도</string>
+    <string name="ai_context_last_request">최근 요청</string>
+    <string name="ai_usage_input">입력 %1$s</string>
+    <string name="ai_usage_output">출력 %1$s</string>
+    <string name="ai_usage_cache_read">캐시 읽기 %1$s</string>
+    <string name="ai_usage_cache_write">캐시 쓰기 %1$s</string>
+    <string name="ai_tokens">%1$s토큰</string>
+    <string name="ai_compact">컨텍스트 압축</string>
+    <string name="ai_compacting">컨텍스트 압축 중</string>
+    <string name="ai_compacted_mark">이전 메시지 압축됨</string>
+    <string name="ai_model_switched">%1$s(으)로 전환됨</string>
+    <string name="ai_command_skipped">건너뜀</string>
+    <string name="ai_command_no_output">출력 없음</string>
+    <string name="ai_models_loading">모델 목록을 불러오는 중</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>
@@ -978,5 +1000,8 @@
     </plurals>
     <plurals name="terminal_scrollback_value">
         <item quantity="other">%d줄</item>
+    </plurals>
+    <plurals name="ai_command_output_lines">
+        <item quantity="other">출력 %d줄</item>
     </plurals>
 </resources>
