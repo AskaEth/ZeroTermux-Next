@@ -73,13 +73,14 @@ import dev.zerotermux.plugins.PluginPageOpen
 import dev.zerotermux.plugins.PluginPanelResult
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
+import dev.zerotermux.plugins.PluginRunProgress
 import dev.zerotermux.plugins.PluginRunResult
 import dev.zerotermux.plugins.PluginRunStart
+import dev.zerotermux.plugins.PluginScriptEvent
 import dev.zerotermux.plugins.PluginTerminalApply
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.PluginUiUpdate
-import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.components
 import dev.zerotermux.plugins.data.PluginCatalog
 import dev.zerotermux.plugins.data.PluginDirs
@@ -139,6 +140,7 @@ import java.io.File
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -149,6 +151,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -642,19 +645,25 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * registry and this suspends for its outcome; `session` opens a terminal session and
      * returns at once — the session itself is the result the person watches.
      */
+    /**
+     * Runs a menu action's [script] in [environment] (a terminal or environment action);
+     * [run] null is the protocol default, a background run.
+     */
     fun runPluginAction(
         plugin: InstalledPlugin,
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
-        action: TerminalActionContribution,
+        actionId: String,
+        title: LocalizedText,
+        script: String,
+        run: PluginRunMode?,
     ) {
-        val script = action.script ?: return
         viewModelScope.launch {
-            pluginActionResult.value = when (action.run) {
+            pluginActionResult.value = when (run ?: PluginRunMode.Background) {
                 PluginRunMode.Session -> when (
                     val started = pluginRuns.start(
                         plugin, environment, profile, PluginKind.Action, script,
-                        mode = PluginRunMode.Session, title = action.title, contributionId = action.id,
+                        mode = PluginRunMode.Session, title = title, contributionId = actionId,
                     )
                 ) {
                     // The session itself is the result the person watches; only a start
@@ -666,7 +675,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 PluginRunMode.Background -> when (
                     val started = pluginRuns.start(
                         plugin, environment, profile, PluginKind.Action, script,
-                        mode = PluginRunMode.Background, title = action.title, contributionId = action.id,
+                        mode = PluginRunMode.Background, title = title, contributionId = actionId,
                     )
                 ) {
                     is PluginRunStart.Started ->
@@ -685,8 +694,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
         values: Map<String, Any?>,
+        onEvent: (PluginScriptEvent) -> Unit,
     ): PluginCallResult = dispatchPluginRun(
-        plugin, environment, profile, PluginKind.PanelSubmit, panel.script, values, panel.run, panel.title, panel.id,
+        plugin, environment, profile, PluginKind.PanelSubmit, panel.script, values, panel.run, panel.title, panel.id, onEvent,
     )
 
     /**
@@ -699,6 +709,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         page: PageContribution,
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
+        onEvent: (PluginScriptEvent) -> Unit,
     ): PluginPageOpen {
         val parsed = PluginPageFiles.read(File(getApplication<Application>().filesDir, PluginDirs.ROOT), plugin, page)
             ?: return PluginPageOpen.Failed(message = null, failure = "page_file")
@@ -706,11 +717,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             ?: error("ui.load has no timeout")
         return when (
             val started = pluginRuntime.callPersistent(
-                plugin, environment, PluginKind.UiLoad, page.script, timeout, profile = profile,
+                plugin, environment, PluginKind.UiLoad, page.script, timeout, profile = profile, onEvent = onEvent,
             )
         ) {
             PluginRuntimeCall.Unsupported -> PluginPageOpen.Unsupported
-            is PluginRuntimeCall.Failed -> PluginPageOpen.Failed(started.message, started.kind.failureId)
+            is PluginRuntimeCall.Failed -> PluginPageOpen.Failed(started.message, started.kind.failureId, started.kind)
             is PluginRuntimeCall.Ready -> {
                 val response = started.response
                 val connection = object : PluginPageConnection {
@@ -744,13 +755,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         target: PluginUiTarget,
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
+        /** The load's status and progress lines, for the sheet to show while it waits. */
+        onEvent: (PluginScriptEvent) -> Unit,
     ): PluginPageOpen = when (target) {
-        is PluginUiTarget.Page -> openPluginPage(plugin, target.contribution, environment, profile)
+        is PluginUiTarget.Page -> openPluginPage(plugin, target.contribution, environment, profile, onEvent)
         is PluginUiTarget.Panel -> when (
-            val loaded = pluginRuntime.loadPanel(plugin, target.contribution, environment, profile)
+            val loaded = pluginRuntime.loadPanel(plugin, target.contribution, environment, profile, onEvent)
         ) {
             PluginPanelResult.Unsupported -> PluginPageOpen.Unsupported
-            is PluginPanelResult.Failed -> PluginPageOpen.Failed(loaded.message, loaded.failure)
+            is PluginPanelResult.Failed -> PluginPageOpen.Failed(loaded.message, loaded.failure, loaded.kind)
             is PluginPanelResult.Ready -> {
                 val panel = loaded.panel
                 PluginPageOpen.Ready(
@@ -781,12 +794,14 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         component: String,
         values: Map<String, Any?>,
         row: PanelItem?,
+        /** The submit's status and progress lines while it runs in the background. */
+        onEvent: (PluginScriptEvent) -> Unit,
     ): PluginCallResult = when (target) {
         is PluginUiTarget.Page -> sendPluginPageEvent(
-            plugin, target.contribution, environment, profile, pluginPageEvent(component, values, row?.id),
+            plugin, target.contribution, environment, profile, pluginPageEvent(component, values, row?.id), onEvent,
         )
         is PluginUiTarget.Panel -> submitPluginPanel(
-            plugin, target.contribution, environment, profile, row?.let { mapOf("item" to it.id) } ?: values,
+            plugin, target.contribution, environment, profile, row?.let { mapOf("item" to it.id) } ?: values, onEvent,
         )
     }
 
@@ -797,8 +812,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
         event: Map<String, Any?>,
+        onEvent: (PluginScriptEvent) -> Unit,
     ): PluginCallResult = dispatchPluginRun(
-        plugin, environment, profile, PluginKind.UiEvent, page.script, event, page.run, page.title, page.id,
+        plugin, environment, profile, PluginKind.UiEvent, page.script, event, page.run, page.title, page.id, onEvent,
     )
 
     private suspend fun dispatchPluginRun(
@@ -811,6 +827,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         run: PluginRunMode,
         title: LocalizedText,
         contributionId: String,
+        onEvent: (PluginScriptEvent) -> Unit,
     ): PluginCallResult = when (
         val started = pluginRuns.start(
             plugin, environment, profile, kind, script, values,
@@ -821,8 +838,27 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         is PluginRunStart.Started -> if (run == PluginRunMode.Session) {
             PluginCallResult.Responded(PluginResponse(ok = true))
         } else {
-            pluginRuns.awaitResult(started.runId)?.toPluginCallResult()
-                ?: PluginCallResult.Failed(kind = null, message = null)
+            coroutineScope {
+                // The registry keeps the run's latest status and progress; the caller sees
+                // them change while it waits for the result.
+                val watcher = launch {
+                    pluginRuns.runs.mapNotNull { it[started.runId] }
+                        .map { it.status to it.progress }
+                        .distinctUntilChanged()
+                        .collect { (status, progress) ->
+                            status?.let { onEvent(PluginScriptEvent.Status(it)) }
+                            when (progress) {
+                                is PluginRunProgress.Fraction -> onEvent(PluginScriptEvent.Progress(progress.value))
+                                PluginRunProgress.Indeterminate -> onEvent(PluginScriptEvent.Progress(null))
+                                PluginRunProgress.Unknown -> Unit
+                            }
+                        }
+                }
+                val result = pluginRuns.awaitResult(started.runId)?.toPluginCallResult()
+                    ?: PluginCallResult.Failed(kind = null, message = null)
+                watcher.cancel()
+                result
+            }
         }
         is PluginRunStart.Failed -> PluginCallResult.Failed(started.kind, started.message)
         PluginRunStart.Unsupported -> PluginCallResult.Unsupported

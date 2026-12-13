@@ -35,7 +35,12 @@ internal sealed interface PluginPageOpen {
      * fault on the runtime's side (an unreadable page file, a crashed or timed-out script)
      * as a stable id for the problem report, and is null for the plugin's own refusal.
      */
-    data class Failed(val message: String?, val failure: String?) : PluginPageOpen
+    data class Failed(
+        val message: String?,
+        val failure: String?,
+        /** The script's failure kind, for the reason text; null for a page file or a refusal. */
+        val kind: ScriptFailureKind? = null,
+    ) : PluginPageOpen
 }
 
 /** The only page action that reaches the script; the `event` field of `ui.event`. */

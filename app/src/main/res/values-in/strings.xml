@@ -931,6 +931,9 @@
     <string name="plugin_page_number_range">Masukkan angka dari %1$s sampai %2$s</string>
     <string name="plugin_page_number_min">Masukkan %1$s atau lebih</string>
     <string name="plugin_page_number_max">Masukkan %1$s atau kurang</string>
+    <string name="plugin_item_current">Saat ini</string>
+    <string name="plugin_page_working">Memproses…</string>
+    <string name="plugin_kind_environment_action">Aksi lingkungan</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

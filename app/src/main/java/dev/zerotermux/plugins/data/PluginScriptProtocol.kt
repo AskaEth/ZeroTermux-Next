@@ -222,6 +222,8 @@ internal object PluginScriptProtocol {
         val ui = json.opt("ui") as? JSONObject ?: return null
         PluginUiUpdate(
             values = ui.reqMap("values"),
+            items = ui.reqItems("items"),
+            options = ui.reqMap("options"),
             page = ui.reqText("page"),
             close = ui.reqBool("close"),
             apply = ui.reqApply("apply"),

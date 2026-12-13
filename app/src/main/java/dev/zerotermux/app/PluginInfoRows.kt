@@ -28,13 +28,15 @@ internal fun rememberPluginInfoRows(
     plugins: List<InstalledPlugin>,
     runtime: PluginRuntime,
     profiles: List<RuntimeProfile>,
+    /** Changes when a plugin may have changed the environment; the rows then read again. */
+    revision: Int,
 ): List<PluginInfoRow> {
     val supported = remember(environment.id) { runtime.supportsScripts(environment) }
     val specs = remember(environment.id, plugins, supported) {
         if (supported) plugins.infoRowsFor(environment, profiles.profileFor(environment)) else emptyList()
     }
     var results by remember { mutableStateOf<Map<String, PluginCallResult>>(emptyMap()) }
-    LaunchedEffect(specs) {
+    LaunchedEffect(specs, revision) {
         val profile = profiles.profileFor(environment)
         // Each row publishes its own answer: a slow script must not hold back the others.
         specs.forEach { spec ->

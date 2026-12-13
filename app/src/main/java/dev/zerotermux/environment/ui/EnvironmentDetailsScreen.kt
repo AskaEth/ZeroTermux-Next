@@ -1,11 +1,11 @@
 package dev.zerotermux.environment.ui
 
 import android.net.Uri
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -46,24 +48,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.zerotermux.environment.switchableRuntimes
-import dev.zerotermux.common.HomeGroupHeading
-import dev.zerotermux.environment.ManifestExport
-import dev.zerotermux.environment.BACKUP_MIME
-import dev.zerotermux.environment.backupFilename
-import dev.zerotermux.environment.ExportJob
-import kotlin.math.sin
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.StateFlow
 import dev.zerotermux.R
-import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.CenteredList
+import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRow
@@ -72,12 +69,18 @@ import dev.zerotermux.common.facts
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.environment.BACKUP_MIME
 import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.ManifestExport
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.RuntimeProfileActions
 import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.environment.backupFilename
 import dev.zerotermux.environment.formatBytes
+import dev.zerotermux.environment.switchableRuntimes
+import dev.zerotermux.plugins.EnvironmentPluginAction
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginInfoRow
@@ -86,9 +89,11 @@ import dev.zerotermux.plugins.ui.PluginIcon
 import dev.zerotermux.plugins.ui.pluginCallError
 import dev.zerotermux.plugins.ui.pluginResponseText
 import dev.zerotermux.plugins.ui.resolve
-import dev.zerotermux.terminal.TerminalTextStyle
 import dev.zerotermux.terminal.CloseSessionButton
+import dev.zerotermux.terminal.TerminalTextStyle
 import dev.zerotermux.terminal.rememberSessionCloser
+import kotlin.math.sin
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * One page that answers "what is this environment doing": identity and the main action first, live
@@ -104,6 +109,11 @@ internal fun EnvironmentDetails(
     sessions: List<TerminalSession>,
     plugins: List<Pair<PluginEntry, PluginInstall>>,
     infoRows: List<PluginInfoRow> = emptyList(),
+    /** Plugin actions that run in this environment: rows that open a page or panel, or run a script. */
+    pluginActions: List<EnvironmentPluginAction> = emptyList(),
+    onPluginAction: (EnvironmentPluginAction) -> Unit = {},
+    /** Whether this action's script is running; its row then shows progress and ignores taps. */
+    pluginActionRunning: (EnvironmentPluginAction) -> Boolean = { false },
     onPrimary: () -> Unit,
     onNewSession: () -> Unit,
     onOpenSession: (TerminalSession) -> Unit,
@@ -358,7 +368,7 @@ internal fun EnvironmentDetails(
                 }
             }
         }
-        if (infoRows.isNotEmpty()) {
+        if (infoRows.isNotEmpty() || pluginActions.isNotEmpty()) {
             item(key = "plugin-info") {
                 Surface(
                     modifier = Modifier.animateItem().fillMaxWidth(),
@@ -391,6 +401,25 @@ internal fun EnvironmentDetails(
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
                                     )
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            )
+                        }
+                        // The plugin's own actions sit with its readings: the mirror row and
+                        // the entry that changes the mirror belong together.
+                        pluginActions.forEach { action ->
+                            val running = pluginActionRunning(action)
+                            ListItem(
+                                modifier = Modifier.actionRow { if (!running) onPluginAction(action) },
+                                headlineContent = { Text(action.action.title.resolve()) },
+                                trailingContent = {
+                                    Crossfade(running, animationSpec = tween(SHORT_UI_TRANSITION_MS), label = "plugin action") { busy ->
+                                        if (busy) {
+                                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(painterResource(R.drawable.ic_chevron), contentDescription = null)
+                                        }
+                                    }
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             )

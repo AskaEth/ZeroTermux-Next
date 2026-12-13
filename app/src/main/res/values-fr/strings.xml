@@ -931,6 +931,9 @@
     <string name="plugin_page_number_range">Saisissez un nombre entre %1$s et %2$s</string>
     <string name="plugin_page_number_min">Saisissez %1$s ou plus</string>
     <string name="plugin_page_number_max">Saisissez %1$s ou moins</string>
+    <string name="plugin_item_current">Actuel</string>
+    <string name="plugin_page_working">Traitement…</string>
+    <string name="plugin_kind_environment_action">Actions d’environnement</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>

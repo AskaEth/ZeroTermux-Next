@@ -767,6 +767,20 @@ class PluginScriptTest {
     }
 
     @Test
+    fun streamDecoderCarriesItemsAndOptionsOnUiLines() {
+        // A script that measures as it goes re-sends its list rows and options on push lines.
+        val updates = mutableListOf<PluginUiUpdate>()
+        val decoder = PluginScriptProtocol.StreamDecoder()
+        decoder.feed(
+            """{"ui":{"items":[{"id":"tuna","title":"TUNA","subtitle":"12 ms"}],"options":{"proto":[{"value":"https","label":"HTTPS"}]}}}""",
+            onUi = { updates += it },
+        )
+        assertEquals(1, updates.size)
+        assertEquals(listOf(PanelItem("tuna", "TUNA", "12 ms")), panelItems(updates[0].items))
+        assertEquals(listOf("https"), panelResponseOptions(updates[0].options)["proto"]?.map { it.value })
+    }
+
+    @Test
     fun streamDecoderIgnoresMalformedUiLines() {
         // A broken {"ui":...} line is ignored like any unknown object — it must
         // not fail a call whose response is still coming.
