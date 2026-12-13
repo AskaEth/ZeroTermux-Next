@@ -32,13 +32,25 @@ internal fun runtimePaths(context: Context): RuntimePaths {
 }
 
 /**
- * Re-resolves su on the app's current PATH. KernelSU's su "exists" only for uids the
- * manager has authorized, and that answer can change while the app runs — a grant in
- * the manager, a uid change after reinstall — so anything gating on root must resolve
- * it again instead of keeping the first answer.
+ * Re-resolves su on the app's current PATH, falling back to fixed Magisk locations.
+ * KernelSU's su "exists" only for uids the manager has authorized, and that answer can
+ * change while the app runs — a grant in the manager, a uid change after reinstall —
+ * so anything gating on root must resolve it again instead of keeping the first answer.
  */
 internal fun findSuPath(): String? =
-    findOnPath("su", System.getenv("PATH").orEmpty()) { it.isFile }
+    resolveSuPath(System.getenv("PATH").orEmpty()) { it.isFile }
+
+/**
+ * Resolves `su` by searching [path] first and then [FALLBACK_SU_PATHS].
+ * Keeping [path] ahead of `/debug_ramdisk/su` preserves standard shell resolution
+ * (including KernelSU sucompat hooks and PATH-injected Magisk) and only uses
+ * `/debug_ramdisk/su` when Magisk places `su` outside the app's `PATH`.
+ */
+internal fun resolveSuPath(path: String, accepts: (File) -> Boolean): String? =
+    findOnPath("su", path, accepts)
+        ?: FALLBACK_SU_PATHS.map(::File).firstOrNull(accepts)?.path
+
+private val FALLBACK_SU_PATHS = listOf("/debug_ramdisk/su")
 
 /**
  * The first [name] in the colon-separated [path] that [accepts] accepts, as a shell
