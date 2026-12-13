@@ -18,6 +18,7 @@ import dev.zerotermux.sync.SyncSection
 import java.security.MessageDigest
 import java.util.Base64
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -110,17 +111,19 @@ internal object SyncFileCodec {
         return sections
     }
 
-    private fun parse(bytes: ByteArray): JSONObject =
-        runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }
-            .getOrElse { throw SyncException(SyncFailure.Format, "the sync file is not readable JSON") }
+    private fun parse(bytes: ByteArray): JSONObject = try {
+        JSONObject(String(bytes, Charsets.UTF_8))
+    } catch (e: JSONException) {
+        throw SyncException(SyncFailure.Format, "the sync file is not readable JSON", e)
+    }
 
     private fun configJson(config: SyncAppConfig): JSONObject {
         val obj = JSONObject()
         config.sshHostsJson?.let { raw ->
-            runCatching { JSONArray(raw) }.getOrNull()?.let { obj.put("sshHosts", it) }
+            obj.put("sshHosts", sectionArray(raw, "sshHosts"))
         }
         config.runtimeProfilesJson?.let { raw ->
-            runCatching { JSONArray(raw) }.getOrNull()?.let { obj.put("runtimeProfiles", it) }
+            obj.put("runtimeProfiles", sectionArray(raw, "runtimeProfiles"))
         }
         config.plugins?.let { list ->
             obj.put("plugins", JSONArray().also { array ->
@@ -158,6 +161,17 @@ internal object SyncFileCodec {
         }
         config.language?.let { obj.put("language", it.name) }
         return obj
+    }
+
+    /**
+     * The section strings are produced by the stores' own encoders, so text that is not a
+     * JSON array is corrupt local state: dropping it silently would write a sync file
+     * missing the section, which the other side reads as a deletion.
+     */
+    private fun sectionArray(raw: String, section: String): JSONArray = try {
+        JSONArray(raw)
+    } catch (e: JSONException) {
+        throw SyncException(SyncFailure.Local, "the local $section data is not a JSON array", e)
     }
 
     private fun configFromJson(obj: JSONObject): SyncAppConfig = SyncAppConfig(
@@ -218,9 +232,11 @@ internal object SyncFileCodec {
         if (id.isBlank()) return null
         val type = SshKeyType.entries.firstOrNull { it.name == obj.optString("type") }
             ?.takeIf { !it.securityKey } ?: return null
-        val material = runCatching {
+        val material = try {
             Base64.getDecoder().decode(obj.optString("material"))
-        }.getOrNull() ?: return null
+        } catch (e: IllegalArgumentException) {
+            null
+        } ?: return null
         val key = SshKey(
             id = id,
             name = obj.optString("name"),

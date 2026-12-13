@@ -1,6 +1,7 @@
 package dev.zerotermux.sync
 
 import java.net.URI
+import java.net.URISyntaxException
 import java.security.MessageDigest
 
 /**
@@ -37,7 +38,11 @@ internal fun SyncConfiguration.targetKey(): String {
  */
 private fun normalizeUrl(raw: String): String {
     val trimmed = raw.trim().trimEnd('/')
-    val uri = runCatching { URI(trimmed) }.getOrNull() ?: return trimmed
+    val uri = try {
+        URI(trimmed)
+    } catch (e: URISyntaxException) {
+        return trimmed
+    }
     val scheme = uri.scheme?.lowercase() ?: return trimmed
     val host = uri.host?.lowercase() ?: return trimmed
     val port = uri.port.takeIf { it >= 0 && it != defaultPort(scheme) }

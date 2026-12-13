@@ -1,11 +1,32 @@
 package dev.zerotermux.common
 
+import java.io.IOException
+import java.nio.file.DirectoryIteratorException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermission
+
+/**
+ * Runs a best-effort filesystem step and returns [fallback] when the filesystem itself
+ * refuses: I/O errors, denied access, a directory stream dying mid-iteration and
+ * operations the filesystem does not support. Everything else — bugs and errors —
+ * still propagates, because a step that cannot run must not fake success: callers
+ * detect what survived through their own checks.
+ */
+private inline fun <T> fsOrFallback(fallback: T, block: () -> T): T = try {
+    block()
+} catch (e: IOException) {
+    fallback
+} catch (e: DirectoryIteratorException) {
+    fallback
+} catch (e: SecurityException) {
+    fallback
+} catch (e: UnsupportedOperationException) {
+    fallback
+}
 
 /**
  * Immediate children of [dir] as [Path]s; empty when the directory cannot be listed.
@@ -15,9 +36,15 @@ import java.nio.file.attribute.PosixFilePermission
  * entry's name only becomes a String (with replacement characters) if a caller asks.
  */
 internal fun listDirEntries(dir: Path): List<Path> =
-    runCatching {
-        Files.newDirectoryStream(dir).use { stream -> stream.toList() }
-    }.getOrDefault(emptyList())
+    listChildren(dir) ?: emptyList()
+
+/**
+ * Immediate children of [dir], or null when the directory cannot be listed. The public
+ * listing and the delete walk share it so both apply the same failure rule.
+ */
+private fun listChildren(dir: Path): List<Path>? = fsOrFallback(null) {
+    Files.newDirectoryStream(dir).use { stream -> stream.toList() }
+}
 
 /**
  * Deletes [root] and everything under it without ever following a symbolic link: a link to a
@@ -42,19 +69,17 @@ internal fun deleteTree(root: Path): Boolean {
         }
         makeOwnerWritable(path)
         dirs.add(path)
-        try {
-            Files.newDirectoryStream(path).use { children ->
-                for (child in children) {
-                    if (isDirectoryNoFollow(child)) {
-                        pending.addLast(child)
-                    } else {
-                        deleteEntry(child)
-                    }
+        // A failed listing leaves the directory's own delete attempt and the root
+        // check to report whatever survived.
+        val children = listChildren(path)
+        if (children != null) {
+            for (child in children) {
+                if (isDirectoryNoFollow(child)) {
+                    pending.addLast(child)
+                } else {
+                    deleteEntry(child)
                 }
             }
-        } catch (e: Exception) {
-            // The listing failed; the directory still gets its delete attempt and the
-            // root check reports whatever survived.
         }
     }
     // A directory always enters the list before its descendants, so walking it
@@ -64,14 +89,13 @@ internal fun deleteTree(root: Path): Boolean {
 }
 
 private fun isDirectoryNoFollow(path: Path): Boolean =
-    runCatching { Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) }.getOrDefault(false)
+    // An entry that cannot be inspected counts as a file: the delete still
+    // attempts it and the root check reports what survived.
+    fsOrFallback(false) { Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) }
 
 private fun deleteEntry(path: Path) {
-    try {
-        Files.deleteIfExists(path)
-    } catch (e: Exception) {
-        // The root check reports what survived; every entry is still attempted.
-    }
+    // The root check reports what survived; every entry is still attempted.
+    fsOrFallback(Unit) { Files.deleteIfExists(path) }
 }
 
 /**
@@ -82,7 +106,7 @@ private fun deleteEntry(path: Path) {
  * honestly instead of skipping it.
  */
 private fun makeOwnerWritable(dir: Path) {
-    runCatching {
+    fsOrFallback(Unit) {
         if (POSIX_SUPPORTED) {
             Files.setPosixFilePermissions(
                 dir,
@@ -120,7 +144,7 @@ internal fun copyTree(source: Path, target: Path) {
 /** POSIX permission bits only; filesystems without them keep the copy's defaults. */
 private fun copyPermissions(source: Path, target: Path) {
     if (!POSIX_SUPPORTED) return
-    runCatching {
+    fsOrFallback(Unit) {
         Files.setPosixFilePermissions(
             target,
             Files.getPosixFilePermissions(source, LinkOption.NOFOLLOW_LINKS),
@@ -168,7 +192,7 @@ internal fun swapTreesInPlace(swaps: List<TreeSwap>) {
     fun rollback() {
         for (i in swaps.indices.reversed()) {
             val swap = swaps[i]
-            runCatching {
+            fsOrFallback(Unit) {
                 if (placed[i] && Files.exists(swap.target, LinkOption.NOFOLLOW_LINKS)) {
                     // Hand the placed tree back to its staging slot: the source's
                     // presence is what recovery reads as "never swapped", so a

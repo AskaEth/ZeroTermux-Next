@@ -4,6 +4,7 @@ import dev.zerotermux.ssh.SshHost
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONException
 
 /**
  * The persisted SSH host list: the state flow the UI reads and the JSON in preferences.
@@ -18,11 +19,20 @@ internal class SshHostStore(
     private val storage: KeyValueStorage,
     private val legacyStorage: KeyValueStorage,
 ) {
+    private val unreadableFlag = MutableStateFlow(false)
     private val state = MutableStateFlow(readHosts())
     private val lock = Any()
 
     /** The hosts as last read or written; safe to read from any thread. */
     val hosts: StateFlow<List<SshHost>> = state.asStateFlow()
+
+    /**
+     * True when the stored host JSON could not be decoded — corrupt data, not an empty
+     * list. The in-memory hosts still work, but [update] stops persisting while it is
+     * set: writing the loaded list would replace the unreadable data with whatever
+     * happens to be in memory.
+     */
+    val storedHostsUnreadable: StateFlow<Boolean> = unreadableFlag.asStateFlow()
 
     /** Applies [change] to the latest list atomically and persists the result. */
     fun update(change: (List<SshHost>) -> List<SshHost>) {
@@ -32,7 +42,9 @@ internal class SshHostStore(
             val updated = change(state.value)
             if (updated != state.value) {
                 state.value = updated
-                storage.putString(KEY_HOSTS, SshHostJson.encode(updated))
+                if (!unreadableFlag.value) {
+                    storage.putString(KEY_HOSTS, SshHostJson.encode(updated))
+                }
             }
         }
     }
@@ -55,12 +67,23 @@ internal class SshHostStore(
 
     private fun readHosts(): List<SshHost> {
         val saved = storage.getString(KEY_HOSTS)
-        if (!saved.isNullOrBlank()) return SshHostJson.decode(saved)
-        return migrateLegacyHosts()
+        if (saved.isNullOrBlank()) return migrateLegacyHosts()
+        return try {
+            SshHostJson.decode(saved)
+        } catch (e: JSONException) {
+            // Corrupt, not absent: the flag reports it and the stored bytes stay put.
+            unreadableFlag.value = true
+            emptyList()
+        }
     }
 
     private fun migrateLegacyHosts(): List<SshHost> {
-        val hosts = SshHostJson.decode(legacyStorage.getString(KEY_HOSTS))
+        // The mock's file is disposable: unreadable content migrates as no hosts.
+        val hosts = try {
+            SshHostJson.decode(legacyStorage.getString(KEY_HOSTS))
+        } catch (e: JSONException) {
+            emptyList()
+        }
             .filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
             // The mock's host keys were fabricated for the prototype; carrying them over would
             // make the first real connection report a changed key instead of first trust.

@@ -82,6 +82,9 @@ internal class RealSshBackend(
             SshPreviewState(hostList, sessionList)
         }.stateIn(scope, SharingStarted.Eagerly, SshPreviewState(hosts.value))
 
+    /** True when the stored host JSON could not be decoded; see [SshHostStore.storedHostsUnreadable]. */
+    val storedHostsUnreadable: StateFlow<Boolean> = hostStore.storedHostsUnreadable
+
     private class PendingConnection(
         val session: SshClientSession,
         val password: String?,
@@ -254,8 +257,13 @@ internal class RealSshBackend(
      * neither do this device's own records — the probed remote system and the last connect
      * time stay local so they cannot mark the synced configuration as changed.
      */
-    fun exportHosts(): String =
-        SshHostJson.encodeForSync(hosts.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) })
+    fun exportHosts(): String {
+        // An unreadable store reads as no hosts; exporting that would sync a deletion.
+        check(!hostStore.storedHostsUnreadable.value) {
+            "the stored host list is unreadable"
+        }
+        return SshHostJson.encodeForSync(hosts.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) })
+    }
 
     /**
      * Replaces the host list with the synced [json]; the remote list wins for every configured

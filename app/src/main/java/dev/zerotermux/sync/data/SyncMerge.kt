@@ -7,10 +7,12 @@ import dev.zerotermux.settings.NavigationSettings
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.SyncConflict
 import dev.zerotermux.sync.SyncConflictChoice
+import dev.zerotermux.sync.SyncFailure
 import dev.zerotermux.sync.SyncKeyMaterial
 import dev.zerotermux.sync.SyncPluginEntry
 import dev.zerotermux.sync.SyncSection
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -342,7 +344,15 @@ internal object SyncMerge {
         entry: (JSONObject) -> Pair<String, T>?,
     ): LinkedHashMap<String, T> {
         val out = LinkedHashMap<String, T>()
-        val array = json?.let { runCatching { JSONArray(it) }.getOrNull() } ?: return out
+        val array = json?.let { raw ->
+            // The section strings are encoder-produced; one that is not a JSON array is
+            // corrupt, and merging it as empty would read as every item deleted.
+            try {
+                JSONArray(raw)
+            } catch (e: JSONException) {
+                throw SyncException(SyncFailure.Local, "a synced section is not a JSON array", e)
+            }
+        } ?: return out
         for (index in 0 until array.length()) {
             val obj = array.optJSONObject(index) ?: continue
             val (id, value) = entry(obj) ?: continue

@@ -237,8 +237,14 @@ internal class SshConnector(
         override suspend fun onPublicKeysNeeded(): List<AuthPublicKey> {
             if (method == SshAuthMethod.Password) return emptyList()
             offeredKeys = callbacks.publicKeys().mapNotNull { key ->
-                val blob = runCatching { Base64.getMimeDecoder().decode(key.blob) }.getOrNull()
-                    ?: return@mapNotNull null
+                // A key whose stored public blob cannot decode can never complete
+                // public-key auth; it is not offered and the attempt moves to the
+                // next credential, while the key itself stays stored.
+                val blob = try {
+                    Base64.getMimeDecoder().decode(key.blob)
+                } catch (e: IllegalArgumentException) {
+                    return@mapNotNull null
+                }
                 blob to key
             }
             return offeredKeys.map { (blob, key) -> AuthPublicKey(key.type.algorithm, blob) }

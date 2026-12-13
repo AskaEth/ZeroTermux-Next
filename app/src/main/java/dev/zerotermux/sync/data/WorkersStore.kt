@@ -2,6 +2,7 @@ package dev.zerotermux.sync.data
 
 import dev.zerotermux.sync.SyncFailure
 import java.io.IOException
+import org.json.JSONException
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -109,16 +110,26 @@ internal class WorkersStore(
      * convention, which then fall back to the status mapping.
      */
     private fun workerError(response: okhttp3.Response): SyncFailure? {
-        val kind = response.header("X-Sync-Error") ?: runCatching {
-            // The error kind is a few bytes; peek so an oversized error body is never buffered.
-            JSONObject(response.peekBody(ERROR_BODY_LIMIT).string()).optString("error").ifBlank { null }
-        }.getOrNull()
+        val kind = response.header("X-Sync-Error") ?: peekErrorKind(response)
         return when (kind) {
             "missing_kv_binding" -> SyncFailure.WorkerNoStorage
             "missing_token" -> SyncFailure.WorkerNoToken
             "unauthorized" -> SyncFailure.WorkerBadToken
             else -> null
         }
+    }
+
+    /**
+     * The `{"error": ...}` body kind, or null when the body is not that JSON — endpoints
+     * that do not speak this convention fall back to the status mapping either way.
+     */
+    private fun peekErrorKind(response: okhttp3.Response): String? = try {
+        // The error kind is a few bytes; peek so an oversized error body is never buffered.
+        JSONObject(response.peekBody(ERROR_BODY_LIMIT).string()).optString("error").ifBlank { null }
+    } catch (e: IOException) {
+        null
+    } catch (e: JSONException) {
+        null
     }
 
     private fun path(obj: SyncObject): String = when (obj) {

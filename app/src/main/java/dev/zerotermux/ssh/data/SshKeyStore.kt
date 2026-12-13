@@ -19,10 +19,12 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.connectbot.sshlib.SshKeys
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 internal class SshKeyStore(
@@ -42,8 +44,17 @@ internal class SshKeyStore(
     /** Signing identities unlocked by [identity], dropped together with their keys. */
     private val unlocked = ConcurrentHashMap<String, SshIdentity>()
 
+    private val unreadableFlag = MutableStateFlow(false)
     private val state = MutableStateFlow(readKeys())
     val keys = state.asStateFlow()
+
+    /**
+     * True when the stored key JSON could not be decoded — corrupt data, not an empty
+     * list. The in-memory keys still work, but writes stop persisting while it is set:
+     * saving the loaded list would replace the unreadable data, including sealed private
+     * material a skipped entry would silently lose, with whatever happens to be in memory.
+     */
+    val storedKeysUnreadable: StateFlow<Boolean> = unreadableFlag.asStateFlow()
     private val random = SecureRandom()
     /** Whether example data is on; only then may the mock's security-key registration run. */
     private var examplesOn = false
@@ -197,7 +208,9 @@ internal class SshKeyStore(
      */
     suspend fun exportMaterial(keyId: String): ByteArray? = withContext(Dispatchers.Default) {
         val sealed = sealedKeys[keyId] ?: return@withContext null
-        runCatching { sealer.open(sealed) }.getOrNull()
+        // A sealed blob that will not open is unreadable stored data, not "no material":
+        // letting it read as absent would drop the key from the next sync export.
+        sealer.open(sealed)
     }
 
     /**
@@ -264,23 +277,48 @@ internal class SshKeyStore(
             sealedKeys[key.id]?.let { entry.put("sealed", Base64.getEncoder().encodeToString(it)) }
             data.put(entry)
         }
-        storage.putString(PREFS_KEY, data.toString())
+        if (!unreadableFlag.value) {
+            storage.putString(PREFS_KEY, data.toString())
+        }
     }
 
+    /**
+     * Every entry must read: a skipped entry would be deleted by the next persisted write,
+     * taking its sealed private material with it. One unreadable entry therefore marks the
+     * whole store unreadable — reported through [storedKeysUnreadable], never answered
+     * with a partial list.
+     */
     private fun readKeys(): List<SshKey> {
-        val data = runCatching { JSONArray(storage.getString(PREFS_KEY).orEmpty()) }.getOrNull()
-            ?: return emptyList()
-        return (0 until data.length()).mapNotNull { index ->
-            val entry = data.optJSONObject(index) ?: return@mapNotNull null
-            val id = entry.optString("id").ifBlank { return@mapNotNull null }
-            val type = runCatching { SshKeyType.valueOf(entry.optString("type")) }.getOrNull()
-                ?: return@mapNotNull null
-            val origin = runCatching { SshKeyOrigin.valueOf(entry.optString("origin")) }
-                .getOrDefault(SshKeyOrigin.Generated)
-            entry.optString("sealed").takeIf { it.isNotEmpty() }?.let { encoded ->
-                runCatching { sealedKeys[id] = Base64.getMimeDecoder().decode(encoded) }
+        val stored = storage.getString(PREFS_KEY) ?: return emptyList()
+        val data = try {
+            JSONArray(stored)
+        } catch (e: JSONException) {
+            unreadableFlag.value = true
+            return emptyList()
+        }
+        val keys = mutableListOf<SshKey>()
+        for (index in 0 until data.length()) {
+            val entry = data.optJSONObject(index) ?: return unreadable()
+            val id = entry.optString("id").ifBlank { return unreadable() }
+            val type = try {
+                SshKeyType.valueOf(entry.optString("type"))
+            } catch (e: IllegalArgumentException) {
+                return unreadable()
             }
-            SshKey(
+            val origin = try {
+                SshKeyOrigin.valueOf(entry.optString("origin"))
+            } catch (e: IllegalArgumentException) {
+                SshKeyOrigin.Generated
+            }
+            entry.optString("sealed").takeIf { it.isNotEmpty() }?.let { encoded ->
+                val material = try {
+                    Base64.getMimeDecoder().decode(encoded)
+                } catch (e: IllegalArgumentException) {
+                    return unreadable()
+                }
+                sealedKeys[id] = material
+            }
+            keys += SshKey(
                 id = id,
                 name = entry.optString("name"),
                 type = type,
@@ -291,6 +329,12 @@ internal class SshKeyStore(
                 blob = entry.optString("blob"),
             )
         }
+        return keys
+    }
+
+    private fun unreadable(): List<SshKey> {
+        unreadableFlag.value = true
+        return emptyList()
     }
 
     /**

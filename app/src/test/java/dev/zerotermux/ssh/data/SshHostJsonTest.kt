@@ -6,9 +6,11 @@ import dev.zerotermux.ssh.SshAuthMethod
 import dev.zerotermux.ssh.SshAuthentication
 import dev.zerotermux.ssh.SshHost
 import org.json.JSONArray
+import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /** Round-trips the saved-hosts JSON the real backend persists and the mock used to write. */
@@ -40,9 +42,8 @@ class SshHostJsonTest {
     }
 
     @Test
-    fun `decode tolerates missing and malformed entries`() {
+    fun `decode tolerates missing value and malformed entries`() {
         assertEquals(emptyList<SshHost>(), SshHostJson.decode(null))
-        assertEquals(emptyList<SshHost>(), SshHostJson.decode("not json"))
         val mixed = """
             [
               {"id":"ok","name":"ok","address":"a","username":"u","port":22,
@@ -62,6 +63,14 @@ class SshHostJsonTest {
         // Unknown auth methods and key ids degrade to password sign-in without a key.
         assertEquals(SshAuthMethod.Password, decoded.single().authentication.method)
         assertNull(decoded.single().authentication.keyId)
+    }
+
+    @Test
+    fun `decode rejects text that is not a json array`() {
+        // Corrupt stored data must surface as a failure, not read as an empty host list.
+        assertThrows(JSONException::class.java) { SshHostJson.decode("not json") }
+        assertThrows(JSONException::class.java) { SshHostJson.decodeForSync("{") }
+        assertThrows(JSONException::class.java) { SshHostJson.decode("{}") }
     }
 
     @Test

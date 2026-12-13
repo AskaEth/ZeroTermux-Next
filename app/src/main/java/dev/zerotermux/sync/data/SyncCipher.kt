@@ -8,6 +8,7 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -42,8 +43,11 @@ internal object SyncCipher {
      * way — GCM cannot tell them apart — so both report [SyncFailure.Passphrase].
      */
     fun open(bytes: ByteArray, passphrase: String): ByteArray {
-        val envelope = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }
-            .getOrElse { throw SyncException(SyncFailure.Format, "the keys file is not readable") }
+        val envelope = try {
+            JSONObject(String(bytes, Charsets.UTF_8))
+        } catch (e: JSONException) {
+            throw SyncException(SyncFailure.Format, "the keys file is not readable", e)
+        }
         if (envelope.optString("format") != FORMAT || envelope.optInt("schema") != SCHEMA) {
             throw SyncException(SyncFailure.Format, "unsupported keys file format")
         }
@@ -86,9 +90,18 @@ internal object SyncCipher {
         return SecretKeySpec(derived, "AES")
     }
 
-    private fun decode(envelope: JSONObject, name: String): ByteArray? =
-        envelope.optString(name).takeIf { it.isNotEmpty() }
-            ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+    /**
+     * Null only when the field is absent; present but not valid Base64 is a format
+     * failure, told apart from "missing" so a damaged envelope is not misreported.
+     */
+    private fun decode(envelope: JSONObject, name: String): ByteArray? {
+        val encoded = envelope.optString(name).takeIf { it.isNotEmpty() } ?: return null
+        return try {
+            Base64.getDecoder().decode(encoded)
+        } catch (e: IllegalArgumentException) {
+            throw SyncException(SyncFailure.Format, "the keys file holds unreadable $name", e)
+        }
+    }
 
     private val random = SecureRandom()
 }

@@ -36,6 +36,9 @@ internal class SshBackends(
     /** The debug page's network switch belongs to the mock; real sessions ignore it. */
     val networkDown: MutableStateFlow<Boolean> get() = mock.networkDown
 
+    /** True when the stored real-host JSON could not be decoded; see [SshHostStore.storedHostsUnreadable]. */
+    val storedHostsUnreadable: StateFlow<Boolean> get() = real.storedHostsUnreadable
+
     /** The running sign-in attempt, if the dialog is open; survives rotation via the view model. */
     val authFlow = MutableStateFlow<SshAuthFlow?>(null)
 

@@ -1,5 +1,6 @@
 package dev.zerotermux.sync.data
 
+import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.data.SshClientSession
 import dev.zerotermux.ssh.data.SshFileStore
 import dev.zerotermux.sync.SyncFailure
@@ -86,7 +87,12 @@ internal class SftpSyncStore(
             }
             files.rename(temporary, target)
         } catch (e: Throwable) {
-            runCatching { files.remove(temporary) }
+            try {
+                files.remove(temporary)
+            } catch (cleanup: SshConnectException) {
+                // A leftover temp file is litter the next run's unique name avoids; the
+                // write's own failure is what the run must report.
+            }
             throw e
         }
     }
