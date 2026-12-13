@@ -23,6 +23,7 @@ private const val ROOT_PACKAGE = "dev.zerotermux"
  * table to update. `download` and `runtime` currently have no outgoing edges.
  */
 private val ALLOWED_EDGES: Map<String, Set<String>> = mapOf(
+    "access" to setOf("ai", "ssh"),
     "ai" to setOf("environment", "ssh"),
     "catalog" to setOf("download", "environment", "plugins"),
     "environment" to setOf(
