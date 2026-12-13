@@ -405,7 +405,7 @@
     <string name="other_distributions">Unduh distro lain</string>
     <string name="from_cloud_body">Unduh Ubuntu, Debian, atau distro lain. Memerlukan internet.</string>
     <string name="from_local_body">Pulihkan lingkungan dari cadangan yang Anda ekspor sebelumnya.</string>
-    <string name="termux_default_body">Lingkungan baris perintah Termux beserta pengelola paketnya. Disertakan bersama aplikasi, tidak perlu diunduh.</string>
+    <string name="termux_default_body">Lingkungan baris perintah Termux dan pengelola paketnya, diunduh saat Anda menambahkannya.</string>
     <string name="plugin_search">Cari plugin</string>
     <string name="filter_all">Semua</string>
     <string name="filter_installed">Terinstal</string>
@@ -938,6 +938,7 @@
     <string name="ssh_hosts_unreadable_body">Host SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
     <string name="ssh_keys_unreadable_title">Kunci SSH tidak dapat dibaca</string>
     <string name="ssh_keys_unreadable_body">Kunci SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
+    <string name="bootstrap_mismatch">File ini bukan bootstrap Termux yang dipakai aplikasi ini.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

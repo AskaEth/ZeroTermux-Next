@@ -443,7 +443,7 @@
     <string name="other_distributions">下载其他发行版</string>
     <string name="from_cloud_body">下载 Ubuntu、Debian 等发行版。需要联网。</string>
     <string name="from_local_body">从之前导出的备份文件恢复环境。</string>
-    <string name="termux_default_body">Termux 的命令行环境与软件包管理器，随应用附带，不需要下载。</string>
+    <string name="termux_default_body">Termux 的命令行环境与软件包管理器，添加时下载。</string>
     <string name="plugin_search">搜索插件</string>
     <string name="filter_all">全部</string>
     <string name="filter_installed">已安装</string>
@@ -1024,4 +1024,5 @@
     <string name="ssh_hosts_unreadable_body">无法读取已保存的 SSH 主机，数据未做任何更改。</string>
     <string name="ssh_keys_unreadable_title">SSH 密钥无法读取</string>
     <string name="ssh_keys_unreadable_body">无法读取已保存的 SSH 密钥，数据未做任何更改。</string>
+    <string name="bootstrap_mismatch">这个文件不是本应用使用的 Termux 引导包。</string>
 </resources>

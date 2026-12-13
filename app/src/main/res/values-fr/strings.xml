@@ -405,7 +405,7 @@
     <string name="other_distributions">Télécharger une autre distribution</string>
     <string name="from_cloud_body">Téléchargez Ubuntu, Debian ou une autre distribution. Connexion Internet requise.</string>
     <string name="from_local_body">Restaurez un environnement depuis une sauvegarde exportée précédemment.</string>
-    <string name="termux_default_body">L\'environnement en ligne de commande de Termux et son gestionnaire de paquets. Fourni avec l\'application, aucun téléchargement n\'est nécessaire.</string>
+    <string name="termux_default_body">L’environnement en ligne de commande Termux et son gestionnaire de paquets, téléchargés quand vous l’ajoutez.</string>
     <string name="plugin_search">Rechercher des plugins</string>
     <string name="filter_all">Tous</string>
     <string name="filter_installed">Installés</string>
@@ -938,6 +938,7 @@
     <string name="ssh_hosts_unreadable_body">Les hôtes SSH enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.</string>
     <string name="ssh_keys_unreadable_title">Impossible de lire les clés SSH</string>
     <string name="ssh_keys_unreadable_body">Les clés SSH enregistrées n’ont pas pu être lues. Rien n’a été modifié ni supprimé.</string>
+    <string name="bootstrap_mismatch">Ce fichier n’est pas le bootstrap Termux utilisé par cette application.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>

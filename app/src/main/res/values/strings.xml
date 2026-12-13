@@ -475,7 +475,7 @@
     <string name="other_distributions">Download another distribution</string>
     <string name="from_cloud_body">Download Ubuntu, Debian, or another distribution. Requires internet.</string>
     <string name="from_local_body">Restore an environment from a backup you exported earlier.</string>
-    <string name="termux_default_body">The Termux command-line environment and its package manager. Included with the app, so no download is needed.</string>
+    <string name="termux_default_body">The Termux command-line environment and its package manager, downloaded when you add it.</string>
     <string name="plugin_search">Search plugins</string>
     <string name="filter_all">All</string>
     <string name="filter_installed">Installed</string>
@@ -1079,4 +1079,5 @@
     <string name="ssh_hosts_unreadable_body">The saved SSH hosts could not be read. Nothing has been changed or deleted.</string>
     <string name="ssh_keys_unreadable_title">SSH keys could not be read</string>
     <string name="ssh_keys_unreadable_body">The saved SSH keys could not be read. Nothing has been changed or deleted.</string>
+    <string name="bootstrap_mismatch">This file is not the Termux bootstrap this app uses.</string>
 </resources>

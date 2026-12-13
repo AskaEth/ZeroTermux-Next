@@ -416,7 +416,7 @@ add_termux,,Add Native Termux,添加 Termux 原生环境,Tambahkan Termux native
 other_distributions,,Download another distribution,下载其他发行版,Unduh distro lain,
 from_cloud_body,,"Download Ubuntu, Debian, or another distribution. Requires internet.",下载 Ubuntu、Debian 等发行版。需要联网。,"Unduh Ubuntu, Debian, atau distro lain. Memerlukan internet.",
 from_local_body,,Restore an environment from a backup you exported earlier.,从之前导出的备份文件恢复环境。,Pulihkan lingkungan dari cadangan yang Anda ekspor sebelumnya.,
-termux_default_body,,"The Termux command-line environment and its package manager. Included with the app, so no download is needed.",Termux 的命令行环境与软件包管理器，随应用附带，不需要下载。,"Lingkungan baris perintah Termux beserta pengelola paketnya. Disertakan bersama aplikasi, tidak perlu diunduh.",
+termux_default_body,,"The Termux command-line environment and its package manager, downloaded when you add it.",Termux 的命令行环境与软件包管理器，添加时下载。,"Lingkungan baris perintah Termux dan pengelola paketnya, diunduh saat Anda menambahkannya.",
 plugin_search,,Search plugins,搜索插件,Cari plugin,
 filter_all,,All,全部,Semua,
 filter_installed,,Installed,已安装,Terinstal,
@@ -965,3 +965,4 @@ ssh_hosts_unreadable_title,,SSH host list could not be read,SSH 主机列表无�
 ssh_hosts_unreadable_body,,The saved SSH hosts could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 主机，数据未做任何更改。,Host SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.,
 ssh_keys_unreadable_title,,SSH keys could not be read,SSH 密钥无法读取,Kunci SSH tidak dapat dibaca,
 ssh_keys_unreadable_body,,The saved SSH keys could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 密钥，数据未做任何更改。,Kunci SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.,
+bootstrap_mismatch,,This file is not the Termux bootstrap this app uses.,这个文件不是本应用使用的 Termux 引导包。,File ini bukan bootstrap Termux yang dipakai aplikasi ini.,
