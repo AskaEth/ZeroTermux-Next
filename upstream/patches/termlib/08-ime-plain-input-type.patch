@@ -1,0 +1,29 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt b/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
+--- a/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
++++ b/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
+@@ -189,15 +189,16 @@
+             outAttrs.initialSelStart = 0
+             outAttrs.initialSelEnd = 0
+         } else {
+-            // Normal terminal mode:
+-            // - TYPE_TEXT_VARIATION_PASSWORD: Shows password-style keyboard with number rows
+-            // - TYPE_TEXT_VARIATION_VISIBLE_PASSWORD: Keeps text visible (we handle display ourselves)
+-            // - TYPE_TEXT_FLAG_NO_SUGGESTIONS: Disables autocomplete/suggestions
+-            // - TYPE_NULL: No special input processing
+-            outAttrs.inputType = EditorInfo.TYPE_NULL or
+-                EditorInfo.TYPE_TEXT_VARIATION_PASSWORD or
+-                EditorInfo.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+-                EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS
++            // Normal terminal mode: TYPE_NULL alone. It tells the IME this is not a text
++            // field, so keys arrive one by one as key events with no composing, prediction
++            // or correction. The password variations used before meant the same to most
++            // IMEs, but systems that guard password fields (MIUI/HyperOS and others) swapped
++            // in their secure keyboard for every terminal; CJK input goes through compose
++            // mode above instead.
++            outAttrs.inputType = EditorInfo.TYPE_NULL
++            // Ask for a Latin layout: shell input is ASCII, and the password type used to
++            // make CJK IMEs start in their English mode; without it they would compose.
++            outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_FORCE_ASCII
+         }
+ 
+         return TerminalInputConnection(this, useFullEditor).also { activeConnection = it }
