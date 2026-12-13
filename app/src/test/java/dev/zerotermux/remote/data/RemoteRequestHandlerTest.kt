@@ -108,12 +108,14 @@ class RemoteRequestHandlerTest {
 
     private fun handler(
         templates: List<AccessTemplate> = BuiltInAccessTemplate.entries.toList(),
+        assets: RemoteAssets? = null,
     ) = RemoteRequestHandler(
         store = store,
         pairing = pairing,
         backend = backend,
         templates = { templates },
         now = { now },
+        assets = assets,
     )
 
     private fun environment(id: Long) = RemoteEnvironment(
@@ -434,5 +436,32 @@ class RemoteRequestHandlerTest {
         val response = handler().handle(request("GET", "/api/terminal/10", credential = "cred"))
         assertEquals(405, response.status)
         assertEquals(RemoteErrorKind.METHOD_NOT_ALLOWED, errorKind(response))
+    }
+
+    @Test
+    fun assetsHandlerServesStaticFilesAndKeepsApiSeparate() = kotlinx.coroutines.runBlocking {
+        val files = mapOf(
+            "remote/index.html" to "<html>web-app</html>".toByteArray(),
+            "remote/assets/app.js" to "export default 1;".toByteArray(),
+        )
+        val assets = RemoteAssets { path -> files[path]?.inputStream() }
+        val h = handler(assets = assets)
+
+        val root = h.handle(request("GET", "/"))
+        assertEquals(200, root.status)
+        assertEquals("text/html; charset=utf-8", root.contentType)
+        assertEquals("<html>web-app</html>", root.body)
+
+        val js = h.handle(request("GET", "/assets/app.js"))
+        assertEquals(200, js.status)
+        assertEquals("application/javascript; charset=utf-8", js.contentType)
+
+        val missing = h.handle(request("GET", "/assets/missing.js"))
+        assertEquals(404, missing.status)
+
+        // /api/* must still go through auth/API routing, never RemoteAssets.
+        val apiResp = h.handle(request("GET", "/api/environments"))
+        assertEquals(401, apiResp.status)
+        assertEquals(RemoteErrorKind.AUTH_REQUIRED, errorKind(apiResp))
     }
 }

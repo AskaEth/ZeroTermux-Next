@@ -38,15 +38,17 @@ internal class RemoteRequestHandler(
     private val backend: RemoteBackend,
     private val templates: () -> List<AccessTemplate>,
     private val now: () -> Long = System::currentTimeMillis,
+    private val assets: RemoteAssets? = null,
 ) {
 
     /** Handles one HTTP request; [RemoteRequest.path] carries no query string. */
     suspend fun handle(request: RemoteRequest): RemoteResponse {
         val segments = request.path.split('/').filter(String::isNotEmpty)
         return when {
-            request.method == "GET" && segments.isEmpty() -> html(PAIRING_PAGE_HTML)
             request.method == "POST" && segments == API_PAIRING -> pair(request)
             segments.firstOrNull() == API_ROOT -> api(request, segments.drop(1))
+            request.method == "GET" && assets != null -> assets.serve(request.path)
+            request.method == "GET" && segments.isEmpty() -> html(PAIRING_PAGE_HTML)
             else -> error(404, RemoteErrorKind.NOT_FOUND)
         }
     }

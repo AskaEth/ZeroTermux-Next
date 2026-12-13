@@ -26,7 +26,27 @@ internal data class RemoteResponse(
     val body: String? = null,
     val contentType: String? = null,
     val headers: List<Pair<String, String>> = emptyList(),
-)
+    val bodyBytes: ByteArray? = null,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is RemoteResponse) return false
+        return status == other.status &&
+            body == other.body &&
+            contentType == other.contentType &&
+            headers == other.headers &&
+            bodyBytes.contentEquals(other.bodyBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = status
+        result = 31 * result + (body?.hashCode() ?: 0)
+        result = 31 * result + (contentType?.hashCode() ?: 0)
+        result = 31 * result + headers.hashCode()
+        result = 31 * result + (bodyBytes?.contentHashCode() ?: 0)
+        return result
+    }
+}
 
 /**
  * Who a request is, after credential lookup: [Anonymous] for a missing or unknown
