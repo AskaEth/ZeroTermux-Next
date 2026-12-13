@@ -80,6 +80,7 @@
     <string name="debug_records_unreadable">Catatan lingkungan tidak dapat dibaca</string>
     <string name="debug_login_shell_fails">Shell bawaan tidak dapat disimpan</string>
     <string name="debug_ai_unreadable">Jawaban AI tidak dapat dibaca</string>
+    <string name="debug_ai_no_context_limit">AI tidak melaporkan batas konteks</string>
     <string name="runtime_experimental">Eksperimental</string>
     <string name="runtime_no_root_environment_unsupported">Tidak perlu root, tetapi lingkungan yang dipilih tidak didukung</string>
     <string name="runtime_no_root_device_unsupported">Tidak perlu root, tetapi perangkat Android Anda tidak didukung</string>
@@ -898,6 +899,27 @@
     <string name="terminal_a11y_controls_body">Menampilkan tombol di bawah terminal untuk meninjau keluaran, mencarinya, menyusun perintah di kolom teks, dan kembali mengetik. Pembaca layar tetap dapat memakai tindakan ini tanpa tombol.</string>
     <string name="terminal_scrollback">Baris riwayat</string>
     <string name="terminal_scrollback_body">Jumlah baris keluaran yang disimpan terminal untuk digulir kembali. Sesi baru memakai nilai yang baru.</string>
+    <string name="ai_chat_hint">Balas atau beri AI tugas baru</string>
+    <string name="ai_chat_send">Kirim</string>
+    <string name="ai_chat_open">Buka percakapan</string>
+    <string name="ai_context_percent">Konteks %1$d%%</string>
+    <string name="ai_context_tokens">Konteks %1$s token</string>
+    <string name="ai_context_title">Penggunaan konteks</string>
+    <string name="ai_context_used">Terpakai</string>
+    <string name="ai_context_limit">Batas</string>
+    <string name="ai_context_last_request">Permintaan terakhir</string>
+    <string name="ai_usage_input">Masukan %1$s</string>
+    <string name="ai_usage_output">Keluaran %1$s</string>
+    <string name="ai_usage_cache_read">Baca cache %1$s</string>
+    <string name="ai_usage_cache_write">Tulis cache %1$s</string>
+    <string name="ai_tokens">%1$s token</string>
+    <string name="ai_compact">Ringkas konteks</string>
+    <string name="ai_compacting">Meringkas konteks</string>
+    <string name="ai_compacted_mark">Pesan sebelumnya diringkas</string>
+    <string name="ai_model_switched">Beralih ke %1$s</string>
+    <string name="ai_command_skipped">Dilewati</string>
+    <string name="ai_command_no_output">Tanpa keluaran</string>
+    <string name="ai_models_loading">Memuat model</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>
@@ -978,5 +1000,8 @@
     </plurals>
     <plurals name="terminal_scrollback_value">
         <item quantity="other">%d baris</item>
+    </plurals>
+    <plurals name="ai_command_output_lines">
+        <item quantity="other">%d baris keluaran</item>
     </plurals>
 </resources>

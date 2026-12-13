@@ -415,6 +415,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         R.string.debug_records_unreadable to ReportExamples.recordsUnreadable,
         R.string.debug_login_shell_fails to loginShellSaveFails,
         R.string.debug_ai_unreadable to MockAiAgent.answersUnreadable,
+        R.string.debug_ai_no_context_limit to MockAiAgent.hidesContextLimit,
     )
 
     /** Deleting a key also clears it from the hosts and the SFTP sync that used it. */

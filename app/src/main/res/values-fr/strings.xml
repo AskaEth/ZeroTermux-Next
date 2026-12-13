@@ -80,6 +80,7 @@
     <string name="debug_records_unreadable">Les enregistrements d\'environnement sont illisibles</string>
     <string name="debug_login_shell_fails">Le shell par défaut ne peut pas être enregistré</string>
     <string name="debug_ai_unreadable">La réponse de l\'IA est illisible</string>
+    <string name="debug_ai_no_context_limit">L\'IA n\'indique pas de limite de contexte</string>
     <string name="runtime_experimental">Expérimental</string>
     <string name="runtime_no_root_environment_unsupported">Root non requis, mais l\'environnement sélectionné n\'est pas pris en charge</string>
     <string name="runtime_no_root_device_unsupported">Root non requis, mais votre appareil Android n\'est pas pris en charge</string>
@@ -898,6 +899,27 @@
     <string name="terminal_a11y_controls_body">Affiche sous le terminal des boutons pour relire la sortie, y chercher, rédiger une commande dans un champ de texte et revenir à la saisie. Les lecteurs d\'écran peuvent utiliser ces actions sans les boutons.</string>
     <string name="terminal_scrollback">Lignes d\'historique</string>
     <string name="terminal_scrollback_body">Nombre de lignes de sortie que le terminal garde pour remonter. Les nouvelles sessions utilisent la nouvelle valeur.</string>
+    <string name="ai_chat_hint">Répondre ou donner une nouvelle tâche à l\'IA</string>
+    <string name="ai_chat_send">Envoyer</string>
+    <string name="ai_chat_open">Ouvrir la conversation</string>
+    <string name="ai_context_percent">Contexte %1$d %%</string>
+    <string name="ai_context_tokens">Contexte %1$s jetons</string>
+    <string name="ai_context_title">Utilisation du contexte</string>
+    <string name="ai_context_used">Utilisé</string>
+    <string name="ai_context_limit">Limite</string>
+    <string name="ai_context_last_request">Dernière requête</string>
+    <string name="ai_usage_input">Entrée %1$s</string>
+    <string name="ai_usage_output">Sortie %1$s</string>
+    <string name="ai_usage_cache_read">Lecture du cache %1$s</string>
+    <string name="ai_usage_cache_write">Écriture du cache %1$s</string>
+    <string name="ai_tokens">%1$s jetons</string>
+    <string name="ai_compact">Compacter le contexte</string>
+    <string name="ai_compacting">Compactage du contexte</string>
+    <string name="ai_compacted_mark">Messages précédents compactés</string>
+    <string name="ai_model_switched">Modèle changé pour %1$s</string>
+    <string name="ai_command_skipped">Ignorée</string>
+    <string name="ai_command_no_output">Aucune sortie</string>
+    <string name="ai_models_loading">Chargement des modèles</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
@@ -1032,5 +1054,10 @@
         <item quantity="one">%d ligne</item>
         <item quantity="many">%d de lignes</item>
         <item quantity="other">%d lignes</item>
+    </plurals>
+    <plurals name="ai_command_output_lines">
+        <item quantity="one">%d ligne de sortie</item>
+        <item quantity="many">%d de lignes de sortie</item>
+        <item quantity="other">%d lignes de sortie</item>
     </plurals>
 </resources>

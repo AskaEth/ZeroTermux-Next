@@ -40,6 +40,7 @@ import dev.zerotermux.ai.AgentText
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StatusGreen
+import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.ai.AiFailure
 
@@ -63,12 +64,16 @@ internal fun AgentBar(
      * and refusal failures are the service's or the person's to sort out.
      */
     onReport: ((AiFailure) -> Unit)? = null,
+    /** Opens the whole conversation; the bar is that conversation folded to its current step. */
+    onExpand: () -> Unit,
 ) {
     AnimatedContent(
         targetState = state,
         contentKey = { it::class to (it as? AgentState.Working)?.step },
         transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-        modifier = Modifier.fillMaxWidth().background(ExtraKeysBackground).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.fillMaxWidth().background(ExtraKeysBackground)
+            .actionRow(onClickLabel = stringResource(R.string.ai_chat_open), onClick = onExpand)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         label = "agent bar",
     ) { shown ->
         when (shown) {
@@ -178,7 +183,7 @@ internal fun commandWithVisibleControls(command: String): String = buildString(c
 
 /** The AI's words: fixed strings resolve through resources, model-written text shows as sent. */
 @Composable
-private fun agentText(text: AgentText): String = when (text) {
+internal fun agentText(text: AgentText): String = when (text) {
     is AgentText.Res -> stringResource(text.id, *text.args.toTypedArray())
     is AgentText.Literal -> text.text
 }

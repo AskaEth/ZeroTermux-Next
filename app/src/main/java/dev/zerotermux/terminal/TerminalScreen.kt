@@ -4,8 +4,8 @@ import dev.zerotermux.plugins.DEFAULT_TERMINAL_FONT_SIZE
 import androidx.compose.ui.semantics.selected
 import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentTurn
+import dev.zerotermux.ai.AiChatStatus
 import dev.zerotermux.ai.AiApproval
-import dev.zerotermux.ai.ui.AiTaskSheet
 import dev.zerotermux.common.pluralStringResource
 import androidx.compose.ui.platform.LocalContext
 import android.content.ClipData
@@ -77,6 +77,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -189,6 +190,8 @@ internal fun TerminalScreen(
     aiModel: String? = null,
     /** Asks the AI for the next step of a task; null while AI is off or has no connection. */
     aiNext: (suspend (task: String, history: List<AgentTurn>) -> AgentReply)? = null,
+    /** The service's model list for the conversation's model switcher; null hides the switcher. */
+    aiLoadModels: (suspend () -> List<String>)? = null,
     aiApproval: AiApproval = AiApproval.ReadOnly,
     /** Whether requests carry the environment and folder (from the AI settings). */
     aiSendsContext: Boolean = false,
@@ -310,10 +313,14 @@ internal fun TerminalScreen(
     val agent = workspace.existingAgent(current.key)
     val agentActive = agent?.active == true
     val agentState = agent?.state ?: AgentState.Idle
+    val chat = agent?.chatState?.collectAsState()?.value
+    // Typing pauses only while the AI's own command is typed and runs; between its turns the
+    // person can use the terminal as usual.
+    val commandRunning = chat?.status == AiChatStatus.RunningCommand
     // With the assistant switched off nothing of it stays on screen: no bar, no ✦, no waiting badges.
     val waitingBadges = if (aiEnabled) aiWaiting else emptySet()
     fun paste(key: String) {
-        if (workspace.agentActive(key) || !sessionConnected) return
+        if (workspace.chatState(key)?.value?.status == AiChatStatus.RunningCommand || !sessionConnected) return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         if (!text.isNullOrEmpty()) workspace.runtime(key)?.emulator?.pasteText(text)
@@ -323,7 +330,7 @@ internal fun TerminalScreen(
     fun pressKey(label: String) {
         // Every extra key is input to the session, paging included: while the AI works the line
         // or the link is down, nothing the person presses may reach the transport.
-        if (agentActive || !sessionConnected) return
+        if (commandRunning || !sessionConnected) return
         if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         runtime?.pressExtraKey(label)
     }
@@ -474,7 +481,7 @@ internal fun TerminalScreen(
             else -> onBack()
         }
     }
-    val inputEnabled = sessionConnected && !agentActive
+    val inputEnabled = sessionConnected && !commandRunning
     // Hide the IME immediately whenever typing is disabled (AI taking over, link dropped, or a
     // hardware keyboard connected). Initial show and foreground restore are handled directly by
     // termlib's ImeInputView once attached, sized and window-focused, avoiding racing requests.
@@ -489,7 +496,7 @@ internal fun TerminalScreen(
     val extraKeysBg = extraKeysBackgroundFor(terminalBg)
     val extraKeyActiveBg = extraKeyActiveFor(terminalFg)
     fun toggleKeyboard() {
-        if (agentActive || !sessionConnected) return
+        if (commandRunning || !sessionConnected) return
         if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         if (imeVisible) hideKeyboard() else showKeyboard()
     }
@@ -559,7 +566,7 @@ internal fun TerminalScreen(
                     }
                 }
                 if (aiNext != null) {
-                    ActionIconButton(onClick = { showAi = true }, enabled = !agentActive) {
+                    ActionIconButton(onClick = { showAi = true }) {
                         AppIcon(R.drawable.ic_ai, description = stringResource(R.string.ai_assistant))
                     }
                 }
@@ -732,7 +739,7 @@ internal fun TerminalScreen(
             } else {
                 // While this session's AI works it, what the person types is paused; a dropped
                 // connection keeps the screen but takes no input.
-                val shownAgentActive = workspace.agentActive(key)
+                val shownAgentActive = workspace.chatState(key)?.collectAsState()?.value?.status == AiChatStatus.RunningCommand
                 val requester = remember(key) { FocusRequester() }
                 DisposableEffect(key) {
                     onDispose {
@@ -822,6 +829,7 @@ internal fun TerminalScreen(
                 onAnswer = { agent?.answer(it) },
                 onDismiss = { agent?.dismiss() },
                 onReport = onReportAi,
+                onExpand = { showAi = true },
             )
         }
         }
@@ -912,17 +920,24 @@ internal fun TerminalScreen(
     if (showAi && aiNext != null && aiModel != null) {
         val next = aiNext
         val outputLabel = stringResource(R.string.ai_command_output)
-        AiTaskSheet(
-            model = aiModel,
+        AiChatSheet(
+            chat = chat,
+            agentState = agentState,
+            defaultModel = aiModel,
             includes = listOfNotNull(
                 aiSystem.takeIf { aiSendsContext },
                 outputLabel,
             ),
-            onStart = { task ->
-                showAi = false
+            loadModels = aiLoadModels,
+            onSend = { text ->
                 hideKeyboard()
-                workspace.start(current.key, task, next, aiApproval)
+                workspace.start(current.key, text, next, aiApproval)
             },
+            onStop = { agent?.stop() },
+            onAnswer = { agent?.answer(it) },
+            onSwitchModel = { workspace.switchModel(current.key, it) },
+            canCompact = agent?.canCompact == true,
+            onCompact = { workspace.requestCompaction(current.key) },
             onDismiss = { showAi = false },
         )
     }

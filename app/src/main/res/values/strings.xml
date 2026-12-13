@@ -82,6 +82,7 @@
     <string name="debug_records_unreadable">Environment records cannot be read</string>
     <string name="debug_login_shell_fails">Default shell cannot be saved</string>
     <string name="debug_ai_unreadable">AI answer cannot be read</string>
+    <string name="debug_ai_no_context_limit">AI reports no context limit</string>
     <string name="runtime_experimental">Experimental</string>
     <string name="runtime_no_root_environment_unsupported">No root needed, but the selected environment is not supported</string>
     <string name="runtime_no_root_device_unsupported">No root needed, but your Android device is not supported</string>
@@ -1031,4 +1032,29 @@
         <item quantity="other">%d lines</item>
     </plurals>
     <string name="terminal_scrollback_body">How many lines of output the terminal keeps for scrolling back. New sessions use the new length.</string>
+    <string name="ai_chat_hint">Reply or give the AI a new task</string>
+    <string name="ai_chat_send">Send</string>
+    <string name="ai_chat_open">Open the conversation</string>
+    <string name="ai_context_percent">Context %1$d%%</string>
+    <string name="ai_context_tokens">Context %1$s tokens</string>
+    <string name="ai_context_title">Context usage</string>
+    <string name="ai_context_used">Used</string>
+    <string name="ai_context_limit">Limit</string>
+    <string name="ai_context_last_request">Latest request</string>
+    <string name="ai_usage_input">Input %1$s</string>
+    <string name="ai_usage_output">Output %1$s</string>
+    <string name="ai_usage_cache_read">Cache read %1$s</string>
+    <string name="ai_usage_cache_write">Cache write %1$s</string>
+    <string name="ai_tokens">%1$s tokens</string>
+    <string name="ai_compact">Compact context</string>
+    <string name="ai_compacting">Compacting the context</string>
+    <string name="ai_compacted_mark">Earlier messages compacted</string>
+    <string name="ai_model_switched">Switched to %1$s</string>
+    <string name="ai_command_skipped">Skipped</string>
+    <string name="ai_command_no_output">No output</string>
+    <string name="ai_models_loading">Loading models</string>
+    <plurals name="ai_command_output_lines">
+        <item quantity="one">%d line of output</item>
+        <item quantity="other">%d lines of output</item>
+    </plurals>
 </resources>
