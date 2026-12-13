@@ -1,5 +1,8 @@
 package dev.zerotermux.ssh.data
 
+import dev.zerotermux.terminal.ObservableTransport
+import dev.zerotermux.terminal.SessionFanout
+import dev.zerotermux.terminal.SessionObserver
 import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import kotlinx.coroutines.CoroutineScope
@@ -27,7 +30,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal class SshSessionTransport(
     private val scope: CoroutineScope,
-) : TerminalTransport {
+) : ObservableTransport {
 
     private class Channel(val transport: TerminalTransport)
 
@@ -40,6 +43,20 @@ internal class SshSessionTransport(
     private val _slot = MutableStateFlow<Slot?>(null)
     private val _exitStatus = MutableStateFlow<Int?>(null)
     override val exitStatus: StateFlow<Int?> = _exitStatus
+    /**
+     * Mirrors the merged channel stream into the journal and each attached observer. It
+     * publishes where [output] is collected — the same place the app's own stream is fed —
+     * so observers see exactly the bytes the surface sees, across reconnects included.
+     */
+    private val fanout = SessionFanout(this)
+
+    override fun attachObserver(): SessionObserver = fanout.attach()
+    override val observers: List<SessionObserver> get() = fanout.observers
+    override var orderedWriter: (suspend (ByteArray) -> Unit)?
+        get() = fanout.orderedWriter
+        set(value) {
+            fanout.orderedWriter = value
+        }
 
     /** Mirrors the live channel's exit status; cancelled by [close] so it cannot outlive it. */
     private var exitMirror: Job? = null
@@ -78,7 +95,10 @@ internal class SshSessionTransport(
                     seen = slot.channel
                     coroutineScope {
                         val collector = launch {
-                            slot.channel.transport.output.collect { chunk -> send(chunk) }
+                            slot.channel.transport.output.collect { chunk ->
+                                fanout.publish(chunk)
+                                send(chunk)
+                            }
                         }
                         // The channel's output ended or the slot moved on — a swap or a close.
                         _slot.first { it !is Slot.Live || it.channel !== slot.channel }
@@ -124,6 +144,7 @@ internal class SshSessionTransport(
 
     override fun resize(size: TerminalSize) {
         pendingResize = size
+        fanout.resize(size)
         (_slot.value as? Slot.Live)?.channel?.transport?.resize(size)
     }
 
@@ -133,6 +154,7 @@ internal class SshSessionTransport(
         val slot = _slot.value
         _slot.value = Slot.Closed
         (slot as? Slot.Live)?.channel?.transport?.close()
+        fanout.end()
     }
 
     private companion object {

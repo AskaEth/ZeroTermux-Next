@@ -15,6 +15,7 @@ import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import java.io.File
@@ -162,6 +163,14 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         register(session.id, process, environment.id)
         return process
     }
+
+    /**
+     * The session's transport as the fan-out sees it — the same object the workspace wraps
+     * — for attaching observers; null when the session never spawned a real process. An
+     * ended session still answers, so a late observer can read its final screen.
+     */
+    @Synchronized
+    fun transport(sessionId: Long): ObservableTransport? = sessions[sessionId] as? ObservableTransport
 
     /** Books a fresh process as the session's live one and arms its exit watcher. */
     private fun register(sessionId: Long, process: PtyProcess, environmentId: Long) {

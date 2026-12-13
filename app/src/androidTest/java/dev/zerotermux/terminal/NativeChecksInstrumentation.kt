@@ -36,6 +36,9 @@ class NativeChecksInstrumentation : Instrumentation() {
             runCatching { TermlibMouseCheck.run() }
                 .onFailure { Log.e(TAG, "termlib mouse check failed", it) }
                 .exceptionOrNull(),
+            runCatching { SessionFanoutCheck.run() }
+                .onFailure { Log.e(TAG, "session fanout check failed", it) }
+                .exceptionOrNull(),
         )
         if (failures.isEmpty()) {
             sendStatus(
