@@ -48,14 +48,14 @@ gradle/, gradlew     Gradle Wrapper
 
 | 包 | 内容 |
 | --- | --- |
-| `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（界面状态与各后端、存储的装配）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts` 与 `ShortcutActivity`（快捷方式入口）、清单与插件的界面接线（`CatalogPackages`、`PluginFiles`、`PluginInfoRows`） |
+| `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（界面状态与各后端、存储的装配）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts`、`ShortcutActivity` 与 `PluginEntryActivity`（快捷方式入口，后者接固定在桌面的插件入口）、清单与插件的界面接线（`CatalogPackages`、`PluginFiles`、`PluginInfoRows`） |
 | `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量、文件树工具（`FileTree`） |
 | `environment` | 环境与会话的模型、备份检查结果与导出任务类型；`data/` 后端接口与真实/模拟实现（`SwitchingEnvironmentBackend` 总开关）、运行方式探测、环境记录、Termux 与 rootfs 安装器、备份探测/导入/导出、会话启动描述、系统文件提供器（DocumentsProvider）；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
 | `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是实现 `TerminalTransport` 的模拟 shell、本地伪终端 `PtyProcess`（JNI `libztpty.so`）、进程级会话宿主 `SessionHost`/`RealSessions` 与前台服务 `TerminalSessionService` |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、API 密钥封存、真实后端（`RealAi`/`AiApi`/`AiHttp`）与模拟的 AI、连接测试；`ui/` 设置页、终端里布置任务的面板 |
 | `access` | 外部访问（MCP 服务与远程访问）的权限模型：功能区与档位、作用范围、权限模板（内置三个与用户模板）、服务权限（引用模板或修改副本）；`data/` 模板、MCP 服务与令牌、远程访问配置与已配对浏览器的存储，密钥材料经 Android Keystore 封存。尚无 `ui/`，全部配置只存本机、不参与同步 |
 | `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 示例主机的模拟后端、真实主机的后端与会话托管（cbssh 连接、事件驱动的认证流、断线重连）、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
-| `plugins` | 插件模型、清单与脚本协议的类型；`data/` 插件目录与安装状态、`plugin.json` 解析、`.ztplugin` 安装包的校验与安装、清单插件包下载、脚本调用；`ui/` 市场与详情。目录里的示例插件（`Plugin`）与 `.ztplugin` 装出的真实插件（`InstalledPlugin`）是两条数据，由 `PluginEntry` 在界面层合并展示 |
+| `plugins` | 插件模型、清单与脚本协议的类型；`entry/` 插件入口点的目标类型、解析与判定（固定快捷方式、首页条目、开机目标共用）；`data/` 插件目录与安装状态、`plugin.json` 解析、`.ztplugin` 安装包的校验与安装、清单插件包下载、脚本调用、入口点存储与固定快捷方式的失效处理、开机目标的调度与运行记录；`ui/` 市场与详情。目录里的示例插件（`Plugin`）与 `.ztplugin` 装出的真实插件（`InstalledPlugin`）是两条数据，由 `PluginEntry` 在界面层合并展示 |
 | `catalog` | 下载清单 `catalog.json` 的条目类型（插件与 rootfs 共用）；`data/` 验签、解析、跳过原因、本机缓存读写 |
 | `download` | 分段下载：断点续传、分段池、块校验、站点选择与网络监测；被环境安装、Termux 初始包与清单条目下载共用 |
 | `sync` | 同步方式与配置；`data/` 本地保存、配置与私钥加密、同步引擎与 WebDAV、Workers、SFTP 三种传输；`ui/` 设置页 |
@@ -97,7 +97,7 @@ flowchart TD
 
 **后端**：`EnvironmentBackend` 有真实与模拟两个实现，由 `SwitchingEnvironmentBackend` 按调试工具的「模拟数据」开关（默认关）统一转发；两者共用同一份环境记录。SSH 主机的真实连接已接入（示例主机仍走模拟），AI 助手由 `AiBackends` 按同一开关在真实与模拟后端间选择，同步由 `sync/data/SyncService` 提供真实实现（WebDAV、Workers、SFTP 三种传输）。
 
-与进程同寿命、生命周期长于 ViewModel 的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本地会话 `RealSessions`、SSH 会话 `SshSessions`、插件宿主 `PluginHosts` 与任务调度 `PluginTasks` 等。`PrototypeViewModel` 按 `Context` 各取一次并持有引用；`ZeroTermuxApp` 与页面只从 ViewModel 读状态、调函数，不直接访问这些单例。
+与进程同寿命、生命周期长于 ViewModel 的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本地会话 `RealSessions`、SSH 会话 `SshSessions`、插件宿主 `PluginHosts` 与任务调度 `PluginTasks`、插件入口点的存储与快捷方式对账 `PluginEntryStore`/`PluginEntryShortcuts`/`PluginEntryHome`、开机目标 `PluginBoot` 等。`PrototypeViewModel` 按 `Context` 各取一次并持有引用；`ZeroTermuxApp` 与页面只从 ViewModel 读状态、调函数，不直接访问这些单例。
 
 ## 约束
 
