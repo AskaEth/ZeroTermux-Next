@@ -8,25 +8,28 @@ For people writing their first ZeroTermux‑Next plugin. What plugins can do and
 
 A plugin is a `.ztplugin` file (a zip) with no Android code, and the app loads no plugin code. Everything a plugin does is a script running inside an environment as your user, started through the runtime engine: it has the same permissions as commands you run in the terminal. It can use packages installed in the environment, reach the network, and change files in the environment; in return it gets no extra permissions and no sandbox.
 
-On screen a plugin can only fill eight fixed extension points, drawn with the app's own components so they look native:
+On screen a plugin can only fill twelve fixed extension points, drawn with the app's own components so they look native:
 
 | Extension point | `contributes` key | Plugin provides | How the app shows it |
 | --- | --- | --- | --- |
-| Terminal colors | `colorSchemes` | Color scheme data file | A color option in Settings; the user picks one |
-| Extra keys | `extraKeys` | Key layout data file | An extra keys layout option on the terminal page; the user picks one |
-| Terminal action | `terminalActions` | A name and a script, or a panel | An item in the terminal's "More" menu |
-| Environment action | `environmentActions` | A name and a script, or a panel | A row in the environment details page's plugin group |
+| Terminal colors | `colorSchemes` | Color scheme data file, or a script that generates the data per environment | A color option in Settings; the user picks one |
+| Extra keys | `extraKeys` | Key layout data file, or a script that generates the data per environment | An extra keys layout option on the terminal page; the user picks one |
+| Key additions | `extraKeyAdditions` | Keys appended to the current layout: text, a script, or opening an interface | At the end of the key row above the terminal input |
+| Terminal action | `terminalActions` | A name, an optional icon and a script, or an interface target; can be a toggle | An item in the terminal's "More" menu |
+| Environment action | `environmentActions` | A name and a script, or an interface target | A row in the environment details page's plugin group |
 | Panel | `panels` | Form or list structure (JSON) and a data script | A bottom panel or page |
+| Page | `pages` | A component-tree page (JSON in the package) and a data script | An in-app page, opened from menus, keys or settings |
 | Environment info row | `infoRows` | A script returning one line of text | A row on the environment details page |
 | Runtime | `runtimes` | Create, start, stop, and status scripts | A new runtime on the creation page, driven by plugin scripts |
 | Background task | `backgroundTasks` | A script and an interval | Status on the plugin page, stoppable one by one |
 | Service | `services` | A script that stays resident while the environment runs | Status on the environment page, stoppable and restartable per service |
+| MCP tool | `mcpTools` | Tool name, description, input schema and a script | A tool MCP clients can call |
 
 Each is described below; every `contributes` entry uses this plugin as the example: `dev.example.mirror`, a mirror switcher.
 
 ### Terminal colors `colorSchemes`
 
-One entry per color scheme. `file` points to a data file inside the package: a JSON object with the scheme's colors.
+One entry per color scheme. `file` and `script` are mutually exclusive: `file` points to a data file inside the package holding a JSON object with the scheme's colors; `script` has the script answer `data.load` to generate the same format per environment (see "Script protocol"), and the app caches the result per environment:
 
 ```json
 {
@@ -51,7 +54,7 @@ Once the user picks the scheme in Settings, the terminal draws with these colors
 
 ### Extra keys `extraKeys`
 
-One entry per key layout. `file` is a data file inside the package: a JSON object `{"rows": [[key, …], …]}` or a bare array of rows `[[key, …], …]`. Each key is the text shown and sent:
+One entry per key layout. `file` and `script` are mutually exclusive, under the same rule as `colorSchemes`: `file` is a data file inside the package — a JSON object `{"rows": [[key, …], …]}` or a bare array of rows `[[key, …], …]`. Each key is the text shown and sent:
 
 ```json
 {"rows": [["ESC", "TAB", "CTRL"], ["-", "/", "HOME", "↑", "END"]]}
@@ -69,22 +72,49 @@ One entry per key layout. `file` is a data file inside the package: a JSON objec
 
 Once the user picks the layout on the terminal page, the row above the input shows these keys.
 
+### Key additions `extraKeyAdditions`
+
+Appends keys after whichever layout the user currently picked, without shipping a layout of its own. `keys` is an array of keys, each one shown at the end of the key row in order. Every key has a required `type`:
+
+- `{"type": "text", "text": "sudo -i"}`: sends a piece of text. `text` follows the same rules as keys in a layout file: non-empty after trimming, at most 64 characters, no control characters.
+- `{"type": "script", "script": "scripts/op.sh", "label": {"en": "Run op"}, "icon": "play", "run": "session"}`: runs a script (call kind `action`). At least one of `label` (a text object) and `icon` (an app icon name, the list is in "Terminal actions") is required; `run` is optional and follows the same rules as `terminalActions`' `run`.
+- `{"type": "page", "page": "dashboard", "label": {"en": "Dashboard"}}`: opens an interface the same plugin declares in `pages` or `panels`; `page` must be an id the same plugin declares, and `label`/`icon` again require at least one.
+
+```json
+"extraKeyAdditions": [
+  {"id": "ops", "name": {"en": "Ops keys", "zh": "运维键"},
+   "keys": [
+     {"type": "text", "text": "sudo -i"},
+     {"type": "script", "script": "scripts/op.sh", "label": {"en": "Run op"}, "icon": "play"},
+     {"type": "page", "page": "dashboard", "icon": "server"}
+   ]}
+]
+```
+
+An addition containing only `text` keys runs no scripts; entries with `script` or `page` keys count as script contributions (the interface a `page` key opens is fed by scripts itself).
+
 ### Terminal actions `terminalActions`
 
-An item in the terminal's "More" menu. `script` runs inside the environment of the current session (call kind `action`); `panel` opens a panel declared in the same plugin's `panels`. Give exactly one of the two; `panel` must name a panel id the same plugin declares. `run` chooses how the script runs (see "Script protocol"): `"background"` (the default) runs it in the app's background registry, cancellable and unaffected by leaving the page; `"session"` opens a new terminal session in that environment running the script, titled with `title`.
+An item in the terminal's "More" menu; several entries from the same plugin sit together in the menu. `script` runs inside the environment of the current session (call kind `action`); `panel` opens an interface the same plugin declares in `pages` or `panels`. Give exactly one of the two; `panel` must name an id the same plugin declares — pages and panels share one id namespace (see "Pages"). `run` chooses how the script runs (see "Script protocol"): `"background"` (the default) runs it in the app's background registry, cancellable and unaffected by leaving the page; `"session"` opens a new terminal session in that environment running the script, titled with `title`.
+
+`icon` is optional: pick one of the app's own icons by name — `add`, `ai`, `back`, `build`, `check`, `chevron`, `close`, `cloud-download`, `cloud-upload`, `copy`, `database`, `delete`, `edit`, `expand-more`, `export`, `file-import`, `forum`, `history`, `info`, `key`, `keyboard`, `keyboard-hide`, `layers`, `monitor`, `more-vert`, `open-in-new`, `palette`, `paste`, `play`, `plugins`, `search`, `security-key`, `server`, `settings`, `shield`, `speed`, `stop`, `tab-outline`, `terminal`, `theme-dark`, `theme-light`, `theme-system`, `verified`, `visibility`, `visibility-off`. Plugins carry no images; the interface draws the app's own icons.
+
+`kind` is optional: `"action"` (the default) is an ordinary action; `"toggle"` is a switch whose current state the script reports through an `info` call (see "Script protocol"), and tapping still switches it with an `action` call. A toggle must have `script` — the interface cannot report state.
 
 ```json
 "terminalActions": [
   {"id": "switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "script": "scripts/switch.sh"},
   {"id": "flashed", "title": {"en": "Flash firmware", "zh": "刷写固件"},
    "script": "scripts/flash.sh", "run": "session"},
+  {"id": "measure", "title": {"en": "Measure mirrors", "zh": "测量镜像"},
+   "script": "scripts/measure.sh", "icon": "speed", "kind": "toggle"},
   {"id": "choose", "title": {"en": "Choose mirror", "zh": "选择镜像"}, "panel": "mirrors"}
 ]
 ```
 
 ### Environment actions `environmentActions`
 
-A row in the environment details page's plugin group, shown only where the plugin applies and the environment can run scripts. The fields are the same as `terminalActions`: `script` runs inside that environment (call kind `action`), `panel` opens a panel declared in the same plugin's `panels`; give exactly one of the two. `run` is optional — `"background"` (the default) or `"session"` — and decides how the script delivers its result: a background run streams progress and the outcome into the app's operation registry and survives the panel closing, while a session run opens a terminal session in that environment to execute the script.
+A row in the environment details page's plugin group, shown only where the plugin applies and the environment can run scripts. It has fewer fields than `terminalActions` — no `icon` or `kind`: `script` runs inside that environment (call kind `action`), `panel` opens an interface the same plugin declares in `pages` or `panels`; give exactly one of the two. `run` is optional — `"background"` (the default) or `"session"` — and decides how the script delivers its result: a background run streams progress and the outcome into the app's operation registry and survives the panel closing, while a session run opens a terminal session in that environment to execute the script.
 
 ```json
 "environmentActions": [
@@ -133,6 +163,23 @@ The schema file's format:
    "schema": "panels/mirrors.json", "script": "scripts/mirrors.sh"}
 ]
 ```
+
+A panel's schema file keeps the format above; the app maps it onto the subset of the component model in "Plugin interface" — form fields become the matching components plus a submit button row, a list becomes a list component — so panels and pages render with the same interface.
+
+### Pages `pages`
+
+A page drawn by the component model in "Plugin interface". `file` is the JSON file inside the package describing the component tree; `script` answers `ui.load` (the current value, options and list items of every component when the page opens) and `ui.event` (a user action: the component's id, the event kind, and the current values of all components); the protocol details are in "Script protocol". `run` affects only `ui.event` submits: `"background"` (the default) runs in the background, `"session"` runs in a terminal session; `ui.load` always runs inside its own timeout.
+
+The page file's format, every component's fields and the actions are covered in "Plugin interface"; component `id`s are the keys in `ui.load`/`ui.event` values and must be unique within a page.
+
+```json
+"pages": [
+  {"id": "dashboard", "title": {"en": "Mirror dashboard", "zh": "镜像面板"},
+   "file": "pages/dashboard.json", "script": "scripts/dashboard.sh", "run": "session"}
+]
+```
+
+`pages` and `panels` share one id namespace: `terminalActions`, `environmentActions`, `settings`, page keys in key additions and `page` actions inside pages may all point at either, but within one plugin a page id must not equal a panel id.
 
 ### Environment info rows `infoRows`
 
@@ -193,6 +240,19 @@ A process that stays resident while its environment runs, such as a web server o
 
 `service.stop` is an ordinary one-shot call: the app writes the request, waits for the response (30-second cap), then kills the process tree whatever the answer. `service.start` has a 2-minute response deadline. A service's state is one of four: not running, starting, running (with the latest `status` and `open`), or failed (with an error message or exit code).
 
+### MCP tools `mcpTools`
+
+A tool the plugin exposes to MCP clients. `name` is the tool name clients see (letters, digits, `-`, `_`, 1–64 characters); `description` explains it (a text object); `inputSchema` is the JSON Schema object for the tool's arguments, kept verbatim; `script` answers `mcp.call` (protocol details in "Script protocol"); `permission` is required and declares the tier this tool needs: `read` (read-only, no side effects), `operate` (may change things in the environment but cannot delete or change settings), or `delete` (may delete data or change settings — the highest tier).
+
+```json
+"mcpTools": [
+  {"id": "check", "name": "check_mirror",
+   "description": {"en": "Measures one mirror's latency.", "zh": "测量一个镜像的延迟。"},
+   "inputSchema": {"type": "object", "properties": {"host": {"type": "string"}}, "required": ["host"]},
+   "script": "scripts/mcp.sh", "permission": "read"}
+]
+```
+
 ### What you cannot do
 
 - No Android code, no changes to the app's interface itself; the terminal top bar is not open to plugins.
@@ -213,6 +273,7 @@ mirror.ztplugin
 │   ├── mirror.sh
 │   └── check.sh
 ├── panels/mirrors.json  panel structure
+├── pages/dashboard.json page file (if any)
 ├── rt/                   the four runtime scripts (if any)
 └── colors/, keys/        color scheme and key layout data files (if any)
 ```
@@ -223,7 +284,7 @@ The app checks the whole package at install time; any violation rejects it:
 - Entry paths are relative to the package root: no absolute paths, `..`, `.` or empty segments, no backslashes; directory entries end with `/`.
 - Symbolic link entries are not allowed.
 - At most 2000 entries; each file at most 20 MiB unpacked, 50 MiB for all files together (measured in bytes actually unpacked).
-- Every file the manifest references (color schemes, key layouts, scripts, panel structures) must be in the package.
+- Every file the manifest references (color schemes, key layouts, scripts, panel and page structures) must be in the package; a page file must also pass the component-model validation in "Plugin interface" — any failure rejects the install and the reason names the file, the location, and the problem.
 
 Once installed, a plugin's files live at `<plugin id>/<version>/` in the app's data directory, next to the text files `current` and `previous` naming the current and previous versions; a new version is unpacked into a `.staging-<version>` directory and renamed only when complete, a same-version reinstall moves the old directory aside before swapping, and Unix permission bits (including the execute bit) from the archive are preserved. The old version stays until the new one is confirmed usable: `current` must keep naming it across one app restart before startup cleanup deletes the old directory; rollback is always available and removes the failed version's directory. Each plugin also has a writable data directory, deleted together with the package on uninstall; at startup the app also removes every directory `current`/`previous` do not reference (staging and replaced leftovers, orphaned versions) plus data directories of uninstalled plugins.
 
@@ -246,19 +307,19 @@ The manifest is a JSON object holding exactly one value: nothing may follow it, 
 | `license` | string | License, non-empty; an SPDX identifier such as `Apache-2.0`, `MIT`, `GPL-3.0-only` |
 | `source` | string | Source code or homepage URL, must be a full https link |
 | `feedback` | string | Optional. Issue tracker or feedback page URL, must be a full https link; the details page shows a feedback row only when present |
-| `settings` | string | Optional. Id of a panel declared in the plugin's `panels`; the plugin page shows a settings entry that opens this panel in the environment the plugin applies to and was used most recently in — the entry stays hidden when no environment qualifies |
+| `settings` | string | Optional. Id of an interface declared in the plugin's `pages` or `panels`; the plugin page shows a settings entry that opens it in the environment the plugin applies to and was used most recently in — the entry stays hidden when no environment qualifies |
 | `environments` | string array | Optional. Systems the plugin applies to: each word is matched against the environment's `/etc/os-release` `ID` and `ID_LIKE` words (e.g. `debian`, `ubuntu`, `fedora`, `arch`, `alpine`, `kali`, `rocky`, `opensuse`, `void`, `openeuler`); the literal `termux` matches the native Termux environment. Words are not limited to the list and matching ignores case; omitted means all environments |
-| `capabilities` | string array | Optional. Execution capabilities the scripts need: `network` (reach the network), `modify-files` (change files in the environment), `background` (keep running after the app closes); omitted means none declared |
+| `capabilities` | string array | Optional. Execution capabilities the scripts need: `network` (reach the network), `modify-files` (change files in the environment), `background` (keep running after the app closes), `modify-environment` (scripts may request changes to the environment itself — name, run configuration, login shell — each change confirmed by the user first; see "Script protocol"); omitted means none declared |
 | `requires` | object | Optional. Prerequisites for running scripts: `root` (boolean; the scripts need root — PRoot's fake root, chroot and plugin runtimes count, chroot-ng and Termux do not) and `commands` (array of entries with a `name` command and a `packages` object keyed by package manager `apt`, `apk`, `pkg`, `pacman`, `dnf`, `zypper`, `xbps`, each value the package providing the command). An environment that fails these shows none of the plugin's script contributions |
-| `contributes` | object | Optional. Extension point contributions, keyed by the eight names above, each an array of entries |
+| `contributes` | object | Optional. Extension point contributions, keyed by the names of the sections under "What you can build", each an array of entries |
 
 A text object maps BCP 47 language tags (such as `en`, `zh`, `zh-Hant`, `fr-CA`) to strings: `en` is required and non-empty, other tags optional; the app picks by the user's language — full tag first, then the language part, then English. `name`, `summary`, `description` and every contribution's `name`, `title`, or `label` are text objects.
 
-`capabilities` are shown to users before install and on updates. Plugin scripts are not sandboxed, so the declaration is an honest statement of what they will do; behavior outside the manifest cannot be constrained by it. Declare only what you really need. Also, every contribution except color schemes and key layouts (pure data files) adds "runs scripts" to the plugin page's "What it changes".
+`capabilities` are shown to users before install and on updates. Plugin scripts are not sandboxed, so the declaration is an honest statement of what they will do; behavior outside the manifest cannot be constrained by it. Declare only what you really need. Also, every script-driven contribution — script-backed color schemes and key layouts, key additions with script or page keys, and `terminalActions`, `environmentActions`, `panels`, `pages`, `infoRows`, `runtimes`, `backgroundTasks`, `services`, `mcpTools` — adds "runs scripts" to the plugin page's "What it changes"; data the app only reads (file-backed color schemes and key layouts, text-only key additions) does not count.
 
-Common rules for contribution entries: `id` is 1 to 100 characters of lowercase letters, digits, `-`, `_`, unique within its own list; path fields such as `file`, `script`, `schema`, `create` are relative to the package root under the same rules as zip entries. `terminalActions` and `environmentActions` entries use `title`, `panels` use `title`, `infoRows` use `label`, and `colorSchemes`, `extraKeys`, `runtimes`, `services` use `name`.
+Common rules for contribution entries: `id` is 1 to 100 characters of lowercase letters, digits, `-`, `_`, unique within its own list; path fields such as `file`, `script`, `schema`, `create` are relative to the package root under the same rules as zip entries. `terminalActions`, `environmentActions` and `pages` entries use `title`, `panels` use `title`, `infoRows` use `label`, and `colorSchemes`, `extraKeys`, `extraKeyAdditions`, `runtimes`, `services` use `name`; an `mcpTools` `name` is the tool name (a string, not a text object) while the user-facing description is `description` (a text object).
 
-`backgroundTasks`' `everyMinutes` is an integer, minimum 15. All four scripts of a `runtimes` entry are required.
+`backgroundTasks`' `everyMinutes` is an integer, minimum 15. All four scripts of a `runtimes` entry are required. A `pages` entry requires both `file` and `script`, and `run` follows the same rules as `panels`; `mcpTools` requires `permission`.
 
 A complete example:
 
@@ -314,9 +375,148 @@ A complete example:
 }
 ```
 
-Unused `contributes` keys may be omitted; unrecognized fields are ignored, but a wrong required field rejects the whole manifest. The app checks every problem: the interface shows the rejection reason, and the full list (each item's location and kind) goes to the app log (logcat, tag `PluginStore`).
+Unused `contributes` keys may be omitted; unrecognized fields are ignored, but a wrong required field rejects the whole manifest. A complete example covering every extension point (key additions, pages, MCP tools, script-generated data files, icons and toggles) is at [`doc/schema/examples/plugin-manifest.example.json`](schema/examples/plugin-manifest.example.json); the JSON Schemas (draft 2020-12) for `plugin.json` and page files live in [`doc/schema/`](schema/), and how to hook them into an editor is described at the end of "Plugin interface". The app checks every problem: the interface shows the rejection reason, and the full list (each item's location and kind) goes to the app log (logcat, tag `PluginStore`).
 
-`environments` and `requires` are judged at runtime: environment details, terminal actions, panels, info rows, runtime contributions and background tasks appear only in environments they apply to; missing `requires.commands` are checked and their packages installed by the run flow first. Schema 1 plugins installed by an older app no longer parse: they stay listed, disabled, with the details page asking for an update — uninstall and install the new version.
+`environments` and `requires` are judged at runtime: environment details, terminal actions, panels and pages, info rows, runtime contributions and background tasks appear only in environments they apply to; missing `requires.commands` are checked and their packages installed by the run flow first. Schema 1 plugins installed by an older app no longer parse: they stay listed, disabled, with the details page asking for an update — uninstall and install the new version.
+
+## Plugin interface
+
+A page file contributed through `pages` is a JSON object `{"components": [...]}`: `components` is the array of components shown top to bottom. The app draws these components with its own widgets, matching the native look; the file takes no style fields — colors, fonts, spacing, sizes, images are all impossible to express, and writing one rejects the install. Loading, error, empty and submitting states are built into the components; the page file does not describe them.
+
+Common rules:
+
+- Every component is `{"type": "...", "id": "...", ...}`: `type` is one of the component names below, `id` is the component's key on the page — `ui.load`/`ui.event` values are looked up by it — 1–64 characters of letters, digits, `-`, `_`, unique within the page.
+- Every user-facing string is a text object (same rules as `plugin.json`: `en` required).
+- Writing `null` for an optional field is the same as omitting it.
+- The file allows only the keys listed here: one extra key (a style field included) makes the whole file invalid, and the install is rejected naming the location.
+
+There are 13 component types:
+
+**`heading` section title**
+
+```json
+{"type": "heading", "id": "net", "text": {"en": "Network", "zh": "网络"}}
+```
+
+A title grouping the rows below it; `text` is required.
+
+**`info` info row**
+
+```json
+{"type": "info", "id": "mirror", "label": {"en": "Current mirror"}, "value": {"en": "deb.debian.org"}}
+```
+
+A label plus value row; `label` is required, `value` is optional (a static value `ui.load` may override by `id`).
+
+**`action` action row**
+
+```json
+{"type": "action", "id": "refresh", "title": {"en": "Re-measure"}, "icon": "speed",
+ "action": {"type": "submit"}}
+```
+
+A tappable row; `title` is required, `icon` is optional (icon names as in "Terminal actions"), `action` is required and takes one of the four actions below.
+
+**`text` text field**
+
+```json
+{"type": "text", "id": "host", "label": {"en": "Host"}, "multiline": false,
+ "password": false, "placeholder": {"en": "mirror.example.com"}, "value": ""}
+```
+
+`label` is required; `multiline` allows line breaks, `password` masks the input (the two cannot both be true); `placeholder` and `value` (the initial text) are optional.
+
+**`number` number field**
+
+```json
+{"type": "number", "id": "timeout", "label": {"en": "Timeout (s)"}, "min": 1, "max": 60, "step": 1, "value": 10}
+```
+
+`label` is required; `min`, `max`, `step` and `value` are all optional numbers.
+
+**`toggle` switch**
+
+```json
+{"type": "toggle", "id": "auto", "label": {"en": "Switch automatically"}, "value": true}
+```
+
+`label` is required; `value` is the initial state, defaulting to off.
+
+**`radio` single choice**
+
+```json
+{"type": "radio", "id": "proto", "label": {"en": "Protocol"},
+ "options": [{"value": "https", "label": {"en": "HTTPS"}}, {"value": "http", "label": {"en": "HTTP"}}],
+ "value": "https"}
+```
+
+`label` is required; `options` is an array of `{"value", "label"}` objects (`value` a non-empty string, `label` a text object), omittable so `ui.load` can supply them; `value` is the currently selected value.
+
+**`multiselect` multiple choice**
+
+```json
+{"type": "multiselect", "id": "distros", "label": {"en": "Distros"},
+ "options": [{"value": "debian", "label": {"en": "Debian"}}], "value": ["debian"]}
+```
+
+Same fields as `radio`; `value` is an array of selected values.
+
+**`slider` slider**
+
+```json
+{"type": "slider", "id": "threshold", "label": {"en": "Threshold"}, "min": 0, "max": 100, "step": 5, "value": 50}
+```
+
+`label`, `min` and `max` are required, and `max` must be greater than `min`; `step` must be positive, `value` is optional.
+
+**`list` list**
+
+```json
+{"type": "list", "id": "results", "title": {"en": "Measurements"},
+ "action": {"type": "confirm", "text": {"en": "Use {title}?"}, "action": {"type": "submit"}}}
+```
+
+Rows come from `ui.load` items (the item format is the same as a list panel's `items`); `title` and `action` are optional. `action` runs when a row is tapped; its text may contain `{title}`, replaced by the tapped row's title.
+
+**`buttons` button row**
+
+```json
+{"type": "buttons", "id": "row",
+ "buttons": [
+   {"label": {"en": "Apply"}, "icon": "check", "action": {"type": "submit"}},
+   {"label": {"en": "Back"}, "action": {"type": "back"}}]}
+```
+
+A row of buttons, at least one; each button requires `label` (a text object) and `action`, `icon` is optional.
+
+**`progress` progress**
+
+```json
+{"type": "progress", "id": "work", "label": {"en": "Measuring"}, "value": 0.4}
+```
+
+Both `label` and `value` (a fraction from 0 to 1; omitted means indeterminate progress) are optional.
+
+**`empty` empty state**
+
+```json
+{"type": "empty", "id": "none", "text": {"en": "No measurements yet"}}
+```
+
+A placeholder text, `text` required; shown when a page or list has no content.
+
+There are four action objects, shared by `action`, `buttons` and `list.action`:
+
+- `{"type": "submit"}`: submits the page's current component values to the page script (`ui.event`).
+- `{"type": "page", "page": "other"}`: opens another interface the same plugin declares in `pages` or `panels`; `page` must be an id the same plugin declares.
+- `{"type": "back"}`: goes back to the previous page.
+- `{"type": "confirm", "text": {"en": "Sure?"}, "action": {...}}`: asks for confirmation first; `text` may contain `{title}` (replaced by the row title for list-row actions), then runs the inner `action`; `action` may nest another `confirm`.
+
+When a page opens the script receives `ui.load` to fill in values: the response's `values` gives each component's current value (text, number, toggle, options) keyed by `id`, `options` gives dynamic options keyed by `id`, and `items` gives list rows (the same format as a panel). On user actions the script receives `ui.event`: the triggering component's `id`, the event kind, and the current values of every component; the response may update component values, jump the whole page to another page of the same plugin, close the page, or carry modification requests. While a page is open its script may stay running and keep pushing `{"ui": ...}` updates as event lines; the process ends when the page closes. The full request and response fields are in "Script protocol".
+
+A panel's schema file does not write components: the app maps it onto a subset of this component model — form fields become the matching components plus a submit button row, a list becomes a list component — so panels and pages render with the same interface.
+
+JSON Schemas: [`doc/schema/plugin-manifest.schema.json`](schema/plugin-manifest.schema.json) and [`doc/schema/plugin-page.schema.json`](schema/plugin-page.schema.json) (draft 2020-12) correspond one-to-one with the parsing rules above, with examples in [`doc/schema/examples/`](schema/examples/). To hook them into an editor for completion and live validation: in VS Code add two `json.schemas` entries in settings (one for `plugin.json`, one for page JSON files — `fileMatch` for the file-name pattern, `url` for the schema file path); in JetBrains IDEs add two mappings under Settings → Languages & Frameworks → Schemas and DTDs → JSON Schema Mappings.
 
 ## Script protocol
 
