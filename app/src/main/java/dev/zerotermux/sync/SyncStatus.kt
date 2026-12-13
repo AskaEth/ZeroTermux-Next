@@ -48,6 +48,9 @@ internal enum class SyncFailure {
 
     /** The destination cannot prove a write is safe — e.g. a WebDAV server that reports no ETag. */
     Unsupported,
+
+    /** The destination refused a request for lack of permission — SFTP permission denied or HTTP 403. */
+    WriteDenied,
 }
 
 internal sealed interface SyncOutcome {

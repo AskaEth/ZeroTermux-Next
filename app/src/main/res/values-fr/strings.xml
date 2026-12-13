@@ -212,6 +212,7 @@
     <string name="sync_fail_needs_input">L\'envoi automatique demande une action de votre part ; synchronisez une fois manuellement.</string>
     <string name="sync_fail_remote_changed">Le distant a changé pendant la synchronisation ; réessayez plus tard.</string>
     <string name="sync_fail_unsupported">Cette destination de synchronisation ne prend pas en charge l\'écriture sûre.</string>
+    <string name="sync_fail_write_denied">Le serveur de synchronisation a refusé l\'écriture</string>
     <string name="sync_key_sync">Synchronisation des clés privées</string>
     <string name="sync_key_sync_hint">Les clés privées SSH sont chiffrées avec la phrase de passe de synchronisation et synchronisées avec la configuration.</string>
     <string name="sync_key_sync_set">Définie</string>

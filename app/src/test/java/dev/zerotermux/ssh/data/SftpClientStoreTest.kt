@@ -74,7 +74,7 @@ class SftpClientStoreTest {
     }
 
     @Test(timeout = 60_000)
-    fun `write reports a refused permission as a remote refusal, not an auth failure`() = runBlocking {
+    fun `write reports a refused permission as permission denied, not an auth failure`() = runBlocking {
         val server = startServer()
         val tempDir = Files.createTempDirectory("sftp-store-test")
         val locked = Files.createDirectory(tempDir.resolve("locked"))
@@ -97,7 +97,7 @@ class SftpClientStoreTest {
                 files.write(locked.resolve("file.bin").toString(), byteArrayOf(1))
                 fail("expected the refused write to fail")
             } catch (e: SshConnectException) {
-                assertEquals(SshConnectException.Kind.Session, e.kind)
+                assertEquals(SshConnectException.Kind.PermissionDenied, e.kind)
             }
         } finally {
             connection.disconnect()

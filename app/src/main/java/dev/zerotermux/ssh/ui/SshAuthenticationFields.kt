@@ -361,6 +361,8 @@ private val SshConnectException.Kind.body: Int
         SshConnectException.Kind.HostKeyRefused -> R.string.ssh_auth_failed_hostkey
         SshConnectException.Kind.AuthFailed -> R.string.ssh_auth_failed_auth
         SshConnectException.Kind.Session -> R.string.ssh_auth_failed_session
+        // Only SFTP file operations produce this kind; the sign-in dialog never sees it.
+        SshConnectException.Kind.PermissionDenied -> R.string.ssh_auth_failed_session
     }
 
 /** A host key as people compare it, in a monospace box so each character can be checked. */

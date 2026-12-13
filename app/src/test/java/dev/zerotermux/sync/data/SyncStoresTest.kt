@@ -13,7 +13,7 @@ import org.junit.Test
 
 /**
  * The two HTTP transports against [SyncTestServer]: request shapes (methods, paths, auth
- * headers), stat parsing, and the failure kinds each status maps to.
+ * headers) and the failure kinds each status maps to.
  */
 class SyncStoresTest {
     private val servers = mutableListOf<SyncTestServer>()
@@ -33,7 +33,7 @@ class SyncStoresTest {
     // ---- WebDAV ----
 
     @Test(timeout = 30_000)
-    fun `webdav write read stat round-trip over http with basic auth`() = runBlocking {
+    fun `webdav write read round-trip over http with basic auth`() = runBlocking {
         val server = server()
         server.expectedAuth = "Basic " + Base64.getEncoder()
             .encodeToString("alice:s3cret".toByteArray())
@@ -48,16 +48,13 @@ class SyncStoresTest {
         store.write(SyncObject.Keys, "sealed".toByteArray(), SyncExpectation.Absent)
 
         assertArrayEquals("hello".toByteArray(), store.read(SyncObject.Config)?.data)
-        val stat = store.stat(SyncObject.Keys)
-        assertEquals(6L, stat?.size)
-        assertTrue((stat?.modifiedAtMs ?: 0L) > 0L)
+        assertArrayEquals("sealed".toByteArray(), store.read(SyncObject.Keys)?.data)
 
         val methods = server.requests.map { "${it.method} ${it.path}" }
         // MKCOL runs once per store even across several writes.
         assertEquals(1, methods.count { it == "MKCOL /syncdir" })
         assertTrue(methods.contains("PUT /syncdir/config.json"))
         assertTrue(methods.contains("PUT /syncdir/keys.ztenc"))
-        assertTrue(methods.contains("PROPFIND /syncdir/keys.ztenc"))
         assertTrue(methods.contains("GET /syncdir/config.json"))
         assertTrue(server.requests.all { it.authorization == server.expectedAuth })
     }
@@ -67,7 +64,6 @@ class SyncStoresTest {
         val server = server()
         val store = WebDavStore("${server.base}/d", "", null, allowInsecureHttp = true)
         assertNull(store.read(SyncObject.Config))
-        assertNull(store.stat(SyncObject.Config))
     }
 
     @Test(timeout = 30_000)
@@ -88,7 +84,30 @@ class SyncStoresTest {
         val server = server()
         server.forcedStatus = 500
         val store = WebDavStore("${server.base}/d", "", null, allowInsecureHttp = true)
-        assertFailure(SyncFailure.Remote) { store.stat(SyncObject.Config) }
+        assertFailure(SyncFailure.Remote) { store.read(SyncObject.Config) }
+    }
+
+    @Test(timeout = 30_000)
+    fun `webdav refused collection creation is a write-denied failure`() = runBlocking {
+        val server = server()
+        server.forcedStatus = 403
+        val store = WebDavStore("${server.base}/d", "", null, allowInsecureHttp = true)
+        assertFailure(SyncFailure.WriteDenied) {
+            store.write(SyncObject.Config, byteArrayOf(1), SyncExpectation.Absent)
+        }
+    }
+
+    @Test(timeout = 30_000)
+    fun `webdav refused write is a write-denied failure`() = runBlocking {
+        val server = server()
+        val store = WebDavStore("${server.base}/d", "", null, allowInsecureHttp = true)
+        // The collection exists already, so the refusal lands on the PUT itself.
+        store.makeDirectories()
+        server.forcedStatus = 403
+        assertFailure(SyncFailure.WriteDenied) {
+            store.write(SyncObject.Config, byteArrayOf(1), SyncExpectation.Absent)
+        }
+        assertFailure(SyncFailure.WriteDenied) { store.read(SyncObject.Config) }
     }
 
     @Test(timeout = 30_000)
@@ -151,14 +170,11 @@ class SyncStoresTest {
         store.write(SyncObject.Keys, "keys".toByteArray(), SyncExpectation.Absent)
 
         assertArrayEquals("cfg".toByteArray(), store.read(SyncObject.Config)?.data)
-        val stat = store.stat(SyncObject.Keys)
-        assertEquals(4L, stat?.size)
-        assertTrue((stat?.modifiedAtMs ?: 0L) > 0L)
+        assertArrayEquals("keys".toByteArray(), store.read(SyncObject.Keys)?.data)
 
         val paths = server.requests.map { "${it.method} ${it.path}" }
         assertTrue("PUT /worker/v1/config" in paths)
         assertTrue("PUT /worker/v1/keys" in paths)
-        assertTrue("HEAD /worker/v1/keys" in paths)
         assertTrue("GET /worker/v1/config" in paths)
     }
 
@@ -167,7 +183,6 @@ class SyncStoresTest {
         val server = server(webdav = false)
         val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
         assertNull(store.read(SyncObject.Keys))
-        assertNull(store.stat(SyncObject.Keys))
     }
 
     @Test(timeout = 30_000)
@@ -185,8 +200,7 @@ class SyncStoresTest {
         val server = server(webdav = false)
         server.workersError = "missing_kv_binding"
         val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
-        // stat issues HEAD: the kind must arrive via the X-Sync-Error header, not a body.
-        assertFailure(SyncFailure.WorkerNoStorage) { store.stat(SyncObject.Config) }
+        assertFailure(SyncFailure.WorkerNoStorage) { store.read(SyncObject.Config) }
         assertFailure(SyncFailure.WorkerNoStorage) {
             store.write(SyncObject.Config, byteArrayOf(1), SyncExpectation.Absent)
         }
@@ -205,10 +219,21 @@ class SyncStoresTest {
         val server = server(webdav = false)
         server.workersError = "unauthorized"
         val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
-        assertFailure(SyncFailure.WorkerBadToken) { store.stat(SyncObject.Config) }
+        assertFailure(SyncFailure.WorkerBadToken) { store.read(SyncObject.Config) }
         assertFailure(SyncFailure.WorkerBadToken) {
             store.write(SyncObject.Keys, byteArrayOf(1), SyncExpectation.Absent)
         }
+    }
+
+    @Test(timeout = 30_000)
+    fun `workers forbidden without an error kind is a write-denied failure`() = runBlocking {
+        val server = server(webdav = false)
+        server.forcedStatus = 403
+        val store = WorkersStore(server.base, "t", allowInsecureHttp = true)
+        assertFailure(SyncFailure.WriteDenied) {
+            store.write(SyncObject.Config, byteArrayOf(1), SyncExpectation.Absent)
+        }
+        assertFailure(SyncFailure.WriteDenied) { store.read(SyncObject.Config) }
     }
 
     @Test(timeout = 30_000)

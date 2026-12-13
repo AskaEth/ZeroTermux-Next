@@ -143,6 +143,7 @@ internal fun sshReportDraft(kind: SshConnectException.Kind?, system: RemoteSyste
             SshConnectException.Kind.HostKeyRefused -> "ssh.host_key_refused"
             SshConnectException.Kind.AuthFailed -> "ssh.auth_failed"
             SshConnectException.Kind.Session -> "ssh.session"
+            SshConnectException.Kind.PermissionDenied -> "ssh.permission_denied"
             null -> "ssh.disconnect"
         },
         system = system?.id,

@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.withTimeoutOrNull
+import org.connectbot.sshlib.SftpStatusCode
 import org.connectbot.sshlib.SshClient
 import org.connectbot.sshlib.SshSession
 
@@ -115,10 +116,12 @@ internal class SftpPosixRenamer(private val client: SshClient) {
                 val code = status.getInt()
                 if (code == STATUS_OK) return
                 val message = runCatching { status.string() }.getOrDefault("")
-                throw SshConnectException(
-                    SshConnectException.Kind.Session,
-                    "$code: $message",
-                )
+                // A refused rename is a refused write, same as the statuses SftpClientStore maps.
+                val kind = when (SftpStatusCode.fromCode(code)) {
+                    SftpStatusCode.PERMISSION_DENIED -> SshConnectException.Kind.PermissionDenied
+                    else -> SshConnectException.Kind.Session
+                }
+                throw SshConnectException(kind, "$code: $message")
             }
         }
 

@@ -12,10 +12,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * A [SyncFileStore] over the Cloudflare Worker in `tools/sync-worker`: `GET`/`PUT`/`HEAD` on
- * `/v1/config` and `/v1/keys` with a bearer token, version and modification time in response
- * headers. HTTPS only for the same reason as WebDAV; [allowInsecureHttp] is for the local test
- * server only.
+ * A [SyncFileStore] over the Cloudflare Worker in `tools/sync-worker`: `GET`/`PUT` on
+ * `/v1/config` and `/v1/keys` with a bearer token, version in response headers. HTTPS only
+ * for the same reason as WebDAV; [allowInsecureHttp] is for the local test server only.
  */
 internal class WorkersStore(
     baseUrl: String,
@@ -40,29 +39,6 @@ internal class WorkersStore(
 
     override suspend fun makeDirectories() = Unit
 
-    override suspend fun stat(obj: SyncObject): SyncFileStat? = withContext(Dispatchers.IO) {
-        val response = execute("HEAD", path(obj), null)
-        try {
-            when (response.code) {
-                200 -> SyncFileStat(
-                    size = response.header("X-Sync-Size")?.toLongOrNull()?.takeIf { it >= 0 } ?: 0L,
-                    modifiedAtMs = response.header("X-Sync-Modified-At")?.toLongOrNull(),
-                )
-                404 -> null
-                401, 403 -> throw SyncException(
-                    workerError(response) ?: SyncFailure.Auth,
-                    "the Worker refused the token",
-                )
-                else -> throw SyncException(
-                    workerError(response) ?: SyncFailure.Remote,
-                    "HEAD answered HTTP ${response.code}",
-                )
-            }
-        } finally {
-            response.close()
-        }
-    }
-
     override suspend fun read(obj: SyncObject): SyncFileRead? = withContext(Dispatchers.IO) {
         val response = execute("GET", path(obj), null)
         try {
@@ -73,9 +49,13 @@ internal class WorkersStore(
                     version = response.header("X-Sync-Version"),
                 )
                 404 -> null
-                401, 403 -> throw SyncException(
+                401 -> throw SyncException(
                     workerError(response) ?: SyncFailure.Auth,
                     "the Worker refused the token",
+                )
+                403 -> throw SyncException(
+                    workerError(response) ?: SyncFailure.WriteDenied,
+                    "the Worker refused the write",
                 )
                 else -> throw SyncException(
                     workerError(response) ?: SyncFailure.Remote,
@@ -105,9 +85,13 @@ internal class WorkersStore(
                         SyncFailure.RemoteChanged,
                         "the remote object changed since it was read",
                     )
-                    401, 403 -> throw SyncException(
+                    401 -> throw SyncException(
                         workerError(response) ?: SyncFailure.Auth,
                         "the Worker refused the token",
+                    )
+                    403 -> throw SyncException(
+                        workerError(response) ?: SyncFailure.WriteDenied,
+                        "the Worker refused the write",
                     )
                     else -> throw SyncException(
                         workerError(response) ?: SyncFailure.Remote,
@@ -120,9 +104,9 @@ internal class WorkersStore(
         }
 
     /**
-     * The Worker's error kind, when it sent one: the `X-Sync-Error` header covers HEAD replies
-     * (which cannot carry a body), and the JSON `{"error": ...}` body covers the rest. Null for
-     * endpoints that do not speak this convention, which then fall back to the status mapping.
+     * The Worker's error kind, when it sent one: the `X-Sync-Error` header and the JSON
+     * `{"error": ...}` body carry the same kind. Null for endpoints that do not speak this
+     * convention, which then fall back to the status mapping.
      */
     private fun workerError(response: okhttp3.Response): SyncFailure? {
         val kind = response.header("X-Sync-Error") ?: runCatching {

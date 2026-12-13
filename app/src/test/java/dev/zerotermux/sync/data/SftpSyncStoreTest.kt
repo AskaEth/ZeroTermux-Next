@@ -11,6 +11,7 @@ import dev.zerotermux.ssh.data.SshConnector
 import dev.zerotermux.sync.SyncFailure
 import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermission
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import kotlinx.coroutines.runBlocking
@@ -56,9 +57,6 @@ class SftpSyncStoreTest {
 
             assertArrayEquals("config-bytes".toByteArray(), store.read(SyncObject.Config)?.data)
             assertArrayEquals("sealed-keys".toByteArray(), store.read(SyncObject.Keys)?.data)
-            val stat = store.stat(SyncObject.Config)
-            assertEquals(12L, stat?.size)
-            assertTrue((stat?.modifiedAtMs ?: 0L) > 0L)
 
             // Files landed inside the base directory on the real filesystem.
             assertTrue(Files.isRegularFile(tempDir.resolve("nested/sync/config.json")))
@@ -147,14 +145,74 @@ class SftpSyncStoreTest {
     }
 
     @Test(timeout = 60_000)
-    fun `stat and read of a missing object are null`() = runBlocking {
+    fun `read of a missing object is null`() = runBlocking {
         val server = startServer()
         val tempDir = Files.createTempDirectory("sftp-sync-test")
         val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
         try {
             val store = SftpSyncStore(connection.openSftp(), tempDir.toString())
             assertNull(store.read(SyncObject.Config))
-            assertNull(store.stat(SyncObject.Keys))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `makeDirectories inside a read-only directory is a permission refusal`() = runBlocking {
+        val server = startServer()
+        val tempDir = Files.createTempDirectory("sftp-sync-test")
+        val locked = Files.createDirectory(tempDir.resolve("locked"))
+        // No write bit: the server must refuse the mkdir with SSH_FX_PERMISSION_DENIED.
+        Files.setPosixFilePermissions(
+            locked,
+            setOf(
+                PosixFilePermission.OWNER_READ,
+                PosixFilePermission.OWNER_EXECUTE,
+                PosixFilePermission.GROUP_READ,
+                PosixFilePermission.GROUP_EXECUTE,
+                PosixFilePermission.OTHERS_READ,
+                PosixFilePermission.OTHERS_EXECUTE,
+            ),
+        )
+        val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
+        try {
+            val store = SftpSyncStore(connection.openSftp(), "$locked/nested")
+            try {
+                store.makeDirectories()
+                fail("expected the refused mkdir to fail")
+            } catch (e: SshConnectException) {
+                assertEquals(SshConnectException.Kind.PermissionDenied, e.kind)
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `write into a read-only directory is a permission refusal`() = runBlocking {
+        val server = startServer()
+        val tempDir = Files.createTempDirectory("sftp-sync-test")
+        val locked = Files.createDirectory(tempDir.resolve("locked"))
+        Files.setPosixFilePermissions(
+            locked,
+            setOf(
+                PosixFilePermission.OWNER_READ,
+                PosixFilePermission.OWNER_EXECUTE,
+                PosixFilePermission.GROUP_READ,
+                PosixFilePermission.GROUP_EXECUTE,
+                PosixFilePermission.OTHERS_READ,
+                PosixFilePermission.OTHERS_EXECUTE,
+            ),
+        )
+        val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
+        try {
+            val store = SftpSyncStore(connection.openSftp(), locked.toString())
+            try {
+                store.write(SyncObject.Config, byteArrayOf(1), SyncExpectation.Absent)
+                fail("expected the refused write to fail")
+            } catch (e: SshConnectException) {
+                assertEquals(SshConnectException.Kind.PermissionDenied, e.kind)
+            }
         } finally {
             connection.disconnect()
         }

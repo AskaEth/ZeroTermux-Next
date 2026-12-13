@@ -520,6 +520,31 @@ class SyncEngineTest {
     }
 
     @Test
+    fun `a permission refusal during the write fails as write-denied`() = runBlocking {
+        settings.save(configA)
+        localConfig = config(hostsJson(host("h1")))
+        storeFailure = SshConnectException(
+            SshConnectException.Kind.PermissionDenied,
+            "PERMISSION_DENIED: permission denied",
+        )
+
+        assertEquals(SyncOutcome.Failed(SyncFailure.WriteDenied), runSync())
+    }
+
+    @Test
+    fun `first sync to an empty destination creates the remote and succeeds`() = runBlocking {
+        settings.save(configA)
+        localConfig = config(hostsJson(host("h1", name = "local")))
+
+        // No baseline and no remote objects: the run creates the collection and uploads.
+        assertEquals(SyncOutcome.Synced, runSync())
+        val written = SyncFileCodec.decodeConfig(
+            remoteFor(configA).read(SyncObject.Config)!!.data,
+        )
+        assertEquals(setOf("h1"), hostIds(written.sshHostsJson))
+    }
+
+    @Test
     fun `an automatic run classifies a dropped connection as network`() = runBlocking {
         settings.save(configA)
         settings.setAutoSyncEnabled(true)
@@ -546,9 +571,6 @@ class SyncEngineTest {
     private class MemoryStore : SyncFileStore {
         private val objects = mutableMapOf<SyncObject, SyncFileRead>()
         private var nextVersion = 0
-
-        override suspend fun stat(obj: SyncObject): SyncFileStat? =
-            objects[obj]?.let { SyncFileStat(it.data.size.toLong(), null) }
 
         override suspend fun read(obj: SyncObject): SyncFileRead? = objects[obj]
 
