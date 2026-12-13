@@ -3,6 +3,7 @@ package dev.zerotermux.report.data
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import android.util.Log
 import dev.zerotermux.BuildConfig
 import dev.zerotermux.report.AppInfo
 import dev.zerotermux.report.DeviceInfo
@@ -16,6 +17,8 @@ import dev.zerotermux.report.sanitizeStackTrace
 import dev.zerotermux.report.toJson
 import java.io.File
 import dev.zerotermux.common.BuildSigner
+
+private const val TAG = "ProblemReportService"
 
 /**
  * The app's side of problem reports (doc/runtime.md, "Problem reports"): turns what a failure
@@ -56,8 +59,15 @@ internal class ProblemReportService(
         if (!configured) return
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching {
+            try {
                 store.save(assemble(crashReportDraft(throwable)).toJson())
+            } catch (e: Throwable) {
+                // The crash must proceed exactly as it would have, so every failure
+                // the save path can hit — file I/O, the caller's sensitive-value
+                // gather, even an Error — is logged and ignored rather than allowed
+                // to skip the previous handler. Logcat is the only place the lost
+                // report can still surface.
+                Log.e(TAG, "could not save the crash report", e)
             }
             if (previous != null) {
                 previous.uncaughtException(thread, throwable)

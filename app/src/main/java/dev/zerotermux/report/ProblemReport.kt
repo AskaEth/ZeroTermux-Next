@@ -1,5 +1,6 @@
 package dev.zerotermux.report
 
+import org.json.JSONException
 import org.json.JSONObject
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -135,8 +136,12 @@ internal fun ProblemReport.toJson(): String = JSONObject().apply {
     }
 }.toString()
 
-/** Reads back a stored crash report for the preview; null when the file is not a report. */
-internal fun parseProblemReport(json: String): ProblemReport? = runCatching {
+/**
+ * Reads back a stored crash report for the preview; null when the file is not a report.
+ * Only the JSON parse can fail — every field read below tolerates missing or mistyped
+ * values — and an unparsable file reads as absent because there is nothing left to show.
+ */
+internal fun parseProblemReport(json: String): ProblemReport? = try {
     val obj = JSONObject(json)
     if (obj.optString("format") != PROBLEM_REPORT_FORMAT) return null
     if (obj.optInt("schema") != PROBLEM_REPORT_SCHEMA) return null
@@ -188,7 +193,9 @@ internal fun parseProblemReport(json: String): ProblemReport? = runCatching {
             )
         },
     )
-}.getOrNull()
+} catch (e: JSONException) {
+    null
+}
 
 private const val REDACTED = "<redacted>"
 /** URL-safe on purpose: a sensitive value inside a URL must not stop the URL rule matching. */
