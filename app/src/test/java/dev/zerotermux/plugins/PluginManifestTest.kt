@@ -777,6 +777,65 @@ class PluginManifestTest {
     }
 
     @Test
+    fun declaredChangesNamesPagesServicesMcpToolsAndEnvironmentChanges() {
+        val m = manifest {
+            put("capabilities", JSONArray().put("modify-environment"))
+            put(
+                "contributes",
+                JSONObject()
+                    .put(
+                        "pages",
+                        JSONArray().put(
+                            JSONObject().put("id", "main").put("title", JSONObject().put("en", "Main"))
+                                .put("file", "pages/main.json").put("script", "scripts/page.sh"),
+                        ),
+                    )
+                    .put(
+                        "extraKeyAdditions",
+                        JSONArray().put(
+                            JSONObject().put("id", "ops").put("name", JSONObject().put("en", "Ops"))
+                                .put("keys", JSONArray().put(JSONObject().put("type", "text").put("text", "ls"))),
+                        ),
+                    )
+                    .put(
+                        "services",
+                        JSONArray().put(
+                            JSONObject().put("id", "svc").put("name", JSONObject().put("en", "Svc"))
+                                .put("script", "scripts/svc.sh"),
+                        ),
+                    )
+                    .put(
+                        "mcpTools",
+                        JSONArray().put(
+                            JSONObject().put("id", "echo").put("name", "probe_echo")
+                                .put("description", JSONObject().put("en", "Echo"))
+                                .put("inputSchema", JSONObject().put("type", "object"))
+                                .put("script", "scripts/mcp.sh").put("permission", "read"),
+                        ),
+                    ),
+            )
+        }
+        val changes = declaredChanges(m)
+        // Pages no longer pass as panels, and key additions count as the key layout row.
+        assertEquals(
+            listOf(
+                ContributionKind.ExtraKeys,
+                ContributionKind.Page,
+                ContributionKind.Service,
+                ContributionKind.McpTool,
+            ),
+            changes.ui,
+        )
+        assertEquals(
+            listOf(PluginExecChange.ModifyEnvironment, PluginExecChange.RunScripts),
+            changes.exec,
+        )
+        val added = capabilityChanges(manifest(), m)
+        assertTrue(added.addedModifyEnvironment)
+        assertTrue(ContributionKind.McpTool in added.addedContributions)
+    }
+
+    @Test
     fun scriptContributionsFlagCoversEveryScriptKind() {
         // The "plugin has script contributions" data the interface reads (plugin-protocol-v2 §10).
         assertTrue(manifest().hasScriptContributions)
@@ -1422,7 +1481,7 @@ class PluginManifestTest {
         assertTrue(m.modifyEnvironment)
         // It is not a PluginCapability: the set only carries the three reaches.
         assertEquals(setOf(PluginCapability.Network), m.capabilities)
-        assertTrue(declaredChanges(m).modifyEnvironment)
+        assertTrue(PluginExecChange.ModifyEnvironment in declaredChanges(m).exec)
 
         val changes = capabilityChanges(manifest { remove("capabilities") }, m)
         assertTrue(changes.addedModifyEnvironment)

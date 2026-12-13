@@ -32,7 +32,7 @@ internal data class PluginManifest(
      * The `modify-environment` capability: scripts may ask to change the environment they
      * run in (name, runtime profile, login shell). It sits outside [capabilities] because
      * it gates a protocol request kind rather than describing a reach, and "What it
-     * changes" shows it through [dev.zerotermux.plugins.DeclaredChanges.modifyEnvironment].
+     * changes" shows it through [dev.zerotermux.plugins.PluginExecChange.ModifyEnvironment].
      */
     val modifyEnvironment: Boolean = false,
     /** What the plugin's scripts need before they may run; empty means no requirements. */

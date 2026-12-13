@@ -957,6 +957,10 @@
     <string name="clone_no_space">Espace de stockage insuffisant</string>
     <string name="clone_failed">Le clonage a échoué. Aucun fichier n’a été laissé.</string>
     <string name="clone_cancelled">Arrêté</string>
+    <string name="plugin_kind_page">Pages</string>
+    <string name="plugin_kind_service">Services qui tournent avec l’environnement</string>
+    <string name="plugin_kind_mcp_tool">Outils MCP</string>
+    <string name="plugin_exec_modify_environment">Modifier le nom, la configuration d’exécution et le shell de connexion de l’environnement</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
