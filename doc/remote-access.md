@@ -139,3 +139,17 @@ WebSocket 升级打开终端。握手前完成认证与权限判定：未认证 
 ## 证书与信任
 
 自签名证书的浏览器会报证书警告；配对页提示用户核对手机上显示的 SHA-256 指纹（`CertificateMetadata.fingerprint`，冒号分隔大写十六进制）后继续。重新生成证书只换证书不清配对——已配对浏览器需要重新信任新指纹。上传证书按 PEM（证书链叶子在前 + PKCS#8/PKCS#1/EC 私钥）或 PKCS#12（带口令）导入，导入时校验私钥与证书匹配、证书在有效期内；私钥封存后不落明文。
+
+## 网页
+
+远程访问网页源码位于 `tools/remote-web/`，打包后的静态产物随应用分发于 `app/src/main/assets/remote/`，由 `remote/data/RemoteAssets.kt` 提供静态资源读取与路径安全校验（仅限 `assets/remote/` 内，`/` 映射到 `index.html`，`/api/` 不走静态资源）。
+
+- **页面**：
+  - **配对页**：未配对时输入手机端显示的 6 位配对码提交，同时轮询配对状态，配对成功后自动进入环境列表。
+  - **环境列表**：显示名称、发行版、运行方式、状态、已用存储、安装阶段与失败原因；按权限控制启动与停止（`filesReady` 为 false 时不提供启动）。
+  - **会话列表**：按环境分组展示目录、最近命令、运行中程序与活动时间，支持新建会话与打开网页终端。
+  - **网页终端**：基于 xterm.js 5.5 与 `@xterm/addon-fit`，按上节 WebSocket 协议收发二进制输出与 JSON 控制帧，支持窗口变化自动 resize、退出/结束提示及断线重连。
+  - **开源许可页**：在页脚标明界面样式来自 PurevEP / PureLXC / PureVM 项目，并提供 xterm.js（MIT）与 PureLXC 样式（MPL-2.0）许可证文本查看。
+- **语言与外观**：随浏览器语言自动切换简体中文（`zh*`）和英语（其余），浅色与深色模式随系统自动切换；错误按 `error.kind` 映射为本地化文案，不显示错误码。
+- **样式出处**：基础界面样式与主题变量复用自 PurevEP / PureLXC / PureVM 项目（MPL-2.0），终端使用 xterm.js（MIT）。
+- **重新生成方法**：在 `tools/remote-web/` 目录执行 `npm install && npm run build`（使用 esbuild 打包），生成产物直接写入 `app/src/main/assets/remote/`。Gradle 构建本身不调用 Node。
