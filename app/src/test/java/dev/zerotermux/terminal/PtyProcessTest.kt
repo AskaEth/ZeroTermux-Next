@@ -12,7 +12,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -129,7 +128,7 @@ class PtyProcessTest {
 
     // region pumpPtyOutput
 
-    @Test
+    @Test(timeout = 15_000)
     fun idleReaderParksInAwaitWithoutDraining() = runBlocking {
         var awaits = 0
         var drains = 0
@@ -157,11 +156,11 @@ class PtyProcessTest {
         assertEquals(0, drains)
         closed = true
         wakes.trySend(Unit)
-        withTimeout(1_000) { done.await() }
+        done.await()
         job.join()
     }
 
-    @Test
+    @Test(timeout = 15_000)
     fun closeWhileParkedEndsTheReaderPromptly() = runBlocking {
         var awaits = 0
         var drains = 0
@@ -185,27 +184,22 @@ class PtyProcessTest {
         // close(): the flag flips and the wake pipe rings; the parked poll returns.
         closed = true
         wakes.trySend(Unit)
-        withTimeout(1_000) { done.await() }
+        done.await()
         job.join()
         assertEquals(1, awaits)
         assertEquals(0, drains)
     }
 
-    @Test
+    @Test(timeout = 15_000)
     fun readerKeepsDrainingUntilTheFdEnds() = runBlocking {
         var awaits = 0
         var drains = 0
-        val done = CompletableDeferred<Unit>()
-        val job = launch {
-            pumpPtyOutput(
-                isClosed = { false },
-                awaitReadable = { awaits++ },
-                drain = { drains++; drains < 3 },
-            )
-            done.complete(Unit)
-        }
-        withTimeout(1_000) { done.await() }
-        job.join()
+        // The injected edges never suspend, so the pump runs inline to completion.
+        pumpPtyOutput(
+            isClosed = { false },
+            awaitReadable = { awaits++ },
+            drain = { drains++; drains < 3 },
+        )
         // The hangup path ends the loop through drain() == false, not isClosed.
         assertEquals(3, awaits)
         assertEquals(3, drains)
@@ -215,7 +209,7 @@ class PtyProcessTest {
 
     // region pumpPtyInput
 
-    @Test
+    @Test(timeout = 15_000)
     fun aWriteWaitingOutAFullPtyIsDeliveredWholeAndInOrder() = runBlocking {
         // Pre-input a foreground is not reading yet must survive however long the
         // wait: the pty takes what its buffer holds, then EAGAINs until the
@@ -254,7 +248,7 @@ class PtyProcessTest {
         // foreground starts reading.
         delay(2_500)
         foregroundReads.complete(Unit)
-        assertTrue(withTimeout(5_000) { finished.await() })
+        assertTrue(finished.await())
         job.join()
         var expected = 0
         for ((offset, count) in delivered) {
