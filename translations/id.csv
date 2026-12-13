@@ -211,6 +211,7 @@ sync_fail_worker_bad_token,,The Worker rejected the token,令牌不正确,Token 
 sync_fail_needs_input,,Automatic upload needs your input; sync manually once.,自动上传无法在无人操作时完成，请手动同步一次,Unggah otomatis memerlukan tindakan Anda; sinkronkan secara manual sekali.,
 sync_fail_remote_changed,,The remote changed during sync; try again later.,远端内容在同步过程中发生变化，请稍后重试,Remote berubah selama sinkronisasi; coba lagi nanti.,
 sync_fail_unsupported,,This sync destination does not support safe writes.,该同步位置不支持安全写入,Tujuan sinkronisasi ini tidak mendukung penulisan yang aman.,
+sync_fail_write_denied,,The sync server refused the write,同步服务器拒绝写入,Server sinkronisasi menolak penulisan,
 sync_key_sync,,Private key sync,私钥同步,Sinkronisasi kunci privat,
 sync_key_sync_hint,,SSH private keys are encrypted with the sync passphrase and synced with the configuration.,SSH 私钥使用同步口令加密后随配置一同同步,Kunci privat SSH dienkripsi dengan frasa sandi sinkronisasi dan disinkronkan bersama konfigurasi.,
 sync_key_sync_set,,Set,已设置,Diatur,

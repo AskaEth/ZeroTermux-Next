@@ -8,16 +8,13 @@ import org.connectbot.sshlib.SftpOpenFlag
 import org.connectbot.sshlib.SftpResult
 import org.connectbot.sshlib.SftpStatusCode
 
-/** What [SshFileStore.stat] reports: the file's size and modification time in epoch millis. */
-internal data class SshFileInfo(val size: Long, val modifiedAtMs: Long)
-
 /**
  * The file operations SFTP sync needs, kept free of cbssh types so `sync/data` can use them.
  * Paths are absolute on the server; [makeDirectories] creates every missing level of one.
  */
 internal interface SshFileStore {
-    /** Attributes of [path], or null when nothing exists there. */
-    suspend fun stat(path: String): SshFileInfo?
+    /** The file's size in bytes at [path], or null when nothing exists there. */
+    suspend fun stat(path: String): Long?
 
     /**
      * The whole content of [path] up to [maxBytes], or null when nothing exists there; a file
@@ -66,7 +63,7 @@ internal class SftpClientStore(
     override val renameReplacesExisting: Boolean
         get() = posixRename != null && sftp.extensions.contains(SFTP_POSIX_RENAME)
 
-    override suspend fun stat(path: String): SshFileInfo? {
+    override suspend fun stat(path: String): Long? {
         val attrs = when (val result = sftp.stat(path)) {
             is SftpResult.Success -> result.value
             is SftpResult.ServerError -> {
@@ -82,7 +79,7 @@ internal class SftpClientStore(
                 result.cause,
             )
         }
-        return SshFileInfo(attrs.size ?: 0L, (attrs.mtime ?: 0) * 1000L)
+        return attrs.size ?: 0L
     }
 
     override suspend fun read(path: String, maxBytes: Long): ByteArray? {
@@ -303,14 +300,16 @@ internal class SftpClientStore(
     /**
      * A status the server sent back is its answer to the request, so it maps to
      * [SshConnectException.Kind.Session] — the remote refused — rather than to auth or
-     * connect; PERMISSION_DENIED in particular must not read as a sign-in failure. Only a
-     * lost connection stays a connect-level failure. The status code leads the message so
-     * logs keep which refusal the server sent.
+     * connect; PERMISSION_DENIED in particular must not read as a sign-in failure, and it
+     * gets its own kind so sync can say the destination refused the write. Only a lost
+     * connection stays a connect-level failure. The status code leads the message so logs
+     * keep which refusal the server sent.
      */
     private fun SftpResult.ServerError.toConnectException(): SshConnectException {
         val kind = when (statusCode) {
             SftpStatusCode.NO_CONNECTION, SftpStatusCode.CONNECTION_LOST ->
                 SshConnectException.Kind.Connect
+            SftpStatusCode.PERMISSION_DENIED -> SshConnectException.Kind.PermissionDenied
             else -> SshConnectException.Kind.Session
         }
         return SshConnectException(kind, "$statusCode: $message")

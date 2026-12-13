@@ -515,6 +515,7 @@ internal val SyncFailure.label: Int
         SyncFailure.NeedsInput -> R.string.sync_fail_needs_input
         SyncFailure.RemoteChanged -> R.string.sync_fail_remote_changed
         SyncFailure.Unsupported -> R.string.sync_fail_unsupported
+        SyncFailure.WriteDenied -> R.string.sync_fail_write_denied
     }
 
 private fun buildSyncConfiguration(

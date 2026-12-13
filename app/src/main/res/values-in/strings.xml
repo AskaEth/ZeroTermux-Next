@@ -212,6 +212,7 @@
     <string name="sync_fail_needs_input">Unggah otomatis memerlukan tindakan Anda; sinkronkan secara manual sekali.</string>
     <string name="sync_fail_remote_changed">Remote berubah selama sinkronisasi; coba lagi nanti.</string>
     <string name="sync_fail_unsupported">Tujuan sinkronisasi ini tidak mendukung penulisan yang aman.</string>
+    <string name="sync_fail_write_denied">Server sinkronisasi menolak penulisan</string>
     <string name="sync_key_sync">Sinkronisasi kunci privat</string>
     <string name="sync_key_sync_hint">Kunci privat SSH dienkripsi dengan frasa sandi sinkronisasi dan disinkronkan bersama konfigurasi.</string>
     <string name="sync_key_sync_set">Diatur</string>

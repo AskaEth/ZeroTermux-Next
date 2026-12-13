@@ -234,6 +234,7 @@
     <string name="sync_fail_needs_input">Automatic upload needs your input; sync manually once.</string>
     <string name="sync_fail_remote_changed">The remote changed during sync; try again later.</string>
     <string name="sync_fail_unsupported">This sync destination does not support safe writes.</string>
+    <string name="sync_fail_write_denied">The sync server refused the write</string>
     <string name="sync_key_sync">Private key sync</string>
     <string name="sync_key_sync_hint">SSH private keys are encrypted with the sync passphrase and synced with the configuration.</string>
     <string name="sync_key_sync_set">Set</string>

@@ -21,5 +21,8 @@ internal class SshConnectException(
 
         /** The server refused a request after sign-in — a channel, or an SFTP file operation. */
         Session,
+
+        /** The server refused a file operation for lack of permission — e.g. SFTP on a read-only location. */
+        PermissionDenied,
     }
 }

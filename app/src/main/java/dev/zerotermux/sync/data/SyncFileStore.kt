@@ -10,8 +10,6 @@ internal enum class SyncObject(val fileName: String) {
     Keys("keys.ztenc"),
 }
 
-internal data class SyncFileStat(val size: Long, val modifiedAtMs: Long?)
-
 /**
  * The largest sync object a store reads back; a bigger remote answer fails as
  * [SyncFailure.Format] instead of being buffered whole. The files are small JSON lists and
@@ -41,16 +39,13 @@ internal sealed interface SyncExpectation {
 }
 
 /**
- * What the sync engine needs from a destination: read, write and stat the two sync objects.
+ * What the sync engine needs from a destination: read and write the two sync objects.
  * Implementations throw [SyncException] with the matching [SyncFailure] for transport problems
- * and return null from [read]/[stat] when the object does not exist yet. Writes are conditional:
+ * and return null from [read] when the object does not exist yet. Writes are conditional:
  * a remote that moved between the read and the write rejects the precondition with
  * [SyncFailure.RemoteChanged] instead of being overwritten blindly.
  */
 internal interface SyncFileStore {
-    /** Attributes of [obj], or null when it does not exist. */
-    suspend fun stat(obj: SyncObject): SyncFileStat?
-
     /** The whole content of [obj] plus its version token, or null when it does not exist. */
     suspend fun read(obj: SyncObject): SyncFileRead?
 

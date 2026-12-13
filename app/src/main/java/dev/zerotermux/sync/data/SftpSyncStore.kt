@@ -48,14 +48,11 @@ internal class SftpSyncStore(
 
     private fun path(obj: SyncObject): String = "${baseDirectory.trimEnd('/')}/${obj.fileName}"
 
-    override suspend fun stat(obj: SyncObject): SyncFileStat? =
-        files.stat(path(obj))?.let { SyncFileStat(it.size, it.modifiedAtMs) }
-
     override suspend fun read(obj: SyncObject): SyncFileRead? {
         val target = path(obj)
-        // The stat answer bounds the read: an oversized remote object fails before a byte is
+        // The size answer bounds the read: an oversized remote object fails before a byte is
         // pulled, and the stream cap inside SshFileStore covers a file that grew past it.
-        if ((files.stat(target)?.size ?: return null) > MAX_SYNC_FILE_BYTES) {
+        if ((files.stat(target) ?: return null) > MAX_SYNC_FILE_BYTES) {
             throw SyncException(SyncFailure.Format, "the sync file is too large")
         }
         return files.read(target, MAX_SYNC_FILE_BYTES)?.let { SyncFileRead(it, fingerprint(it)) }

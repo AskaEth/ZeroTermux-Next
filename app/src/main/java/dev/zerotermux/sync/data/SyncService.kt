@@ -360,6 +360,7 @@ internal fun SshConnectException.Kind.toSyncFailure(): SyncFailure = when (this)
     SshConnectException.Kind.Connect -> SyncFailure.Network
     SshConnectException.Kind.HostKeyRefused, SshConnectException.Kind.AuthFailed -> SyncFailure.Auth
     SshConnectException.Kind.Session -> SyncFailure.Remote
+    SshConnectException.Kind.PermissionDenied -> SyncFailure.WriteDenied
 }
 
 /**

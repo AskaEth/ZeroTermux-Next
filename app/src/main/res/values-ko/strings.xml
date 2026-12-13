@@ -212,6 +212,7 @@
     <string name="sync_fail_needs_input">자동 업로드에 사용자 입력이 필요합니다. 한 번 수동으로 동기화하세요.</string>
     <string name="sync_fail_remote_changed">동기화 중에 원격이 변경되었습니다. 잠시 후 다시 시도하세요.</string>
     <string name="sync_fail_unsupported">이 동기화 대상은 안전한 쓰기를 지원하지 않습니다.</string>
+    <string name="sync_fail_write_denied">동기화 서버가 쓰기를 거부함</string>
     <string name="sync_key_sync">개인 키 동기화</string>
     <string name="sync_key_sync_hint">SSH 개인 키는 동기화 암호 문구로 암호화되어 구성과 함께 동기화됩니다.</string>
     <string name="sync_key_sync_set">설정됨</string>

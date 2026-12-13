@@ -8,17 +8,14 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
-import java.time.Instant
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * A minimal HTTP/1.1 server for sync store tests, on [ServerSocket] like the downloader's
  * fixture so the classpath needs no jdk.httpserver module. It answers the two transports the
- * stores speak: WebDAV (MKCOL/PROPFIND/GET/PUT over an in-memory file map) and the Workers
- * protocol (GET/HEAD/PUT on `/v1/<object>` with `X-Sync-*` headers). [expectedAuth], when set,
+ * stores speak: WebDAV (MKCOL/GET/PUT over an in-memory file map) and the Workers
+ * protocol (the `/v1` API with `X-Sync-*` headers). [expectedAuth], when set,
  * must match the request's Authorization header or every answer is 401.
  */
 internal class SyncTestServer : Closeable {
@@ -30,7 +27,7 @@ internal class SyncTestServer : Closeable {
         val body: ByteArray,
     )
 
-    /** path -> bytes for GET/PROPFIND/PUT; Workers mode keeps its own version stamps. */
+    /** path -> bytes for GET/PUT; Workers mode keeps its own version stamps. */
     private val files = mutableMapOf<String, ByteArray>()
     private val modifiedAt = mutableMapOf<String, Long>()
     private val versions = mutableMapOf<String, Int>()
@@ -45,7 +42,7 @@ internal class SyncTestServer : Closeable {
     /** The Authorization header value requests must carry; null accepts anything. */
     @Volatile var expectedAuth: String? = null
 
-    /** WebDAV mode answers MKCOL/PROPFIND; Workers mode answers the /v1 API. */
+    /** WebDAV mode answers MKCOL/GET/PUT; Workers mode answers the /v1 API. */
     @Volatile var webdav = true
 
     /**
@@ -235,16 +232,6 @@ internal class SyncTestServer : Closeable {
             "MKCOL" -> {
                 if (collections.add(request.path)) writeHead(out, 201) else writeHead(out, 405)
             }
-            "PROPFIND" -> {
-                val data = files[request.path]
-                if (data == null) {
-                    writeHead(out, 404)
-                } else {
-                    val xml = propfindXml(request.path, data)
-                    writeHead(out, 207, listOf("Content-Type" to "application/xml"), xml.size.toLong())
-                    out.write(xml)
-                }
-            }
             "GET" -> {
                 val data = files[request.path]
                 if (data == null) {
@@ -271,22 +258,6 @@ internal class SyncTestServer : Closeable {
             }
             else -> writeHead(out, 405)
         }
-    }
-
-    private fun propfindXml(path: String, data: ByteArray): ByteArray {
-        val modified = modifiedAt[path] ?: System.currentTimeMillis()
-        val date = DateTimeFormatter.RFC_1123_DATE_TIME.format(
-            Instant.ofEpochMilli(modified).atOffset(ZoneOffset.UTC),
-        )
-        val xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
-            "<D:multistatus xmlns:D=\"DAV:\">" +
-            "<D:response><D:href>$path</D:href>" +
-            "<D:propstat><D:prop>" +
-            "<D:resourcetype/><D:getcontentlength>${data.size}</D:getcontentlength>" +
-            "<D:getlastmodified>$date</D:getlastmodified>" +
-            "</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>" +
-            "</D:response></D:multistatus>"
-        return xml.toByteArray(StandardCharsets.UTF_8)
     }
 
     private fun workers(out: OutputStream, request: Head) {
