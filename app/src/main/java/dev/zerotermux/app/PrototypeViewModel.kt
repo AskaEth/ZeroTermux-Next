@@ -48,6 +48,7 @@ import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PluginRunResult
 import dev.zerotermux.plugins.PluginRunStart
+import dev.zerotermux.plugins.PluginTerminalApply
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.settings.Destination
@@ -693,7 +694,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** The registry's terminal state as the call result the existing dialogs understand. */
     private fun PluginRunResult?.toPluginCallResult(): PluginCallResult? = when (this) {
         is PluginRunResult.Succeeded ->
-            PluginCallResult.Responded(PluginResponse(ok = true, message = message, open = open))
+            PluginCallResult.Responded(
+                PluginResponse(ok = true, message = message, open = open, apply = apply, environment = environment),
+            )
         is PluginRunResult.Failed -> PluginCallResult.Failed(kind, message, open)
         PluginRunResult.Cancelled, PluginRunResult.Interrupted, null ->
             PluginCallResult.Failed(kind = null, message = null)
@@ -1127,6 +1130,20 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             }
         }
         return result
+    }
+
+    /**
+     * Writes a terminal-settings change a plugin asked for, after the person confirmed it:
+     * colors become the custom scheme (and the selected one), extra keys the file layout, the
+     * font size the terminal's own setting — the same writes the `.termux` import makes.
+     */
+    fun applyTerminalChange(change: PluginTerminalApply) {
+        change.colorScheme?.let { colors ->
+            plugins.setCustomColors(colors)
+            plugins.selectColorScheme(BuiltInSchemes.CUSTOM_KEY)
+        }
+        change.extraKeys?.let(plugins::applyFileKeyLayout)
+        change.fontSize?.let(plugins::setFontSize)
     }
 
     /** The terminal colors in effect right now; gaps in a `.termux` colors file fill from these. */

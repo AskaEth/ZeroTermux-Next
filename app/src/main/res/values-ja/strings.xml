@@ -920,6 +920,11 @@
     <string name="ai_command_skipped">スキップ済み</string>
     <string name="ai_command_no_output">出力なし</string>
     <string name="ai_models_loading">モデル一覧を取得中</string>
+    <string name="plugin_apply_title">ターミナルの設定を変更</string>
+    <string name="plugin_apply_body">%1$s が次のターミナル設定を変更します：</string>
+    <string name="plugin_apply_colors">配色：プラグインの色を使い、カスタム配色を置き換えます</string>
+    <string name="plugin_apply_font_size">文字サイズ：%1$d</string>
+    <string name="plugin_apply_confirm">変更</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
@@ -1003,5 +1008,8 @@
     </plurals>
     <plurals name="ai_command_output_lines">
         <item quantity="other">出力 %d 行</item>
+    </plurals>
+    <plurals name="plugin_apply_keys">
+        <item quantity="other">追加キー：プラグインの配置、%d 行</item>
     </plurals>
 </resources>

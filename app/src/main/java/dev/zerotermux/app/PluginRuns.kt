@@ -183,7 +183,7 @@ internal class PluginRuns(
                         // `ok: false` is still a response; it maps to a refusal, not a transport failure.
                         val response = result.response
                         val runResult = if (response.ok) {
-                            PluginRunResult.Succeeded(response.message, response.open)
+                            PluginRunResult.Succeeded(response.message, response.open, response.apply, response.environment)
                         } else {
                             PluginRunResult.Failed(kind = null, message = response.error, open = response.open)
                         }

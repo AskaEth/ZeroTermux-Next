@@ -1057,4 +1057,13 @@
         <item quantity="one">%d line of output</item>
         <item quantity="other">%d lines of output</item>
     </plurals>
+    <string name="plugin_apply_title">Change terminal settings</string>
+    <string name="plugin_apply_body">%1$s will change these terminal settings:</string>
+    <string name="plugin_apply_colors">Colors: the plugin’s colors, replacing your custom colors</string>
+    <string name="plugin_apply_font_size">Font size: %1$d</string>
+    <string name="plugin_apply_confirm">Change</string>
+    <plurals name="plugin_apply_keys">
+        <item quantity="one">Extra keys: the plugin’s layout, %d row</item>
+        <item quantity="other">Extra keys: the plugin’s layout, %d rows</item>
+    </plurals>
 </resources>

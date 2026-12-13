@@ -1003,4 +1003,12 @@
     <plurals name="ai_command_output_lines">
         <item quantity="other">%d 行输出</item>
     </plurals>
+    <string name="plugin_apply_title">更改终端设置</string>
+    <string name="plugin_apply_body">%1$s 将更改以下终端设置：</string>
+    <string name="plugin_apply_colors">配色：改用插件提供的颜色，并替换你的自定义配色</string>
+    <string name="plugin_apply_font_size">字号：%1$d</string>
+    <string name="plugin_apply_confirm">更改</string>
+    <plurals name="plugin_apply_keys">
+        <item quantity="other">扩展按键：改用插件提供的布局，共 %d 行</item>
+    </plurals>
 </resources>
