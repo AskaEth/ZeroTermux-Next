@@ -944,6 +944,19 @@
     <string name="ai_session_idle">AI との会話</string>
     <string name="ai_session_last_question">最後の質問：%1$s</string>
     <string name="bootstrap_mismatch">このファイルはこのアプリが使う Termux ブートストラップではありません。</string>
+    <string name="action_clone">複製</string>
+    <string name="clone_hide">非表示</string>
+    <string name="cloning_environment">複製中</string>
+    <string name="clone_waiting">待機中</string>
+    <string name="clone_copied">%2$s 中 %1$s をコピー済み</string>
+    <string name="clone_cancel">複製を停止</string>
+    <string name="clone_done">%1$s として複製しました</string>
+    <string name="clone_done_plain">複製しました</string>
+    <string name="clone_needs_stop">実行中です。停止してから複製してください</string>
+    <string name="clone_unsupported">この環境は複製できません</string>
+    <string name="clone_no_space">ストレージの空き容量が足りません</string>
+    <string name="clone_failed">複製に失敗しました。ファイルは残っていません</string>
+    <string name="clone_cancelled">停止しました</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>

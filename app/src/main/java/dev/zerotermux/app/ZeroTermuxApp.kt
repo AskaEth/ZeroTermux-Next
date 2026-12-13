@@ -1,6 +1,7 @@
 package dev.zerotermux.app
 
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.CloneJob
 import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.common.pageForward
 import dev.zerotermux.common.pageBackward
@@ -49,6 +50,7 @@ import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.environment.profileUsage
 import dev.zerotermux.environment.ui.BatchDeleteDialog
+import dev.zerotermux.environment.ui.BatchCloneDialog
 import dev.zerotermux.environment.ui.BatchExportResultDialog
 import dev.zerotermux.environment.ui.BatchStopDialog
 import dev.zerotermux.environment.ui.DeleteEnvironmentDialog
@@ -230,6 +232,9 @@ internal fun ZeroTermuxApp(
     var exportRequestedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val batchExport by model.batchExport.collectAsStateWithLifecycle()
     val batchExportRunning = batchExport?.let { it.exported == null } == true
+    val batchClone by model.batchClone.collectAsStateWithLifecycle()
+    val batchCloneRunning = batchClone?.let { it.results == null } == true
+    val cloneJobs by model.cloneJobs.collectAsStateWithLifecycle()
     val reportSession by model.reportSession.collectAsStateWithLifecycle()
     val reportConfigured = model.problemReports.configured
     var crashReportJson by remember { mutableStateOf<String?>(null) }
@@ -1139,7 +1144,10 @@ internal fun ZeroTermuxApp(
                             // Example environments have no files to pack; export is a real-backend feature.
                             canExport = !snapshot.showExamples && canBatchExport &&
                                 !batchExportRunning && exportRequestedIds.isEmpty(),
-                            canDelete = canBatchDelete && !batchExportRunning,
+                            // Clone packs the same way export does, so it is offered where export is.
+                            canClone = !snapshot.showExamples && canBatchExport &&
+                                !batchExportRunning && !batchCloneRunning,
+                            canDelete = canBatchDelete && !batchExportRunning && !batchCloneRunning,
                             onStart = {
                                 val ids = batchStartable.map { it.id }
                                 stopSelecting()
@@ -1151,6 +1159,11 @@ internal fun ZeroTermuxApp(
                                     exportRequestedIds = selected.map { it.id }
                                     exportFolder.launch(null)
                                 }
+                            },
+                            onClone = {
+                                val sources = selected.toList()
+                                stopSelecting()
+                                model.cloneEnvironments(sources)
                             },
                             onDelete = { showBatchDelete = true },
                         )
@@ -1377,6 +1390,8 @@ internal fun ZeroTermuxApp(
                             exportingIds = snapshot.environments
                                 .filter { it.runtime == RuntimeKind.Chroot && exportJobs[it.id] is ExportJob.Running }
                                 .mapTo(HashSet()) { it.id },
+                            cloningIds = cloneJobs.values
+                                .mapNotNullTo(HashSet()) { (it as? CloneJob.Running)?.environmentId },
                             pluginRuntimeNames = pluginRuntimeNames,
                             modifier = modifier,
                         )
@@ -1607,6 +1622,17 @@ internal fun ZeroTermuxApp(
                     model.deleteEnvironments(ids)
                 }
             },
+        )
+    }
+    batchClone?.takeIf { it.results != null || !it.hidden }?.let { clone ->
+        BatchCloneDialog(
+            sources = clone.sourceIds.mapNotNull { id -> snapshot.environments.find { it.id == id } },
+            jobs = cloneJobs,
+            results = clone.results,
+            cloneNames = snapshot.environments.associate { it.id to it.displayName() },
+            onCancel = model::cancelClones,
+            onHide = { model.batchClone.value = clone.copy(hidden = true) },
+            onDismiss = { model.batchClone.value = null },
         )
     }
     batchExport?.let { result ->

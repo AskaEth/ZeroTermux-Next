@@ -2,16 +2,22 @@ package dev.zerotermux.environment.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.environment.CloneJob
+import dev.zerotermux.environment.EnvironmentClone
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.formatBytes
 
 /** Stopping ends the environment's sessions, so the body says how many are open. */
 @Composable
@@ -174,4 +180,94 @@ internal fun BatchExportResultDialog(exported: Int, requested: Int, onDismiss: (
             ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         },
     )
+}
+
+/**
+ * A batch clone, one row per selected environment: waiting, the copy's progress while it runs,
+ * then how it ended. [results] is null while the batch runs; [onCancel] stops it, and the
+ * sources already cloned keep their clone. [onHide] lets the batch go on behind the page, like
+ * a batch export: the rows being written say so, and the results come back when it ends.
+ */
+@Composable
+internal fun BatchCloneDialog(
+    sources: List<LinuxEnvironment>,
+    jobs: Map<Long, CloneJob>,
+    results: List<EnvironmentClone>?,
+    /** The name each new environment got, by its id; read from the environment list. */
+    cloneNames: Map<Long, String>,
+    onCancel: () -> Unit,
+    onHide: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = if (results == null) onHide else onDismiss,
+        title = { Text(stringResource(R.string.action_clone)) },
+        text = {
+            // Full width in every state, so the dialog keeps its size when the progress ends.
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                sources.forEach { source ->
+                    val result = results?.firstOrNull { it.sourceId == source.id }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(source.displayName(), style = MaterialTheme.typography.bodyLarge)
+                        when {
+                            result != null -> CloneOutcomeLine(result, cloneNames)
+                            else -> when (val job = jobs[source.id]) {
+                                is CloneJob.Running -> {
+                                    val fraction = if (job.totalBytes > 0) {
+                                        (job.copiedBytes.toFloat() / job.totalBytes).coerceIn(0f, 1f)
+                                    } else {
+                                        null
+                                    }
+                                    if (fraction == null) {
+                                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    } else {
+                                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                                    }
+                                    Text(
+                                        stringResource(R.string.clone_copied, formatBytes(job.copiedBytes), formatBytes(job.totalBytes)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                else -> Text(
+                                    stringResource(R.string.clone_waiting),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (results == null) {
+                ActionTextButton(onClick = onCancel) { Text(stringResource(R.string.clone_cancel)) }
+            } else {
+                ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+            }
+        },
+        dismissButton = {
+            if (results == null) {
+                ActionTextButton(onClick = onHide) { Text(stringResource(R.string.clone_hide)) }
+            }
+        },
+    )
+}
+
+@Composable
+private fun CloneOutcomeLine(result: EnvironmentClone, cloneNames: Map<Long, String>) {
+    val colors = MaterialTheme.colorScheme
+    val (text, color) = when (result.outcome) {
+        EnvironmentClone.Outcome.Cloned -> {
+            val name = result.environmentId?.let(cloneNames::get)
+            (name?.let { stringResource(R.string.clone_done, it) } ?: stringResource(R.string.clone_done_plain)) to colors.onSurfaceVariant
+        }
+        EnvironmentClone.Outcome.NeedsStop -> stringResource(R.string.clone_needs_stop) to colors.error
+        EnvironmentClone.Outcome.Unsupported -> stringResource(R.string.clone_unsupported) to colors.error
+        EnvironmentClone.Outcome.NoSpace -> stringResource(R.string.clone_no_space) to colors.error
+        EnvironmentClone.Outcome.IoFailed -> stringResource(R.string.clone_failed) to colors.error
+        EnvironmentClone.Outcome.Cancelled -> stringResource(R.string.clone_cancelled) to colors.onSurfaceVariant
+    }
+    Text(text, style = MaterialTheme.typography.bodySmall, color = color)
 }

@@ -318,7 +318,7 @@ internal class EnvironmentCloner(
                 finalRoot = finalRoot,
                 source = unpackSource,
                 ownershipFile = if (termuxEnv) null else File(envDir, ChrootOwnership.MANIFEST_NAME),
-                onBytes = { written -> setState(srcId, CloneJob.Running(written, estimate)) },
+                onBytes = { written -> setState(srcId, CloneJob.Running(newId, written, estimate)) },
                 guestRoot = if (termuxEnv) TERMUX_FILES else "/",
             )
         }
