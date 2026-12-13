@@ -360,14 +360,8 @@ internal val ScriptFailureKind?.failureId: String
     get() = this?.name?.replace(Regex("([a-z])([A-Z])"), "$1_$2")?.lowercase() ?: "unknown"
 
 /**
- * The [PluginCapability] enum name the manifest parser gives the `modify-environment`
- * capability (doc/plugins.md). The enum value itself lands with the manifest work;
- * comparing names keeps this file compilable before it does. An unrecognized name
- * never matches, so until the enum entry exists every environment change is refused
- * — the safe default, and the loud kind of wrong once it does exist.
+ * Whether [plugin] declared `modify-environment`, the capability that lets its scripts request
+ * environment changes. The manifest keeps it as its own flag rather than a [PluginCapability]:
+ * it gates the protocol instead of describing what a script does.
  */
-internal const val MODIFY_ENVIRONMENT_CAPABILITY = "ModifyEnvironment"
-
-/** Whether [plugin] declared the capability that lets its scripts request environment changes. */
-internal fun InstalledPlugin.canModifyEnvironment(): Boolean =
-    manifest.capabilities.any { it.name == MODIFY_ENVIRONMENT_CAPABILITY }
+internal fun InstalledPlugin.canModifyEnvironment(): Boolean = manifest.modifyEnvironment

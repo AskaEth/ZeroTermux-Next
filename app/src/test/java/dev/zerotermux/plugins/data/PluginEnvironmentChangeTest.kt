@@ -16,6 +16,7 @@ import dev.zerotermux.plugins.canModifyEnvironment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -37,6 +38,7 @@ class PluginEnvironmentChangeTest {
         enabled: Boolean = true,
         scope: Set<Long>? = null,
         capabilities: Set<PluginCapability> = emptySet(),
+        modifyEnvironment: Boolean = false,
     ) = InstalledPlugin(
         manifest = PluginManifest(
             id = "dev.example.tools",
@@ -50,6 +52,7 @@ class PluginEnvironmentChangeTest {
             sourceUrl = "https://example.com",
             environments = null,
             capabilities = capabilities,
+            modifyEnvironment = modifyEnvironment,
             requires = PluginRequires(),
             contributions = PluginContributions(),
         ),
@@ -99,16 +102,16 @@ class PluginEnvironmentChangeTest {
     }
 
     @Test
-    fun canModifyEnvironmentIsFalseUntilTheCapabilityExists() {
-        // The manifest parser owns the PluginCapability enum value; until it lands no
-        // declared capability matches, so every environment change stays refused.
+    fun canModifyEnvironmentFollowsTheManifestFlag() {
+        assertTrue(plugin(modifyEnvironment = true).canModifyEnvironment())
+        assertFalse(plugin().canModifyEnvironment())
+        // No ordinary capability grants it: only the manifest's own flag does.
         for (capability in PluginCapability.entries) {
             assertFalse(
                 "$capability must not grant modify-environment",
                 plugin(capabilities = setOf(capability)).canModifyEnvironment(),
             )
         }
-        assertFalse(plugin().canModifyEnvironment())
     }
 
     @Test
