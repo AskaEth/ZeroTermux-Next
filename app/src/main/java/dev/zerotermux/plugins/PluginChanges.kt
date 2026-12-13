@@ -51,6 +51,12 @@ internal enum class PluginExecChange {
 internal data class DeclaredChanges(
     val ui: List<ContributionKind>,
     val exec: List<PluginExecChange>,
+    /**
+     * The `modify-environment` capability: scripts may ask to change the environment itself.
+     * It is a flag rather than a [PluginExecChange] because no copy for it exists yet; the
+     * page shows it once a string lands.
+     */
+    val modifyEnvironment: Boolean = false,
 )
 
 /**
@@ -60,6 +66,8 @@ internal data class DeclaredChanges(
 internal data class CapabilityChanges(
     val addedCapabilities: List<PluginCapability>,
     val addedContributions: List<ContributionKind>,
+    /** The update newly allows scripts to modify the environment. */
+    val addedModifyEnvironment: Boolean = false,
 )
 
 /** The "What it changes" text for one contribution kind. */
@@ -106,6 +114,7 @@ internal fun declaredChanges(manifest: PluginManifest): DeclaredChanges {
             if (PluginCapability.Background in manifest.capabilities) add(PluginExecChange.RunInBackground)
             if (manifest.contributions.hasScriptContributions) add(PluginExecChange.RunScripts)
         },
+        modifyEnvironment = manifest.modifyEnvironment,
     )
 }
 
@@ -124,6 +133,7 @@ internal fun capabilityChanges(old: PluginManifest, new: PluginManifest): Capabi
         addedContributions = ContributionKind.entries.filter {
             it in newKinds && it !in oldKinds
         },
+        addedModifyEnvironment = new.modifyEnvironment && !old.modifyEnvironment,
     )
 }
 
@@ -131,26 +141,40 @@ private fun contributionKinds(contributions: PluginContributions): Set<Contribut
     if (contributions.colorSchemes.isNotEmpty()) add(ContributionKind.ColorScheme)
     if (contributions.extraKeys.isNotEmpty()) add(ContributionKind.ExtraKeys)
     if (contributions.terminalActions.isNotEmpty()) add(ContributionKind.TerminalAction)
-    if (contributions.panels.isNotEmpty()) add(ContributionKind.Panel)
+    // Pages are panels' component-model successor, so they share the Panel kind; the
+    // "面板/Panels" copy covers both until a dedicated kind exists.
+    if (contributions.panels.isNotEmpty() || contributions.pages.isNotEmpty()) {
+        add(ContributionKind.Panel)
+    }
     if (contributions.infoRows.isNotEmpty()) add(ContributionKind.InfoRow)
     if (contributions.runtimes.isNotEmpty()) add(ContributionKind.Runtime)
     if (contributions.backgroundTasks.isNotEmpty()) add(ContributionKind.BackgroundTask)
+    // extraKeyAdditions, environmentActions, services and mcpTools have no fitting kind
+    // yet; they still count toward hasScriptContributions below.
 }
 
 /**
  * Whether any contribution's behavior is a script run inside an environment — the "plugin has
- * script contributions" data of plugin-protocol-v2 §10. Color schemes and key layouts are data
- * the app reads; every other contribution kind runs scripts. This is the single list of
- * script-bearing kinds: a contribution type that runs scripts joins it here.
+ * script contributions" data of plugin-protocol-v2 §10. File-based color schemes and key
+ * layouts, and text-only key additions, are data the app reads; everything else runs
+ * scripts. This is the single list of script-bearing kinds: a contribution type that runs
+ * scripts joins it here.
  */
 internal val PluginContributions.hasScriptContributions: Boolean
-    get() = terminalActions.isNotEmpty() ||
+    get() = colorSchemes.any { it.script != null } ||
+        extraKeys.any { it.script != null } ||
+        extraKeyAdditions.any { addition ->
+            addition.keys.any { it !is ExtraKeySpec.Text }
+        } ||
+        terminalActions.isNotEmpty() ||
         environmentActions.isNotEmpty() ||
         panels.isNotEmpty() ||
+        pages.isNotEmpty() ||
         infoRows.isNotEmpty() ||
         runtimes.isNotEmpty() ||
         backgroundTasks.isNotEmpty() ||
-        services.isNotEmpty()
+        services.isNotEmpty() ||
+        mcpTools.isNotEmpty()
 
 /** [PluginContributions.hasScriptContributions] on this manifest's contributions. */
 internal val PluginManifest.hasScriptContributions: Boolean

@@ -1,8 +1,10 @@
 package dev.zerotermux.plugins.data
 
 import dev.zerotermux.common.deleteTree
+import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.PluginDataFileKind
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginPageProblem
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -94,6 +96,12 @@ internal object PluginPackages {
 
         /** A contributed data file failed its format check; [path] names the package entry. */
         data class InvalidDataFile(val path: String, val kind: PluginDataFileKind) : PackageResult
+
+        /**
+         * A contributed page file failed component-model validation; [problems] names each
+         * location inside the file, what is wrong and how to fix it.
+         */
+        data class InvalidPageFile(val path: String, val problems: List<PluginPageProblem>) : PackageResult
 
         /** Any other filesystem or archive I/O failure. */
         data class IoError(val message: String) : PackageResult
@@ -376,18 +384,32 @@ internal object PluginPackages {
     private fun validateDataFiles(archive: ZipFile, manifest: PluginManifest): PackageResult? {
         val contributions = manifest.contributions
         contributions.colorSchemes.forEach { scheme ->
-            if (PluginDataFiles.parseColorScheme(entryText(archive, scheme.file) ?: "") == null) {
-                return PackageResult.InvalidDataFile(scheme.file, PluginDataFileKind.ColorScheme)
+            // Script-sourced schemes generate their data per environment; only file sources
+            // have static content to check here.
+            val file = scheme.file ?: return@forEach
+            if (PluginDataFiles.parseColorScheme(entryText(archive, file) ?: "") == null) {
+                return PackageResult.InvalidDataFile(file, PluginDataFileKind.ColorScheme)
             }
         }
         contributions.extraKeys.forEach { keys ->
-            if (PluginDataFiles.parseKeyLayout(entryText(archive, keys.file) ?: "") == null) {
-                return PackageResult.InvalidDataFile(keys.file, PluginDataFileKind.KeyLayout)
+            val file = keys.file ?: return@forEach
+            if (PluginDataFiles.parseKeyLayout(entryText(archive, file) ?: "") == null) {
+                return PackageResult.InvalidDataFile(file, PluginDataFileKind.KeyLayout)
             }
         }
         contributions.panels.forEach { panel ->
             if (PluginDataFiles.parsePanelSchema(entryText(archive, panel.schema) ?: "") == null) {
                 return PackageResult.InvalidDataFile(panel.schema, PluginDataFileKind.PanelSchema)
+            }
+        }
+        if (contributions.pages.isNotEmpty()) {
+            val targets = (contributions.panels.map { it.id } + contributions.pages.map { it.id }).toSet()
+            contributions.pages.forEach { page ->
+                when (val parsed = PluginPages.parse(entryText(archive, page.file) ?: "", targets)) {
+                    is PluginPages.PageResult.Success -> Unit
+                    is PluginPages.PageResult.Failure ->
+                        return PackageResult.InvalidPageFile(page.file, parsed.problems)
+                }
             }
         }
         return null
@@ -495,12 +517,23 @@ internal object PluginPackages {
             ((bytes[offset + 2].toLong() and 0xFF) shl 16) or
             ((bytes[offset + 3].toLong() and 0xFF) shl 24)
 
-    /** Every package file the manifest names: contributed data files and the scripts it runs. */
+    /** Every package file the manifest names: contributed data files, page files and the scripts it runs. */
     private fun referencedFiles(manifest: PluginManifest): List<String> {
         val contributions = manifest.contributions
         return buildList {
-            contributions.colorSchemes.forEach { add(it.file) }
-            contributions.extraKeys.forEach { add(it.file) }
+            contributions.colorSchemes.forEach {
+                it.file?.let { file -> add(file) }
+                it.script?.let { script -> add(script) }
+            }
+            contributions.extraKeys.forEach {
+                it.file?.let { file -> add(file) }
+                it.script?.let { script -> add(script) }
+            }
+            contributions.extraKeyAdditions.forEach { addition ->
+                addition.keys.forEach { key ->
+                    if (key is ExtraKeySpec.Script) add(key.script)
+                }
+            }
             contributions.terminalActions.forEach { action ->
                 action.script?.let { script -> add(script) }
             }
@@ -511,6 +544,10 @@ internal object PluginPackages {
                 add(it.schema)
                 add(it.script)
             }
+            contributions.pages.forEach {
+                add(it.file)
+                add(it.script)
+            }
             contributions.infoRows.forEach { add(it.script) }
             contributions.runtimes.forEach {
                 add(it.create)
@@ -519,6 +556,8 @@ internal object PluginPackages {
                 add(it.status)
             }
             contributions.backgroundTasks.forEach { add(it.script) }
+            contributions.services.forEach { add(it.script) }
+            contributions.mcpTools.forEach { add(it.script) }
         }
     }
 

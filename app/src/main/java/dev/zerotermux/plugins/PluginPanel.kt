@@ -132,3 +132,35 @@ internal fun panelSchemaWithOptions(
     }
     return schema.copy(fields = fields)
 }
+
+/**
+ * The component-model view of a panel schema (doc/plugins.md): a form becomes its field
+ * components plus a submit button row, a list becomes a list component whose rows submit.
+ * `confirm` wraps the submit in a [PluginPageAction.Confirm]; `{title}` stays for the
+ * interface to replace with the tapped row's title, exactly like [PanelSchema.confirmFor].
+ * The submit button's id is reserved so it can never collide with a field key.
+ */
+internal fun PanelSchema.components(): List<PluginComponent> {
+    val submit = PluginPageAction.Submit.let { action ->
+        confirm?.let { PluginPageAction.Confirm(it, action) } ?: action
+    }
+    return when (kind) {
+        PanelKind.Form -> fields.map { it.component() } + PluginButtons(
+            id = SUBMIT_COMPONENT_ID,
+            buttons = listOf(PluginButton(label = submitLabel, action = submit)),
+        )
+        PanelKind.List -> listOf(
+            PluginList(id = LIST_COMPONENT_ID, action = submit),
+        )
+    }
+}
+
+private fun PanelField.component(): PluginComponent = when (type) {
+    PanelFieldType.Text -> PluginTextField(id = key, label = label)
+    PanelFieldType.Toggle -> PluginToggle(id = key, label = label)
+    PanelFieldType.Choice -> PluginRadio(id = key, label = label, options = options)
+}
+
+/** Component ids the panel mapping reserves; `__` keeps them clear of typical field keys. */
+private const val SUBMIT_COMPONENT_ID = "__submit"
+private const val LIST_COMPONENT_ID = "__list"

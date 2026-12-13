@@ -24,7 +24,7 @@ internal data class ManifestProblem(val kind: Kind, val path: String) {
         /** `schema` is present but not the supported version (2). */
         UnsupportedSchema,
 
-        /** The plugin id or a contribution id fails the id format rules. */
+        /** The plugin id, a contribution id or an MCP tool name fails the id format rules. */
         InvalidId,
 
         /** `version` is not semantic versioning. */
@@ -42,7 +42,7 @@ internal data class ManifestProblem(val kind: Kind, val path: String) {
         /** `capabilities` or a `requires.commands[].packages` key names a value the app does not know. */
         UnknownValue,
 
-        /** A contribution id repeats within its own list. */
+        /** A contribution id repeats within its own list, or a page id repeats a panel id. */
         DuplicateId,
 
         /** A file reference is absolute, escapes the package or is not a plain path. */
@@ -54,8 +54,17 @@ internal data class ManifestProblem(val kind: Kind, val path: String) {
         /** A terminal action declares both `script` and `panel`; only one may run. */
         ConflictingAction,
 
-        /** A terminal action's `panel` is not declared by the same plugin. */
+        /** A `panel`, `page`, `settings` or action-key reference names no contribution of the same plugin. */
         UnknownPanel,
+
+        /** A `colorSchemes`/`extraKeys` entry does not name exactly one of `file` or `script`. */
+        ConflictingSource,
+
+        /** A `kind: "toggle"` terminal action has no `script`; toggling needs one to report and flip state. */
+        InvalidToggle,
+
+        /** An `extraKeyAdditions` key is malformed: bad text, or an action key with neither `label` nor `icon`. */
+        InvalidKey,
 
         /** `everyMinutes` is below the minimum interval. */
         InvalidInterval,

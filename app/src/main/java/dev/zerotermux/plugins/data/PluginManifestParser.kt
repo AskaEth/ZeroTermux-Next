@@ -6,14 +6,20 @@ import org.json.JSONObject
 import dev.zerotermux.plugins.BackgroundTaskContribution
 import dev.zerotermux.plugins.ColorSchemeContribution
 import dev.zerotermux.plugins.EnvironmentActionContribution
+import dev.zerotermux.plugins.ExtraKeyAdditionContribution
+import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.ExtraKeysContribution
 import dev.zerotermux.plugins.InfoRowContribution
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.ManifestProblem
 import dev.zerotermux.plugins.ManifestProblem.Kind
+import dev.zerotermux.plugins.McpToolContribution
+import dev.zerotermux.plugins.McpToolPermission
+import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginContributions
+import dev.zerotermux.plugins.PluginIcon
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PLUGIN_ID
 import dev.zerotermux.plugins.PACKAGE_MANAGER_KEYS
@@ -23,6 +29,7 @@ import dev.zerotermux.plugins.RequiredCommand
 import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.TerminalActionContribution
+import dev.zerotermux.plugins.TerminalActionKind
 import dev.zerotermux.plugins.isSemanticVersion
 
 /**
@@ -111,9 +118,11 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
 
     val contributions = readContributions(document, problems)
     val settings = readOptionalString(document, "settings", "settings", problems)
-    if (settings != null && settings !in contributions.panels.map { it.id }) {
+    val uiTargetIds = contributions.panels.map { it.id } + contributions.pages.map { it.id }
+    if (settings != null && settings !in uiTargetIds) {
         problems += ManifestProblem(Kind.UnknownPanel, "settings")
     }
+    val (capabilities, modifyEnvironment) = readCapabilities(document, problems)
 
     return PluginManifest(
         id = id.orEmpty(),
@@ -127,7 +136,8 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
         sourceUrl = source.orEmpty(),
         feedbackUrl = feedback,
         environments = readEnvironments(document, problems),
-        capabilities = readCapabilities(document, problems),
+        capabilities = capabilities,
+        modifyEnvironment = modifyEnvironment,
         requires = readRequires(document, problems),
         contributions = contributions,
         settings = settings,
@@ -300,32 +310,34 @@ private fun readRequiredCommands(
     }
 }
 
+/**
+ * The declared capabilities plus the `modify-environment` flag: that value gates a protocol
+ * request kind rather than a reach, so it is tracked separately from [PluginCapability].
+ */
 private fun readCapabilities(
     document: JSONObject,
     problems: MutableList<ManifestProblem>,
-): Set<PluginCapability> {
-    if (!isPresent(document, "capabilities")) return emptySet()
+): Pair<Set<PluginCapability>, Boolean> {
+    if (!isPresent(document, "capabilities")) return emptySet<PluginCapability>() to false
     val value = document.opt("capabilities")
     if (value !is JSONArray) {
         problems += ManifestProblem(Kind.WrongType, "capabilities")
-        return emptySet()
+        return emptySet<PluginCapability>() to false
     }
     val capabilities = mutableSetOf<PluginCapability>()
+    var modifyEnvironment = false
     for (i in 0 until value.length()) {
         val path = "capabilities[$i]"
         when (val item = value.opt(i)) {
-            is String -> {
-                val capability = CAPABILITIES[item]
-                if (capability == null) {
-                    problems += ManifestProblem(Kind.UnknownValue, path)
-                } else {
-                    capabilities += capability
-                }
+            is String -> when {
+                item == "modify-environment" -> modifyEnvironment = true
+                CAPABILITIES[item] != null -> capabilities += CAPABILITIES.getValue(item)
+                else -> problems += ManifestProblem(Kind.UnknownValue, path)
             }
             else -> problems += ManifestProblem(Kind.WrongType, path)
         }
     }
-    return capabilities
+    return capabilities to modifyEnvironment
 }
 
 private fun readContributions(document: JSONObject, problems: MutableList<ManifestProblem>): PluginContributions {
@@ -337,16 +349,23 @@ private fun readContributions(document: JSONObject, problems: MutableList<Manife
     }
     val panels = readPanels(value, problems)
     val panelIds = panels.map { it.id }.filter { it.isNotEmpty() }.toSet()
+    val pages = readPages(value, panelIds, problems)
+    // `panel`, `page`, `settings` and action-key references all resolve against the same
+    // namespace: pages and panels together, with page ids kept disjoint from panel ids.
+    val uiTargetIds = panelIds + pages.map { it.id }.filter { it.isNotEmpty() }
     return PluginContributions(
         colorSchemes = readColorSchemes(value, problems),
         extraKeys = readExtraKeys(value, problems),
-        terminalActions = readTerminalActions(value, panelIds, problems),
-        environmentActions = readEnvironmentActions(value, panelIds, problems),
+        extraKeyAdditions = readExtraKeyAdditions(value, uiTargetIds, problems),
+        terminalActions = readTerminalActions(value, uiTargetIds, problems),
+        environmentActions = readEnvironmentActions(value, uiTargetIds, problems),
         panels = panels,
+        pages = pages,
         infoRows = readInfoRows(value, problems),
         runtimes = readRuntimes(value, problems),
         backgroundTasks = readBackgroundTasks(value, problems),
         services = readServices(value, problems),
+        mcpTools = readMcpTools(value, problems),
     )
 }
 
@@ -389,16 +408,36 @@ private fun readContributionId(
     return id
 }
 
+/**
+ * A `colorSchemes`/`extraKeys` source is exactly one of `file` (static data) or `script`
+ * (the script generates the same format per environment); presence decides, so a malformed
+ * value still counts as present for the exclusivity check.
+ */
+private fun readDataSource(
+    item: JSONObject,
+    path: String,
+    problems: MutableList<ManifestProblem>,
+): Pair<String?, String?> {
+    val file = readOptionalPath(item, "file", "$path.file", problems)
+    val script = readOptionalPath(item, "script", "$path.script", problems)
+    if (isPresent(item, "file") == isPresent(item, "script")) {
+        problems += ManifestProblem(Kind.ConflictingSource, path)
+    }
+    return file to script
+}
+
 private fun readColorSchemes(contributes: JSONObject, problems: MutableList<ManifestProblem>): List<ColorSchemeContribution> {
     val array = readContributionArray(contributes, "colorSchemes", problems) ?: return emptyList()
     val seen = mutableSetOf<String>()
     return (0 until array.length()).mapNotNull { i ->
         val path = "contributes.colorSchemes[$i]"
         val item = itemAt(array, i, path, problems) ?: return@mapNotNull null
+        val (file, script) = readDataSource(item, path, problems)
         ColorSchemeContribution(
             id = readContributionId(item, path, seen, problems),
             name = readText(item, "name", "$path.name", problems),
-            file = readPath(item, "file", "$path.file", problems),
+            file = file,
+            script = script,
         )
     }
 }
@@ -409,17 +448,19 @@ private fun readExtraKeys(contributes: JSONObject, problems: MutableList<Manifes
     return (0 until array.length()).mapNotNull { i ->
         val path = "contributes.extraKeys[$i]"
         val item = itemAt(array, i, path, problems) ?: return@mapNotNull null
+        val (file, script) = readDataSource(item, path, problems)
         ExtraKeysContribution(
             id = readContributionId(item, path, seen, problems),
             name = readText(item, "name", "$path.name", problems),
-            file = readPath(item, "file", "$path.file", problems),
+            file = file,
+            script = script,
         )
     }
 }
 
 private fun readTerminalActions(
     contributes: JSONObject,
-    panelIds: Set<String>,
+    uiTargetIds: Set<String>,
     problems: MutableList<ManifestProblem>,
 ): List<TerminalActionContribution> {
     val array = readContributionArray(contributes, "terminalActions", problems) ?: return emptyList()
@@ -435,8 +476,12 @@ private fun readTerminalActions(
         if (script != null && panel != null) {
             problems += ManifestProblem(Kind.ConflictingAction, path)
         }
-        if (panel != null && panel !in panelIds) {
+        if (panel != null && panel !in uiTargetIds) {
             problems += ManifestProblem(Kind.UnknownPanel, "$path.panel")
+        }
+        val kind = readTerminalActionKind(item, "$path.kind", problems)
+        if (kind == TerminalActionKind.Toggle && script == null) {
+            problems += ManifestProblem(Kind.InvalidToggle, path)
         }
         TerminalActionContribution(
             id = readContributionId(item, path, seen, problems),
@@ -444,13 +489,33 @@ private fun readTerminalActions(
             script = script,
             panel = panel,
             run = readRunMode(item, "$path.run", problems),
+            icon = readOptionalIcon(item, "$path.icon", problems),
+            kind = kind,
         )
+    }
+}
+
+/** `kind` is "action" or "toggle"; absent means action, anything else is reported. */
+private fun readTerminalActionKind(
+    item: JSONObject,
+    path: String,
+    problems: MutableList<ManifestProblem>,
+): TerminalActionKind {
+    if (!isPresent(item, "kind")) return TerminalActionKind.Action
+    val value = item.opt("kind")
+    if (value !is String) {
+        problems += ManifestProblem(Kind.WrongType, path)
+        return TerminalActionKind.Action
+    }
+    return TerminalActionKind.parse(value) ?: run {
+        problems += ManifestProblem(Kind.UnknownValue, path)
+        TerminalActionKind.Action
     }
 }
 
 private fun readEnvironmentActions(
     contributes: JSONObject,
-    panelIds: Set<String>,
+    uiTargetIds: Set<String>,
     problems: MutableList<ManifestProblem>,
 ): List<EnvironmentActionContribution> {
     val array = readContributionArray(contributes, "environmentActions", problems) ?: return emptyList()
@@ -466,16 +531,10 @@ private fun readEnvironmentActions(
         if (script != null && panel != null) {
             problems += ManifestProblem(Kind.ConflictingAction, path)
         }
-        if (panel != null && panel !in panelIds) {
+        if (panel != null && panel !in uiTargetIds) {
             problems += ManifestProblem(Kind.UnknownPanel, "$path.panel")
         }
-        val runValue = readOptionalString(item, "run", "$path.run", problems)
-        val run = runValue?.let {
-            PluginRunMode.parse(it) ?: run {
-                problems += ManifestProblem(Kind.UnknownValue, "$path.run")
-                null
-            }
-        }
+        val run = readOptionalRunMode(item, "$path.run", problems)
         EnvironmentActionContribution(
             id = readContributionId(item, path, seen, problems),
             title = readText(item, "title", "$path.title", problems),
@@ -499,6 +558,212 @@ private fun readPanels(contributes: JSONObject, problems: MutableList<ManifestPr
             script = readPath(item, "script", "$path.script", problems),
             run = readRunMode(item, "$path.run", problems),
         )
+    }
+}
+
+/**
+ * `pages` share the `panel`/`page`/`settings` id namespace with `panels`, so a page id that
+ * repeats a panel id is reported here — references could not resolve unambiguously.
+ */
+private fun readPages(
+    contributes: JSONObject,
+    panelIds: Set<String>,
+    problems: MutableList<ManifestProblem>,
+): List<PageContribution> {
+    val array = readContributionArray(contributes, "pages", problems) ?: return emptyList()
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).mapNotNull { i ->
+        val path = "contributes.pages[$i]"
+        val item = itemAt(array, i, path, problems) ?: return@mapNotNull null
+        val id = readContributionId(item, path, seen, problems)
+        if (id.isNotEmpty() && id in panelIds) {
+            problems += ManifestProblem(Kind.DuplicateId, "$path.id")
+        }
+        PageContribution(
+            id = id,
+            title = readText(item, "title", "$path.title", problems),
+            file = readPath(item, "file", "$path.file", problems),
+            script = readPath(item, "script", "$path.script", problems),
+            run = readRunMode(item, "$path.run", problems),
+        )
+    }
+}
+
+private fun readExtraKeyAdditions(
+    contributes: JSONObject,
+    uiTargetIds: Set<String>,
+    problems: MutableList<ManifestProblem>,
+): List<ExtraKeyAdditionContribution> {
+    val array = readContributionArray(contributes, "extraKeyAdditions", problems) ?: return emptyList()
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).mapNotNull { i ->
+        val path = "contributes.extraKeyAdditions[$i]"
+        val item = itemAt(array, i, path, problems) ?: return@mapNotNull null
+        ExtraKeyAdditionContribution(
+            id = readContributionId(item, path, seen, problems),
+            name = readText(item, "name", "$path.name", problems),
+            keys = readExtraKeySpecs(item, "$path.keys", uiTargetIds, problems),
+        )
+    }
+}
+
+private fun readExtraKeySpecs(
+    item: JSONObject,
+    path: String,
+    uiTargetIds: Set<String>,
+    problems: MutableList<ManifestProblem>,
+): List<ExtraKeySpec> {
+    if (!isPresent(item, "keys")) {
+        problems += ManifestProblem(Kind.MissingField, path)
+        return emptyList()
+    }
+    val array = item.opt("keys")
+    if (array !is JSONArray) {
+        problems += ManifestProblem(Kind.WrongType, path)
+        return emptyList()
+    }
+    if (array.length() == 0) {
+        problems += ManifestProblem(Kind.EmptyValue, path)
+        return emptyList()
+    }
+    return (0 until array.length()).mapNotNull { j ->
+        val keyPath = "$path[$j]"
+        val key = array.opt(j)
+        if (key !is JSONObject) {
+            problems += ManifestProblem(Kind.WrongType, keyPath)
+            return@mapNotNull null
+        }
+        readExtraKeySpec(key, keyPath, uiTargetIds, problems)
+    }
+}
+
+private fun readExtraKeySpec(
+    key: JSONObject,
+    path: String,
+    uiTargetIds: Set<String>,
+    problems: MutableList<ManifestProblem>,
+): ExtraKeySpec {
+    val type = when {
+        !isPresent(key, "type") -> {
+            problems += ManifestProblem(Kind.MissingField, "$path.type")
+            return ExtraKeySpec.Text("")
+        }
+        key.opt("type") !is String -> {
+            problems += ManifestProblem(Kind.WrongType, "$path.type")
+            return ExtraKeySpec.Text("")
+        }
+        else -> key.optString("type")
+    }
+    return when (type) {
+        "text" -> {
+            val raw = readString(key, "text", "$path.text", problems)
+            val text = raw?.trim().orEmpty()
+            if (raw != null && !isAppendedKeyText(text)) {
+                problems += ManifestProblem(Kind.InvalidKey, "$path.text")
+            }
+            ExtraKeySpec.Text(text)
+        }
+        "script" -> {
+            val (label, icon) = readKeyDisplay(key, path, problems)
+            if (label == null && icon == null) {
+                problems += ManifestProblem(Kind.InvalidKey, path)
+            }
+            ExtraKeySpec.Script(
+                script = readPath(key, "script", "$path.script", problems),
+                label = label,
+                icon = icon,
+                run = readOptionalRunMode(key, "$path.run", problems),
+            )
+        }
+        "page" -> {
+            val page = readString(key, "page", "$path.page", problems)
+            if (page != null && page !in uiTargetIds) {
+                problems += ManifestProblem(Kind.UnknownPanel, "$path.page")
+            }
+            val (label, icon) = readKeyDisplay(key, path, problems)
+            if (label == null && icon == null) {
+                problems += ManifestProblem(Kind.InvalidKey, path)
+            }
+            ExtraKeySpec.Page(page = page.orEmpty(), label = label, icon = icon)
+        }
+        else -> {
+            problems += ManifestProblem(Kind.UnknownValue, "$path.type")
+            ExtraKeySpec.Text("")
+        }
+    }
+}
+
+/** An action key's display: `label` (text object) and/or `icon` (app icon name); at least one. */
+private fun readKeyDisplay(
+    key: JSONObject,
+    path: String,
+    problems: MutableList<ManifestProblem>,
+): Pair<LocalizedText?, PluginIcon?> {
+    val label = if (isPresent(key, "label")) {
+        readText(key, "label", "$path.label", problems)
+    } else {
+        null
+    }
+    return label to readOptionalIcon(key, "$path.icon", problems)
+}
+
+private fun readMcpTools(contributes: JSONObject, problems: MutableList<ManifestProblem>): List<McpToolContribution> {
+    val array = readContributionArray(contributes, "mcpTools", problems) ?: return emptyList()
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).mapNotNull { i ->
+        val path = "contributes.mcpTools[$i]"
+        val item = itemAt(array, i, path, problems) ?: return@mapNotNull null
+        val name = readString(item, "name", "$path.name", problems)
+        if (name != null && !TOOL_NAME.matches(name)) {
+            problems += ManifestProblem(Kind.InvalidId, "$path.name")
+        }
+        McpToolContribution(
+            id = readContributionId(item, path, seen, problems),
+            name = name.orEmpty(),
+            description = readText(item, "description", "$path.description", problems),
+            inputSchema = readInputSchema(item, "$path.inputSchema", problems).orEmpty(),
+            script = readPath(item, "script", "$path.script", problems),
+            permission = readMcpPermission(item, "$path.permission", problems)
+                ?: McpToolPermission.Read,
+        )
+    }
+}
+
+/** `inputSchema` is a JSON Schema object for the tool's parameters; kept as its JSON text. */
+private fun readInputSchema(
+    item: JSONObject,
+    path: String,
+    problems: MutableList<ManifestProblem>,
+): String? {
+    if (!isPresent(item, "inputSchema")) {
+        problems += ManifestProblem(Kind.MissingField, path)
+        return null
+    }
+    val value = item.opt("inputSchema")
+    if (value !is JSONObject) {
+        problems += ManifestProblem(Kind.WrongType, path)
+        return null
+    }
+    return value.toString()
+}
+
+private fun readMcpPermission(
+    item: JSONObject,
+    path: String,
+    problems: MutableList<ManifestProblem>,
+): McpToolPermission? {
+    if (!isPresent(item, "permission")) {
+        problems += ManifestProblem(Kind.MissingField, path)
+        return null
+    }
+    val value = item.opt("permission")
+    if (value !is String) {
+        problems += ManifestProblem(Kind.WrongType, path)
+        return null
+    }
+    return McpToolPermission.parse(value) ?: run {
+        problems += ManifestProblem(Kind.UnknownValue, path)
+        null
     }
 }
 
@@ -706,6 +971,49 @@ private fun readOptionalString(
     return value
 }
 
+/** An `icon` value names one of the app's own icons ([PluginIcon]); absent means none. */
+private fun readOptionalIcon(
+    parent: JSONObject,
+    path: String,
+    problems: MutableList<ManifestProblem>,
+): PluginIcon? {
+    if (!isPresent(parent, "icon")) return null
+    val value = parent.opt("icon")
+    if (value !is String) {
+        problems += ManifestProblem(Kind.WrongType, path)
+        return null
+    }
+    return PluginIcon.parse(value) ?: run {
+        problems += ManifestProblem(Kind.UnknownValue, path)
+        null
+    }
+}
+
+/** Optional `run`: "background" or "session"; absent is the protocol default (null). */
+private fun readOptionalRunMode(
+    parent: JSONObject,
+    path: String,
+    problems: MutableList<ManifestProblem>,
+): PluginRunMode? {
+    if (!isPresent(parent, "run")) return null
+    val value = parent.opt("run")
+    if (value !is String) {
+        problems += ManifestProblem(Kind.WrongType, path)
+        return null
+    }
+    return PluginRunMode.parse(value) ?: run {
+        problems += ManifestProblem(Kind.UnknownValue, path)
+        null
+    }
+}
+
+/**
+ * An appended text key follows the same rules as a key-layout file's keys: non-blank,
+ * at most [MAX_KEY_TEXT] characters, no control characters.
+ */
+private fun isAppendedKeyText(text: String): Boolean =
+    text.isNotBlank() && text.length <= MAX_KEY_TEXT && text.none(Char::isISOControl)
+
 private fun isPresent(obj: JSONObject, key: String): Boolean {
     if (!obj.has(key)) return false
     val value = obj.opt(key)
@@ -731,8 +1039,12 @@ private fun isHttpsUrl(value: String): Boolean = try {
 }
 
 private val CONTRIBUTION_ID = Regex("[a-z0-9_-]{1,100}")
+private val TOOL_NAME = Regex("[A-Za-z0-9_-]{1,64}")
 private const val MIN_BACKGROUND_MINUTES = 15
 private const val SUPPORTED_SCHEMA = 2
+
+/** Same per-key cap as key-layout data files (PluginDataFiles.MAX_KEY_LABEL). */
+private const val MAX_KEY_TEXT = 64
 
 private val CAPABILITIES = mapOf(
     "network" to PluginCapability.Network,

@@ -93,6 +93,7 @@ import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.PluginRunMode
+import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.TerminalPluginAction
 import dev.zerotermux.plugins.pluginsInstalledFor
 import dev.zerotermux.plugins.runtimeContributions
@@ -799,7 +800,8 @@ internal fun ZeroTermuxApp(
                     pluginActionResult = result
                 }
                 fun runPluginAction(action: TerminalPluginAction) {
-                    val panel = action.panel
+                    // Only panels have a sheet today; a page target waits for the page UI.
+                    val panel = (action.target as? PluginUiTarget.Panel)?.contribution
                     val script = action.action.script
                     when {
                         panel != null -> openPluginPanel = action
@@ -918,7 +920,7 @@ internal fun ZeroTermuxApp(
                     )
                 }
                 openPluginPanel?.let { action ->
-                    action.panel?.let { panel ->
+                    (action.target as? PluginUiTarget.Panel)?.contribution?.let { panel ->
                         PluginPanelSheet(
                             title = panel.title,
                             load = {

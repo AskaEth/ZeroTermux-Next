@@ -59,4 +59,10 @@ internal enum class PluginDataFileKind { ColorScheme, KeyLayout, PanelSchema }
 internal sealed interface PluginRejectDetail {
     /** A contributed data file failed its install-time format check. */
     data class InvalidDataFile(val path: String, val kind: PluginDataFileKind) : PluginRejectDetail
+
+    /**
+     * A contributed page file failed component-model validation; [problems] names each
+     * location inside the file, what is wrong and how to fix it.
+     */
+    data class InvalidPageFile(val path: String, val problems: List<PluginPageProblem>) : PluginRejectDetail
 }

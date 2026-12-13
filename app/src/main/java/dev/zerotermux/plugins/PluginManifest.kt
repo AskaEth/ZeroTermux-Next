@@ -28,10 +28,20 @@ internal data class PluginManifest(
      */
     val environments: Set<String>?,
     val capabilities: Set<PluginCapability>,
+    /**
+     * The `modify-environment` capability: scripts may ask to change the environment they
+     * run in (name, runtime profile, login shell). It sits outside [capabilities] because
+     * it gates a protocol request kind rather than describing a reach, and "What it
+     * changes" shows it through [dev.zerotermux.plugins.DeclaredChanges.modifyEnvironment].
+     */
+    val modifyEnvironment: Boolean = false,
     /** What the plugin's scripts need before they may run; empty means no requirements. */
     val requires: PluginRequires,
     val contributions: PluginContributions,
-    /** Id of a panel in [contributions] the plugin detail page opens as its settings; null hides the entry. */
+    /**
+     * Id of a page or panel in [contributions] the plugin detail page opens as its settings;
+     * null hides the entry.
+     */
     val settings: String? = null,
 )
 
@@ -90,35 +100,100 @@ internal val PLUGIN_ID = Regex("[a-z0-9][a-z0-9._-]{2,99}")
 /** What a plugin's scripts may do beyond reading; shown to people before install and on updates. */
 internal enum class PluginCapability { Network, ModifyFiles, Background }
 
+/** How a terminal menu item behaves; [Action] runs once, [Toggle] flips a state the script reports. */
+internal enum class TerminalActionKind(val wireName: String) {
+    Action("action"),
+    Toggle("toggle"),
+    ;
+
+    companion object {
+        /** The kind a manifest's `kind` value names, or null when it names something else. */
+        fun parse(value: String): TerminalActionKind? = entries.firstOrNull { it.wireName == value }
+    }
+}
+
 internal data class PluginContributions(
     val colorSchemes: List<ColorSchemeContribution> = emptyList(),
     val extraKeys: List<ExtraKeysContribution> = emptyList(),
+    val extraKeyAdditions: List<ExtraKeyAdditionContribution> = emptyList(),
     val terminalActions: List<TerminalActionContribution> = emptyList(),
     val environmentActions: List<EnvironmentActionContribution> = emptyList(),
     val panels: List<PanelContribution> = emptyList(),
+    val pages: List<PageContribution> = emptyList(),
     val infoRows: List<InfoRowContribution> = emptyList(),
     val runtimes: List<RuntimeContribution> = emptyList(),
     val backgroundTasks: List<BackgroundTaskContribution> = emptyList(),
     val services: List<ServiceContribution> = emptyList(),
+    val mcpTools: List<McpToolContribution> = emptyList(),
 )
 
 // Every path below is relative to the package root and stays inside it.
 
-/** A terminal color scheme; the file holds foreground, background, cursor and the 16 ANSI colors. */
-internal data class ColorSchemeContribution(val id: String, val name: LocalizedText, val file: String)
+/**
+ * A terminal color scheme; the data is either a package [file] the app reads or a [script]
+ * that generates the same format per environment (`data.load`). Exactly one is set.
+ */
+internal data class ColorSchemeContribution(
+    val id: String,
+    val name: LocalizedText,
+    val file: String?,
+    val script: String? = null,
+)
 
-/** An extra-keys layout; the file holds rows of keys in Termux's extra-keys format. */
-internal data class ExtraKeysContribution(val id: String, val name: LocalizedText, val file: String)
+/** An extra-keys layout; same file-or-script source rule as [ColorSchemeContribution]. */
+internal data class ExtraKeysContribution(
+    val id: String,
+    val name: LocalizedText,
+    val file: String?,
+    val script: String? = null,
+)
 
-/** An item in the terminal's More menu: runs [script] in the current session, or opens [panel]. */
+/**
+ * Keys appended to whatever layout the user picked, after that layout's own rows. Action
+ * keys show [ExtraKeySpec.Script.label]/[ExtraKeySpec.Script.icon] or
+ * [ExtraKeySpec.Page.label]/[ExtraKeySpec.Page.icon]; a text key's text is its label.
+ */
+internal data class ExtraKeyAdditionContribution(
+    val id: String,
+    val name: LocalizedText,
+    val keys: List<ExtraKeySpec>,
+)
+
+/** One appended key: [Text] sends text, [Script] runs a script, [Page] opens a plugin UI page. */
+internal sealed interface ExtraKeySpec {
+    data class Text(val text: String) : ExtraKeySpec
+
+    /** Runs [script]; [run] follows the same rules as action `run` (null is the default). */
+    data class Script(
+        val script: String,
+        val label: LocalizedText?,
+        val icon: PluginIcon?,
+        val run: PluginRunMode? = null,
+    ) : ExtraKeySpec
+
+    /** Opens the page or panel [page] names (an id from `pages` or `panels`). */
+    data class Page(
+        val page: String,
+        val label: LocalizedText?,
+        val icon: PluginIcon?,
+    ) : ExtraKeySpec
+}
+
+/**
+ * An item in the terminal's More menu: runs [script] in the current session, or opens the
+ * page or panel [panel] names. [icon] picks one of the app's own icons; [kind] Toggle makes
+ * the item a switch whose state the script's `info` call reports.
+ */
 internal data class TerminalActionContribution(
     val id: String,
     val title: LocalizedText,
     val script: String?,
-    /** Id of a panel contributed by the same plugin. */
+    /** Id of a page or panel contributed by the same plugin. */
     val panel: String?,
     /** How the script runs; background keeps it in the app's registry, session opens a terminal. */
     val run: PluginRunMode = PluginRunMode.Background,
+    val icon: PluginIcon? = null,
+    val kind: TerminalActionKind = TerminalActionKind.Action,
 )
 
 /** A row in an environment's plugin group: runs [script] in that environment, or opens [panel]. */
@@ -126,7 +201,7 @@ internal data class EnvironmentActionContribution(
     val id: String,
     val title: LocalizedText,
     val script: String?,
-    /** Id of a panel contributed by the same plugin. */
+    /** Id of a page or panel contributed by the same plugin. */
     val panel: String?,
     /** How the script run is delivered; null is the protocol default (background). */
     val run: PluginRunMode? = null,
@@ -141,6 +216,52 @@ internal data class PanelContribution(
     /** How panel.submit runs; panel.load always answers inside its own timeout. */
     val run: PluginRunMode = PluginRunMode.Background,
 )
+
+/**
+ * A component-model page the app draws from its [file]; [script] answers `ui.load` (values,
+ * options, items) and `ui.event` (user actions). [run] follows the same rules as panel `run`.
+ */
+internal data class PageContribution(
+    val id: String,
+    val title: LocalizedText,
+    val file: String,
+    val script: String,
+    /** How ui.event submissions run; ui.load always answers inside its own timeout. */
+    val run: PluginRunMode = PluginRunMode.Background,
+)
+
+/**
+ * An MCP tool the plugin serves: [script] answers `mcp.call` requests. [name] is the
+ * tool name MCP clients see; [description] is what they read. [inputSchema] is the JSON
+ * Schema of the tool's input parameters, kept as its canonical JSON text. [permission] is
+ * the access tier the tool needs.
+ */
+internal data class McpToolContribution(
+    val id: String,
+    val name: String,
+    val description: LocalizedText,
+    val inputSchema: String,
+    val script: String,
+    val permission: McpToolPermission,
+)
+
+/** The access tier an MCP tool requires; wire values are `read`, `operate` and `delete`. */
+internal enum class McpToolPermission(val wireName: String) {
+    /** Reads state only; no side effects. */
+    Read("read"),
+
+    /** May change things inside the environment but cannot delete or alter settings. */
+    Operate("operate"),
+
+    /** May delete data or modify settings — the highest tier. */
+    Delete("delete"),
+    ;
+
+    companion object {
+        /** The tier a manifest's `permission` value names, or null when unknown. */
+        fun parse(value: String): McpToolPermission? = entries.firstOrNull { it.wireName == value }
+    }
+}
 
 /** One line of text on the environment details page, produced by [script]. */
 internal data class InfoRowContribution(val id: String, val label: LocalizedText, val script: String)

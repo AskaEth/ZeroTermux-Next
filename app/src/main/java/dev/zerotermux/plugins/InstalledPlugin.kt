@@ -38,20 +38,20 @@ internal data class InstalledPlugin(
             (environments == null || environment.id in environments)
 }
 
-/** A terminal "More" menu entry backed by a plugin script or panel. */
+/** A terminal "More" menu entry backed by a plugin script, panel or page. */
 internal data class TerminalPluginAction(
     val plugin: InstalledPlugin,
     val action: TerminalActionContribution,
-    /** The panel this action opens, resolved from the same plugin's contributions; null for script-only actions. */
-    val panel: PanelContribution?,
+    /** The page or panel this action opens, resolved from the same plugin's contributions; null for script-only actions. */
+    val target: PluginUiTarget?,
 )
 
-/** An environment-details plugin row backed by a plugin script or panel. */
+/** An environment-details plugin row backed by a plugin script, panel or page. */
 internal data class EnvironmentPluginAction(
     val plugin: InstalledPlugin,
     val action: EnvironmentActionContribution,
-    /** The panel this action opens, resolved from the same plugin's contributions; null for script-only actions. */
-    val panel: PanelContribution?,
+    /** The page or panel this action opens, resolved from the same plugin's contributions; null for script-only actions. */
+    val target: PluginUiTarget?,
 )
 
 /** One info row on the environment details page, backed by a plugin script. */
@@ -91,6 +91,11 @@ private fun InstalledPlugin.scriptsApplyTo(
         manifest.scriptsApplyTo(environment, profile) &&
         environment.runtime in SCRIPT_HOST_RUNTIMES
 
+/** The page or panel contribution [id] names; page and panel ids are unique across both lists. */
+private fun PluginManifest.uiTarget(id: String): PluginUiTarget? =
+    contributions.panels.find { it.id == id }?.let(PluginUiTarget::Panel)
+        ?: contributions.pages.find { it.id == id }?.let(PluginUiTarget::Page)
+
 /** The enabled plugins' terminal actions whose script contributions apply to [environment]. */
 internal fun List<InstalledPlugin>.terminalActionsFor(
     environment: LinuxEnvironment,
@@ -105,9 +110,7 @@ internal fun List<InstalledPlugin>.terminalActionsFor(
                     TerminalPluginAction(
                         plugin = plugin,
                         action = action,
-                        panel = action.panel?.let { panelId ->
-                            plugin.manifest.contributions.panels.find { it.id == panelId }
-                        },
+                        target = action.panel?.let(plugin.manifest::uiTarget),
                     )
                 }
             }
@@ -127,9 +130,7 @@ internal fun List<InstalledPlugin>.environmentActionsFor(
                     EnvironmentPluginAction(
                         plugin = plugin,
                         action = action,
-                        panel = action.panel?.let { panelId ->
-                            plugin.manifest.contributions.panels.find { it.id == panelId }
-                        },
+                        target = action.panel?.let(plugin.manifest::uiTarget),
                     )
                 }
             }
@@ -145,34 +146,35 @@ internal fun List<InstalledPlugin>.infoRowsFor(
             plugin.manifest.contributions.infoRows.map { InfoRowSpec(plugin, it) }
         }
 
-/** What a plugin detail page's settings entry opens: the declared panel and the environment it runs in. */
+/** What a plugin detail page's settings entry opens: the declared page or panel and the environment it runs in. */
 internal data class PluginSettings(
-    val panel: PanelContribution,
+    val target: PluginUiTarget,
     val environment: LinuxEnvironment,
 )
 
-/** The panel [PluginManifest.settings] names; null when the manifest declares none. */
-private val PluginManifest.settingsPanel: PanelContribution?
-    get() = settings?.let { id -> contributions.panels.find { it.id == id } }
+/** The page or panel [PluginManifest.settings] names; null when the manifest declares none. */
+private val PluginManifest.settingsTarget: PluginUiTarget?
+    get() = settings?.let(::uiTarget)
 
 /**
- * The plugin's settings target: its declared panel plus the environment its script runs in —
- * the applicable environments that can host scripts, most recently used first. Null when the
- * plugin has no settings panel, is disabled, or no environment qualifies; the entry stays hidden.
+ * The plugin's settings target: its declared page or panel plus the environment its script
+ * runs in — the applicable environments that can host scripts, most recently used first.
+ * Null when the plugin has no settings target, is disabled, or no environment qualifies;
+ * the entry stays hidden.
  */
 internal fun InstalledPlugin.settings(
     environments: List<LinuxEnvironment>,
     profileFor: (LinuxEnvironment) -> RuntimeProfile?,
     supportsScripts: (LinuxEnvironment) -> Boolean,
 ): PluginSettings? {
-    val panel = manifest.settingsPanel ?: return null
+    val target = manifest.settingsTarget ?: return null
     val environment = environments
         .filter {
             scriptsApplyTo(it, profileFor(it)) && it.lastUsedAt != null && supportsScripts(it)
         }
         .maxByOrNull { it.lastUsedAt ?: 0L }
         ?: return null
-    return PluginSettings(panel, environment)
+    return PluginSettings(target, environment)
 }
 
 /** A runtime a plugin provides, before its names are resolved for the current language. */
