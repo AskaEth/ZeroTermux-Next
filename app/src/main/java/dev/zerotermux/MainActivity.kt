@@ -33,6 +33,10 @@ import dev.zerotermux.app.ShortcutHandoff
 import dev.zerotermux.app.ShortcutRequest
 import dev.zerotermux.app.ZeroTermuxApp
 import dev.zerotermux.common.RepairMode
+import dev.zerotermux.plugins.data.PluginEntryHome
+import dev.zerotermux.plugins.data.PluginEntryRequests
+import dev.zerotermux.plugins.data.PluginEntryShortcuts
+import dev.zerotermux.plugins.entry.PluginEntryHandoff
 import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.ZeroTermuxTheme
 import dev.zerotermux.settings.data.AppLanguages
@@ -79,6 +83,7 @@ class MainActivity : ComponentActivity() {
         // store toggles at runtime instead, driven by the app layer.
         consumeShortcut(intent)?.let { model.shortcutRequest.value = it }
         PluginFileOpen.from(intent)?.let { model.pluginOpenRequest.value = it }
+        consumePluginEntry(intent)
     }
 
     private fun consumeShortcut(intent: Intent): ShortcutRequest? {
@@ -88,6 +93,12 @@ class MainActivity : ComponentActivity() {
             ?: return null
         RepairMode.requested = request.action == ShortcutAction.Repair
         return request
+    }
+
+    /** A pinned plugin entry arrives through the same single-use-token handoff as shortcuts. */
+    private fun consumePluginEntry(intent: Intent) {
+        PluginEntryHandoff.consume(intent.getStringExtra(PluginEntryHandoff.EXTRA_TOKEN))
+            ?.let(PluginEntryRequests::offer)
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -102,6 +113,11 @@ class MainActivity : ComponentActivity() {
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
         request?.let { model.shortcutRequest.value = it }
         PluginFileOpen.from(intent)?.let { model.pluginOpenRequest.value = it }
+        consumePluginEntry(intent)
+        // The pinned-shortcut reconciler and the home-entry resolver collect process-wide
+        // state; starting them here covers launches that never open those surfaces.
+        PluginEntryShortcuts.ensureStarted(applicationContext)
+        PluginEntryHome.ensureStarted(applicationContext)
         val isDebugBuild = BuildConfig.SAMPLE_TOOLS
         setContent {
             val snapshot by model.backend.snapshot.collectAsStateWithLifecycle()

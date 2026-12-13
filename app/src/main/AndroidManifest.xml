@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Plugin onBoot targets run after the device boots, at the person's request per plugin. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission
@@ -39,6 +41,12 @@
              fired by other apps, then forwards to MainActivity. -->
         <activity
             android:name=".app.ShortcutActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <!-- Pinned plugin-entry shortcuts land here first for the same reason as ShortcutActivity. -->
+        <activity
+            android:name=".app.PluginEntryActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.NoDisplay" />
@@ -113,6 +121,22 @@
             android:foregroundServiceType="dataSync" />
         <service
             android:name=".plugins.data.PluginTaskJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- BOOT_COMPLETED is a protected broadcast only the system can send. -->
+        <receiver
+            android:name=".plugins.data.PluginBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <!-- Only reachable through the PendingIntent a pin request hands the launcher. -->
+        <receiver
+            android:name=".plugins.data.PluginEntryPinReceiver"
+            android:exported="false" />
+        <service
+            android:name=".plugins.data.PluginBootJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
