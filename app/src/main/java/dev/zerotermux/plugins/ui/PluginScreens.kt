@@ -838,6 +838,7 @@ internal fun PluginImportConfirm(
                 val added = existing?.let { capabilityChanges(it.manifest, manifest) }
                 val addedItems = added?.let {
                     it.addedCapabilities.map { capability -> capability.labelRes } +
+                        listOfNotNull(R.string.plugin_exec_modify_environment.takeIf { _ -> it.addedModifyEnvironment }) +
                         it.addedContributions.map { kind -> kind.labelRes }
                 }.orEmpty()
                 if (addedItems.isNotEmpty()) {

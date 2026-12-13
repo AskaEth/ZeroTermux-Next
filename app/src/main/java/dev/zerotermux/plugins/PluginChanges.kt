@@ -19,8 +19,11 @@ internal enum class ContributionKind {
     /** A row on an environment's details page that opens a panel or runs a script there. */
     EnvironmentAction,
 
-    /** A form or list the app draws as a bottom panel or page. */
+    /** A form or list the app draws as a bottom panel. */
     Panel,
+
+    /** A page built from the app's components, opened from an action. */
+    Page,
 
     /** A line of text on the environment details page. */
     InfoRow,
@@ -30,6 +33,12 @@ internal enum class ContributionKind {
 
     /** A script the app runs on a schedule; its status shows on the plugin page. */
     BackgroundTask,
+
+    /** A process that runs for as long as its environment is up. */
+    Service,
+
+    /** A tool the app's MCP service offers to connected clients. */
+    McpTool,
 }
 
 /**
@@ -43,6 +52,9 @@ internal enum class PluginExecChange {
     /** The `modify-files` capability: scripts may change files inside the environment. */
     ModifyFiles,
 
+    /** The `modify-environment` capability: scripts may change the environment's own settings. */
+    ModifyEnvironment,
+
     /** The `background` capability: scripts may keep running when the app is closed. */
     RunInBackground,
 
@@ -54,12 +66,6 @@ internal enum class PluginExecChange {
 internal data class DeclaredChanges(
     val ui: List<ContributionKind>,
     val exec: List<PluginExecChange>,
-    /**
-     * The `modify-environment` capability: scripts may ask to change the environment itself.
-     * It is a flag rather than a [PluginExecChange] because no copy for it exists yet; the
-     * page shows it once a string lands.
-     */
-    val modifyEnvironment: Boolean = false,
 )
 
 /**
@@ -81,9 +87,12 @@ internal val ContributionKind.labelRes: Int
         ContributionKind.TerminalAction -> R.string.plugin_kind_terminal_action
         ContributionKind.EnvironmentAction -> R.string.plugin_kind_environment_action
         ContributionKind.Panel -> R.string.plugin_kind_panel
+        ContributionKind.Page -> R.string.plugin_kind_page
         ContributionKind.InfoRow -> R.string.plugin_kind_info_row
         ContributionKind.Runtime -> R.string.plugin_kind_runtime
         ContributionKind.BackgroundTask -> R.string.plugin_kind_background_task
+        ContributionKind.Service -> R.string.plugin_kind_service
+        ContributionKind.McpTool -> R.string.plugin_kind_mcp_tool
     }
 
 /** The "What it changes" text for one declared execution reach. */
@@ -91,6 +100,7 @@ internal val PluginExecChange.labelRes: Int
     get() = when (this) {
         PluginExecChange.AccessNetwork -> R.string.plugin_exec_network
         PluginExecChange.ModifyFiles -> R.string.plugin_exec_modify_files
+        PluginExecChange.ModifyEnvironment -> R.string.plugin_exec_modify_environment
         PluginExecChange.RunInBackground -> R.string.plugin_exec_background
         PluginExecChange.RunScripts -> R.string.plugin_exec_scripts
     }
@@ -115,10 +125,10 @@ internal fun declaredChanges(manifest: PluginManifest): DeclaredChanges {
         exec = buildList {
             if (PluginCapability.Network in manifest.capabilities) add(PluginExecChange.AccessNetwork)
             if (PluginCapability.ModifyFiles in manifest.capabilities) add(PluginExecChange.ModifyFiles)
+            if (manifest.modifyEnvironment) add(PluginExecChange.ModifyEnvironment)
             if (PluginCapability.Background in manifest.capabilities) add(PluginExecChange.RunInBackground)
             if (manifest.contributions.hasScriptContributions) add(PluginExecChange.RunScripts)
         },
-        modifyEnvironment = manifest.modifyEnvironment,
     )
 }
 
@@ -143,19 +153,19 @@ internal fun capabilityChanges(old: PluginManifest, new: PluginManifest): Capabi
 
 private fun contributionKinds(contributions: PluginContributions): Set<ContributionKind> = buildSet {
     if (contributions.colorSchemes.isNotEmpty()) add(ContributionKind.ColorScheme)
-    if (contributions.extraKeys.isNotEmpty()) add(ContributionKind.ExtraKeys)
+    // Keys added to the built-in layout change the same row a layout does.
+    if (contributions.extraKeys.isNotEmpty() || contributions.extraKeyAdditions.isNotEmpty()) {
+        add(ContributionKind.ExtraKeys)
+    }
     if (contributions.terminalActions.isNotEmpty()) add(ContributionKind.TerminalAction)
     if (contributions.environmentActions.isNotEmpty()) add(ContributionKind.EnvironmentAction)
-    // Pages are panels' component-model successor, so they share the Panel kind; the
-    // "面板/Panels" copy covers both until a dedicated kind exists.
-    if (contributions.panels.isNotEmpty() || contributions.pages.isNotEmpty()) {
-        add(ContributionKind.Panel)
-    }
+    if (contributions.panels.isNotEmpty()) add(ContributionKind.Panel)
+    if (contributions.pages.isNotEmpty()) add(ContributionKind.Page)
     if (contributions.infoRows.isNotEmpty()) add(ContributionKind.InfoRow)
     if (contributions.runtimes.isNotEmpty()) add(ContributionKind.Runtime)
     if (contributions.backgroundTasks.isNotEmpty()) add(ContributionKind.BackgroundTask)
-    // extraKeyAdditions, services and mcpTools have no fitting kind
-    // yet; they still count toward hasScriptContributions below.
+    if (contributions.services.isNotEmpty()) add(ContributionKind.Service)
+    if (contributions.mcpTools.isNotEmpty()) add(ContributionKind.McpTool)
 }
 
 /**

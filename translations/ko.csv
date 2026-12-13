@@ -984,3 +984,7 @@ clone_unsupported,,This environment cannot be cloned,这个环境无法克隆,�
 clone_no_space,,Not enough storage space,存储空间不足,저장 공간이 부족합니다,
 clone_failed,,Cloning failed. Nothing was left behind.,克隆失败，未留下任何文件,복제에 실패했습니다. 남은 파일은 없습니다,
 clone_cancelled,,Stopped,已停止,중지됨,
+plugin_kind_page,,Pages,页面,페이지,
+plugin_kind_service,,Services that run with the environment,随环境运行的服务,환경과 함께 실행되는 서비스,
+plugin_kind_mcp_tool,,MCP tools,MCP 工具,MCP 도구,
+plugin_exec_modify_environment,,"Change the environment's name, runtime configuration and login shell",修改环境的名称、运行配置和登录 Shell,"환경의 이름, 실행 구성, 로그인 셸 변경",
