@@ -1,4 +1,4 @@
-/* ZeroTermux Next remote web layout additions (builds on PureLXC styles). */
+/* ZeroTermux remote web layout additions (builds on PureLXC styles). */
 
 .workspace {
   grid-template-rows: 58px minmax(0, 1fr) auto;

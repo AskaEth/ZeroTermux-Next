@@ -416,7 +416,9 @@ function renderEnvironmentCard(env) {
   if (env.install) {
     const stateText = t(`env.install.${env.install.state}`);
     const phaseText = env.install.phase ? t(`env.installPhase.${env.install.phase}`) : "";
-    const detail = phaseText ? `${stateText} (${phaseText})` : stateText;
+    const detail = phaseText
+      ? t("env.installWithPhase", { state: stateText, phase: phaseText })
+      : stateText;
     const alertTone = env.install.state === "Failed" ? "is-error" : "is-info";
     installHtml = `<div class="zt-alert ${alertTone}">${escapeHtml(detail)}</div>`;
   }
@@ -429,9 +431,9 @@ function renderEnvironmentCard(env) {
   }
 
   const metaParts = [
-    `<span class="zt-meta-item">${escapeHtml(t("env.colDistribution"))}: ${escapeHtml(env.distribution)}</span>`,
-    `<span class="zt-meta-item">${escapeHtml(t("env.colRuntime"))}: ${escapeHtml(env.runtime)}</span>`,
-    `<span class="zt-meta-item">${escapeHtml(t("env.colStorage"))}: ${escapeHtml(env.storage)}</span>`,
+    `<span class="zt-meta-item">${escapeHtml(t("common.labelValue", { label: t("env.colDistribution"), value: env.distribution }))}</span>`,
+    `<span class="zt-meta-item">${escapeHtml(t("common.labelValue", { label: t("env.colRuntime"), value: env.runtime }))}</span>`,
+    `<span class="zt-meta-item">${escapeHtml(t("common.labelValue", { label: t("env.colStorage"), value: env.storage }))}</span>`,
   ];
   if (env.startedAt) {
     metaParts.push(`<span class="zt-meta-item">${escapeHtml(t("env.lastStarted", { time: relTime(env.startedAt) }))}</span>`);
@@ -906,14 +908,14 @@ function renderLicensesView() {
             <strong>${escapeHtml(t("lic.xterm"))}</strong>
             <span class="muted">${escapeHtml(t("lic.xtermPurpose"))} · ${escapeHtml(t("lic.xtermLicense"))}</span>
           </div>
-          <button class="button" type="button" data-license-file="./licenses/xterm-MIT.txt" data-license-title="xterm.js (MIT)">${escapeHtml(t("lic.view"))}</button>
+          <button class="button" type="button" data-license-file="./licenses/xterm-MIT.txt" data-license-title="${escapeHtml(t("lic.xtermDialogTitle"))}">${escapeHtml(t("lic.view"))}</button>
         </div>
         <div class="zt-license-item">
           <div class="zt-license-copy">
             <strong>${escapeHtml(t("lic.purelxc"))}</strong>
             <span class="muted">${escapeHtml(t("lic.purelxcPurpose"))} · ${escapeHtml(t("lic.purelxcLicense"))}</span>
           </div>
-          <button class="button" type="button" data-license-file="./licenses/purelxc-MPL-2.0.txt" data-license-title="PureLXC styles (MPL-2.0)">${escapeHtml(t("lic.view"))}</button>
+          <button class="button" type="button" data-license-file="./licenses/purelxc-MPL-2.0.txt" data-license-title="${escapeHtml(t("lic.purelxcDialogTitle"))}">${escapeHtml(t("lic.view"))}</button>
         </div>
       </div>
     </section>
