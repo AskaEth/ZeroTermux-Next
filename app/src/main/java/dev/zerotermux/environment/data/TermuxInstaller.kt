@@ -347,12 +347,12 @@ internal class TermuxInstaller(
                     PickedBackups.releaseTermux(filesDir, id)
                     checkActive()
                 } else {
+                    if (networkState?.value?.available == false) {
+                        return fail(id, EnvironmentFailure.Install.NoNetwork, Phase.Download)
+                    }
                     val source = bootstrapPackage()
                     if (source == null) {
                         return fail(id, EnvironmentFailure.Install.Files, Phase.Download)
-                    }
-                    if (networkState?.value?.available == false) {
-                        return fail(id, EnvironmentFailure.Install.NoNetwork, Phase.Download)
                     }
                     setState(id, State.Installing(Phase.Download, 0, source.size))
                     val result = fetch(source, zip) { downloaded, total ->

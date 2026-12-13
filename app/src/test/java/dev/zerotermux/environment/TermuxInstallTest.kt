@@ -202,6 +202,17 @@ class TermuxInstallTest {
     }
 
     @Test
+    fun offlineNetworkWithoutCatalogPackageFailsAsNoNetwork() {
+        val network = MutableStateFlow(NetworkState(available = false, networkId = "none"))
+        val fixture = fixture(packageSource = null, networkState = network)
+        fixture.installer.install(7)
+        val failed = fixture.installer.stateOf(7) as TermuxInstaller.State.Failed
+        assertEquals(EnvironmentFailure.Install.NoNetwork, failed.reason)
+        assertEquals(TermuxInstaller.Phase.Download, failed.phase)
+        assertTrue(fixture.fetchCalls.isEmpty())
+    }
+
+    @Test
     fun downloadIoErrorFailsAsDownload() {
         val fixture = fixture(
             fetchResult = { _, _, _ -> DownloadResult.IoError("no route to host") },

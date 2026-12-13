@@ -817,12 +817,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         ) {
             if (!job.isActive) throw CancellationException()
         }
-        if (inspection is BackupInspection.Unsupported || inspection is BackupInspection.ArchMismatch ||
-            inspection is BackupInspection.BootstrapMismatch
-        ) {
+        if (inspection is BackupInspection.Unsupported) {
             file.delete()
             null
         } else {
+            if (inspection is BackupInspection.ArchMismatch ||
+                inspection is BackupInspection.BootstrapMismatch
+            ) {
+                file.delete()
+            }
             ProbedBackup(inspection, file, documentDisplayName(context, uri).ifBlank { file.name })
         }
     }
