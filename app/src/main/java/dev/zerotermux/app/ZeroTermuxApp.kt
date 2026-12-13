@@ -767,7 +767,7 @@ internal fun ZeroTermuxApp(
                 LaunchedEffect(envSessions, terminalEnvironment.status) {
                     val profile = profiles.profileFor(terminalEnvironment)
                     envSessions.forEach { session ->
-                        model.attachTerminal(session, terminalEnvironment, profile)
+                        model.attachTerminal(session, terminalEnvironment, profile, terminalColors)
                     }
                 }
                 // Plugin contributions only reach sessions whose environment can really host scripts.

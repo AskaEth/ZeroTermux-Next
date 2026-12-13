@@ -43,7 +43,10 @@ internal class TerminalRuntime(
     initialColors: PluginTerminalColors = BuiltInSchemes.Dark,
 ) : AutoCloseable {
 
-    /** The emulator [TerminalSurface] draws. Created on the main thread, like the transports that own it. */
+    /**
+     * The emulator [TerminalSurface] draws. It may be built off the main thread: its callbacks
+     * are posted to the main looper it is given, never run on the creating thread.
+     */
     val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
         defaultForeground = terminalColor(initialColors.foreground),
         defaultBackground = terminalColor(initialColors.background),
