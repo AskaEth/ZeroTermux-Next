@@ -435,9 +435,12 @@ internal class BackupImports(
 
     private companion object {
         const val TAG = "BackupImports"
-        const val TERMUX_FILES_PREFIX = "data/data/com.termux/files/"
     }
 }
+
+/** The member prefix every Termux backup — an export package or an original one —
+ *  keeps its files under; the unpacker and the clone pipeline share it. */
+internal const val TERMUX_FILES_PREFIX = "data/data/com.termux/files/"
 
 /**
  * The process-wide [BackupImports]: the creation screen and [RootfsInstallService] share it.

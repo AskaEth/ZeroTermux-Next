@@ -80,6 +80,14 @@ internal interface EnvironmentBackend {
      * and starts its install. Returns the new environment's id.
      */
     fun addTermuxEnvironment(): Long
+    /**
+     * Registers a clone of [source]'s record under [name] — same distribution, runtime,
+     * declared runtimes, profile, catalog source, plugin runtime reference and os-release
+     * identity; sessions, run state and lastUsedAt start fresh. Returns the new id, or
+     * null when [source] is no longer a record. The clone's files are the caller's job:
+     * nothing here installs or unpacks.
+     */
+    fun cloneEnvironment(source: LinuxEnvironment, name: String): Long?
     fun resetExamples(showExamples: Boolean)
     fun rename(id: Long, name: String)
     /**
@@ -265,6 +273,8 @@ internal class MockEnvironmentBackend(
         if (RepairMode.requested) return
         // A killed import leaves swap residue behind; settle it before any install resumes.
         imports?.resumeInterrupted()
+        // A killed clone leaves its staging tree under filesDir/clone; sweep it too.
+        EnvironmentClones.current?.resumeInterrupted()
         // Only an install the last process left mid-run resumes by itself, through the
         // same install() a manual retry uses; a recorded failure waits for that retry.
         state.value.environments
@@ -307,6 +317,9 @@ internal class MockEnvironmentBackend(
     }
 
     override fun install(id: Long) {
+        // A clone is still writing this environment's files; installing over them
+        // would interleave two writers on the same tree.
+        if (EnvironmentClones.current?.cloningEnvironment(id) == true) return
         val env = state.value.environments.find { it.id == id } ?: return
         when {
             env.isNativeTermux -> if (imports?.importing(id) != true) termux.install(id)
@@ -316,6 +329,8 @@ internal class MockEnvironmentBackend(
 
     override suspend fun start(id: Long) {
         val environment = state.value.environments.find { it.id == id } ?: return
+        // A clone mid-write is not startable yet; the tap can be retried.
+        if (EnvironmentClones.current?.cloningEnvironment(id) == true) return
         if (environment.isNativeTermux) {
             if (environment.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready) &&
                 imports?.importing(id) != true
@@ -472,6 +487,26 @@ internal class MockEnvironmentBackend(
         return environment.id
     }
 
+    override fun cloneEnvironment(source: LinuxEnvironment, name: String): Long? {
+        // Only user records clone, like the real backend's records list; an example row
+        // has no files for the pipeline to read anyway.
+        val record = state.value.environments.find { it.id == source.id && it.isUserCreated }
+            ?: return null
+        val environment = newEnvironmentRecord(nextId.getAndIncrement(), record.distribution).copy(
+            customName = normalizedName(name),
+            runtime = record.runtime,
+            declaredRuntimes = record.declaredRuntimes,
+            profileId = record.profileId,
+            rootfs = record.rootfs,
+            pluginRuntime = record.pluginRuntime,
+            osRelease = record.osRelease,
+        )
+        state.update { current -> current.copy(environments = current.environments + environment) }
+        persistEnvironmentRecords(preferences, state.value.environments, nextId.get(), recordsFailure)
+        applyInstallStates()
+        return environment.id
+    }
+
     override fun addTermuxEnvironment(): Long {
         // Every call adds another Termux environment, numbered like any duplicate name;
         // the install itself is idempotent per environment, so it runs right away.
@@ -615,6 +650,9 @@ internal class MockEnvironmentBackend(
         val current = state.value
         val eligible = current.environments.filter { it.id in ids && it.canDelete }
         if (ids.isEmpty() || eligible.size != ids.size) return false
+        // A clone touching any of these — as source or as the new environment — stops
+        // first; its own cleanup removes the partial tree through delete() below.
+        ids.forEach { EnvironmentClones.current?.cancelClone(it) }
         // Stop installs still writing into these directories and wait for them to drain;
         // the cancelled jobs keep their partial files, which the delete then removes.
         for (env in eligible) {

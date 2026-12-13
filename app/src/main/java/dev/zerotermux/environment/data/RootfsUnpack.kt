@@ -5,9 +5,9 @@ import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.UnpackFailure
 import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -67,9 +67,10 @@ internal object RootfsUnpack {
         val entry: TarArchiveEntry,
     )
 
-    /** Streams the archive's [compression] into a tar reader; null means unsupported. */
-    private fun tarStream(archive: File, compression: String): TarArchiveInputStream? {
-        val raw = FileInputStream(archive).buffered()
+    /** Streams [input] — one compressed archive's byte source — into a tar reader;
+     *  null means unsupported compression. */
+    private fun tarStream(input: InputStream, compression: String): TarArchiveInputStream? {
+        val raw = input.buffered()
         val inflated = try {
             when (compression) {
                 "none" -> raw
@@ -117,8 +118,36 @@ internal object RootfsUnpack {
         onBytes: (Long) -> Unit = {},
         guestRoot: String = "/",
     ): Result {
+        val input = try {
+            archive.inputStream()
+        } catch (e: IOException) {
+            return if (e.isNoSpace()) {
+                Result.Failure(UnpackFailure.NoSpace)
+            } else {
+                Result.Failure(UnpackFailure.Io, message = e.message ?: "io")
+            }
+        }
+        return unpackStream(input, staging, finalRoot, source, ownershipFile, maxUnpackedBytes, onBytes, guestRoot)
+    }
+
+    /**
+     * The stream variant of [unpack] for archives that never touch disk — the environment
+     * clone pipes the export packer straight in. [stream] must carry exactly one compressed
+     * archive in [source]'s [RootfsSource.compression]; it is closed with the tar reader,
+     * so the writer's end sees EOF once extraction ends.
+     */
+    fun unpackStream(
+        stream: InputStream,
+        staging: File,
+        finalRoot: File,
+        source: RootfsSource,
+        ownershipFile: File? = null,
+        maxUnpackedBytes: Long = MAX_UNPACKED_BYTES,
+        onBytes: (Long) -> Unit = {},
+        guestRoot: String = "/",
+    ): Result {
         val tar = try {
-            tarStream(archive, source.compression)
+            tarStream(stream, source.compression)
         } catch (e: IOException) {
             return if (e.isNoSpace()) {
                 Result.Failure(UnpackFailure.NoSpace)
