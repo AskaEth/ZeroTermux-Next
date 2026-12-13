@@ -92,7 +92,8 @@ private fun InstalledPlugin.scriptsApplyTo(
         environment.runtime in SCRIPT_HOST_RUNTIMES
 
 /** The page or panel contribution [id] names; page and panel ids are unique across both lists. */
-private fun PluginManifest.uiTarget(id: String): PluginUiTarget? =
+/** The page or panel [id] names among this manifest's contributions. */
+internal fun PluginManifest.uiTarget(id: String): PluginUiTarget? =
     contributions.panels.find { it.id == id }?.let(PluginUiTarget::Panel)
         ?: contributions.pages.find { it.id == id }?.let(PluginUiTarget::Page)
 

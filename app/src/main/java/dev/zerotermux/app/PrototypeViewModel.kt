@@ -1,97 +1,101 @@
 package dev.zerotermux.app
 
 import android.app.Application
-import android.net.Uri
-import dev.zerotermux.common.documentDisplayName
-import dev.zerotermux.environment.data.BackupProbe
-import dev.zerotermux.environment.data.BackupImportJobs
-import dev.zerotermux.environment.ProbedBackup
-import dev.zerotermux.environment.BackupInspection
-import android.provider.DocumentsContract
-import dev.zerotermux.R
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.util.Log
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.zerotermux.R
 import dev.zerotermux.ai.data.AiBackends
 import dev.zerotermux.ai.data.AiKeyStore
 import dev.zerotermux.ai.data.AiSettingsStore
+import dev.zerotermux.ai.data.MockAiAgent
 import dev.zerotermux.ai.data.RealAi
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.catalog.data.CatalogRepository
+import dev.zerotermux.common.MotionScale
+import dev.zerotermux.common.ThemeColor
+import dev.zerotermux.common.ThemeMode
+import dev.zerotermux.common.documentDisplayName
+import dev.zerotermux.common.documentSize
+import dev.zerotermux.common.supportsSystemColors
 import dev.zerotermux.download.DownloadSite
 import dev.zerotermux.download.data.NetworkMonitor
+import dev.zerotermux.environment.BACKUP_MIME
+import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentStatus
-import dev.zerotermux.environment.LinuxEnvironment
-import dev.zerotermux.environment.BACKUP_MIME
 import dev.zerotermux.environment.ExportJob
+import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.ManifestExport
+import dev.zerotermux.environment.ProbedBackup
+import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.RuntimeProfileActions
+import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.backupFilename
+import dev.zerotermux.environment.data.BackupImportJobs
+import dev.zerotermux.environment.data.BackupProbe
+import dev.zerotermux.environment.data.ChrootLeave
+import dev.zerotermux.environment.data.EnvironmentBackend
 import dev.zerotermux.environment.data.EnvironmentExports
+import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.ManifestExportResults
-import dev.zerotermux.environment.data.PickedBackups
+import dev.zerotermux.environment.data.MockData
+import dev.zerotermux.environment.data.MockRuntimeProbe
 import dev.zerotermux.environment.data.PendingExportDocuments
+import dev.zerotermux.environment.data.PickedBackups
+import dev.zerotermux.environment.data.RootfsInstalls
+import dev.zerotermux.environment.data.RuntimeProbes
+import dev.zerotermux.environment.data.RuntimeProfiles
 import dev.zerotermux.environment.data.deleteExportDocument
+import dev.zerotermux.environment.data.loginShellSaveFails
 import dev.zerotermux.environment.data.safUriInsideEnvironment
 import dev.zerotermux.environment.label
 import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
+import dev.zerotermux.plugins.PanelItem
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginKind
+import dev.zerotermux.plugins.PluginPage
+import dev.zerotermux.plugins.PluginPageConnection
+import dev.zerotermux.plugins.PluginPageOpen
+import dev.zerotermux.plugins.PluginPanelResult
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PluginRunResult
 import dev.zerotermux.plugins.PluginRunStart
 import dev.zerotermux.plugins.PluginTerminalApply
 import dev.zerotermux.plugins.PluginTerminalColors
+import dev.zerotermux.plugins.PluginUiTarget
+import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.TerminalActionContribution
-import dev.zerotermux.settings.Destination
-import dev.zerotermux.settings.data.AppLanguages
-import dev.zerotermux.settings.data.PermissionReminders
-import java.io.File
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import dev.zerotermux.common.ThemeColor
-import dev.zerotermux.common.ThemeMode
-import dev.zerotermux.common.documentSize
-import dev.zerotermux.common.supportsSystemColors
-import dev.zerotermux.common.MotionScale
-import dev.zerotermux.environment.RuntimeSupport
-import dev.zerotermux.environment.TerminalSession
-import dev.zerotermux.environment.data.ChrootLeave
-import dev.zerotermux.environment.data.EnvironmentBackend
-import dev.zerotermux.environment.data.EnvironmentListing
-import dev.zerotermux.environment.data.MockData
-import dev.zerotermux.environment.data.RootfsInstalls
-import dev.zerotermux.environment.RuntimeProfileActions
-import dev.zerotermux.environment.data.MockRuntimeProbe
-import dev.zerotermux.environment.RuntimeChecks
-import dev.zerotermux.environment.data.RuntimeProfiles
-import dev.zerotermux.environment.data.RuntimeProbes
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.isActive
-import kotlin.coroutines.coroutineContext
+import dev.zerotermux.plugins.components
 import dev.zerotermux.plugins.data.PluginCatalog
+import dev.zerotermux.plugins.data.PluginDirs
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginPackageDownloads
+import dev.zerotermux.plugins.data.PluginPageFiles
 import dev.zerotermux.plugins.data.PluginRuntime
+import dev.zerotermux.plugins.data.PluginRuntimeCall
+import dev.zerotermux.plugins.data.PluginScriptProtocol
 import dev.zerotermux.plugins.data.PluginTasks
+import dev.zerotermux.plugins.failureId
+import dev.zerotermux.plugins.panelFieldDefault
+import dev.zerotermux.plugins.panelFieldValue
+import dev.zerotermux.plugins.panelItems
+import dev.zerotermux.plugins.panelResponseOptions
+import dev.zerotermux.plugins.pluginPageEvent
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.ProblemReportSession
 import dev.zerotermux.report.SendState
@@ -100,8 +104,11 @@ import dev.zerotermux.report.data.SendResult
 import dev.zerotermux.report.parseProblemReport
 import dev.zerotermux.report.toJson
 import dev.zerotermux.settings.AppearanceSettings
+import dev.zerotermux.settings.Destination
 import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.NavigationSettings
+import dev.zerotermux.settings.data.AppLanguages
+import dev.zerotermux.settings.data.PermissionReminders
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshKeyActions
@@ -128,8 +135,24 @@ import dev.zerotermux.terminal.data.mockShellIdentity
 import dev.zerotermux.terminal.data.readTermuxConfig
 import dev.zerotermux.terminal.data.termuxConfigDir
 import dev.zerotermux.terminal.workspaceSessionKeys
-import dev.zerotermux.ai.data.MockAiAgent
-import dev.zerotermux.environment.data.loginShellSaveFails
+import java.io.File
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
     private val listing = EnvironmentListing.backend(application)
@@ -662,40 +685,157 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         environment: LinuxEnvironment,
         profile: RuntimeProfile?,
         values: Map<String, Any?>,
-    ): PluginCallResult {
-        val script = panel.script
-        return when (panel.run) {
-            PluginRunMode.Session -> when (
-                val started = pluginRuns.start(
-                    plugin, environment, profile, PluginKind.PanelSubmit, script, values,
-                    mode = PluginRunMode.Session, title = panel.title, contributionId = panel.id,
-                )
-            ) {
-                // A session submit has no reply channel; the terminal session is the report.
-                is PluginRunStart.Started -> PluginCallResult.Responded(PluginResponse(ok = true))
-                is PluginRunStart.Failed -> PluginCallResult.Failed(started.kind, started.message)
-                PluginRunStart.Unsupported -> PluginCallResult.Unsupported
-            }
-            PluginRunMode.Background -> when (
-                val started = pluginRuns.start(
-                    plugin, environment, profile, PluginKind.PanelSubmit, script, values,
-                    mode = PluginRunMode.Background, title = panel.title, contributionId = panel.id,
-                )
-            ) {
-                is PluginRunStart.Started ->
-                    pluginRuns.awaitResult(started.runId)?.toPluginCallResult()
-                        ?: PluginCallResult.Failed(kind = null, message = null)
-                is PluginRunStart.Failed -> PluginCallResult.Failed(started.kind, started.message)
-                PluginRunStart.Unsupported -> PluginCallResult.Unsupported
+    ): PluginCallResult = dispatchPluginRun(
+        plugin, environment, profile, PluginKind.PanelSubmit, panel.script, values, panel.run, panel.title, panel.id,
+    )
+
+    /**
+     * Opens [page]: reads its installed file, then starts its `ui.load` call. The call stays
+     * resident so the script can keep pushing `{"ui": ...}` updates; the returned connection
+     * ends it. A refusal or failure ends it here.
+     */
+    suspend fun openPluginPage(
+        plugin: InstalledPlugin,
+        page: PageContribution,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+    ): PluginPageOpen {
+        val parsed = PluginPageFiles.read(File(getApplication<Application>().filesDir, PluginDirs.ROOT), plugin, page)
+            ?: return PluginPageOpen.Failed(message = null, failure = "page_file")
+        val timeout = PluginScriptProtocol.defaultTimeoutMs(PluginKind.UiLoad)
+            ?: error("ui.load has no timeout")
+        return when (
+            val started = pluginRuntime.callPersistent(
+                plugin, environment, PluginKind.UiLoad, page.script, timeout, profile = profile,
+            )
+        ) {
+            PluginRuntimeCall.Unsupported -> PluginPageOpen.Unsupported
+            is PluginRuntimeCall.Failed -> PluginPageOpen.Failed(started.message, started.kind.failureId)
+            is PluginRuntimeCall.Ready -> {
+                val response = started.response
+                val connection = object : PluginPageConnection {
+                    override val updates = started.call.uiEvents
+                    override fun close() {
+                        viewModelScope.launch {
+                            started.call.close()?.let { Log.w(PLUGIN_PAGE_TAG, "plugin=${plugin.id} page=${page.id} cleanup: $it") }
+                        }
+                    }
+                }
+                if (!response.ok) {
+                    connection.close()
+                    PluginPageOpen.Failed(response.error, failure = null)
+                } else {
+                    PluginPageOpen.Ready(
+                        page = parsed,
+                        values = response.values.orEmpty(),
+                        options = panelResponseOptions(response.options),
+                        items = panelItems(response.items),
+                        message = response.message,
+                        connection = connection,
+                    )
+                }
             }
         }
+    }
+
+    /** Opens a page or a panel for the shared plugin sheet, both as component-model pages. */
+    suspend fun openPluginTarget(
+        plugin: InstalledPlugin,
+        target: PluginUiTarget,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+    ): PluginPageOpen = when (target) {
+        is PluginUiTarget.Page -> openPluginPage(plugin, target.contribution, environment, profile)
+        is PluginUiTarget.Panel -> when (
+            val loaded = pluginRuntime.loadPanel(plugin, target.contribution, environment, profile)
+        ) {
+            PluginPanelResult.Unsupported -> PluginPageOpen.Unsupported
+            is PluginPanelResult.Failed -> PluginPageOpen.Failed(loaded.message, loaded.failure)
+            is PluginPanelResult.Ready -> {
+                val panel = loaded.panel
+                PluginPageOpen.Ready(
+                    page = PluginPage(panel.schema.components()),
+                    // A choice field without a value starts on its first option, as panels always have.
+                    values = panel.schema.fields.associate { field ->
+                        field.key to (panelFieldValue(field, panel.values) ?: panelFieldDefault(field))
+                    },
+                    // The load already folded dynamic options into the schema.
+                    options = emptyMap(),
+                    items = panel.items,
+                    message = null,
+                    connection = PanelConnection,
+                )
+            }
+        }
+    }
+
+    /**
+     * A submit from the shared plugin sheet: a page sends its `ui.event`; a panel sends its
+     * form values, or `item` for a tapped list row, as `panel.submit` always has.
+     */
+    suspend fun sendPluginTarget(
+        plugin: InstalledPlugin,
+        target: PluginUiTarget,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        component: String,
+        values: Map<String, Any?>,
+        row: PanelItem?,
+    ): PluginCallResult = when (target) {
+        is PluginUiTarget.Page -> sendPluginPageEvent(
+            plugin, target.contribution, environment, profile, pluginPageEvent(component, values, row?.id),
+        )
+        is PluginUiTarget.Panel -> submitPluginPanel(
+            plugin, target.contribution, environment, profile, row?.let { mapOf("item" to it.id) } ?: values,
+        )
+    }
+
+    /** A page submit ([pluginPageEvent] as [event]) through the same run dispatch as panels. */
+    suspend fun sendPluginPageEvent(
+        plugin: InstalledPlugin,
+        page: PageContribution,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        event: Map<String, Any?>,
+    ): PluginCallResult = dispatchPluginRun(
+        plugin, environment, profile, PluginKind.UiEvent, page.script, event, page.run, page.title, page.id,
+    )
+
+    private suspend fun dispatchPluginRun(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        kind: PluginKind,
+        script: String,
+        values: Map<String, Any?>,
+        run: PluginRunMode,
+        title: LocalizedText,
+        contributionId: String,
+    ): PluginCallResult = when (
+        val started = pluginRuns.start(
+            plugin, environment, profile, kind, script, values,
+            mode = run, title = title, contributionId = contributionId,
+        )
+    ) {
+        // A session run has no reply channel; the terminal session is the report.
+        is PluginRunStart.Started -> if (run == PluginRunMode.Session) {
+            PluginCallResult.Responded(PluginResponse(ok = true))
+        } else {
+            pluginRuns.awaitResult(started.runId)?.toPluginCallResult()
+                ?: PluginCallResult.Failed(kind = null, message = null)
+        }
+        is PluginRunStart.Failed -> PluginCallResult.Failed(started.kind, started.message)
+        PluginRunStart.Unsupported -> PluginCallResult.Unsupported
     }
 
     /** The registry's terminal state as the call result the existing dialogs understand. */
     private fun PluginRunResult?.toPluginCallResult(): PluginCallResult? = when (this) {
         is PluginRunResult.Succeeded ->
             PluginCallResult.Responded(
-                PluginResponse(ok = true, message = message, open = open, apply = apply, environment = environment),
+                PluginResponse(
+                    ok = true, message = message, open = open, apply = apply, environment = environment,
+                    values = values, page = page, close = close,
+                ),
             )
         is PluginRunResult.Failed -> PluginCallResult.Failed(kind, message, open)
         PluginRunResult.Cancelled, PluginRunResult.Interrupted, null ->
@@ -1264,3 +1404,11 @@ private const val COPY_BUFFER_BYTES = 64 * 1024
 private const val KEY_BELL_VIBRATE = "terminal_bell_vibrate"
 private const val KEY_KEY_VIBRATE = "terminal_key_vibrate"
 private const val KEY_GESTURE_MODE = "terminal_gesture_mode"
+
+private const val PLUGIN_PAGE_TAG = "PluginPage"
+
+/** A panel has no resident process: its load call answers and exits. */
+private object PanelConnection : PluginPageConnection {
+    override val updates: Flow<PluginUiUpdate> = emptyFlow()
+    override fun close() = Unit
+}

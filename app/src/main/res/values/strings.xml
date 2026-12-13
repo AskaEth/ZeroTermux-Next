@@ -1066,4 +1066,10 @@
         <item quantity="one">Extra keys: the plugin’s layout, %d row</item>
         <item quantity="other">Extra keys: the plugin’s layout, %d rows</item>
     </plurals>
+    <string name="plugin_page_confirm">Continue</string>
+    <string name="plugin_page_failed">This page could not be opened.</string>
+    <string name="plugin_page_number_invalid">Enter a number</string>
+    <string name="plugin_page_number_range">Enter a number from %1$s to %2$s</string>
+    <string name="plugin_page_number_min">Enter %1$s or more</string>
+    <string name="plugin_page_number_max">Enter %1$s or less</string>
 </resources>

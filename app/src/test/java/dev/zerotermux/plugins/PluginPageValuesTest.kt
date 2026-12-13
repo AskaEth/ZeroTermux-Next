@@ -1,0 +1,81 @@
+package dev.zerotermux.plugins
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PluginPageValuesTest {
+    private fun text(en: String) = LocalizedText(mapOf("en" to en))
+
+    private val number = PluginNumberField("port", text("Port"), min = 1.0, max = 65535.0, value = 22.0)
+    private val page = PluginPage(
+        listOf(
+            PluginTextField("name", text("Name"), value = "box"),
+            number,
+            PluginToggle("on", text("On")),
+            PluginMultiSelect("tags", text("Tags")),
+            PluginSlider("size", text("Size"), min = 0.0, max = 10.0, value = 30.0),
+            PluginProgress("busy", text("Busy"), value = 0.5),
+            PluginInfo("state", text("State")),
+            PluginButtons("go", listOf(PluginButton(text("Go"), action = PluginPageAction.Submit))),
+        ),
+    )
+
+    @Test
+    fun `initial values follow the file and ui load overrides them`() {
+        val values = initialPluginPageValues(page, mapOf("name" to "web", "on" to "true", "state" to 3))
+        assertEquals("web", values["name"])
+        assertEquals("22", values["port"])
+        assertEquals(true, values["on"])
+        assertEquals(emptyList<String>(), values["tags"])
+        assertEquals(10.0, values["size"])
+        assertEquals(0.5, values["busy"])
+        assertEquals("3", values["state"])
+        assertFalse(values.containsKey("go"))
+    }
+
+    @Test
+    fun `updates keep each component's shape and ignore unusable values`() {
+        val start = initialPluginPageValues(page, emptyMap())
+        val merged = mergePluginPageValues(
+            page, start,
+            mapOf("port" to 8080, "on" to "maybe", "tags" to listOf("a", 1, "b"), "busy" to null, "size" to "-4"),
+        )
+        assertEquals("8080", merged["port"])
+        assertEquals(false, merged["on"])
+        assertEquals(listOf("a", "b"), merged["tags"])
+        assertTrue(merged.containsKey("busy"))
+        assertNull(merged["busy"])
+        assertEquals(0.0, merged["size"])
+    }
+
+    @Test
+    fun `submits send inputs only, numbers as numbers`() {
+        val values = initialPluginPageValues(page, mapOf("port" to "  "))
+        val sent = submittedPluginPageValues(page, values)
+        assertEquals(setOf("name", "port", "on", "tags", "size"), sent.keys)
+        assertNull(sent["port"])
+        assertEquals(2222.0, submittedPluginPageValues(page, values + ("port" to "2222"))["port"])
+    }
+
+    @Test
+    fun `number problems name the bound that was crossed`() {
+        assertNull(pluginNumberProblem(number, ""))
+        assertNull(pluginNumberProblem(number, "443"))
+        assertEquals(PluginNumberProblem.NotNumber, pluginNumberProblem(number, "4x"))
+        assertEquals(PluginNumberProblem.OutOfRange, pluginNumberProblem(number, "0"))
+        val floor = PluginNumberField("n", text("N"), min = 2.0)
+        assertEquals(PluginNumberProblem.BelowMin, pluginNumberProblem(floor, "1"))
+        val ceiling = PluginNumberField("n", text("N"), max = 2.0)
+        assertEquals(PluginNumberProblem.AboveMax, pluginNumberProblem(ceiling, "3"))
+    }
+
+    @Test
+    fun `page events carry the component, the event kind and the tapped row`() {
+        val event = pluginPageEvent("list", mapOf("a" to 1), item = "row-2")
+        assertEquals(mapOf("component" to "list", "event" to "submit", "values" to mapOf("a" to 1), "item" to "row-2"), event)
+        assertFalse(pluginPageEvent("go", emptyMap()).containsKey("item"))
+    }
+}
