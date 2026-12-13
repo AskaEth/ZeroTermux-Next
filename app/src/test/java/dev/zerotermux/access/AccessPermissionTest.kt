@@ -64,6 +64,25 @@ class AccessPermissionTest {
     }
 
     @Test
+    fun allScopeAllowsEveryObjectId() {
+        // Regression: AccessScope.All is AccessScope<Nothing>, and a parameter typed Id
+        // bridges through Nothing's erasure (Void), crashing on the first real id.
+        val environments: AccessScope<Long> = AccessScope.All
+        val sshHosts: AccessScope<String> = AccessScope.All
+        assertTrue(environments.allows(1L))
+        assertTrue(sshHosts.allows("home"))
+
+        val permission = permission(
+            AccessZone.Environments to AccessLevel.Manage,
+            AccessZone.Ssh to AccessLevel.Manage,
+        )
+        assertTrue(permission.allowsTarget(AccessTarget.Environment(2L)))
+        assertTrue(permission.allowsTarget(AccessTarget.SshHost("work")))
+        assertTrue(permission.allows(AccessZone.Environments, AccessLevel.Manage, AccessTarget.Environment(1L)))
+        assertTrue(permission.allows(AccessZone.Ssh, AccessLevel.Manage, AccessTarget.SshHost("home")))
+    }
+
+    @Test
     fun fullAccessGrantsEveryZoneAndEveryObject() {
         val permission = permission(
             environments = AccessScope.Selected(setOf(1L)),
