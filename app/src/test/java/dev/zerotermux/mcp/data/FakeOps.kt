@@ -1,0 +1,489 @@
+package dev.zerotermux.mcp.data
+
+import dev.zerotermux.access.AccessPermission
+import dev.zerotermux.access.McpService
+import dev.zerotermux.access.ServicePermission
+import dev.zerotermux.mcp.McpAppSettings
+import dev.zerotermux.mcp.McpCaller
+import dev.zerotermux.mcp.McpCatalogEntry
+import dev.zerotermux.mcp.McpCommandResult
+import dev.zerotermux.mcp.McpCommandSource
+import dev.zerotermux.mcp.McpEnvironment
+import dev.zerotermux.mcp.McpEnvironmentDetails
+import dev.zerotermux.mcp.McpEnvironmentEdit
+import dev.zerotermux.mcp.McpEnvironmentExport
+import dev.zerotermux.mcp.McpEnvironmentSpec
+import dev.zerotermux.mcp.McpFileContent
+import dev.zerotermux.mcp.McpFileEntry
+import dev.zerotermux.mcp.McpFileWrite
+import dev.zerotermux.mcp.McpHttpRequest
+import dev.zerotermux.mcp.McpImportSource
+import dev.zerotermux.mcp.McpKeyStroke
+import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpPlugin
+import dev.zerotermux.mcp.McpPluginCatalogState
+import dev.zerotermux.mcp.McpPluginInstallResult
+import dev.zerotermux.mcp.McpPluginRunOutcome
+import dev.zerotermux.mcp.McpPluginTool
+import dev.zerotermux.mcp.McpProgress
+import dev.zerotermux.mcp.McpProgressSink
+import dev.zerotermux.mcp.McpProtocol
+import dev.zerotermux.mcp.McpRuntimeProfile
+import dev.zerotermux.mcp.McpSession
+import dev.zerotermux.mcp.McpSessionKind
+import dev.zerotermux.mcp.McpSessionRef
+import dev.zerotermux.mcp.McpSettingsPatch
+import dev.zerotermux.mcp.McpSshHost
+import dev.zerotermux.mcp.McpSshSession
+import dev.zerotermux.mcp.McpSyncStatus
+import dev.zerotermux.mcp.McpToolError
+import dev.zerotermux.mcp.McpToolResult
+import dev.zerotermux.mcp.McpReply
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+
+/** Canned data and request builders shared by the mcp tests. */
+internal object FakeData {
+
+    val DEFAULT_SETTINGS = McpAppSettings(
+        appearanceMode = "system", appearanceColor = "system", startPage = "environments",
+        homeShowLocal = true, homeShowSsh = true, homeSshFirst = false,
+        language = "system", bellVibrate = true, keyVibrate = false,
+        gestureMode = false, motionScale = 1.0f,
+    )
+
+    fun environment(id: Long, name: String = "Env$id") = McpEnvironment(
+        id = id, name = name, distribution = "debian", runtime = "proot",
+        status = "stopped", storage = "internal", profileId = null,
+        rootfsItemId = null, install = null, failure = null,
+        lastUsedAt = null, sessionCount = 0,
+    )
+
+    fun envSession(id: String = "7", environmentId: Long = 1) = McpSession(
+        id = id, kind = McpSessionKind.Environment, environmentId = environmentId,
+        sshHostId = null, number = 1, directory = null, title = null,
+        lastCommand = null, runningProgram = null, exitCode = null,
+        connection = null, openedAt = null, lastActiveAt = null,
+    )
+
+    fun sshSession(id: String = "ssh-1", hostId: String = "home") = McpSession(
+        id = id, kind = McpSessionKind.Ssh, environmentId = null, sshHostId = hostId,
+        number = 1, directory = null, title = null, lastCommand = null,
+        runningProgram = null, exitCode = null, connection = "connected",
+        openedAt = null, lastActiveAt = null,
+    )
+
+    fun host(id: String = "home") = McpSshHost(
+        id = id, name = "Home", address = "192.168.1.2", username = "me",
+        port = 22, systemPrettyName = null, lastConnectedAt = null,
+    )
+
+    fun details(id: Long, env: McpEnvironment = environment(id)) = McpEnvironmentDetails(
+        environment = env, declaredRuntimes = emptyList(), osId = "debian",
+        osPrettyName = "Debian GNU/Linux", loginShell = null, availableShells = null,
+        exportable = true, sessions = listOf(McpSessionRef("7", 1, null, null)), startedAt = null,
+    )
+
+    fun plugin(id: String = "demo.plugin") = McpPlugin(
+        id = id, name = "Demo", version = "1.0", summary = null, enabled = true,
+        capabilities = listOf("terminal-actions"), environments = emptyList(),
+        tampered = false, outdatedSchema = false, developer = null,
+    )
+
+    fun caller(
+        permission: AccessPermission?,
+        serviceId: String = "svc1",
+        serviceName: String = "Test Service",
+    ): McpCaller = McpCaller(
+        service = McpService(
+            id = serviceId, name = serviceName, pathSegment = "seg-$serviceId",
+            permission = ServicePermission.Custom(permission ?: AccessPermission()),
+        ),
+        permission = permission,
+    )
+
+    fun httpRequest(
+        caller: McpCaller,
+        body: String,
+        version: String? = McpProtocol.VERSION,
+        methodHeader: String? = null,
+        nameHeader: String? = null,
+    ) = McpHttpRequest(
+        caller = caller, body = body,
+        protocolVersionHeader = version,
+        methodHeader = methodHeader,
+        nameHeader = nameHeader,
+    )
+
+    fun rpc(
+        method: String,
+        params: JSONObject? = null,
+        id: Any? = 1,
+        notification: Boolean = false,
+    ): String {
+        val json = JSONObject().put("jsonrpc", "2.0").put("method", method)
+        if (!notification) json.put("id", id ?: 1)
+        if (params != null) json.put("params", params)
+        return json.toString()
+    }
+
+    fun callParams(name: String, arguments: JSONObject? = null, progressToken: Any? = null): JSONObject {
+        val params = JSONObject().put("name", name)
+        if (arguments != null) params.put("arguments", arguments)
+        if (progressToken != null) {
+            params.put("_meta", JSONObject().put("progressToken", progressToken))
+        }
+        return params
+    }
+}
+
+/** Assembles a [McpBackend] out of the per-zone fakes. */
+internal fun fakeBackend(
+    environments: FakeEnvironmentOps = FakeEnvironmentOps(),
+    sessions: FakeSessionOps = FakeSessionOps(),
+    files: FakeFileOps = FakeFileOps(),
+    ssh: FakeSshOps = FakeSshOps(),
+    plugins: FakePluginOps = FakePluginOps(),
+    sync: FakeSyncOps = FakeSyncOps(),
+    profiles: FakeProfileOps = FakeProfileOps(),
+    settings: FakeSettingsOps = FakeSettingsOps(),
+    pluginTools: FakePluginToolProvider = FakePluginToolProvider(),
+    gate: McpConfirmationGate = McpConfirmationGate(),
+): McpBackend = McpBackend(environments, sessions, files, ssh, plugins, sync, profiles, settings, pluginTools, gate)
+
+internal fun fakeHandler(
+    backend: McpBackend,
+    errorLog: McpErrorLog = McpErrorLog.Logcat,
+): McpRequestHandler = McpRequestHandler(backend, "TestServer", "9.9.9", errorLog)
+
+// -- request helpers -------------------------------------------------------------
+
+/** Sends one JSON-RPC request through [handler] and returns the reply. */
+internal fun post(
+    handler: McpRequestHandler,
+    caller: McpCaller,
+    method: String,
+    params: JSONObject? = null,
+    id: Any? = 1,
+    version: String? = McpProtocol.VERSION,
+    methodHeader: String? = method,
+    nameHeader: String? = null,
+    notification: Boolean = false,
+): McpReply = runBlocking {
+    rpc(handler, caller, method, params, id, version, methodHeader, nameHeader, notification)
+}
+
+/** The suspend form of [post], for tests that need the call in flight. */
+internal suspend fun rpc(
+    handler: McpRequestHandler,
+    caller: McpCaller,
+    method: String,
+    params: JSONObject? = null,
+    id: Any? = 1,
+    version: String? = McpProtocol.VERSION,
+    methodHeader: String? = method,
+    nameHeader: String? = null,
+    notification: Boolean = false,
+): McpReply = handler.handle(
+    FakeData.httpRequest(
+        caller = caller,
+        body = FakeData.rpc(method, params, id, notification),
+        version = version,
+        methodHeader = methodHeader,
+        nameHeader = nameHeader,
+    ),
+)
+
+/** Sends a raw body — for parse-error tests that cannot build a valid request. */
+internal fun rawPost(
+    handler: McpRequestHandler,
+    caller: McpCaller,
+    body: String,
+    version: String? = McpProtocol.VERSION,
+    methodHeader: String? = null,
+    nameHeader: String? = null,
+): McpReply = runBlocking {
+    handler.handle(FakeData.httpRequest(caller, body, version, methodHeader, nameHeader))
+}
+
+// -- reply helpers ---------------------------------------------------------------
+
+internal fun McpReply.Json.json(): JSONObject = JSONObject(body)
+internal fun JSONObject.error(): JSONObject = getJSONObject("error")
+internal fun JSONObject.errorCode(): Int = error().getInt("code")
+internal fun JSONObject.result(): JSONObject = getJSONObject("result")
+
+// -- per-zone fakes -------------------------------------------------------------
+
+internal open class FakeEnvironmentOps(
+    environments: List<McpEnvironment> = emptyList(),
+    details: Map<Long, McpEnvironmentDetails> = emptyMap(),
+    catalogEntries: List<McpCatalogEntry> = emptyList(),
+) : McpEnvironmentOps {
+    val calls = mutableListOf<String>()
+    val environments = environments.toMutableList()
+    private val detailById = details
+    private val catalogEntries = catalogEntries
+    private var nextId = 100L
+
+    override suspend fun list() = record("environments.list") { McpOpResult.Ok(environments.toList()) }
+    override suspend fun details(id: Long) = record("environments.details:$id") {
+        detailById[id]?.let { McpOpResult.Ok(it) }
+            ?: McpOpResult.Failed(McpToolError.NotFound("environment $id"))
+    }
+    override suspend fun catalog() = record("environments.catalog") { McpOpResult.Ok(catalogEntries) }
+    override suspend fun start(id: Long) = record("environments.start:$id") { McpOpResult.Ok(Unit) }
+    override suspend fun stop(id: Long) = record("environments.stop:$id") { McpOpResult.Ok(Unit) }
+    override suspend fun repair(id: Long) = record("environments.repair:$id") { McpOpResult.Ok(Unit) }
+    override suspend fun create(spec: McpEnvironmentSpec) = record("environments.create:${spec.distribution}") {
+        McpOpResult.Ok(nextId++)
+    }
+    override suspend fun install(id: Long) = record("environments.install:$id") { McpOpResult.Ok(Unit) }
+    override suspend fun cancelInstall(id: Long) = record("environments.cancelInstall:$id") { McpOpResult.Ok(Unit) }
+    override suspend fun edit(id: Long, edit: McpEnvironmentEdit) = record("environments.edit:$id") { McpOpResult.Ok(Unit) }
+    override suspend fun delete(id: Long) = record("environments.delete:$id") { McpOpResult.Ok(Unit) }
+    override suspend fun deleteAll(ids: Set<Long>) = record("environments.deleteAll:${ids.sorted()}") { McpOpResult.Ok(Unit) }
+    override suspend fun clone(id: Long, name: String?) = record("environments.clone:$id") { McpOpResult.Ok(nextId++) }
+    override suspend fun export(id: Long) = record("environments.export:$id") {
+        McpOpResult.Ok(McpEnvironmentExport("env-$id-backup.zip", 1234))
+    }
+    override suspend fun import(source: McpImportSource) = record("environments.import:${source.path}") {
+        McpOpResult.Ok(nextId++)
+    }
+
+    private fun <T> record(call: String, block: () -> McpOpResult<T>): McpOpResult<T> {
+        calls += call
+        return block()
+    }
+}
+
+internal open class FakeSessionOps(
+    sessions: List<McpSession> = emptyList(),
+) : McpSessionOps {
+    val calls = mutableListOf<String>()
+    val sessions = sessions.toMutableList()
+
+    /** Set false to make runCommand skip its canned progress reports. */
+    var reportProgress = true
+
+    /** The last command source runCommand saw, for the "哪个 MCP 服务" marker. */
+    var lastCommandSource: McpCommandSource? = null
+        private set
+
+    private var nextNumber = 1
+
+    override suspend fun list() = record("sessions.list") { McpOpResult.Ok(sessions.toList()) }
+
+    override suspend fun open(environmentId: Long, title: String?): McpOpResult<McpSession> = record("sessions.open:$environmentId") {
+        val session = FakeData.envSession("sess-${nextNumber}", environmentId).copy(number = nextNumber++)
+        sessions += session
+        McpOpResult.Ok(session)
+    }
+
+    override suspend fun close(sessionKey: String) = record("sessions.close:$sessionKey") {
+        sessions.removeAll { it.id == sessionKey }
+        McpOpResult.Ok(Unit)
+    }
+
+    override suspend fun screen(sessionKey: String) = record("sessions.screen:$sessionKey") {
+        if (sessions.any { it.id == sessionKey }) {
+            McpOpResult.Ok("screen of $sessionKey")
+        } else {
+            McpOpResult.Failed(McpToolError.NotFound("session $sessionKey"))
+        }
+    }
+
+    override suspend fun sendKeys(sessionKey: String, strokes: List<McpKeyStroke>) =
+        record("sessions.sendKeys:$sessionKey:${strokes.size}") { McpOpResult.Ok(Unit) }
+
+    override suspend fun runCommand(
+        sessionKey: String,
+        command: String,
+        timeoutMs: Long,
+        source: McpCommandSource,
+        progress: McpProgressSink?,
+    ): McpOpResult<McpCommandResult> {
+        calls += "sessions.runCommand:$sessionKey:$command"
+        lastCommandSource = source
+        if (reportProgress) {
+            progress?.report(McpProgress(0.5, "halfway"))
+            progress?.report(McpProgress(null, "still waiting"))
+        }
+        return McpOpResult.Ok(McpCommandResult(exitCode = 0, output = listOf("done"), timedOut = false))
+    }
+
+    private fun <T> record(call: String, block: () -> McpOpResult<T>): McpOpResult<T> {
+        calls += call
+        return block()
+    }
+}
+
+internal class FakeFileOps(
+    private val entries: Map<String, List<McpFileEntry>> = emptyMap(),
+    private val contents: Map<String, McpFileContent> = emptyMap(),
+) : McpFileOps {
+    val calls = mutableListOf<String>()
+
+    override suspend fun list(environmentId: Long, path: String): McpOpResult<List<McpFileEntry>> {
+        calls += "files.list:$environmentId:$path"
+        return McpOpResult.Ok(entries["$environmentId:$path"].orEmpty())
+    }
+
+    override suspend fun read(environmentId: Long, path: String, maxBytes: Int): McpOpResult<McpFileContent> {
+        calls += "files.read:$environmentId:$path"
+        return contents["$environmentId:$path"]?.let { McpOpResult.Ok(it) }
+            ?: McpOpResult.Failed(McpToolError.NotFound("file $path"))
+    }
+
+    override suspend fun write(environmentId: Long, path: String, content: McpFileWrite): McpOpResult<Unit> {
+        calls += "files.write:$environmentId:$path"
+        return McpOpResult.Ok(Unit)
+    }
+
+    override suspend fun delete(environmentId: Long, path: String, recursive: Boolean): McpOpResult<Unit> {
+        calls += "files.delete:$environmentId:$path:$recursive"
+        return McpOpResult.Ok(Unit)
+    }
+}
+
+internal class FakeSshOps(
+    hosts: List<McpSshHost> = emptyList(),
+) : McpSshOps {
+    val calls = mutableListOf<String>()
+    private val hosts = hosts.toMutableList()
+
+    override suspend fun listHosts(): McpOpResult<List<McpSshHost>> {
+        calls += "ssh.listHosts"
+        return McpOpResult.Ok(hosts.toList())
+    }
+
+    override suspend fun connect(hostId: String): McpOpResult<McpSshSession> {
+        calls += "ssh.connect:$hostId"
+        if (hosts.none { it.id == hostId }) {
+            return McpOpResult.Failed(McpToolError.NotFound("host $hostId"))
+        }
+        return McpOpResult.Ok(
+            McpSshSession(sessionKey = "ssh-$hostId-1", hostId = hostId, number = 1, connection = "connected", openedAt = 1L),
+        )
+    }
+}
+
+internal class FakePluginOps(
+    plugins: List<McpPlugin> = emptyList(),
+    catalog: McpPluginCatalogState = McpPluginCatalogState.Unavailable,
+) : McpPluginOps {
+    val calls = mutableListOf<String>()
+    private val plugins = plugins.toMutableList()
+    private val catalogState = catalog
+
+    override suspend fun list(): McpOpResult<List<McpPlugin>> {
+        calls += "plugins.list"
+        return McpOpResult.Ok(plugins.toList())
+    }
+
+    override suspend fun catalog(): McpOpResult<McpPluginCatalogState> {
+        calls += "plugins.catalog"
+        return McpOpResult.Ok(catalogState)
+    }
+
+    override suspend fun install(pluginId: String, progress: McpProgressSink?): McpOpResult<McpPluginInstallResult> {
+        calls += "plugins.install:$pluginId"
+        progress?.report(McpProgress(1.0, "installed"))
+        return McpOpResult.Ok(McpPluginInstallResult(pluginId = pluginId, name = "Demo", message = "Installed"))
+    }
+
+    override suspend fun setEnabled(pluginId: String, enabled: Boolean): McpOpResult<Unit> {
+        calls += "plugins.setEnabled:$pluginId:$enabled"
+        return McpOpResult.Ok(Unit)
+    }
+
+    override suspend fun uninstall(pluginId: String): McpOpResult<Unit> {
+        calls += "plugins.uninstall:$pluginId"
+        return McpOpResult.Ok(Unit)
+    }
+
+    override suspend fun run(
+        pluginId: String,
+        contributionId: String,
+        environmentId: Long,
+        values: JSONObject?,
+        progress: McpProgressSink?,
+    ): McpOpResult<McpPluginRunOutcome> {
+        calls += "plugins.run:$pluginId:$contributionId"
+        return McpOpResult.Ok(McpPluginRunOutcome(status = "succeeded", message = null, sessionKey = null, exitCode = 0))
+    }
+}
+
+internal class FakeSyncOps(
+    private val status: McpSyncStatus = McpSyncStatus(
+        configured = false, running = false, outcome = null, at = null,
+        keysSkippedForPassphrase = false,
+    ),
+) : McpSyncOps {
+    val calls = mutableListOf<String>()
+
+    override suspend fun status(): McpOpResult<McpSyncStatus> {
+        calls += "sync.status"
+        return McpOpResult.Ok(status)
+    }
+
+    override suspend fun syncNow(): McpOpResult<McpSyncStatus> {
+        calls += "sync.run"
+        return McpOpResult.Ok(status.copy(running = false, outcome = "synced"))
+    }
+}
+
+internal class FakeProfileOps(
+    profiles: List<McpRuntimeProfile> = emptyList(),
+) : McpProfileOps {
+    val calls = mutableListOf<String>()
+    private val profiles = profiles.toMutableList()
+
+    override suspend fun list(): McpOpResult<List<McpRuntimeProfile>> {
+        calls += "profiles.list"
+        return McpOpResult.Ok(profiles.toList())
+    }
+
+    override suspend fun save(profile: McpRuntimeProfile): McpOpResult<Unit> {
+        calls += "profiles.save:${profile.id}"
+        return McpOpResult.Ok(Unit)
+    }
+}
+
+internal class FakeSettingsOps(
+    settings: McpAppSettings = FakeData.DEFAULT_SETTINGS,
+) : McpSettingsOps {
+    val calls = mutableListOf<String>()
+    private var settings = settings
+
+    override suspend fun read(): McpOpResult<McpAppSettings> {
+        calls += "settings.read"
+        return McpOpResult.Ok(settings)
+    }
+
+    override suspend fun modify(patch: McpSettingsPatch): McpOpResult<McpAppSettings> {
+        calls += "settings.modify"
+        settings = settings.copy(
+            appearanceMode = patch.appearanceMode ?: settings.appearanceMode,
+            bellVibrate = patch.bellVibrate ?: settings.bellVibrate,
+        )
+        return McpOpResult.Ok(settings)
+    }
+}
+
+internal class FakePluginToolProvider(
+    tools: List<McpPluginTool> = emptyList(),
+) : McpPluginToolProvider {
+    val calls = mutableListOf<String>()
+    private val toolList = tools.toMutableList()
+
+    override suspend fun tools(): List<McpPluginTool> {
+        calls += "pluginTools.tools"
+        return toolList.toList()
+    }
+
+    override suspend fun call(tool: McpPluginTool, arguments: JSONObject): McpToolResult {
+        calls += "pluginTools.call:${tool.qualifiedName}"
+        return McpToolResult.Ok("plugin ${tool.pluginId} says hi", JSONObject().put("echo", arguments.toString()))
+    }
+}

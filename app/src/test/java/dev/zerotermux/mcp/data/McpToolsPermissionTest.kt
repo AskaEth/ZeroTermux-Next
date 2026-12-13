@@ -1,0 +1,452 @@
+package dev.zerotermux.mcp.data
+
+import dev.zerotermux.access.AccessLevel
+import dev.zerotermux.access.AccessPermission
+import dev.zerotermux.access.AccessScope
+import dev.zerotermux.access.AccessZone
+import dev.zerotermux.ai.AiApproval
+import dev.zerotermux.mcp.McpCaller
+import dev.zerotermux.mcp.McpCommandResult
+import dev.zerotermux.mcp.McpCommandSource
+import dev.zerotermux.mcp.McpFailReason
+import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpPluginTool
+import dev.zerotermux.mcp.McpProgressSink
+import dev.zerotermux.mcp.McpReply
+import dev.zerotermux.mcp.McpToolError
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Zone levels, object scopes, per-item list filtering, the confirmation gate and
+ * plugin-tool routing — the permission half of `tools/list` and `tools/call`.
+ */
+class McpToolsPermissionTest {
+
+    private val fullAccess = FakeData.caller(AccessPermission(fullAccess = true))
+
+    private fun callTool(
+        handler: McpRequestHandler,
+        caller: McpCaller,
+        name: String,
+        args: JSONObject = JSONObject(),
+    ): JSONObject {
+        val reply = post(
+            handler, caller, "tools/call",
+            FakeData.callParams(name, args),
+            methodHeader = "tools/call", nameHeader = name,
+        ) as McpReply.Json
+        assertEquals(200, reply.status)
+        return reply.json().result()
+    }
+
+    private fun toolNames(handler: McpRequestHandler, caller: McpCaller): List<String> {
+        val reply = post(handler, caller, "tools/list") as McpReply.Json
+        assertEquals(200, reply.status)
+        val tools = reply.json().result().getJSONArray("tools")
+        return (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
+    }
+
+    private fun structuredError(result: JSONObject): JSONObject =
+        result.getJSONObject("structuredContent").getJSONObject("error")
+
+    // -- zone levels and object scopes ------------------------------------------------
+
+    @Test
+    fun outOfScopeEnvironmentIsDeniedBeforeTheBackend() {
+        val envOps = FakeEnvironmentOps(
+            environments = listOf(FakeData.environment(1), FakeData.environment(2)),
+            details = mapOf(1L to FakeData.details(1), 2L to FakeData.details(2)),
+        )
+        val handler = fakeHandler(fakeBackend(environments = envOps))
+        val scoped = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Environments to AccessLevel.Manage),
+                environments = AccessScope.Selected(setOf(1L)),
+            ),
+        )
+
+        val denied = callTool(handler, scoped, "environments/details", JSONObject().put("environmentId", 2))
+        assertTrue(denied.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(denied).getString("kind"))
+        assertFalse(envOps.calls.any { it.startsWith("environments.details") })
+
+        val allowed = callTool(handler, scoped, "environments/details", JSONObject().put("environmentId", 1))
+        assertFalse(allowed.getBoolean("isError"))
+        assertTrue(envOps.calls.contains("environments.details:1"))
+    }
+
+    @Test
+    fun deleteAllChecksEveryIdAgainstTheScope() {
+        val envOps = FakeEnvironmentOps(
+            environments = listOf(FakeData.environment(1), FakeData.environment(2)),
+        )
+        val handler = fakeHandler(fakeBackend(environments = envOps))
+        val scoped = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Environments to AccessLevel.Manage),
+                environments = AccessScope.Selected(setOf(1L)),
+            ),
+        )
+
+        val mixed = callTool(
+            handler, scoped, "environments/delete-all",
+            JSONObject().put("environmentIds", JSONArray().put(1).put(2)),
+        )
+        assertTrue(mixed.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(mixed).getString("kind"))
+        assertFalse(envOps.calls.any { it.startsWith("environments.deleteAll") })
+
+        val inside = callTool(
+            handler, scoped, "environments/delete-all",
+            JSONObject().put("environmentIds", JSONArray().put(1)),
+        )
+        assertFalse(inside.getBoolean("isError"))
+        assertTrue(envOps.calls.contains("environments.deleteAll:[1]"))
+    }
+
+    @Test
+    fun fullAccessBypassesZonesAndScopes() {
+        val settingsOps = FakeSettingsOps()
+        val handler = fakeHandler(fakeBackend(settings = settingsOps))
+        val result = callTool(handler, fullAccess, "settings/modify", JSONObject().put("bellVibrate", false))
+        assertFalse(result.getBoolean("isError"))
+        assertTrue(settingsOps.calls.contains("settings.modify"))
+    }
+
+    @Test
+    fun sessionListAndCallsFollowTheObjectScopes() {
+        val sessions = FakeSessionOps(
+            sessions = listOf(
+                FakeData.envSession("7", environmentId = 1),
+                FakeData.envSession("8", environmentId = 2),
+                FakeData.sshSession("ssh-home", hostId = "home"),
+                FakeData.sshSession("ssh-work", hostId = "work"),
+            ),
+        )
+        val handler = fakeHandler(fakeBackend(sessions = sessions))
+        val scoped = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                environments = AccessScope.Selected(setOf(1L)),
+                sshHosts = AccessScope.Selected(setOf("home")),
+                approval = AiApproval.None,
+            ),
+        )
+
+        val list = callTool(handler, scoped, "sessions/list")
+        val visible = list.getJSONObject("structuredContent").getJSONArray("sessions")
+        val ids = (0 until visible.length()).map { visible.getJSONObject(it).getString("id") }
+        assertEquals(listOf("7", "ssh-home"), ids)
+
+        for (denied in listOf("8", "ssh-work")) {
+            val result = callTool(handler, scoped, "sessions/screen", JSONObject().put("sessionId", denied))
+            assertTrue("$denied must be denied", result.getBoolean("isError"))
+            assertEquals("permission_denied", structuredError(result).getString("kind"))
+        }
+        assertFalse(sessions.calls.any { it.startsWith("sessions.screen") })
+
+        val allowed = callTool(handler, scoped, "sessions/screen", JSONObject().put("sessionId", "7"))
+        assertFalse(allowed.getBoolean("isError"))
+        assertTrue(sessions.calls.contains("sessions.screen:7"))
+    }
+
+    @Test
+    fun sshConnectFollowsTheHostScope() {
+        val ssh = FakeSshOps(hosts = listOf(FakeData.host("home"), FakeData.host("work")))
+        val handler = fakeHandler(fakeBackend(ssh = ssh))
+        val scoped = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Ssh to AccessLevel.Operate),
+                sshHosts = AccessScope.Selected(setOf("home")),
+            ),
+        )
+
+        val denied = callTool(handler, scoped, "ssh/connect", JSONObject().put("hostId", "work"))
+        assertTrue(denied.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(denied).getString("kind"))
+        assertFalse(ssh.calls.any { it.startsWith("ssh.connect") })
+
+        val allowed = callTool(handler, scoped, "ssh/connect", JSONObject().put("hostId", "home"))
+        assertFalse(allowed.getBoolean("isError"))
+        assertTrue(ssh.calls.contains("ssh.connect:home"))
+    }
+
+    @Test
+    fun unresolvableTargetFailsClosed() = runBlocking {
+        // A session list that cannot be read must not degrade to "unscoped":
+        // the call fails instead of checking nothing.
+        val broken = object : FakeSessionOps() {
+            override suspend fun list() =
+                McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unavailable, "backend down"))
+        }
+        val handler = fakeHandler(fakeBackend(sessions = broken))
+        val result = callTool(
+            handler, fullAccess, "sessions/screen", JSONObject().put("sessionId", "7"),
+        )
+        assertTrue(result.getBoolean("isError"))
+        val error = structuredError(result)
+        assertEquals("failed", error.getString("kind"))
+        assertEquals("unavailable", error.getString("reason"))
+    }
+
+    @Test
+    fun unknownSessionIsNotFound() {
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))
+        val handler = fakeHandler(fakeBackend(sessions = sessions))
+        val result = callTool(handler, fullAccess, "sessions/screen", JSONObject().put("sessionId", "nope"))
+        assertTrue(result.getBoolean("isError"))
+        assertEquals("not_found", structuredError(result).getString("kind"))
+    }
+
+    // -- the confirmation gate ----------------------------------------------------------
+
+    @Test
+    fun gatedCommandWaitsForThePersonAndDenialStopsIt() = runBlocking {
+        val gate = McpConfirmationGate()
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))
+        val handler = fakeHandler(fakeBackend(sessions = sessions, gate = gate))
+        val caller = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                approval = AiApproval.Every,
+            ),
+        )
+        val args = JSONObject().put("sessionId", "7").put("command", "rm -rf /tmp/x")
+
+        val deferred = async {
+            rpc(
+                handler, caller, "tools/call",
+                FakeData.callParams("sessions/run-command", args),
+                methodHeader = "tools/call", nameHeader = "sessions/run-command",
+            )
+        }
+        val pending = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        assertEquals("rm -rf /tmp/x", pending.command)
+        assertEquals("svc1", pending.serviceId)
+        assertEquals("Test Service", pending.serviceName)
+        assertEquals("7", pending.sessionKey)
+        assertEquals(1L, pending.environmentId)
+
+        gate.answer(pending.id, run = false)
+        val reply = deferred.await() as McpReply.Json
+        val result = reply.json().result()
+        assertTrue(result.getBoolean("isError"))
+        assertEquals("user_denied", structuredError(result).getString("kind"))
+        assertFalse(sessions.calls.any { it.startsWith("sessions.runCommand") })
+        assertTrue(gate.pending.value.isEmpty())
+    }
+
+    @Test
+    fun approvedCommandRunsAndMarksItsSource() = runBlocking {
+        val gate = McpConfirmationGate()
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))
+        val handler = fakeHandler(fakeBackend(sessions = sessions, gate = gate))
+        val caller = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                approval = AiApproval.Every,
+            ),
+        )
+        val args = JSONObject().put("sessionId", "7").put("command", "apt upgrade")
+
+        val deferred = async {
+            rpc(
+                handler, caller, "tools/call",
+                FakeData.callParams("sessions/run-command", args),
+                methodHeader = "tools/call", nameHeader = "sessions/run-command",
+            )
+        }
+        val pending = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        gate.answer(pending.id, run = true)
+
+        val reply = deferred.await() as McpReply.Json
+        val result = reply.json().result()
+        assertFalse(result.getBoolean("isError"))
+        assertTrue(sessions.calls.any { it.startsWith("sessions.runCommand:7:apt upgrade") })
+        assertEquals("svc1", sessions.lastCommandSource?.serviceId)
+        assertEquals("Test Service", sessions.lastCommandSource?.serviceName)
+    }
+
+    @Test
+    fun readOnlyCommandSkipsTheGate() {
+        val gate = McpConfirmationGate()
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))
+        val handler = fakeHandler(fakeBackend(sessions = sessions, gate = gate))
+        val caller = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                approval = AiApproval.ReadOnly,
+            ),
+        )
+        val args = JSONObject().put("sessionId", "7").put("command", "ls")
+        val result = callTool(handler, caller, "sessions/run-command", args)
+        assertFalse(result.getBoolean("isError"))
+        assertTrue(gate.pending.value.isEmpty())
+        assertTrue(sessions.calls.any { it.startsWith("sessions.runCommand") })
+    }
+
+    @Test
+    fun toolExceptionBecomesGenericFailureAndIsLogged() {
+        val logs = mutableListOf<Pair<String, Throwable>>()
+        val sessions = object : FakeSessionOps(listOf(FakeData.envSession("7", 1))) {
+            override suspend fun runCommand(
+                sessionKey: String,
+                command: String,
+                timeoutMs: Long,
+                source: McpCommandSource,
+                progress: McpProgressSink?,
+            ): McpOpResult<McpCommandResult> = throw RuntimeException("pty host died")
+        }
+        val handler = fakeHandler(
+            fakeBackend(sessions = sessions),
+            McpErrorLog { message, error -> logs += message to error },
+        )
+        val caller = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                approval = AiApproval.ReadOnly,
+            ),
+        )
+        val args = JSONObject().put("sessionId", "7").put("command", "ls")
+        val result = callTool(handler, caller, "sessions/run-command", args)
+
+        // The client gets the generic failure; the exception text stays in the log.
+        assertTrue(result.getBoolean("isError"))
+        val error = structuredError(result)
+        assertEquals("failed", error.getString("kind"))
+        assertEquals(McpFailReason.Unknown.wireName, error.getString("reason"))
+        assertFalse(result.toString().contains("pty host died"))
+        val (message, thrown) = logs.single()
+        assertTrue(message.contains("sessions/run-command"))
+        assertTrue(message.contains("svc1"))
+        assertEquals("pty host died", thrown.message)
+    }
+
+    // -- plugin tools ---------------------------------------------------------------------
+
+    @Test
+    fun pluginToolsAreNamespacedListedAndRouted() {
+        val provider = FakePluginToolProvider(
+            tools = listOf(
+                McpPluginTool(
+                    pluginId = "demo.plugin", name = "deploy", title = null,
+                    description = "Deploys the app", inputSchema = JSONObject().put("type", "object"),
+                ),
+            ),
+        )
+        val handler = fakeHandler(fakeBackend(pluginTools = provider))
+        val caller = FakeData.caller(
+            AccessPermission(zones = mapOf(AccessZone.Plugins to AccessLevel.Operate)),
+        )
+
+        val names = toolNames(handler, caller)
+        assertTrue("plugin.demo.plugin.deploy" in names)
+
+        val result = callTool(handler, caller, "plugin.demo.plugin.deploy")
+        assertFalse(result.getBoolean("isError"))
+        assertEquals("plugin demo.plugin says hi", result.getJSONArray("content").getJSONObject(0).getString("text"))
+        assertTrue(provider.calls.contains("pluginTools.call:plugin.demo.plugin.deploy"))
+    }
+
+    @Test
+    fun pluginToolsHideAndDenyWithoutThePluginsZone() {
+        val provider = FakePluginToolProvider(
+            tools = listOf(
+                McpPluginTool(
+                    pluginId = "demo.plugin", name = "deploy", title = null,
+                    description = "Deploys the app", inputSchema = JSONObject().put("type", "object"),
+                ),
+            ),
+        )
+        val handler = fakeHandler(fakeBackend(pluginTools = provider))
+        val caller = FakeData.caller(
+            AccessPermission(zones = mapOf(AccessZone.Environments to AccessLevel.Manage)),
+        )
+
+        assertFalse("plugin.demo.plugin.deploy" in toolNames(handler, caller))
+
+        val result = callTool(handler, caller, "plugin.demo.plugin.deploy")
+        assertTrue(result.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(result).getString("kind"))
+        assertFalse(provider.calls.any { it.startsWith("pluginTools.call") })
+    }
+
+    // -- settings ---------------------------------------------------------------------------
+
+    @Test
+    fun emptySettingsPatchIsInvalid() {
+        val settingsOps = FakeSettingsOps()
+        val handler = fakeHandler(fakeBackend(settings = settingsOps))
+        val result = callTool(handler, fullAccess, "settings/modify", JSONObject())
+        assertTrue(result.getBoolean("isError"))
+        val error = structuredError(result)
+        assertEquals("failed", error.getString("kind"))
+        assertEquals("invalid-argument", error.getString("reason"))
+        assertFalse(settingsOps.calls.contains("settings.modify"))
+    }
+
+    @Test
+    fun everyZoneHasAtLeastOneAllowedAndDeniedTool() {
+        val cases = listOf(
+            Triple(AccessZone.Environments, "environments/list", JSONObject()),
+            Triple(AccessZone.Sessions, "sessions/list", JSONObject()),
+            Triple(AccessZone.Files, "files/list", JSONObject().put("environmentId", 1).put("path", "/")),
+            Triple(AccessZone.Ssh, "ssh/list", JSONObject()),
+            Triple(AccessZone.Plugins, "plugins/list", JSONObject()),
+            Triple(AccessZone.Sync, "sync/status", JSONObject()),
+            Triple(AccessZone.RuntimeProfiles, "profiles/list", JSONObject()),
+            Triple(AccessZone.Settings, "settings/read", JSONObject()),
+        )
+        for ((zone, toolName, args) in cases) {
+            val handler = fakeHandler(
+                fakeBackend(
+                    environments = FakeEnvironmentOps(environments = listOf(FakeData.environment(1))),
+                ),
+            )
+            val allowedCaller = FakeData.caller(
+                AccessPermission(zones = mapOf(zone to AccessLevel.ReadOnly)),
+            )
+            val allowed = callTool(handler, allowedCaller, toolName, args)
+            assertFalse("$toolName should succeed with $zone ReadOnly", allowed.getBoolean("isError"))
+
+            val deniedCaller = FakeData.caller(AccessPermission())
+            val denied = callTool(handler, deniedCaller, toolName, args)
+            assertTrue("$toolName should be denied without $zone", denied.getBoolean("isError"))
+            assertEquals("permission_denied", structuredError(denied).getString("kind"))
+        }
+    }
+
+    @Test
+    fun fullAccessStillConfirmsSensitiveCommands() = runBlocking {
+        val gate = McpConfirmationGate()
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))
+        val handler = fakeHandler(fakeBackend(sessions = sessions, gate = gate))
+        val args = JSONObject().put("sessionId", "7").put("command", "cat ~/.ssh/id_rsa")
+
+        val deferred = async {
+            rpc(
+                handler, fullAccess, "tools/call",
+                FakeData.callParams("sessions/run-command", args),
+                methodHeader = "tools/call", nameHeader = "sessions/run-command",
+            )
+        }
+        val pending = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        assertEquals("cat ~/.ssh/id_rsa", pending.command)
+        gate.answer(pending.id, run = false)
+
+        val reply = deferred.await() as McpReply.Json
+        val result = reply.json().result()
+        assertTrue(result.getBoolean("isError"))
+        assertEquals("user_denied", structuredError(result).getString("kind"))
+        assertFalse(sessions.calls.any { it.startsWith("sessions.runCommand") })
+    }
+}
