@@ -129,9 +129,14 @@ internal class AndroidSyncSecrets(
             .forEach { prefKey ->
                 val name = prefKey.removePrefix("secret_")
                 val encoded = storage.get(prefKey)
-                val ok = encoded != null && runCatching {
+                // Same contract as read(): any failure to open — bad Base64, a lost
+                // Keystore key, damaged bytes — marks the secret unreadable, not absent.
+                val ok = encoded != null && try {
                     sealer.open(Base64.getDecoder().decode(encoded))
-                }.isSuccess
+                    true
+                } catch (e: Exception) {
+                    false
+                }
                 (if (ok) opens else fails).add(name)
             }
         readable.value = opens

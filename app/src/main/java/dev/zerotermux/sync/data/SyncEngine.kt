@@ -105,20 +105,28 @@ internal class SyncEngine(
     }
 
     suspend fun restoreSnapshot(id: String) = runIfIdle {
-        val entry = withContext(Dispatchers.IO) { snapshotStore.read(id) } ?: return@runIfIdle
-        val keys = try {
-            entry.keysEnvelope?.let { envelope ->
-                val passphrase = passphrase(SyncPassphrasePurpose.DecryptKeys)
-                // A snapshot can still be sealed with a previous remote passphrase.
-                SyncFileCodec.decodeKeys(openKeys(envelope, passphrase))
+        try {
+            val entry = withContext(Dispatchers.IO) { snapshotStore.read(id) } ?: return@runIfIdle
+            val keys = try {
+                entry.keysEnvelope?.let { envelope ->
+                    val passphrase = passphrase(SyncPassphrasePurpose.DecryptKeys)
+                    // A snapshot can still be sealed with a previous remote passphrase.
+                    SyncFileCodec.decodeKeys(openKeys(envelope, passphrase))
+                }
+            } catch (e: SyncException) {
+                finish(SyncOutcome.Failed(e.failure))
+                return@runIfIdle
             }
+            // Keys land first: the configuration being applied can name them by id.
+            keys?.let { importKeys(it) }
+            entry.config?.let { importConfig(it) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: SyncException) {
             finish(SyncOutcome.Failed(e.failure))
-            return@runIfIdle
+        } catch (e: Exception) {
+            finish(SyncOutcome.Failed(SyncFailure.Local))
         }
-        // Keys land first: the configuration being applied can name them by id.
-        keys?.let { importKeys(it) }
-        entry.config?.let { importConfig(it) }
     }
 
     suspend fun setSyncPassphrase(passphrase: String): SyncFailure? = updatePassphrase(passphrase) {
@@ -202,24 +210,24 @@ internal class SyncEngine(
         withContext(Dispatchers.IO) {
             val config = settings.configuration.value ?: return@withContext
             if (!settings.autoSyncEnabled.value) return@withContext
-            val localConfig = exportConfig()
-            val baseline = baselineStore.read(config)
-            val baseConfig = baseline?.config ?: SyncAppConfig()
-            val changed = SyncFileCodec.configFingerprint(localConfig) !=
-                SyncFileCodec.configFingerprint(baseConfig)
-            if (!AutoSync.due(
-                    enabled = settings.autoSyncEnabled.value,
-                    configured = true,
-                    returnedToForeground = true,
-                    now = now(),
-                    lastSuccessAt = settings.lastSuccessAt,
-                    configChanged = changed,
-                )
-            ) {
-                return@withContext
-            }
-            _status.value = SyncStatus(running = true)
             try {
+                val localConfig = exportConfig()
+                val baseline = baselineStore.read(config)
+                val baseConfig = baseline?.config ?: SyncAppConfig()
+                val changed = SyncFileCodec.configFingerprint(localConfig) !=
+                    SyncFileCodec.configFingerprint(baseConfig)
+                if (!AutoSync.due(
+                        enabled = settings.autoSyncEnabled.value,
+                        configured = true,
+                        returnedToForeground = true,
+                        now = now(),
+                        lastSuccessAt = settings.lastSuccessAt,
+                        configChanged = changed,
+                    )
+                ) {
+                    return@withContext
+                }
+                _status.value = SyncStatus(running = true)
                 autoExecute(config, localConfig, baseline)
             } catch (e: CancellationException) {
                 finish(SyncOutcome.Canceled)
@@ -666,7 +674,13 @@ internal class SyncEngine(
             "remote_newer" -> SyncOutcome.RemoteNewer
             "conflicts" -> SyncOutcome.Conflicts
             else -> name?.removePrefix("failed:")
-                ?.let { runCatching { SyncFailure.valueOf(it) }.getOrNull() }
+                ?.let { stored ->
+                    try {
+                        SyncFailure.valueOf(stored)
+                    } catch (e: IllegalArgumentException) {
+                        null
+                    }
+                }
                 ?.let { SyncOutcome.Failed(it) }
         }
         return SyncStatus(

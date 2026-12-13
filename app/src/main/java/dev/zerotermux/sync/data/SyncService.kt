@@ -210,10 +210,13 @@ internal class SyncService(
         }
     }
 
-    private suspend fun exportKeyMaterials(): List<SyncKeyMaterial> =
-        keyStore.keys.value
+    private suspend fun exportKeyMaterials(): List<SyncKeyMaterial> {
+        // An unreadable key store reads as no keys; exporting that would sync a deletion.
+        check(!keyStore.storedKeysUnreadable.value) { "the stored key list is unreadable" }
+        return keyStore.keys.value
             .filter { !it.type.securityKey }
             .mapNotNull { key -> keyStore.exportMaterial(key.id)?.let { SyncKeyMaterial(key, it) } }
+    }
 
     private suspend fun openStore(config: SyncConfiguration): SyncFileStore =
         guardedStore(config, { openSftpStore(it) }, SshConnectException.Kind.HostKeyRefused.toSyncFailure())

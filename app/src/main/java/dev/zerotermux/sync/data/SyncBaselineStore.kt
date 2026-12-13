@@ -3,8 +3,12 @@ package dev.zerotermux.sync.data
 import dev.zerotermux.common.writeFileAtomic
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.sync.SyncFailure
 import dev.zerotermux.sync.targetKey
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -27,12 +31,29 @@ internal class SyncBaselineStore(private val dir: File) {
         val keyRestorePending: Boolean = false,
     )
 
+    /**
+     * Null only when this target never synced. A file that exists but cannot be read or
+     * decoded is corrupt state, not an empty baseline: it fails the run so the merge never
+     * runs against a made-up ancestor and the file is not overwritten by the next write.
+     */
     fun read(config: SyncConfiguration): Baseline? {
-        val text = runCatching { file(config).readText(Charsets.UTF_8) }.getOrNull() ?: return null
-        val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        if (root.optString("format") != FORMAT || root.optInt("schema") != SCHEMA) return null
+        val text = try {
+            file(config).readText(Charsets.UTF_8)
+        } catch (e: FileNotFoundException) {
+            return null
+        } catch (e: IOException) {
+            throw SyncException(SyncFailure.Local, "the sync baseline cannot be read", e)
+        }
+        val root = try {
+            JSONObject(text)
+        } catch (e: JSONException) {
+            throw SyncException(SyncFailure.Local, "the sync baseline is not readable JSON", e)
+        }
+        if (root.optString("format") != FORMAT || root.optInt("schema") != SCHEMA) {
+            throw SyncException(SyncFailure.Local, "the sync baseline has an unsupported format")
+        }
         val configSection = root.optJSONObject("config")?.let(SyncFileCodec::configFromSectionJson)
-            ?: return null
+            ?: throw SyncException(SyncFailure.Local, "the sync baseline has no configuration")
         val keys = root.optJSONObject("keys") ?: JSONObject()
         val fingerprints = keys.keys().asSequence().associateWith { keys.optString(it) }
         return Baseline(configSection, fingerprints, root.optLong("savedAt"), root.optBoolean("keyRestorePending"))
