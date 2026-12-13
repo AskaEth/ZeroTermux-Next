@@ -7,8 +7,10 @@ import android.system.OsConstants
 import android.system.StructPollfd
 import android.util.Log
 import dev.zerotermux.runtime.LaunchSpec
+import dev.zerotermux.terminal.ObservableTransport
+import dev.zerotermux.terminal.SessionFanout
+import dev.zerotermux.terminal.SessionObserver
 import dev.zerotermux.terminal.TerminalSize
-import dev.zerotermux.terminal.TerminalTransport
 import java.io.File
 import java.io.FileDescriptor
 import java.io.IOException
@@ -132,7 +134,7 @@ internal class PtyProcess private constructor(
     /** The child's pid; the environment backend reads it for /proc run stats. */
     val pid: Int,
     private val startupScript: File?,
-) : TerminalTransport {
+) : ObservableTransport {
 
     private val masterFd: Int = fd
     // Kept referenced for the object's lifetime: ParcelFileDescriptor's cleaner
@@ -152,6 +154,16 @@ internal class PtyProcess private constructor(
     /** Set by close(): the reader winds down and writes are dropped. */
     @Volatile private var closing = false
     private val closed = AtomicBoolean(false)
+    /** Mirrors every byte read into the journal and each attached observer's buffer. */
+    private val fanout = SessionFanout(this)
+
+    override fun attachObserver(): SessionObserver = fanout.attach()
+    override val observers: List<SessionObserver> get() = fanout.observers
+    override var orderedWriter: (suspend (ByteArray) -> Unit)?
+        get() = fanout.orderedWriter
+        set(value) {
+            fanout.orderedWriter = value
+        }
 
     override val output: Flow<ByteArray> = flow {
         while (true) {
@@ -302,6 +314,7 @@ internal class PtyProcess private constructor(
             }
             runCatching { poller.close() }
             outputChannel.close()
+            fanout.end()
         }
     }
 
@@ -331,7 +344,13 @@ internal class PtyProcess private constructor(
                 n == READ_INTERRUPTED -> continue
                 n == READ_AGAIN -> return true
                 n == READ_CLOSED || n == 0 -> return false
-                else -> outputChannel.send(buffer.copyOf(n))
+                else -> {
+                    val chunk = buffer.copyOf(n)
+                    // Published at production, not consumption: observers keep receiving
+                    // output even while the app's own collector is backed up.
+                    fanout.publish(chunk)
+                    outputChannel.send(chunk)
+                }
             }
         }
     }
@@ -384,6 +403,7 @@ internal class PtyProcess private constructor(
                 nativeSetWindowSize(
                     masterFd, size.rows, size.columns, size.widthPixels, size.heightPixels,
                 )
+                fanout.resize(size)
             }
         }
     }

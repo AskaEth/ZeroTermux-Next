@@ -43,6 +43,24 @@ internal open class OrderedTransport(
     private val queuedBytes = AtomicInteger()
     private val writer: Job = scope.launch { drain() }
 
+    /**
+     * This wrapper's write path as offered to the delegate's observers; remembered so
+     * [shutdown] only clears the binding while it is still ours — a re-attach wraps the
+     * same transport in a new OrderedTransport and must not lose its binding to us.
+     */
+    private var boundWriter: (suspend (ByteArray) -> Unit)? = null
+
+    init {
+        val observable = delegate as? ObservableTransport
+        if (observable != null) {
+            // Observer input joins this same queue, so it can never interleave with the
+            // surface's typing or the AI's commands mid-write.
+            val path: suspend (ByteArray) -> Unit = { bytes -> write(bytes) }
+            observable.orderedWriter = path
+            boundWriter = path
+        }
+    }
+
     override val output: Flow<ByteArray> = delegate.output
     override val exitStatus: StateFlow<Int?> = delegate.exitStatus
 
@@ -123,6 +141,11 @@ internal open class OrderedTransport(
             val item = queue.tryReceive().getOrNull() ?: break
             queuedBytes.addAndGet(-item.bytes.size)
             item.done.complete(Unit)
+        }
+        // Observers fall back to writing the delegate directly once no ordered path binds it.
+        val observable = delegate as? ObservableTransport
+        if (observable != null && observable.orderedWriter === boundWriter) {
+            observable.orderedWriter = null
         }
     }
 

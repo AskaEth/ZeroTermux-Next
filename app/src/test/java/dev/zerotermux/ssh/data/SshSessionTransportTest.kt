@@ -1,5 +1,6 @@
 package dev.zerotermux.ssh.data
 
+import dev.zerotermux.terminal.SessionObserverEnd
 import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import kotlinx.coroutines.CoroutineScope
@@ -65,12 +66,12 @@ class SshSessionTransportTest {
             val collected = mutableListOf<ByteArray>()
             val job = launch { transport.output.collect { collected += it } }
 
-            first.emit(byteArrayOf(1))
+            first.emit(byteArrayOf('a'.code.toByte()))
             awaitTrue { collected.size == 1 }
 
             val second = FakeChannel()
             transport.swapChannel(second)
-            second.emit(byteArrayOf(2))
+            second.emit(byteArrayOf('b'.code.toByte()))
             awaitTrue { collected.size == 2 }
             assertEquals(1, first.closes.value)
             job.cancel()
@@ -122,6 +123,65 @@ class SshSessionTransportTest {
             delay(100)
             transport.close()
             withTimeout(10_000) { job.join() }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /**
+     * An observer on the session transport sees the merged stream across a reconnect —
+     * the fan-out publishes where [SshSessionTransport.output] is collected, so the app
+     * collector must be running, exactly as the workspace keeps it.
+     */
+    @Test(timeout = 15_000)
+    fun `an observer follows the stream across a channel swap`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val transport = SshSessionTransport(scope)
+            val first = FakeChannel()
+            transport.swapChannel(first)
+            val app = mutableListOf<ByteArray>()
+            val appJob = launch { transport.output.collect { app += it } }
+
+            first.emit(byteArrayOf('a'.code.toByte()))
+            awaitTrue { app.size == 1 }
+
+            val observer = transport.attachObserver()
+            val live = mutableListOf<ByteArray>()
+            val observerJob = launch { observer.output.collect { live += it } }
+
+            val second = FakeChannel()
+            transport.swapChannel(second)
+            second.emit(byteArrayOf('b'.code.toByte()))
+            awaitTrue { live.isNotEmpty() }
+            observerJob.cancel()
+
+            // The observer's snapshot holds what the first channel printed before the swap.
+            val seen = String(observer.snapshot) + live.joinToString("") { String(it) }
+            check(seen == "ab") { "observer stream was $seen" }
+            appJob.cancel()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun `closing the transport ends its observers`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val transport = SshSessionTransport(scope)
+            val channel = FakeChannel()
+            transport.swapChannel(channel)
+            val appJob = launch { transport.output.collect { } }
+            channel.emit(byteArrayOf('x'.code.toByte()))
+            delay(100)
+
+            val observer = transport.attachObserver()
+            val observerJob = launch { observer.output.collect { } }
+            transport.close()
+            withTimeout(10_000) { observerJob.join() }
+            assertEquals(SessionObserverEnd.SessionEnded, observer.endReason.value)
+            appJob.cancel()
         } finally {
             scope.cancel()
         }

@@ -2,13 +2,15 @@ package dev.zerotermux.terminal.data
 
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.ScriptedTransport
+import dev.zerotermux.terminal.SessionFanout
+import dev.zerotermux.terminal.SessionObserver
 import dev.zerotermux.terminal.TerminalAi
 import dev.zerotermux.terminal.TerminalDirectory
 import dev.zerotermux.terminal.TerminalMuted
 import dev.zerotermux.terminal.TerminalPrompt
 import dev.zerotermux.terminal.TerminalSize
-import dev.zerotermux.terminal.TerminalTransport
 import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -35,12 +37,21 @@ internal class MockShellTransport(
     private val host: String,
     private val directory: String,
     private val lastCommand: String? = null,
-) : TerminalTransport, ScriptedTransport {
+) : ScriptedTransport, ObservableTransport {
 
     private val channel = Channel<ByteArray>(Channel.UNLIMITED)
     override val output: Flow<ByteArray> = channel.receiveAsFlow()
     private val status = MutableStateFlow<Int?>(null)
     override val exitStatus: StateFlow<Int?> = status
+    private val fanout = SessionFanout(this)
+
+    override fun attachObserver(): SessionObserver = fanout.attach()
+    override val observers: List<SessionObserver> get() = fanout.observers
+    override var orderedWriter: (suspend (ByteArray) -> Unit)?
+        get() = fanout.orderedWriter
+        set(value) {
+            fanout.orderedWriter = value
+        }
 
     // The line being edited, as a shell's readline would hold it.
     private val line = StringBuilder()
@@ -125,6 +136,7 @@ internal class MockShellTransport(
         val columns = size.columns
         val rows = size.rows
         if (columns <= 0 || rows <= 0) return
+        fanout.resize(size)
         if (!sized) {
             sized = true
             this.columns = columns
@@ -138,6 +150,7 @@ internal class MockShellTransport(
 
     override fun close() {
         channel.close()
+        fanout.end()
     }
 
     override fun markAiInput() {
@@ -577,7 +590,9 @@ internal class MockShellTransport(
 
     private fun emit(text: String) {
         if (!sized) return
-        channel.trySend(text.toByteArray(StandardCharsets.UTF_8))
+        val bytes = text.toByteArray(StandardCharsets.UTF_8)
+        fanout.publish(bytes)
+        channel.trySend(bytes)
     }
 
     private fun displayWidth(text: String): Int {

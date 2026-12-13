@@ -220,6 +220,15 @@ Not adopted:
 - `colors.properties` reads `foreground`, `background`, `cursor`, and `color0`–`color15`, with Termux's color syntax (`#rgb` through `#rrrrggggbbbb`, `rgb:r/g/b`). Colors the file omits are filled from the scheme in effect, and applying them selects the custom scheme. `cursor` (the terminal draws it in the text color) and `color16`–`color255` are listed as unsupported; `color256` and beyond, unknown properties, and bad color values count as format errors.
 - A format error rejects only the file it sits in and is reported with the file name and line number; when neither file exists the result is "no configuration" and the menu shows no entry.
 
+## Terminal session observers
+
+Session output has more than the app surface as its consumer: transports implementing `ObservableTransport` (the local `PtyProcess`, SSH sessions, and the mock-data `MockShellTransport`) hand every output chunk to `SessionFanout`, which mirrors it to each attached observer; the code is in `terminal/SessionFanout.kt`. This is the bottom layer for the future web and MCP remote access; this change ships no server.
+
+- `attachObserver()` returns a `SessionObserver`: `snapshot` is the retained output up to the attach point (a bounded journal, 1 MiB by default, dropping everything older than the last RIS/DECSTR reset), which a fresh terminal emulator replays before `output` delivers every later byte in order; the two meet without overlap or gap, and `snapshotComplete` reports whether the replay needs nothing older. Raw-byte replay was chosen over redrawing from termlib's screen state because `TerminalSnapshot` does not expose the scroll region, origin mode, charsets, or current SGR state — bytes carry all of it exactly.
+- Each observer has its own bounded buffer (256 KiB by default); one that falls behind is disconnected alone with `endReason` = `Overflowed` and can never stall the session or the surface. When the session ends every observer sees `SessionEnded`; `close()` or stopping collection reports `Detached`.
+- `write()` goes through the same `OrderedTransport` queue as the surface's and the AI's input, so writes never interleave half a message; `resize()` only records the size that observer reported (`reportedSize`) — the session keeps running at the app surface's size (`sessionSize`), and the negotiation policy is left to the later server work.
+- `SessionHost.transport(sessionId)` returns the session's `ObservableTransport` by id, and ended sessions still answer so a late observer can read the final screen.
+
 ## Problem reports
 
 Next to errors the person did not cause the app offers "Send report", and the upload happens only after the person confirms on the preview page; errors the person can sort out, such as no network, a wrong password or key, a mistyped address or setting, or a full storage, offer none, and their message says what to do. A crash report is likewise saved on the device first and the next launch asks whether to send it. Nothing is ever sent automatically, and there is no analytics or telemetry.

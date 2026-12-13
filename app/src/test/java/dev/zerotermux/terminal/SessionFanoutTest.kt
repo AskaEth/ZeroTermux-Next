@@ -1,0 +1,399 @@
+package dev.zerotermux.terminal
+
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The fan-out contract every session transport shares: observers see the same bytes the
+ * session produced, a late joiner replays the retained journal and continues live with no
+ * gap or overlap, a slow observer is dropped alone, and every observer learns the session
+ * ended. [FakeObservable] wires a [SessionFanout] exactly the way the real transports do.
+ */
+class SessionFanoutTest {
+
+    /** A transport whose output the test drives; the same shape PtyProcess/MockShell take. */
+    private class FakeObservable : ObservableTransport {
+        private val fanout = SessionFanout(this)
+        private val outputChannel = Channel<ByteArray>(Channel.UNLIMITED)
+        override val output: Flow<ByteArray> = outputChannel.receiveAsFlow()
+        override val exitStatus = MutableStateFlow<Int?>(null)
+        val written = CopyOnWriteArrayList<ByteArray>()
+        val resizes = CopyOnWriteArrayList<TerminalSize>()
+
+        override suspend fun write(bytes: ByteArray) {
+            written += bytes
+        }
+
+        override fun resize(size: TerminalSize) {
+            resizes += size
+            fanout.resize(size)
+        }
+
+        override fun close() {
+            outputChannel.close()
+            fanout.end()
+        }
+
+        /** Publishes [bytes] to the journal, observers and the transport's own stream. */
+        fun emit(bytes: ByteArray) {
+            fanout.publish(bytes)
+            outputChannel.trySend(bytes)
+        }
+
+        fun emit(text: String) = emit(text.toByteArray(Charsets.UTF_8))
+
+        override fun attachObserver(): SessionObserver = fanout.attach()
+        override val observers: List<SessionObserver> get() = fanout.observers
+        override var orderedWriter: (suspend (ByteArray) -> Unit)?
+            get() = fanout.orderedWriter
+            set(value) {
+                fanout.orderedWriter = value
+            }
+    }
+
+    private fun bytes(text: String) = text.toByteArray(Charsets.UTF_8)
+
+    /** Collects [flow] into [sink] until it completes or the test ends it. */
+    private fun collect(scope: CoroutineScope, flow: Flow<ByteArray>, sink: MutableList<ByteArray>) =
+        scope.launch { flow.collect { sink += it } }
+
+    private suspend fun awaitTrue(timeoutMs: Long = 10_000, ready: () -> Boolean) {
+        withTimeout(timeoutMs) {
+            while (!ready()) kotlinx.coroutines.delay(10)
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun twoObserversReceiveIdenticalBytes() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val first = transport.attachObserver()
+            val second = transport.attachObserver()
+            val a = CopyOnWriteArrayList<ByteArray>()
+            val b = CopyOnWriteArrayList<ByteArray>()
+            val ja = collect(scope, first.output, a)
+            val jb = collect(scope, second.output, b)
+
+            repeat(20) { transport.emit("chunk$it\r\n") }
+            awaitTrue { a.size == 20 && b.size == 20 }
+            assertEquals(a.map { String(it, Charsets.UTF_8) }, b.map { String(it, Charsets.UTF_8) })
+            ja.cancel()
+            jb.cancel()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun snapshotPlusLiveReconstructsTheStreamForALateJoiner() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            // History before the attach, then live output after it.
+            transport.emit("first\r\n")
+            transport.emit("\u001b[31mred\u001b[0m\r\n")
+            val observer = transport.attachObserver()
+            transport.emit("second\r\n")
+            val live = CopyOnWriteArrayList<ByteArray>()
+            val job = collect(scope, observer.output, live)
+            awaitTrue { live.isNotEmpty() }
+            job.cancel()
+
+            // Every emitted byte, in order: snapshot covers the past, output the rest.
+            val whole = String(observer.snapshot, Charsets.UTF_8) +
+                live.joinToString("") { String(it, Charsets.UTF_8) }
+            assertEquals("first\r\n\u001b[31mred\u001b[0m\r\nsecond\r\n", whole)
+            assertTrue(observer.snapshotComplete)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun aSnapshotTakenInsideTheAlternateScreenReplaysIt() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            transport.emit("main screen\r\n")
+            transport.emit("\u001b[?1049h")
+            transport.emit("\u001b[2J\u001b[H\u001b[32malt body\u001b[0m")
+            // The session sits in the alternate screen right now: the late joiner's
+            // snapshot must carry the mode switch and the alt content so replaying
+            // it lands the new emulator on the same screen.
+            val observer = transport.attachObserver()
+
+            val snapshot = String(observer.snapshot, Charsets.UTF_8)
+            assertTrue(snapshot.contains("?1049h"))
+            assertTrue(snapshot.indexOf("?1049h") < snapshot.indexOf("alt body"))
+            assertTrue(observer.snapshotComplete)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun aLaterObserverSeesMoreHistoryThanAnEarlierOne() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            transport.emit("one\r\n")
+            val early = transport.attachObserver()
+            transport.emit("two\r\n")
+            val late = transport.attachObserver()
+
+            assertEquals("one\r\n", String(early.snapshot, Charsets.UTF_8))
+            assertEquals("one\r\ntwo\r\n", String(late.snapshot, Charsets.UTF_8))
+            assertTrue(early.snapshot.size < late.snapshot.size)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun snapshotAndLiveNeverOverlapOrGap() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            transport.emit("prefix\r\n")
+            val observer = transport.attachObserver()
+            // Bytes published while the observer exists must arrive live, exactly once.
+            transport.emit("middle\r\n")
+            transport.emit("tail\r\n")
+            val live = CopyOnWriteArrayList<ByteArray>()
+            val job = collect(scope, observer.output, live)
+            awaitTrue { live.size == 2 }
+            job.cancel()
+
+            val replayed = String(observer.snapshot, Charsets.UTF_8) +
+                live.joinToString("") { String(it, Charsets.UTF_8) }
+            assertEquals("prefix\r\nmiddle\r\ntail\r\n", replayed)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun historyOlderThanTheLastResetIsNotReplayed() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            transport.emit("dead history\r\n")
+            transport.emit("\u001bc") // RIS: everything before it cannot affect the screen
+            transport.emit("live\r\n")
+            val observer = transport.attachObserver()
+
+            val replayed = String(observer.snapshot, Charsets.UTF_8)
+            assertFalse(replayed.contains("dead history"))
+            assertTrue(replayed.contains("live"))
+            assertTrue(observer.snapshotComplete)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun aTrimmedJournalMarksItsSnapshotIncomplete() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            // More than the 1 MiB journal, in many small entries so the cap evicts the head.
+            val chunk = ByteArray(4 * 1024) { 'x'.code.toByte() }
+            repeat(300) { transport.emit(chunk) }
+            val observer = transport.attachObserver()
+
+            assertFalse(observer.snapshotComplete)
+            assertTrue(observer.snapshot.isNotEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun anOverflowedObserverIsDroppedWhileOthersContinue() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val slow = transport.attachObserver()
+            val fast = transport.attachObserver()
+            val kept = CopyOnWriteArrayList<ByteArray>()
+            val job = collect(scope, fast.output, kept)
+
+            // 320 KiB in 8 KiB chunks: the observer that never collects overflows, the one
+            // keeping up does not. Waiting for each chunk to land keeps the fast observer
+            // drained, so only the slow one's buffer can cross the cap.
+            val chunk = ByteArray(8 * 1024)
+            repeat(40) { index ->
+                transport.emit(chunk)
+                awaitTrue { kept.size >= index + 1 }
+            }
+            awaitTrue { slow.endReason.value == SessionObserverEnd.Overflowed }
+
+            transport.emit("still here\r\n")
+            awaitTrue { kept.any { String(it, Charsets.UTF_8) == "still here\r\n" } }
+
+            // The session stream itself is untouched: the transport still emits, and only
+            // the slow observer left the observer list — the fast one is still attached.
+            val app = CopyOnWriteArrayList<ByteArray>()
+            val appJob = collect(scope, transport.output, app)
+            transport.emit("app sees this\r\n")
+            awaitTrue { app.isNotEmpty() }
+            appJob.cancel()
+            assertEquals(listOf(fast), transport.observers)
+            job.cancel()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun sessionEndReachesEveryObserver() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val first = transport.attachObserver()
+            val second = transport.attachObserver()
+            val a = CopyOnWriteArrayList<ByteArray>()
+            val b = CopyOnWriteArrayList<ByteArray>()
+            val ja = collect(scope, first.output, a)
+            val jb = collect(scope, second.output, b)
+
+            transport.emit("output\r\n")
+            transport.close()
+            awaitTrue {
+                first.endReason.value == SessionObserverEnd.SessionEnded &&
+                    second.endReason.value == SessionObserverEnd.SessionEnded
+            }
+            ja.join()
+            jb.join()
+            assertTrue(a.isNotEmpty() && b.isNotEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun attachingToAnEndedSessionYieldsItsFinalSnapshot() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            transport.emit("final screen\r\n")
+            transport.close()
+            val observer = transport.attachObserver()
+
+            assertEquals("final screen\r\n", String(observer.snapshot, Charsets.UTF_8))
+            assertEquals(SessionObserverEnd.SessionEnded, observer.endReason.value)
+            // The live stream completes at once; the snapshot is still there to read.
+            val live = CopyOnWriteArrayList<ByteArray>()
+            observer.output.collect { live += it }
+            assertTrue(live.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun observerWritesShareTheOrderedQueues() = runBlocking {
+        val delegate = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val ordered = OrderedTransport(delegate, scope)
+        try {
+            val observer = delegate.attachObserver()
+            assertTrue(delegate.orderedWriter != null)
+
+            // Surface typing and observer input land in one queue, in submission order.
+            ordered.offer(bytes("surface-1"))
+            observer.write(bytes("observer-1"))
+            ordered.offer(bytes("surface-2"))
+            observer.write(bytes("observer-2"))
+            awaitTrue { delegate.written.size == 4 }
+            assertEquals(
+                listOf("surface-1", "observer-1", "surface-2", "observer-2"),
+                delegate.written.map { String(it, Charsets.UTF_8) },
+            )
+        } finally {
+            ordered.close()
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun discardingTheOrderedWrapperReleasesTheBinding() = runBlocking {
+        val delegate = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val ordered = OrderedTransport(delegate, scope)
+        try {
+            assertTrue(delegate.orderedWriter != null)
+            ordered.discard()
+            assertNull(delegate.orderedWriter)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun observerWriteFallsBackToTheTransportWhenUnwrapped() = runBlocking {
+        val delegate = FakeObservable()
+        val observer = delegate.attachObserver()
+        observer.write(bytes("direct"))
+        awaitTrue { delegate.written.isNotEmpty() }
+        assertEquals("direct", String(delegate.written.single(), Charsets.UTF_8))
+    }
+
+    @Test(timeout = 15_000)
+    fun resizeReportsTheSessionSizeAndKeepsEachObserversOwn() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val observer = transport.attachObserver()
+            val size = TerminalSize(columns = 100, rows = 40, widthPixels = 800, heightPixels = 600)
+            transport.resize(size)
+            assertEquals(size, observer.sessionSize.value)
+
+            val own = TerminalSize(columns = 90, rows = 30)
+            observer.resize(own)
+            assertEquals(own, observer.reportedSize.value)
+            // The session keeps running at the surface's size; negotiation is a later call.
+            assertEquals(size, observer.sessionSize.value)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun closeDetachesWithoutLosingTheBufferedTail() = runBlocking {
+        val transport = FakeObservable()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val observer = transport.attachObserver()
+            transport.emit("buffered\r\n")
+            val collected = CopyOnWriteArrayList<ByteArray>()
+            val job = collect(scope, observer.output, collected)
+            awaitTrue { collected.isNotEmpty() }
+            observer.close()
+            awaitTrue { observer.endReason.value == SessionObserverEnd.Detached }
+            job.join()
+            // Bytes already queued still drain before the flow completes.
+            assertTrue(collected.isNotEmpty())
+            assertTrue(transport.observers.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+}
