@@ -31,6 +31,11 @@ internal data class AiConnection(
     val address: String,
     val model: String,
     val apiKeySet: Boolean,
+    /**
+     * The model's context length in tokens, for formats whose model list does not report one
+     * (OpenAI). Null means unknown: usage is still shown, but no percentage or auto-compaction.
+     */
+    val contextLength: Int? = null,
 )
 
 /**
@@ -75,24 +80,29 @@ internal sealed interface AgentText {
     data class Literal(val text: String) : AgentText
 }
 
-/** One command the AI runs, what it is for, and (until the runtime core runs it for real) its output. */
+/**
+ * One command the AI runs through the `run_command` tool, what it is for, and (until the
+ * runtime core runs it for real) its canned output for scripted transports. [toolCallId] ties
+ * the command back to the [AiToolCall] it answers so the next request can send its result.
+ */
 internal data class AgentStep(
     val command: String,
     val purpose: AgentText,
     val output: List<String> = emptyList(),
+    val toolCallId: String? = null,
 )
 
-/** What happened to a step: run, with its output, or skipped by the person. The AI decides the next step from these. */
-internal data class AgentTurn(val step: AgentStep, val ran: Boolean, val output: List<String>)
-
 /**
- * What came back when the AI was asked for the next step: run another command, report that the
- * task is done, or say the request itself failed — each failure kind has its own wording on screen.
+ * What came back when the AI was asked for the next step: run a command the model called,
+ * report that it has nothing more to do this turn, or say the request itself failed — each
+ * failure kind has its own wording on screen. [meta] carries the reply's entries and token
+ * accounting next to the action.
  */
 internal sealed interface AgentReply {
-    data class Run(val step: AgentStep) : AgentReply
-    data class Finished(val summary: AgentText) : AgentReply
-    data class Failed(val failure: AiFailure) : AgentReply
+    val meta: AgentReplyMeta
+    data class Run(val step: AgentStep, override val meta: AgentReplyMeta = AgentReplyMeta()) : AgentReply
+    data class Finished(val summary: AgentText, override val meta: AgentReplyMeta = AgentReplyMeta()) : AgentReply
+    data class Failed(val failure: AiFailure, override val meta: AgentReplyMeta = AgentReplyMeta()) : AgentReply
 }
 
 /**

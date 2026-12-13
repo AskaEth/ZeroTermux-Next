@@ -1,31 +1,55 @@
 package dev.zerotermux.ai.data
 
-import dev.zerotermux.R
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentReply
+import dev.zerotermux.ai.AgentReplyMeta
+import dev.zerotermux.ai.AgentStep
 import dev.zerotermux.ai.AgentText
 import dev.zerotermux.ai.AgentTurn
+import dev.zerotermux.ai.AiChatOps
 import dev.zerotermux.ai.AiCheck
 import dev.zerotermux.ai.AiConnection
 import dev.zerotermux.ai.AiFailure
 import dev.zerotermux.ai.AiFormat
 import dev.zerotermux.ai.AiSettings
-import dev.zerotermux.environment.PackageManager
+import dev.zerotermux.ai.AiSummary
+import dev.zerotermux.ai.AiToolCall
 import dev.zerotermux.ai.isValidAiAddress
+import dev.zerotermux.ai.lastModelSwitch
+import dev.zerotermux.ai.pendingToolCall
+import dev.zerotermux.environment.PackageManager
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
- * The real assistant: it sends the configured connection's requests for the connection test, the
- * model list, and each step of a terminal task. Requests leave the device only through here, only
- * while the assistant is enabled with a saved connection, and only carry what the task sheet's
- * "includes" line promises: the task, the environment details the person allowed, and each step's
- * command and output — never the screen itself.
+ * The real assistant: a true multi-turn chat with native tool calling. Each [next] sends the
+ * session's whole conversation — the entries after the last compaction mark plus the summary
+ * in the system text — as a streamed request carrying the `run_command` tool, and turns the
+ * reply into entries the conversation keeps: the AI's text and tool calls, then one
+ * [AgentTurn.Command] per executed call. A reply that asked for several commands is worked
+ * through one call at a time: the unanswered calls live in the entries, so the next [next]
+ * answers the following pending call without a new request — every tool call must get its
+ * result before the provider accepts another message. The usage a reply reports feeds the
+ * context meter and the 95% auto-compaction check; a reply without a usage block leaves the
+ * meter untouched — nothing is estimated. The model's context limit comes from the
+ * settings (OpenAI, entered by hand) or the provider's model detail (Anthropic, learned once
+ * per model and reported back through [onContextLength]). Requests leave the device only
+ * through here, only while the assistant is enabled with a saved connection, and only carry
+ * what the task sheet's "includes" line promises.
  */
 internal class RealAi(
     private val keys: AiKeyStore,
     private val settings: StateFlow<AiSettings>,
-) {
+    /** Called when a model's context limit is learned, so the settings store can keep it. */
+    private val onContextLength: ((AiConnection, Int) -> Unit)? = null,
+) : AiChatOps {
+    /** Learned context limits by `address|model`, so the lookup costs one request per model. */
+    private val contextLimits = ConcurrentHashMap<String, Int>()
+    private val contextLimitMisses = ConcurrentHashMap.newKeySet<String>()
+
     /**
      * Times a real model-list request, the cheapest call both APIs offer. [apiKey] overrides the
      * stored key so the settings form can test a key that is not saved yet.
@@ -78,171 +102,301 @@ internal class RealAi(
     }
 
     /**
-     * One step of the agent loop, with the same inputs the mock gets plus the live settings: the
-     * connection and "environment details" are read now, so a change mid-task applies to the next
-     * request instead of the one the task started with.
+     * One turn of the agent loop, with the same inputs the mock gets plus the live settings:
+     * the connection, "environment details" and the default model are read now, so a change
+     * mid-conversation applies to the next request instead of the one the task started with.
+     * A [AgentTurn.ModelSwitched] entry in the history overrides the settings' model for this
+     * session only.
      */
     suspend fun next(task: String, history: List<AgentTurn>, context: AgentContext): AgentReply {
+        // The agent always opens a conversation with the person's task; a history without one
+        // (a direct call) gets it seeded so the request still has a user turn to answer.
+        val entries = if (history.any { it is AgentTurn.Human }) history
+        else listOf(AgentTurn.Human(task)) + history
+        // A reply that asked for several commands answers them one at a time; an unanswered
+        // call in the entries means the next step is already decided — no new request.
+        pendingToolCall(entries)?.let { pending ->
+            val step = stepFromCall(pending)
+                ?: return AgentReply.Failed(AiFailure.Malformed)
+            return AgentReply.Run(step)
+        }
         val current = settings.value
         val connection = current.connection ?: return AgentReply.Failed(AiFailure.NoConnection)
         // A connection saved before the address rules tightened still gets checked here.
         if (!isValidAiAddress(connection.address)) return AgentReply.Failed(AiFailure.Unreachable)
-        if (history.size >= MAX_STEPS) {
-            return AgentReply.Finished(
-                AgentText.Res(R.string.ai_done_step_limit, listOf(MAX_STEPS.toString())),
-            )
-        }
         val apiKey = keys.apiKey() ?: return AgentReply.Failed(AiFailure.NoKey)
+        val model = entries.lastModelSwitch() ?: connection.model
+        val effective = connection.copy(model = model)
+        val limit = contextLimit(effective)
+        val (summary, messages) = ChatMessages.conversation(connection.format, entries)
+        if (messages.length() == 0) return AgentReply.Failed(AiFailure.Malformed)
+        val system = systemText(current.sendContext, context, summary)
         val call = AiApi.chatCall(
             connection.format,
-            connection,
+            effective,
             apiKey,
-            system = SYSTEM_PROMPT,
-            user = userMessage(task, history, current.sendContext, context),
+            system = system,
+            messages = messages,
+            stream = true,
+            tools = true,
+        )
+        // The reply entry exists before the stream starts so text deltas land in it live;
+        // it is only handed to the conversation (via meta) once the stream ends.
+        val reply = AgentTurn.Ai()
+        val stream = ChatStream(connection.format)
+        try {
+            AiHttp.stream(
+                call,
+                CHAT_CONNECT_TIMEOUT_MS,
+                CHAT_STREAM_READ_TIMEOUT_MS,
+                CHAT_STREAM_DEADLINE_MS,
+                onData = { data -> stream.accept(data)?.let(reply::appendText) },
+                failureForStatus = { status, body -> statusFailure(connection.format, status, body) },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AiHttpException) {
+            reply.finalize(stream.partialText(), emptyList())
+            return AgentReply.Failed(e.failure, AgentReplyMeta(entries = listOf(reply)))
+        } catch (e: Exception) {
+            reply.finalize(stream.partialText(), emptyList())
+            return AgentReply.Failed(AiFailure.Unexpected, AgentReplyMeta(entries = listOf(reply)))
+        }
+        val result = stream.result()
+        reply.finalize(result.text, result.calls)
+        val meta = AgentReplyMeta(
+            entries = listOf(reply),
+            usage = result.usage,
+            contextUsedTokens = result.usage?.contextTokens,
+            contextLimitTokens = limit,
+            model = model,
+        )
+        result.failure?.let { return AgentReply.Failed(it, meta) }
+        // A stream that ended without its finish signal ([DONE], a finish reason,
+        // message_stop) was cut off mid-reply; what arrived stays in the entries, but the
+        // turn cannot pass for a complete answer.
+        if (!result.finished) return AgentReply.Failed(AiFailure.Malformed, meta)
+        val firstCall = result.calls.firstOrNull()
+        return when {
+            firstCall != null -> {
+                val step = stepFromCall(firstCall)
+                    ?: return AgentReply.Failed(AiFailure.Malformed, meta)
+                AgentReply.Run(step, meta)
+            }
+            result.text.isNotBlank() -> AgentReply.Finished(AgentText.Literal(result.text.trim()), meta)
+            else -> AgentReply.Failed(AiFailure.Malformed, meta)
+        }
+    }
+
+    /**
+     * The compaction request both the manual and the automatic paths share: the conversation
+     * prefix becomes a summary the system text can carry. No tools are offered — the model
+     * must only talk — and the request is not streamed, since a summary is short.
+     */
+    override suspend fun summarize(entries: List<AgentTurn>): AiSummary {
+        val current = settings.value
+        val connection = current.connection ?: return AiSummary.Failed(AiFailure.NoConnection)
+        if (!isValidAiAddress(connection.address)) return AiSummary.Failed(AiFailure.Unreachable)
+        val apiKey = keys.apiKey() ?: return AiSummary.Failed(AiFailure.NoKey)
+        val model = entries.lastModelSwitch() ?: connection.model
+        val effective = connection.copy(model = model)
+        val (previous, messages) = ChatMessages.conversation(connection.format, entries)
+        if (messages.length() == 0) return AiSummary.Done(SUMMARY_EMPTY)
+        val system = buildString {
+            append(SUMMARIZE_PROMPT)
+            if (!previous.isNullOrBlank()) append("\n\nEarlier summary:\n").append(previous)
+        }
+        appendSummarizeRequest(connection.format, messages)
+        val call = AiApi.chatCall(
+            connection.format,
+            effective,
+            apiKey,
+            system = system,
+            messages = messages,
+            stream = false,
+            tools = false,
         )
         val response = try {
             AiHttp.call(call, CHAT_CONNECT_TIMEOUT_MS, CHAT_READ_TIMEOUT_MS)
         } catch (e: CancellationException) {
             throw e
         } catch (e: AiHttpException) {
-            return AgentReply.Failed(e.failure)
+            return AiSummary.Failed(e.failure)
         } catch (e: Exception) {
-            return AgentReply.Failed(AiFailure.Unexpected)
+            return AiSummary.Failed(AiFailure.Unexpected)
         }
         return try {
-            AiApi.agentReply(AiApi.chatText(connection.format, response))
+            AiSummary.Done(AiApi.chatText(connection.format, response).take(MAX_SUMMARY_CHARS))
         } catch (e: AiHttpException) {
-            AgentReply.Failed(e.failure)
+            AiSummary.Failed(e.failure)
         }
     }
 
     // region request assembly -------------------------------------------------
 
     /**
-     * The user message: the task, the environment block (only while "environment details" is on),
-     * then every step so far. Purposes are left out — they are for the person; the command and
-     * its output are what the next decision needs.
+     * The system text: the prompt, the environment block (only while "environment details" is
+     * on), then the compaction summary when earlier entries were compressed away. There is no
+     * working-directory field: the session record never learns the real cwd, so a directory
+     * sent to the model would be a claim, not a reading.
      */
-    private fun userMessage(
-        task: String,
-        history: List<AgentTurn>,
-        sendContext: Boolean,
-        context: AgentContext,
-    ): String = buildString {
-        append("Task: ").append(task.take(MAX_TASK_CHARS)).append('\n')
-        if (sendContext) {
-            append("\nEnvironment:\n")
-            val packageManager = PackageManager.of(context.distribution)
-            if (context.system == null && packageManager == null) {
-                append("- (unknown)\n")
-            } else {
-                context.system?.let { append("- system: ").append(it).append('\n') }
-                packageManager?.let { append("- package manager: ").append(it.tool).append('\n') }
-            }
-        }
-        append("\nSteps so far:\n")
-        if (history.isEmpty()) {
-            append("none\n")
-        } else {
-            val outputs = history.map { truncateOutput(it.output) }
-            val shown = outputsWithinBudget(outputs)
-            history.forEachIndexed { index, turn ->
-                append(index + 1).append(". command: `").append(turn.step.command).append("`\n")
-                if (!turn.ran) {
-                    append("   skipped by the user\n")
+    private fun systemText(sendContext: Boolean, context: AgentContext, summary: String?): String =
+        buildString {
+            append(SYSTEM_PROMPT)
+            if (sendContext) {
+                append("\n\nEnvironment:")
+                val packageManager = PackageManager.of(context.distribution)
+                if (context.system == null && packageManager == null) {
+                    append(" (unknown)")
                 } else {
-                    val lines = if (shown[index]) outputs[index] else listOf(OMITTED_OUTPUT)
-                    append("   output:\n")
-                    if (lines.isEmpty()) append("   (no output)\n")
-                    else lines.forEach { append("   ").append(it).append('\n') }
+                    context.system?.let { append("\n- system: ").append(it) }
+                    packageManager?.let { append("\n- package manager: ").append(it.tool) }
                 }
             }
+            if (!summary.isNullOrBlank()) {
+                append("\n\nEarlier conversation (compressed):\n").append(summary)
+            }
         }
-        append("\nReply with the next step as one JSON object.\n")
+
+    /** The "write the summary" user turn, merged into a trailing user message when there is one. */
+    private fun appendSummarizeRequest(format: AiFormat, messages: org.json.JSONArray) {
+        val last = if (messages.length() > 0) messages.optJSONObject(messages.length() - 1) else null
+        if (last?.optString("role") == "user") {
+            when (val content = last.opt("content")) {
+                is String -> last.put("content", "$content\n\n$SUMMARIZE_REQUEST")
+                is org.json.JSONArray -> content.put(
+                    JSONObject().put("type", "text").put("text", SUMMARIZE_REQUEST),
+                )
+                else -> messages.put(
+                    JSONObject().put("role", "user").put("content", SUMMARIZE_REQUEST),
+                )
+            }
+        } else {
+            messages.put(JSONObject().put("role", "user").put("content", SUMMARIZE_REQUEST))
+        }
     }
 
     /**
-     * Truncation rules, kept deliberately simple and documented for design.md: each step's output
-     * keeps at most the last [MAX_OUTPUT_LINES] lines and [MAX_OUTPUT_CHARS] characters (long lines
-     * are tail-cut at [MAX_LINE_CHARS] first), oldest content drops first; across all steps the
-     * newest outputs may use at most [MAX_TOTAL_OUTPUT_CHARS] characters before older ones are
-     * replaced by a marker. The model sees the tail of long output, which is where results and
-     * errors are.
+     * A `run_command` call as an [AgentStep]: the command must pass the same rules the reply
+     * parser used to enforce — one line, no invisible characters, bounded length — or the
+     * reply is malformed. [AgentStep.output] stays empty: the real output is read off the
+     * screen after the command runs.
      */
-    private fun truncateOutput(output: List<String>): List<String> {
-        val lineCut = output.any { it.length > MAX_LINE_CHARS }
-        val capped = output.map { tailChars(it, MAX_LINE_CHARS) }
-        val tail = capped.takeLast(MAX_OUTPUT_LINES)
-        var lines = tail
-        var chars = lines.sumOf { it.length + 1 }
-        while (lines.size > 1 && chars > MAX_OUTPUT_CHARS) {
-            chars -= lines.first().length + 1
-            lines = lines.drop(1)
+    private fun stepFromCall(call: AiToolCall): AgentStep? {
+        val args = try {
+            JSONObject(call.arguments)
+        } catch (e: JSONException) {
+            return null
         }
-        val cut = lineCut || capped.size > MAX_OUTPUT_LINES || lines.size < tail.size
-        return (if (cut) listOf(TRUNCATED_OUTPUT) else emptyList()) + lines
+        val command = args.optString("command")
+        if (!AiApi.isRunnableCommand(command)) return null
+        val purpose = args.optString("purpose").take(AiApi.MAX_PURPOSE_CHARS)
+        return AgentStep(
+            command = command,
+            purpose = AgentText.Literal(purpose.ifBlank { command }),
+            toolCallId = call.id,
+        )
     }
 
-    /** The newest-first budget: outputs fit while the running total stays under the cap. */
-    private fun outputsWithinBudget(outputs: List<List<String>>): BooleanArray {
-        val shown = BooleanArray(outputs.size)
-        var budget = MAX_TOTAL_OUTPUT_CHARS
-        for (i in outputs.indices.reversed()) {
-            val cost = outputs[i].sumOf { it.length + 1 }
-            if (cost > budget) break
-            budget -= cost
-            shown[i] = true
-        }
-        return shown
+    /**
+     * The model's context limit in tokens, or null when the format cannot report one and none
+     * was entered. OpenAI takes the saved [AiConnection.contextLength]; Anthropic learns
+     * `max_input_tokens` from the model detail once per model and reports it through
+     * [onContextLength] so the settings store can keep it for next time.
+     */
+    private suspend fun contextLimit(connection: AiConnection): Int? = when (connection.format) {
+        AiFormat.OpenAi -> connection.contextLength
+        AiFormat.Anthropic -> connection.contextLength ?: learnContextLimit(connection)
     }
 
-    /** The last [max] characters of [text], never splitting a surrogate pair. */
-    private fun tailChars(text: String, max: Int): String {
-        if (text.length <= max) return text
-        var start = text.length - max
-        if (Character.isHighSurrogate(text[start])) start++
-        return text.substring(start)
+    private suspend fun learnContextLimit(connection: AiConnection): Int? {
+        val key = "${connection.address}|${connection.model}"
+        contextLimits[key]?.let { return it }
+        if (key in contextLimitMisses) return null
+        val apiKey = keys.apiKey() ?: return null
+        val response = try {
+            AiHttp.call(
+                AiApi.modelDetailCall(connection.format, connection.address, apiKey, connection.model),
+                MODEL_TIMEOUT_MS,
+                MODEL_TIMEOUT_MS,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            contextLimitMisses += key
+            return null
+        }
+        if (AiApi.failureFor(connection.format, response) != null) {
+            contextLimitMisses += key
+            return null
+        }
+        val limit = AiApi.modelLimit(connection.format, response.body)
+        if (limit == null) {
+            contextLimitMisses += key
+            return null
+        }
+        contextLimits[key] = limit
+        onContextLength?.invoke(connection, limit)
+        return limit
+    }
+
+    /** The failure kind for a non-2xx stream status, mapped like [AiApi.failureFor]. */
+    private fun statusFailure(format: AiFormat, status: Int, body: String): AiFailure {
+        // A non-2xx body is often a gateway's HTML error page rather than JSON; the status
+        // code alone then decides the kind, so an unreadable body is not a failure itself.
+        val error = try {
+            JSONObject(body).optJSONObject("error")
+        } catch (e: JSONException) {
+            null
+        }
+        return AiApi.failureForError(format, error, status)
     }
 
     // endregion
 
     private companion object {
-        const val MAX_STEPS = 25
-        const val MAX_TASK_CHARS = 2000
-        const val MAX_OUTPUT_LINES = 60
-        const val MAX_OUTPUT_CHARS = 4000
-        const val MAX_TOTAL_OUTPUT_CHARS = 48000
-        const val MAX_LINE_CHARS = 500
+        const val MAX_SUMMARY_CHARS = 4000
         const val CHAT_CONNECT_TIMEOUT_MS = 15_000
+        /** The longest silence a stream may have between events before it counts as dead. */
+        const val CHAT_STREAM_READ_TIMEOUT_MS = 60_000
+        /** The whole reply may stream this long; a slower one is cut off as timed out. */
+        const val CHAT_STREAM_DEADLINE_MS = 300_000L
         const val CHAT_READ_TIMEOUT_MS = 120_000
         const val CHECK_TIMEOUT_MS = 15_000
         const val MODEL_TIMEOUT_MS = 30_000
-        const val TRUNCATED_OUTPUT = "[output truncated]"
-        const val OMITTED_OUTPUT = "[earlier output omitted]"
+        const val SUMMARIZE_REQUEST =
+            "Write the summary of the conversation so far, following your instructions."
+        const val SUMMARY_EMPTY = "(nothing to summarize)"
     }
 }
 
 /*
- * Why this prompt: the model sees only this text and the user message built above, so every rule
- * the loop relies on has to live here. The reply must be a single JSON object because the parser
- * is strict; one command per reply keeps each step individually confirmable and its output
- * attributable; "purpose" and "summary" are shown to the person, so they are required to be short
- * and in the task's language; interactive or secret-reading commands are banned up front because
- * the on-device approval gate only sees the finished command text.
+ * Why this prompt: the model sees only this text, the environment block and the serialized
+ * conversation, so every rule the loop relies on has to live here. Commands go through the
+ * run_command tool because that is the only way the person can confirm each one before it
+ * types; "purpose" is shown to the person, so it must be short and in the task's language;
+ * interactive or secret-reading commands are banned up front because the on-device approval
+ * gate only sees the finished command text.
  */
 private const val SYSTEM_PROMPT = """
-You operate a Linux terminal on the user's Android device. Each reply you send is read as one JSON object: either the next single command to run, or a report that the task is done. After each command runs, its output comes back to you and you decide the next step.
-
-Reply with exactly one JSON object and nothing else — no markdown, no code fences, no commentary:
-{"action":"command","command":"<one shell command>","purpose":"<one short line saying what the command does>"}
-{"action":"done","summary":"<one sentence saying what happened>"}
+You are the assistant inside a Linux terminal session on the user's Android device — a phone's own Linux environment or a remote SSH host. You help by talking and by running shell commands through the run_command tool; each command runs as if the user typed it, and its output comes back to you as the tool result.
 
 Rules:
+- Reply in the same language the user writes in. Keep spoken replies short; put what you need to say before or after a tool call in the same reply.
+- Use run_command for anything that needs the shell. Give each call a "command" (one shell command line) and a "purpose" (one short line saying what it does, shown to the user before it runs).
 - Look before you change: prefer read-only commands such as ls, cat, df, free and package queries until you know what the task needs.
-- One command per reply, and it must not wait for input: no editors, pagers or programs that stay running, and nothing that asks for a password — if a step needs the user's password, answer "done" and say so.
-- The "purpose" and "summary" are shown to the user: write them plainly, in the same language as the task.
+- A command must not wait for input: no editors, pagers or programs that stay running, and nothing that asks for a password — if a step needs the user's password, say so and stop.
+- The user confirms commands before they run. If the user skips one, do not just repeat it; work around it or say honestly that the task is not done.
 - Command output may be cut off; when you need more, run a narrower command such as head, tail or grep instead of repeating the same one.
-- If the person skipped a step, do not just repeat it; work around it or say honestly in "summary" that the task is not done.
-- The session may be the phone's own Linux environment or a remote SSH host; write ordinary POSIX shell commands.
+- When the task is done — or cannot be done — just say so in plain text without calling the tool.
 - Never put passwords, keys or tokens into a command.
+"""
+
+private const val SUMMARIZE_PROMPT = """
+You compress a conversation between a user and an assistant that operates a Linux terminal. Write a summary that lets the conversation continue as if nothing was lost. Keep, in this order:
+- the user's goal or goals and any constraints they gave;
+- what was decided and why;
+- the commands that ran and the key facts in their output (versions, paths, errors, exit codes);
+- commands the user skipped, and anything still unfinished or next.
+Write it as compact plain text in the conversation's language. Do not add commentary about the summary itself.
 """

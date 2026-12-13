@@ -207,7 +207,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** The assistant's backend: real requests, or the mocks while the mock-data switch is on. */
     val aiClient = AiBackends(
         mockData = MockData.settings(application).enabled,
-        real = RealAi(aiKeys, ai.settings),
+        real = RealAi(aiKeys, ai.settings) { connection, limit ->
+            ai.learnContextLength(connection, limit)
+        },
     )
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
@@ -243,6 +245,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         screenTextEnabled = { ai.settings.value.ready },
         cursorBlinkEnabled = { plugins.cursorBlink.value },
         scrollbackLines = { plugins.scrollbackLines.value },
+        chatOps = aiClient,
     ).also { workspace ->
         // An SSH session only takes the AI's input while its link is up; a dropped link means
         // the remote shell and whatever it ran are gone. Local sessions report through exitStatus.

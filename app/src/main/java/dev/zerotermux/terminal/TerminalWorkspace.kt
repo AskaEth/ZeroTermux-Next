@@ -4,6 +4,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.ai.AiApproval
+import dev.zerotermux.ai.AiChatOps
+import dev.zerotermux.ai.AiChatState
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.ssh.SshPreviewSession
@@ -15,6 +17,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -32,6 +35,11 @@ internal class TerminalWorkspace(
     private val cursorBlinkEnabled: () -> Boolean,
     /** Read when a session's runtime is created: the scrollback length new sessions get. */
     private val scrollbackLines: () -> Int,
+    /**
+     * The compaction backend handed to each session's agent; null disables compression.
+     * The app layer passes its `aiClient`, so the mock-data switch applies here too.
+     */
+    private val chatOps: AiChatOps? = null,
 ) {
     private val transports = mutableStateMapOf<String, OrderedTransport>()
     private val runtimes = mutableMapOf<String, TerminalRuntime>()
@@ -152,8 +160,22 @@ internal class TerminalWorkspace(
                 transport,
                 { runtimes[key]?.readScreen().orEmpty() },
                 { transport.exitStatus.value == null && linkAlive(key) },
+                chatOps = chatOps,
             ).also { agents[key] = it }
         agent.start(task, next, approval)
+    }
+
+    /** [key]'s conversation as the chat UI sees it; null before its first task. */
+    fun chatState(key: String): StateFlow<AiChatState>? = agents[key]?.chatState
+
+    /** Asks [key]'s assistant to compress its conversation now, or when the current step ends. */
+    fun requestCompaction(key: String) {
+        agents[key]?.requestCompaction()
+    }
+
+    /** Switches [key]'s conversation to [model] from the next request on; settings stay untouched. */
+    fun switchModel(key: String, model: String) {
+        agents[key]?.switchModel(model)
     }
 
     /** Closing a session stops its AI and releases its runtime and transport. */
