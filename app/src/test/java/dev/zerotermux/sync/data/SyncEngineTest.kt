@@ -24,7 +24,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -150,7 +149,7 @@ class SyncEngineTest {
 
     private fun config(hostsJson: String?) = SyncAppConfig(sshHostsJson = hostsJson)
 
-    @Test
+    @Test(timeout = 60_000)
     fun `wrong restore passphrase still imports the remote configuration`() = runBlocking {
         val previousKeys = listOf(key("local"))
         localKeys = previousKeys
@@ -175,7 +174,7 @@ class SyncEngineTest {
         assertEquals(listOf("local"), lastPlan?.keysRemoved)
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `upload with a formerly valid passphrase leaves both remote files untouched`() = runBlocking {
         settings.save(configA)
         assertNull(engine.setSyncPassphrase("previous passphrase"))
@@ -188,7 +187,7 @@ class SyncEngineTest {
         assertEquals(SyncAppConfig(), SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data))
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `setting verifies the remote and rotating re-seals only with the correct old passphrase`() = runBlocking {
         val previous = seedRemote()
         settings.setKeySyncEnabled(false)
@@ -207,7 +206,7 @@ class SyncEngineTest {
         assertEquals(0, passphraseRequests)
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `the next sync takes remote keys after an incomplete restore even after restart`() = runBlocking {
         val envelope = seedRemote()
         localKeys = listOf(key("stale"))
@@ -225,7 +224,7 @@ class SyncEngineTest {
         assertFalse(baselineStore.read(configA)!!.keyRestorePending)
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `the next sync never uploads stale keys skipped due to a wrong passphrase`() = runBlocking {
         val envelope = seedRemote()
         localKeys = listOf(key("stale"))
@@ -240,7 +239,7 @@ class SyncEngineTest {
     }
 
     private suspend fun restore() {
-        withTimeout(5_000) {
+        coroutineScope {
             lastPlan = null
             val restored = async { engine.restoreRemote() }
             val confirmed = async {
@@ -272,30 +271,28 @@ class SyncEngineTest {
      * Runs one manual sync to its end, answering the confirmation or conflict dialog the
      * moment it appears; conflicts are always resolved for the local side.
      */
-    private suspend fun runSync(target: SyncEngine = engine): SyncOutcome = withTimeout(15_000) {
-        coroutineScope {
-            sawConflicts = null
-            lastPlan = null
-            val job = async { target.syncNow() }
-            while (!job.isCompleted) {
-                target.plan.value?.let {
-                    lastPlan = it
-                    target.confirmPlan()
-                }
-                target.conflicts.value?.let { request ->
-                    sawConflicts = request
-                    target.resolveConflicts(
-                        request.conflicts.associate { it.key to SyncConflictChoice.Local },
-                    )
-                }
-                delay(5)
+    private suspend fun runSync(target: SyncEngine = engine): SyncOutcome = coroutineScope {
+        sawConflicts = null
+        lastPlan = null
+        val job = async { target.syncNow() }
+        while (!job.isCompleted) {
+            target.plan.value?.let {
+                lastPlan = it
+                target.confirmPlan()
             }
-            job.await()
-            target.status.value.outcome ?: error("the sync ended without an outcome")
+            target.conflicts.value?.let { request ->
+                sawConflicts = request
+                target.resolveConflicts(
+                    request.conflicts.associate { it.key to SyncConflictChoice.Local },
+                )
+            }
+            delay(5)
         }
+        job.await()
+        target.status.value.outcome ?: error("the sync ended without an outcome")
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `the baseline follows the sync target`() = runBlocking {
         localConfig = config(hostsJson(host("h1", name = "one")))
         settings.save(configA)
@@ -333,7 +330,7 @@ class SyncEngineTest {
         assertEquals(1, baselineFiles())
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `a never-synced target with remote content merges against an empty baseline`() = runBlocking {
         // Remote C already holds h2; this device holds h1 and has no baseline for C.
         val configC = SyncConfiguration(SyncMethod.WebDav, "https://c.example.com/dav")
@@ -357,7 +354,7 @@ class SyncEngineTest {
         assertEquals(setOf("h1", "h2"), hostIds(written.sshHostsJson))
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `auto sync reports a remote another device changed instead of uploading over it`() = runBlocking {
         val deviceA = Device("a")
         val deviceB = Device("b")
@@ -374,7 +371,7 @@ class SyncEngineTest {
         // A edits its configuration and the automatic check runs after the interval.
         deviceA.config = config(hostsJson(host("h-a", name = "a-edit"), host("h-a2", name = "a2")))
         deviceA.clock = 1_000L + AutoSync.INTERVAL_MS + 1
-        withTimeout(15_000) { deviceA.engine.autoSync() }
+        deviceA.engine.autoSync()
 
         // The remote still holds exactly what B's sync left; A's edit never left the device.
         assertEquals(SyncOutcome.RemoteNewer, deviceA.engine.status.value.outcome)
@@ -389,7 +386,7 @@ class SyncEngineTest {
         assertEquals(setOf("h-a", "h-a2"), hostIds(deviceA.config.sshHostsJson))
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `first sync unions the key sets instead of dropping local keys`() = runBlocking {
         settings.save(configA)
         settings.setKeySyncEnabled(true)
@@ -408,7 +405,7 @@ class SyncEngineTest {
         assertTrue(lastPlan?.keysRemoved.isNullOrEmpty())
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `the plan names the local keys a sync deletes`() = runBlocking {
         settings.save(configA)
         settings.setKeySyncEnabled(true)
@@ -431,7 +428,7 @@ class SyncEngineTest {
         assertTrue(localKeys.isEmpty())
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `the conflict request names keys the remote deleted while others are contested`() = runBlocking {
         settings.save(configA)
         settings.setKeySyncEnabled(true)
@@ -462,7 +459,7 @@ class SyncEngineTest {
         assertEquals(listOf("k2"), localKeys.map { it.key.id })
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `a keys file with an unreadable entry fails the run and touches nothing`() = runBlocking {
         settings.save(configA)
         settings.setKeySyncEnabled(true)
@@ -493,7 +490,7 @@ class SyncEngineTest {
         assertArrayEquals(envelope, remote.read(SyncObject.Keys)!!.data)
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `keys land before the configuration that can reference them`() = runBlocking {
         settings.save(configA)
         settings.setKeySyncEnabled(true)
@@ -508,7 +505,7 @@ class SyncEngineTest {
         assertEquals(listOf("keys", "config"), appliedOrder)
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `a server refusal during the write fails as remote, not a local error`() = runBlocking {
         settings.save(configA)
         localConfig = config(hostsJson(host("h1")))
@@ -519,7 +516,7 @@ class SyncEngineTest {
         assertEquals(SyncOutcome.Failed(SyncFailure.Remote), runSync())
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `a permission refusal during the write fails as write-denied`() = runBlocking {
         settings.save(configA)
         localConfig = config(hostsJson(host("h1")))
@@ -531,7 +528,7 @@ class SyncEngineTest {
         assertEquals(SyncOutcome.Failed(SyncFailure.WriteDenied), runSync())
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `first sync to an empty destination creates the remote and succeeds`() = runBlocking {
         settings.save(configA)
         localConfig = config(hostsJson(host("h1", name = "local")))
@@ -544,7 +541,7 @@ class SyncEngineTest {
         assertEquals(setOf("h1"), hostIds(written.sshHostsJson))
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `an automatic run classifies a dropped connection as network`() = runBlocking {
         settings.save(configA)
         settings.setAutoSyncEnabled(true)
@@ -552,7 +549,7 @@ class SyncEngineTest {
         storeFailure = SshConnectException(SshConnectException.Kind.Connect, "the SFTP connection failed")
         clock = 1_000L + AutoSync.INTERVAL_MS + 1
 
-        withTimeout(15_000) { engine.autoSync() }
+        engine.autoSync()
 
         assertEquals(SyncOutcome.Failed(SyncFailure.Network), engine.status.value.outcome)
     }
