@@ -663,6 +663,8 @@ zt_ok_ex "\"environment\":$(zt_environment name='My Debian'),\"message\":$(zt_js
 The app draws a plugin page from the manifest's page model; the script supplies values and answers interactions. `ui.load` runs when the page opens, with page context in `values`; `ui.event` runs when the person performs a `submit` action, with `values` of `{"component": "<component id>", "event": "submit", "values": {…current values of the input components…}}`: `component` is the id of the component that triggered it (a button row, an action row or a list); `event` is always `submit` for now; `values` holds the current values of text, number, toggle, radio, multiselect and slider components, with `null` for an empty number field; a list row adds `"item": "<row id>"`. Both share the same response fields:
 
 - `values`: object; new component values keyed by component id.
+- `items`: array; new rows for the lists, replacing the current rows (same shape as `ui.load`).
+- `options`: object; new radio and multiselect options keyed by component id, replacing that component's options.
 - `page`: string; show another page of the same plugin instead.
 - `close`: boolean; the app closes the page after the response when true.
 - `apply` / `environment`: change requests as in the two sections above.

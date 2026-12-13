@@ -663,6 +663,8 @@ zt_ok_ex "\"environment\":$(zt_environment name='我的 Debian'),\"message\":$(z
 插件页由应用按清单里的页面模型绘制；脚本负责取值与响应操作。`ui.load` 在页面打开时调用，`values` 带页面上下文；`ui.event` 在用户执行 `submit` 操作时调用，`values` 为 `{"component": "<组件 id>", "event": "submit", "values": {…当前各输入组件的值…}}`：`component` 是触发的组件（按钮行、操作行或列表）的 id；`event` 目前只有 `submit`；`values` 含文本、数字、开关、单选、多选、滑块的当前值，数字框为空时为 `null`；从列表行触发时另带 `"item": "<行 id>"`。两者的回应字段相同：
 
 - `values`：对象，组件新值，键是组件 id。
+- `items`：数组，列表的新行，整体替换现有的行（格式同 `ui.load`）。
+- `options`：对象，单选与多选的新选项，键是组件 id，整体替换该组件的选项。
 - `page`：字符串，改显本插件另一页。
 - `close`：布尔，为 `true` 时回应后关闭页面。
 - `apply` / `environment`：同上两节的修改请求。

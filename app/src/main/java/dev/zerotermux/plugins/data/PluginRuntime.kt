@@ -167,7 +167,7 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             )
         ) {
             PluginCallResult.Unsupported -> PluginPanelResult.Unsupported
-            is PluginCallResult.Failed -> PluginPanelResult.Failed(result.message, result.kind.failureId)
+            is PluginCallResult.Failed -> PluginPanelResult.Failed(result.message, result.kind.failureId, result.kind)
             is PluginCallResult.Responded -> {
                 val response = result.response
                 if (!response.ok) {

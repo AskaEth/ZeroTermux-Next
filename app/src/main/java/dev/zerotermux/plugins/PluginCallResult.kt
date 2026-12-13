@@ -44,6 +44,11 @@ internal sealed interface PluginPanelResult {
      * options were unusable) as a stable lowercase id; it is null when the plugin answered
      * that it failed, which is the plugin's own outcome rather than a fault to report.
      */
-    data class Failed(val message: String?, val failure: String?) : PluginPanelResult
+    data class Failed(
+        val message: String?,
+        val failure: String?,
+        /** The script's failure kind, for the reason text; null when the failure was not the script's run. */
+        val kind: ScriptFailureKind? = null,
+    ) : PluginPanelResult
     data object Unsupported : PluginPanelResult
 }

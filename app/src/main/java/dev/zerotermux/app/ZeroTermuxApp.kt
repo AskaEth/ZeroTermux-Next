@@ -100,6 +100,7 @@ import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.TerminalPluginAction
 import dev.zerotermux.plugins.pluginsInstalledFor
 import dev.zerotermux.plugins.runtimeContributions
+import dev.zerotermux.plugins.environmentActionsFor
 import dev.zerotermux.plugins.terminalActionsFor
 import dev.zerotermux.plugins.uiTarget
 import dev.zerotermux.plugins.ui.PluginDetail
@@ -193,6 +194,8 @@ internal fun ZeroTermuxApp(
     val dismissedReminders by model.permissionReminders.dismissed.collectAsStateWithLifecycle()
     val missingPermissions = AppPermission.entries.filter { it.checkable && permissionStates[it] == false }
     val remindPermissions = missingPermissions.filter { it.remind && it.name !in dismissedReminders }
+    // Plugin actions started from any page: their sheet, settings confirmation and result.
+    val pluginHost = rememberPluginActionHost()
     var stopTarget by rememberSaveable { mutableStateOf<Long?>(null) }
     // Runs only when the stop dialog is confirmed; a dismissed dialog drops it.
     // Not saveable: a restored stopTarget just stops, it does not replay the action.
@@ -821,48 +824,6 @@ internal fun ZeroTermuxApp(
                 } else {
                     emptyList()
                 }
-                // The terminal action whose page or panel the plugin sheet shows.
-                var openPluginUi by remember { mutableStateOf<TerminalPluginAction?>(null) }
-                var pluginActionResult by remember { mutableStateOf<PluginCallResult?>(null) }
-                // A finished action whose response asks to change terminal settings: confirmed first.
-                var pendingApply by remember { mutableStateOf<PluginCallResult.Responded?>(null) }
-                // One script action at a time: the menu marks the running entry and refuses the rest.
-                var runningPluginAction by remember { mutableStateOf<String?>(null) }
-                // The script action whose result the dialog shows, for its problem report.
-                var lastScriptAction by remember { mutableStateOf<TerminalPluginAction?>(null) }
-                fun pluginActionKey(action: TerminalPluginAction) = "${action.plugin.id}/${action.action.id}"
-                val pluginAction by model.pluginActionResult.collectAsStateWithLifecycle()
-                LaunchedEffect(pluginAction) {
-                    val result = pluginAction ?: return@LaunchedEffect
-                    model.pluginActionResult.value = null
-                    runningPluginAction = null
-                    // A response that asks to change terminal settings is confirmed first; every
-                    // other outcome gets the dialog: text or error when the script gave one, the
-                    // "done" line when it answered silently.
-                    val apply = (result as? PluginCallResult.Responded)?.response?.apply
-                    if (apply != null && !apply.isEmpty) {
-                        pendingApply = result as PluginCallResult.Responded
-                    } else {
-                        pluginActionResult = result
-                    }
-                }
-                fun runPluginAction(action: TerminalPluginAction) {
-                    val script = action.action.script
-                    when {
-                        action.target != null -> openPluginUi = action
-                        script != null -> {
-                            if (runningPluginAction != null) return
-                            runningPluginAction = pluginActionKey(action)
-                            lastScriptAction = action
-                            model.runPluginAction(
-                                action.plugin, terminalEnvironment,
-                                profiles.profileFor(terminalEnvironment), action.action,
-                            )
-                            // A session run answers at once; its progress lives in the terminal tab.
-                            if (action.action.run == PluginRunMode.Session) runningPluginAction = null
-                        }
-                    }
-                }
                 TerminalPageTheme(barDark, appearance.color) {
                     TerminalScreen(
                         aiModel = ai.connection?.model?.takeIf { ai.ready },
@@ -908,8 +869,8 @@ internal fun ZeroTermuxApp(
                         accessibilityControls = terminalA11yControls,
                         onFontSize = model.plugins::setFontSize,
                         pluginActions = pluginActions,
-                        onPluginAction = ::runPluginAction,
-                        pluginActionRunning = { pluginActionKey(it) == runningPluginAction },
+                        onPluginAction = { pluginHost.start(it.request(terminalEnvironment), model, profiles) },
+                        pluginActionRunning = { it.request(terminalEnvironment).key == pluginHost.running },
                         loadLoginShells = if (terminalEnvironment.runtime.choosesLoginShell) {
                             {
                                 LoginShellOptions(
@@ -963,68 +924,6 @@ internal fun ZeroTermuxApp(
                             if (key.toLong() == nav.terminalSessionId) {
                                 val next = remaining.firstOrNull()
                                 if (next == null) closePage() else nav.terminalSessionId = next.id
-                            }
-                        },
-                    )
-                }
-                openPluginUi?.let { action ->
-                    val start = action.target ?: return@let
-                    val profile = profiles.profileFor(terminalEnvironment)
-                    PluginPageSheet(
-                        start = start,
-                        resolve = action.plugin.manifest::uiTarget,
-                        open = { target -> model.openPluginTarget(action.plugin, target, terminalEnvironment, profile) },
-                        send = { target, component, values, row ->
-                            model.sendPluginTarget(action.plugin, target, terminalEnvironment, profile, component, values, row)
-                        },
-                        onApply = { change ->
-                            lastScriptAction = action
-                            pendingApply = PluginCallResult.Responded(PluginResponse(ok = true, apply = change))
-                        },
-                        onDismiss = { openPluginUi = null },
-                        onReport = if (reportConfigured) { failure ->
-                            openPluginUi = null
-                            openReport(pluginFailureReport(failure, action.plugin, action.action.id, terminalEnvironment))
-                        } else {
-                            null
-                        },
-                    )
-                }
-                pendingApply?.let { result ->
-                    val change = result.response.apply ?: return@let
-                    PluginApplyDialog(
-                        pluginName = lastScriptAction?.plugin?.manifest?.name?.resolve().orEmpty(),
-                        change = change,
-                        onConfirm = {
-                            pendingApply = null
-                            model.applyTerminalChange(change)
-                            // The script's own words still show once the change is made.
-                            if (result.response.message != null) {
-                                pluginActionResult = PluginCallResult.Responded(result.response.copy(apply = null))
-                            }
-                        },
-                        onDismiss = { pendingApply = null },
-                    )
-                }
-                pluginActionResult?.let { result ->
-                    // A script that timed out, crashed or answered nothing readable is not the
-                    // person's doing; a plugin that answered "failed" with its own reason is.
-                    val failed = result as? PluginCallResult.Failed
-                    val reportAction = lastScriptAction.takeIf { failed != null && reportConfigured }
-                    AlertDialog(
-                        onDismissRequest = { pluginActionResult = null },
-                        text = { Text(pluginResultText(result)) },
-                        dismissButton = reportAction?.let { action ->
-                            {
-                                ActionTextButton(onClick = {
-                                    pluginActionResult = null
-                                    openReport(pluginFailureReport(failed?.kind.failureId, action.plugin, action.action.id, terminalEnvironment))
-                                }) { Text(stringResource(R.string.problem_report_entry)) }
-                            }
-                        },
-                        confirmButton = {
-                            ActionTextButton(onClick = { pluginActionResult = null }) {
-                                Text(stringResource(R.string.close))
                             }
                         },
                     )
@@ -1306,7 +1205,19 @@ internal fun ZeroTermuxApp(
                             chrootCanLeave = chrootCanLeave,
                             sessions = snapshot.terminalsOf(environment.id),
                             plugins = pluginsInstalledFor(pluginEntries, installedPlugins, environment),
-                            infoRows = rememberPluginInfoRows(environment, realPlugins, model.pluginRuntime, profiles),
+                            infoRows = rememberPluginInfoRows(
+                                environment, realPlugins, model.pluginRuntime, profiles, pluginHost.revision,
+                            ),
+                            // Only an environment that can host scripts offers actions that run there.
+                            pluginActions = remember(environment.id, realPlugins, profiles) {
+                                if (model.pluginRuntime.supportsScripts(environment)) {
+                                    realPlugins.environmentActionsFor(environment, profiles.profileFor(environment))
+                                } else {
+                                    emptyList()
+                                }
+                            },
+                            onPluginAction = { pluginHost.start(it.request(environment), model, profiles) },
+                            pluginActionRunning = { it.request(environment).key == pluginHost.running },
                             onPrimary = { primaryAction(environment) },
                             onNewSession = { model.backend.newSession(environment.id)?.let { showTerminal(environment.id, it) } },
                             onOpenSession = ::resume,
@@ -1571,6 +1482,16 @@ internal fun ZeroTermuxApp(
             },
         )
     }
+    PluginActionHost(
+        state = pluginHost,
+        model = model,
+        profiles = profiles,
+        onReport = if (reportConfigured) { failure, request ->
+            openReport(pluginFailureReport(failure, request.plugin, request.actionId, request.environment))
+        } else {
+            null
+        },
+    )
     if (stopEnvironment != null) {
         StopEnvironmentDialog(
             environment = stopEnvironment,

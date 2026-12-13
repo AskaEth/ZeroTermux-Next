@@ -1017,4 +1017,7 @@
     <string name="plugin_page_number_range">请输入 %1$s 到 %2$s 之间的数</string>
     <string name="plugin_page_number_min">请输入不小于 %1$s 的数</string>
     <string name="plugin_page_number_max">请输入不大于 %1$s 的数</string>
+    <string name="plugin_item_current">当前</string>
+    <string name="plugin_page_working">正在处理…</string>
+    <string name="plugin_kind_environment_action">环境操作</string>
 </resources>

@@ -16,6 +16,9 @@ internal enum class ContributionKind {
     /** An item in the terminal's More menu. */
     TerminalAction,
 
+    /** A row on an environment's details page that opens a panel or runs a script there. */
+    EnvironmentAction,
+
     /** A form or list the app draws as a bottom panel or page. */
     Panel,
 
@@ -76,6 +79,7 @@ internal val ContributionKind.labelRes: Int
         ContributionKind.ColorScheme -> R.string.plugin_kind_color_scheme
         ContributionKind.ExtraKeys -> R.string.plugin_kind_extra_keys
         ContributionKind.TerminalAction -> R.string.plugin_kind_terminal_action
+        ContributionKind.EnvironmentAction -> R.string.plugin_kind_environment_action
         ContributionKind.Panel -> R.string.plugin_kind_panel
         ContributionKind.InfoRow -> R.string.plugin_kind_info_row
         ContributionKind.Runtime -> R.string.plugin_kind_runtime
@@ -141,6 +145,7 @@ private fun contributionKinds(contributions: PluginContributions): Set<Contribut
     if (contributions.colorSchemes.isNotEmpty()) add(ContributionKind.ColorScheme)
     if (contributions.extraKeys.isNotEmpty()) add(ContributionKind.ExtraKeys)
     if (contributions.terminalActions.isNotEmpty()) add(ContributionKind.TerminalAction)
+    if (contributions.environmentActions.isNotEmpty()) add(ContributionKind.EnvironmentAction)
     // Pages are panels' component-model successor, so they share the Panel kind; the
     // "面板/Panels" copy covers both until a dedicated kind exists.
     if (contributions.panels.isNotEmpty() || contributions.pages.isNotEmpty()) {
@@ -149,7 +154,7 @@ private fun contributionKinds(contributions: PluginContributions): Set<Contribut
     if (contributions.infoRows.isNotEmpty()) add(ContributionKind.InfoRow)
     if (contributions.runtimes.isNotEmpty()) add(ContributionKind.Runtime)
     if (contributions.backgroundTasks.isNotEmpty()) add(ContributionKind.BackgroundTask)
-    // extraKeyAdditions, environmentActions, services and mcpTools have no fitting kind
+    // extraKeyAdditions, services and mcpTools have no fitting kind
     // yet; they still count toward hasScriptContributions below.
 }
 

@@ -1072,4 +1072,7 @@
     <string name="plugin_page_number_range">Enter a number from %1$s to %2$s</string>
     <string name="plugin_page_number_min">Enter %1$s or more</string>
     <string name="plugin_page_number_max">Enter %1$s or less</string>
+    <string name="plugin_item_current">Current</string>
+    <string name="plugin_page_working">Working…</string>
+    <string name="plugin_kind_environment_action">Environment actions</string>
 </resources>

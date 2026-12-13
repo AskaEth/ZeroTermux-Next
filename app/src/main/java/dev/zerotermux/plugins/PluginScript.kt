@@ -256,6 +256,10 @@ internal data class PluginResponse(
  */
 internal data class PluginUiUpdate(
     val values: Map<String, Any?>? = null,
+    /** New rows for the page's lists, replacing the current ones (same shape as `ui.load`). */
+    val items: List<Any?>? = null,
+    /** New radio and multiselect options keyed by component id, replacing those components' options. */
+    val options: Map<String, Any?>? = null,
     val page: String? = null,
     val close: Boolean? = null,
     val apply: PluginTerminalApply? = null,

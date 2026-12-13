@@ -1,0 +1,198 @@
+package dev.zerotermux.app
+
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.zerotermux.R
+import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.stringResource
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.profileFor
+import dev.zerotermux.plugins.EnvironmentPluginAction
+import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.PluginCallResult
+import dev.zerotermux.plugins.PluginResponse
+import dev.zerotermux.plugins.PluginRunMode
+import dev.zerotermux.plugins.PluginUiTarget
+import dev.zerotermux.plugins.TerminalPluginAction
+import dev.zerotermux.plugins.failureId
+import dev.zerotermux.plugins.uiTarget
+import dev.zerotermux.plugins.ui.PluginApplyDialog
+import dev.zerotermux.plugins.ui.PluginPageSheet
+import dev.zerotermux.plugins.ui.pluginResultText
+import dev.zerotermux.plugins.ui.resolve
+
+/**
+ * One menu entry a plugin contributes, started in one environment: it opens [target] in the
+ * plugin sheet, or runs [script]. The terminal's More menu and the environment details page
+ * build these from their own contribution kinds.
+ */
+internal data class PluginActionRequest(
+    val plugin: InstalledPlugin,
+    val environment: LinuxEnvironment,
+    val actionId: String,
+    val title: LocalizedText,
+    val script: String?,
+    val run: PluginRunMode?,
+    val target: PluginUiTarget?,
+) {
+    val key: String get() = "${plugin.id}/$actionId"
+}
+
+internal fun TerminalPluginAction.request(environment: LinuxEnvironment) = PluginActionRequest(
+    plugin, environment, action.id, action.title, action.script, action.run, target,
+)
+
+internal fun EnvironmentPluginAction.request(environment: LinuxEnvironment) = PluginActionRequest(
+    plugin, environment, action.id, action.title, action.script, action.run, target,
+)
+
+/**
+ * What the app shows for plugin actions: the sheet of the open page or panel, the confirmation
+ * of a settings change a response asks for, and the result of a script run. One instance lives
+ * at the top of the app so every page that offers plugin actions shares it.
+ */
+@Stable
+internal class PluginActionHostState {
+    internal var open by mutableStateOf<PluginActionRequest?>(null)
+    internal var result by mutableStateOf<PluginCallResult?>(null)
+    internal var pendingApply by mutableStateOf<PluginCallResult.Responded?>(null)
+    /** One script action at a time: menus mark the running entry and refuse the rest. */
+    var running by mutableStateOf<String?>(null)
+        internal set
+    /** The action whose outcome is on screen, for the plugin name and the problem report. */
+    internal var last by mutableStateOf<PluginActionRequest?>(null)
+    /**
+     * Bumped whenever a plugin may have changed an environment: its sheet closed or its script
+     * finished. Info rows read it as a key, so they show the state the action left behind.
+     */
+    var revision by mutableIntStateOf(0)
+        private set
+
+    internal fun changed() {
+        revision++
+    }
+}
+
+@Composable
+internal fun rememberPluginActionHost(): PluginActionHostState = remember { PluginActionHostState() }
+
+/** Opens [request]'s page or panel, or runs its script; a second script run waits for the first. */
+internal fun PluginActionHostState.start(request: PluginActionRequest, model: PrototypeViewModel, profiles: List<RuntimeProfile>) {
+    val script = request.script
+    when {
+        request.target != null -> open = request
+        script != null -> {
+            if (running != null) return
+            running = request.key
+            last = request
+            model.runPluginAction(
+                request.plugin, request.environment, profiles.profileFor(request.environment),
+                request.actionId, request.title, script, request.run,
+            )
+            // A session run answers at once; its progress lives in the terminal tab.
+            if (request.run == PluginRunMode.Session) running = null
+        }
+    }
+}
+
+@Composable
+internal fun PluginActionHost(
+    state: PluginActionHostState,
+    model: PrototypeViewModel,
+    profiles: List<RuntimeProfile>,
+    /** Opens a problem report for a runtime-side failure; null when the build has no report endpoint. */
+    onReport: ((String, PluginActionRequest) -> Unit)?,
+) {
+    val finished by model.pluginActionResult.collectAsStateWithLifecycle()
+    LaunchedEffect(finished) {
+        val result = finished ?: return@LaunchedEffect
+        model.pluginActionResult.value = null
+        state.running = null
+        state.changed()
+        // A response that asks to change terminal settings is confirmed first; every other
+        // outcome gets the dialog: text or error when the script gave one, the "done" line
+        // when it answered silently.
+        val apply = (result as? PluginCallResult.Responded)?.response?.apply
+        if (apply != null && !apply.isEmpty) {
+            state.pendingApply = result as PluginCallResult.Responded
+        } else {
+            state.result = result
+        }
+    }
+    state.open?.let { request ->
+        val start = request.target ?: return@let
+        val profile = profiles.profileFor(request.environment)
+        PluginPageSheet(
+            start = start,
+            resolve = request.plugin.manifest::uiTarget,
+            open = { target, onEvent -> model.openPluginTarget(request.plugin, target, request.environment, profile, onEvent) },
+            send = { target, component, values, row, onEvent ->
+                model.sendPluginTarget(request.plugin, target, request.environment, profile, component, values, row, onEvent)
+            },
+            onApply = { change ->
+                state.last = request
+                state.pendingApply = PluginCallResult.Responded(PluginResponse(ok = true, apply = change))
+            },
+            onDismiss = {
+                state.open = null
+                state.changed()
+            },
+            onReport = onReport?.let { report ->
+                { failure ->
+                    state.open = null
+                    report(failure, request)
+                }
+            },
+        )
+    }
+    state.pendingApply?.let { result ->
+        val change = result.response.apply ?: return@let
+        PluginApplyDialog(
+            pluginName = state.last?.plugin?.manifest?.name?.resolve().orEmpty(),
+            change = change,
+            onConfirm = {
+                state.pendingApply = null
+                model.applyTerminalChange(change)
+                // The script's own words still show once the change is made.
+                if (result.response.message != null) {
+                    state.result = PluginCallResult.Responded(result.response.copy(apply = null))
+                }
+            },
+            onDismiss = { state.pendingApply = null },
+        )
+    }
+    state.result?.let { result ->
+        // A script that timed out, crashed or answered nothing readable is not the person's
+        // doing; a plugin that answered "failed" with its own reason is.
+        val failed = result as? PluginCallResult.Failed
+        val reportRequest = state.last.takeIf { failed != null && onReport != null }
+        AlertDialog(
+            onDismissRequest = { state.result = null },
+            text = { Text(pluginResultText(result)) },
+            dismissButton = reportRequest?.let { request ->
+                {
+                    ActionTextButton(onClick = {
+                        state.result = null
+                        onReport?.invoke(failed?.kind.failureId, request)
+                    }) { Text(stringResource(R.string.problem_report_entry)) }
+                }
+            },
+            confirmButton = {
+                ActionTextButton(onClick = { state.result = null }) {
+                    Text(stringResource(R.string.close))
+                }
+            },
+        )
+    }
+}

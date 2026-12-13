@@ -7,10 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -89,16 +86,20 @@ import dev.zerotermux.plugins.PluginPageConnection
 import dev.zerotermux.plugins.PluginPageOpen
 import dev.zerotermux.plugins.PluginProgress
 import dev.zerotermux.plugins.PluginRadio
+import dev.zerotermux.plugins.PluginScriptEvent
 import dev.zerotermux.plugins.PluginSlider
 import dev.zerotermux.plugins.PluginTerminalApply
 import dev.zerotermux.plugins.PluginTextField
 import dev.zerotermux.plugins.PluginToggle
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.PluginUiUpdate
+import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.failureId
 import dev.zerotermux.plugins.initialPluginPageValues
 import dev.zerotermux.plugins.mergePluginPageValues
 import dev.zerotermux.plugins.numberText
+import dev.zerotermux.plugins.panelItems
+import dev.zerotermux.plugins.panelResponseOptions
 import dev.zerotermux.plugins.pluginNumberProblem
 import dev.zerotermux.plugins.submittedPluginPageValues
 import kotlinx.coroutines.Job
@@ -118,9 +119,19 @@ internal fun PluginPageSheet(
     start: PluginUiTarget,
     /** Another page or panel of the same plugin by id; null when the plugin declares none. */
     resolve: (String) -> PluginUiTarget?,
-    open: suspend (PluginUiTarget) -> PluginPageOpen,
-    /** A submit from [component] with the inputs' current values and, for a list row, the row. */
-    send: suspend (target: PluginUiTarget, component: String, values: Map<String, Any?>, row: PanelItem?) -> PluginCallResult,
+    /** Loads [PluginUiTarget]; the script's status and progress lines reach the callback meanwhile. */
+    open: suspend (PluginUiTarget, (PluginScriptEvent) -> Unit) -> PluginPageOpen,
+    /**
+     * A submit from [component] with the inputs' current values and, for a list row, the row;
+     * the run's status and progress lines reach the callback while it works.
+     */
+    send: suspend (
+        target: PluginUiTarget,
+        component: String,
+        values: Map<String, Any?>,
+        row: PanelItem?,
+        onEvent: (PluginScriptEvent) -> Unit,
+    ) -> PluginCallResult,
     /** A terminal-settings change a response asked for; the app confirms it with the person. */
     onApply: (PluginTerminalApply) -> Unit,
     onDismiss: () -> Unit,
@@ -138,7 +149,10 @@ internal fun PluginPageSheet(
 
     fun load(entry: PageEntry) {
         entry.loading = scope.launch {
-            when (val result = open(entry.target)) {
+            entry.work = PageWork()
+            val result = open(entry.target) { event -> entry.work = entry.work?.after(event) }
+            entry.work = null
+            when (result) {
                 is PluginPageOpen.Ready -> {
                     // The page may have left while its script was starting.
                     if (entry !in stack) {
@@ -161,7 +175,7 @@ internal fun PluginPageSheet(
                     }
                 }
                 PluginPageOpen.Unsupported -> entry.state = PageState.Unsupported
-                is PluginPageOpen.Failed -> entry.state = PageState.Failed(result.message, result.failure)
+                is PluginPageOpen.Failed -> entry.state = PageState.Failed(result.message, result.failure, result.kind)
             }
         }
     }
@@ -196,17 +210,28 @@ internal fun PluginPageSheet(
                 if (entry.submitting) return
                 entry.submitting = true
                 entry.message = null
+                entry.work = PageWork()
                 scope.launch {
-                    val result = send(entry.target, component, submittedPluginPageValues(ready.page, entry.values), row)
+                    val result = send(entry.target, component, submittedPluginPageValues(ready.page, entry.values), row) { event ->
+                        entry.work = entry.work?.after(event)
+                    }
                     entry.submitting = false
+                    entry.work = null
                     if (entry !in stack) return@launch
                     val response = (result as? PluginCallResult.Responded)?.response
                     if (response != null && response.ok) {
                         val update = PluginUiUpdate(
-                            values = response.values, page = response.page, close = response.close,
+                            values = response.values, items = response.items, options = response.options,
+                            page = response.page, close = response.close,
                             apply = response.apply, environment = response.environment,
                         )
                         applyUpdate(entry, update, stack, ::leave, ::load, resolve, onApply, onDismiss)
+                        // A panel list submit sets the tapped row's value: it is the current one now.
+                        if (row != null && entry.target is PluginUiTarget.Panel && update.items == null) {
+                            (entry.state as? PageState.Ready)?.let { now ->
+                                entry.state = now.copy(items = now.items.map { it.copy(selected = it.id == row.id) })
+                            }
+                        }
                         // A submit that changed nothing on screen still says it went through.
                         val visible = update.values != null || update.page != null || update.apply != null
                         if (response.message != null || !visible) entry.message = PageMessage.Result(result)
@@ -284,6 +309,13 @@ private fun applyUpdate(
 ) {
     val ready = entry.state as? PageState.Ready
     update.values?.let { values -> if (ready != null) entry.values = mergePluginPageValues(ready.page, entry.values, values) }
+    // Rows and options arrive whole: a script that measures as it goes re-sends the list.
+    if (ready != null && (update.items != null || update.options != null)) {
+        entry.state = ready.copy(
+            items = update.items?.let(::panelItems) ?: ready.items,
+            options = ready.options + panelResponseOptions(update.options),
+        )
+    }
     update.apply?.takeUnless { it.isEmpty }?.let(onApply)
     if (update.close == true) {
         stack.forEach(leave)
@@ -317,6 +349,8 @@ private class PageEntry(val target: PluginUiTarget) {
     var submitting by mutableStateOf(false)
     var message by mutableStateOf<PageMessage?>(null)
     var confirm by mutableStateOf<PendingConfirm?>(null)
+    /** The load or submit in progress, with the script's latest status and progress; null when idle. */
+    var work by mutableStateOf<PageWork?>(null)
     var connection: PluginPageConnection? = null
     var loading: Job? = null
     var updates: Job? = null
@@ -325,7 +359,7 @@ private class PageEntry(val target: PluginUiTarget) {
 private sealed interface PageState {
     data object Loading : PageState
     data object Unsupported : PageState
-    data class Failed(val message: String?, val failure: String?) : PageState
+    data class Failed(val message: String?, val failure: String?, val kind: ScriptFailureKind?) : PageState
     data class Ready(
         val page: PluginPage,
         val options: Map<String, List<PanelOption>>,
@@ -344,6 +378,15 @@ private sealed interface PageMessage {
     data object MissingTarget : PageMessage
 }
 
+/** A script at work for the page: its last status line and progress (null fraction: unknown). */
+private data class PageWork(val status: String? = null, val fraction: Double? = null) {
+    fun after(event: PluginScriptEvent): PageWork = when (event) {
+        is PluginScriptEvent.Status -> copy(status = event.text)
+        is PluginScriptEvent.Progress -> copy(fraction = event.value?.coerceIn(0.0, 1.0))
+        is PluginScriptEvent.Open -> this
+    }
+}
+
 private data class PendingConfirm(
     val action: PluginPageAction.Confirm,
     val component: String,
@@ -357,47 +400,84 @@ private fun PageBody(
     onDismiss: () -> Unit,
     onReport: ((String) -> Unit)?,
 ) {
-    // Rows (info, switches, choices, list rows) bring the list item's own inset; everything
-    // else takes the same inset here, so every label starts on one line.
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(entry.title.resolve(), style = MaterialTheme.typography.titleMedium, modifier = Inset)
-        when (val state = entry.state) {
-            PageState.Loading -> PageLoading()
-            PageState.Unsupported -> PageNote(stringResource(R.string.plugin_script_unsupported))
-            is PageState.Failed -> {
-                PageNote(state.message ?: stringResource(R.string.plugin_page_failed), error = true)
-                Row(Inset, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
-                    val failure = state.failure
-                    if (failure != null && onReport != null) {
-                        ActionTextButton(onClick = { onReport(failure) }) {
-                            Text(stringResource(R.string.problem_report_entry))
+    Column(Modifier.fillMaxWidth()) {
+        // The title and the line under it stay put while the components scroll: a submit from
+        // a row far down a long list still shows its progress and outcome where the eye goes.
+        Column(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(entry.title.resolve(), style = MaterialTheme.typography.titleMedium, modifier = Inset)
+            PageStatus(entry, onReport)
+        }
+        // Rows (info, switches, choices, list rows) bring the list item's own inset; everything
+        // else takes the same inset here, so every label starts on one line.
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (val state = entry.state) {
+                PageState.Loading -> Unit
+                PageState.Unsupported -> PageNote(stringResource(R.string.plugin_script_unsupported))
+                is PageState.Failed -> {
+                    PageNote(
+                        state.message ?: state.kind?.let { scriptFailureText(it) } ?: stringResource(R.string.plugin_page_failed),
+                        error = true,
+                    )
+                    Row(Inset, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+                        val failure = state.failure
+                        if (failure != null && onReport != null) {
+                            ActionTextButton(onClick = { onReport(failure) }) {
+                                Text(stringResource(R.string.problem_report_entry))
+                            }
                         }
                     }
                 }
-            }
-            is PageState.Ready -> {
-                PageComponents(entry, state, onAction)
-                AnimatedVisibility(visible = entry.message != null, enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)), exit = fadeOut(tween(SHORT_UI_TRANSITION_MS))) {
-                    entry.message?.let { message -> PageMessageLine(message, onReport) }
-                }
+                is PageState.Ready -> PageComponents(entry, state, onAction)
             }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** Under the title: the script at work (status and progress), else the latest message. */
+@Composable
+private fun PageStatus(entry: PageEntry, onReport: ((String) -> Unit)?) {
+    val work = entry.work
+    val shown: Any? = work ?: entry.message
+    AnimatedContent(
+        targetState = shown,
+        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+        contentKey = { it?.javaClass },
+        label = "plugin page status",
+    ) { current ->
+        when (current) {
+            is PageWork -> PageWorkLine(current, loading = entry.state == PageState.Loading)
+            is PageMessage -> PageMessageLine(current, onReport)
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun PageWorkLine(work: PageWork, loading: Boolean) {
+    Column(Inset, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            work.status ?: stringResource(if (loading) R.string.plugin_panel_loading else R.string.plugin_page_working),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val fraction = work.fraction
+        if (fraction == null) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        } else {
+            LinearProgressIndicator(progress = { fraction.toFloat() }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
 @Composable
 private fun PageMessageLine(message: PageMessage, onReport: ((String) -> Unit)?) {
-    // A submit's outcome sits under the page's last component, often below the fold after the
-    // keyboard closes, so it scrolls into sight; a line the script pushes leaves the page where
-    // the person is reading.
-    val requester = remember { BringIntoViewRequester() }
-    LaunchedEffect(message) { if (message is PageMessage.Result) requester.bringIntoView() }
-    Column(Modifier.bringIntoViewRequester(requester), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         when (message) {
             is PageMessage.Update -> PageNote(message.text)
             PageMessage.MissingTarget -> PageNote(stringResource(R.string.plugin_page_failed), error = true)
@@ -562,10 +642,14 @@ private fun PageComponent(
                 }
                 state.items.forEach { item ->
                     val action = component.action
+                    // The row the script flags as the current value says so in words, for sight and speech.
+                    val current = if (item.selected) stringResource(R.string.plugin_item_current) else null
                     if (action != null) {
                         AppActionRow(
                             label = item.title,
                             supporting = item.subtitle,
+                            value = current,
+                            valueColor = MaterialTheme.colorScheme.primary,
                             onClick = { if (usable(action)) onAction(action, component.id, item) },
                             containerColor = Color.Transparent,
                         )
@@ -573,6 +657,7 @@ private fun PageComponent(
                         ListItem(
                             headlineContent = { Text(item.title) },
                             supportingContent = item.subtitle?.let { { Text(it) } },
+                            trailingContent = current?.let { { Text(it, color = MaterialTheme.colorScheme.primary) } },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
                     }
@@ -624,18 +709,6 @@ private fun numberProblemText(field: PluginNumberField, problem: PluginNumberPro
     )
     PluginNumberProblem.BelowMin -> stringResource(R.string.plugin_page_number_min, numberText(field.min ?: 0.0))
     PluginNumberProblem.AboveMax -> stringResource(R.string.plugin_page_number_max, numberText(field.max ?: 0.0))
-}
-
-@Composable
-private fun PageLoading() {
-    Row(
-        Inset.fillMaxWidth().padding(vertical = 24.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CircularProgressIndicator(Modifier.size(20.dp).padding(end = 12.dp), strokeWidth = 2.dp)
-        Text(stringResource(R.string.plugin_panel_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
 }
 
 @Composable

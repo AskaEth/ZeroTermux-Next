@@ -931,6 +931,9 @@
     <string name="plugin_page_number_range">%1$s から %2$s までの数値を入力してください</string>
     <string name="plugin_page_number_min">%1$s 以上の数値を入力してください</string>
     <string name="plugin_page_number_max">%1$s 以下の数値を入力してください</string>
+    <string name="plugin_item_current">現在</string>
+    <string name="plugin_page_working">処理中…</string>
+    <string name="plugin_kind_environment_action">環境の操作</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
