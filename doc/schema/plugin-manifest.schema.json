@@ -1,0 +1,481 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/plugin-manifest.schema.json",
+  "title": "ZeroTermux plugin manifest (plugin.json)",
+  "description": "The plugin.json format the app parses (doc/plugins.md). This schema mirrors app/src/main/java/dev/zerotermux/plugins/data/PluginManifestParser.kt; where the two could differ the parser is authoritative — for example `settings` and every `panel`/`page` reference must name an id the same manifest declares, which JSON Schema cannot express.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "version",
+    "minAppVersion",
+    "name",
+    "summary",
+    "description",
+    "developer",
+    "license",
+    "source"
+  ],
+  "properties": {
+    "schema": {
+      "description": "Manifest format version; this app reads 2.",
+      "const": 2
+    },
+    "id": {
+      "description": "Reverse-domain plugin id: 3-100 chars of lowercase letters, digits, '.', '-' and '_', starting with a letter or digit, and containing at least one '.'.",
+      "type": "string",
+      "allOf": [
+        { "pattern": "^[a-z0-9][a-z0-9._-]{2,99}$" },
+        { "pattern": "\\." }
+      ]
+    },
+    "version": {
+      "description": "Semantic versioning: major.minor.patch with optional -prerelease and +build.",
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*)?$"
+    },
+    "minAppVersion": {
+      "description": "Lowest app versionCode the plugin works with.",
+      "type": "integer"
+    },
+    "name": { "$ref": "#/$defs/text" },
+    "summary": { "$ref": "#/$defs/text" },
+    "description": { "$ref": "#/$defs/text" },
+    "developer": { "$ref": "#/$defs/nonBlank" },
+    "license": {
+      "$ref": "#/$defs/nonBlank",
+      "description": "SPDX identifier."
+    },
+    "source": {
+      "$ref": "#/$defs/httpsUrl",
+      "description": "Project or repository URL."
+    },
+    "feedback": {
+      "description": "Issue tracker or feedback page; omit to hide the row.",
+      "anyOf": [{ "$ref": "#/$defs/httpsUrl" }, { "type": "null" }]
+    },
+    "environments": {
+      "description": "os-release words the scripts understand (ID or ID_LIKE, lowercased) plus the literal \"termux\"; omit for every environment.",
+      "type": ["array", "null"],
+      "items": { "type": "string", "pattern": "\\S" }
+    },
+    "capabilities": {
+      "description": "What scripts may do beyond reading. \"modify-environment\" is separate: it lets scripts ask to change the environment they run in.",
+      "type": ["array", "null"],
+      "items": {
+        "enum": ["network", "modify-files", "background", "modify-environment"]
+      }
+    },
+    "requires": {
+      "description": "What the scripts need before they may run.",
+      "type": ["object", "null"],
+      "properties": {
+        "root": {
+          "description": "True: script contributions appear only where scripts run as uid 0.",
+          "type": ["boolean", "null"]
+        },
+        "commands": {
+          "description": "Commands the scripts call, each mapped to the package that provides it per package manager.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["name", "packages"],
+            "properties": {
+              "name": { "type": "string", "pattern": "\\S" },
+              "packages": {
+                "type": "object",
+                "propertyNames": { "enum": ["apt", "apk", "pkg", "pacman", "dnf", "zypper", "xbps"] },
+                "additionalProperties": { "type": "string", "pattern": "\\S" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "contributes": {
+      "description": "The extension points the plugin uses; every contribution needs a unique id inside its own list.",
+      "type": ["object", "null"],
+      "properties": {
+        "colorSchemes": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/dataSource" }
+        },
+        "extraKeys": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/dataSource" }
+        },
+        "extraKeyAdditions": {
+          "description": "Keys appended to the user's current extra-keys layout.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "keys"],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "name": { "$ref": "#/$defs/text" },
+              "keys": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "$ref": "#/$defs/keySpec" }
+              }
+            }
+          }
+        },
+        "terminalActions": {
+          "description": "Items in the terminal's More menu, above \"Close session\".",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "title"],
+            "oneOf": [
+              {
+                "required": ["script"],
+                "properties": {
+                  "script": { "type": "string" },
+                  "panel": { "type": "null" }
+                }
+              },
+              {
+                "required": ["panel"],
+                "properties": {
+                  "panel": { "type": "string" },
+                  "script": { "type": "null" }
+                }
+              }
+            ],
+            "if": {
+              "properties": { "kind": { "const": "toggle" } },
+              "required": ["kind"]
+            },
+            "then": {
+              "required": ["script"],
+              "properties": { "script": { "type": "string" } }
+            },
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "title": { "$ref": "#/$defs/text" },
+              "script": { "$ref": "#/$defs/packagePathNullable" },
+              "panel": {
+                "description": "Id of a page or panel contributed by the same plugin; must be non-empty and name a declared id (the parser checks the latter).",
+                "type": ["string", "null"],
+                "minLength": 1
+              },
+              "run": { "$ref": "#/$defs/runMode" },
+              "icon": { "$ref": "#/$defs/icon" },
+              "kind": { "enum": ["action", "toggle", null] }
+            }
+          }
+        },
+        "environmentActions": {
+          "description": "Rows in an environment's plugin group.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "title"],
+            "oneOf": [
+              {
+                "required": ["script"],
+                "properties": {
+                  "script": { "type": "string" },
+                  "panel": { "type": "null" }
+                }
+              },
+              {
+                "required": ["panel"],
+                "properties": {
+                  "panel": { "type": "string" },
+                  "script": { "type": "null" }
+                }
+              }
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "title": { "$ref": "#/$defs/text" },
+              "script": { "$ref": "#/$defs/packagePathNullable" },
+              "panel": {
+                "description": "Id of a page or panel contributed by the same plugin; must be non-empty and name a declared id (the parser checks the latter).",
+                "type": ["string", "null"],
+                "minLength": 1
+              },
+              "run": { "$ref": "#/$defs/runMode" }
+            }
+          }
+        },
+        "panels": {
+          "description": "Forms and lists the app draws with its own components (legacy subset of the page model).",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "schema", "script"],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "title": { "$ref": "#/$defs/text" },
+              "schema": {
+                "description": "Package file with the panel schema ({\"kind\",\"fields\"}).",
+                "$ref": "#/$defs/packagePath"
+              },
+              "script": { "$ref": "#/$defs/packagePath" },
+              "run": { "$ref": "#/$defs/runMode" }
+            }
+          }
+        },
+        "pages": {
+          "description": "Component-model pages; each is one JSON file in the package.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "file", "script"],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "title": { "$ref": "#/$defs/text" },
+              "file": {
+                "description": "Package file with the page's component tree.",
+                "$ref": "#/$defs/packagePath"
+              },
+              "script": { "$ref": "#/$defs/packagePath" },
+              "run": { "$ref": "#/$defs/runMode" }
+            }
+          }
+        },
+        "infoRows": {
+          "description": "Lines of text on the environment details page.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "script"],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "label": { "$ref": "#/$defs/text" },
+              "script": { "$ref": "#/$defs/packagePath" }
+            }
+          }
+        },
+        "runtimes": {
+          "description": "New kinds of environment, driven by four scripts.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "create", "start", "stop", "status"],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "name": { "$ref": "#/$defs/text" },
+              "create": { "$ref": "#/$defs/packagePath" },
+              "start": { "$ref": "#/$defs/packagePath" },
+              "stop": { "$ref": "#/$defs/packagePath" },
+              "status": { "$ref": "#/$defs/packagePath" }
+            }
+          }
+        },
+        "backgroundTasks": {
+          "description": "Scripts the app runs on a schedule.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "script", "everyMinutes"],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "title": { "$ref": "#/$defs/text" },
+              "script": { "$ref": "#/$defs/packagePath" },
+              "everyMinutes": {
+                "description": "Run interval; 15 minutes or more.",
+                "type": "integer",
+                "minimum": 15
+              }
+            }
+          }
+        },
+        "services": {
+          "description": "Processes the environment runs while it is up.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "script"],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "name": { "$ref": "#/$defs/text" },
+              "script": { "$ref": "#/$defs/packagePath" }
+            }
+          }
+        },
+        "mcpTools": {
+          "description": "MCP tools the plugin serves to AI clients.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "description", "inputSchema", "script", "permission"],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "name": {
+                "description": "The tool name MCP clients see: 1-64 letters, digits, '-' and '_'.",
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "description": { "$ref": "#/$defs/text" },
+              "inputSchema": {
+                "description": "JSON Schema of the tool's input parameters.",
+                "type": "object"
+              },
+              "script": { "$ref": "#/$defs/packagePath" },
+              "permission": {
+                "description": "Access tier: read, operate, or delete (may delete data or modify settings).",
+                "enum": ["read", "operate", "delete"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "settings": {
+      "description": "Id of a page or panel in contributes that the detail page opens as the plugin's settings; must name a declared id (the parser checks this).",
+      "type": ["string", "null"],
+      "minLength": 1
+    }
+  },
+  "$defs": {
+    "text": {
+      "description": "Localized text: language tags to strings; \"en\" is required and non-blank (the parser accepts any letter case of \"en\"; lowercase is canonical).",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "\\S" },
+      "additionalProperties": { "type": "string" },
+      "required": ["en"],
+      "properties": {
+        "en": { "type": "string", "pattern": "\\S" }
+      }
+    },
+    "nonBlank": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "httpsUrl": {
+      "description": "https scheme (any letter case), a host, then anything without whitespace — the same acceptance java.net.URI gives the parser.",
+      "type": "string",
+      "pattern": "^[hH][tT][tT][pP][sS]://[^\\s/?#]+\\S*$"
+    },
+    "packagePath": {
+      "description": "Path inside the package: relative, no leading '/', no backslashes, no empty, '.' or '..' segments, and not all whitespace (the parser's isBlank).",
+      "type": "string",
+      "minLength": 1,
+      "allOf": [
+        { "pattern": "\\S" },
+        { "pattern": "^(?!/)(?!.*\\\\)(?!.*//)(?!.*/$)(?!^\\.{1,2}(/|$))(?!^.*/\\.{1,2}(/|$))[^\\\\]+$" }
+      ]
+    },
+    "packagePathNullable": {
+      "description": "A package path; null counts as absent, like the parser's isPresent.",
+      "anyOf": [
+        { "$ref": "#/$defs/packagePath" },
+        { "type": "null" }
+      ]
+    },
+    "contributionId": {
+      "description": "1-100 lowercase letters, digits, '-', '_' (no dots).",
+      "type": "string",
+      "pattern": "^[a-z0-9_-]{1,100}$"
+    },
+    "runMode": {
+      "description": "How the script runs; absent or null is the default (background for actions and panels, the protocol default for environment actions).",
+      "enum": ["background", "session", null]
+    },
+    "icon": {
+      "description": "One of the app's own icons; the app draws its asset, plugins never ship images.",
+      "type": ["string", "null"],
+      "enum": [
+        "add", "ai", "back", "build", "check", "chevron", "close",
+        "cloud-download", "cloud-upload", "copy", "database", "delete", "edit",
+        "expand-more", "export", "file-import", "forum", "history", "info", "key",
+        "keyboard", "keyboard-hide", "layers", "monitor", "more-vert", "open-in-new",
+        "palette", "paste", "play", "plugins", "search", "security-key", "server",
+        "settings", "shield", "speed", "stop", "tab-outline", "terminal",
+        "theme-dark", "theme-light", "theme-system", "verified", "visibility", "visibility-off",
+        null
+      ]
+    },
+    "dataSource": {
+      "description": "A color scheme or key layout: exactly one of \"file\" (static data) or \"script\" (generated per environment). Null counts as absent.",
+      "type": "object",
+      "required": ["id", "name"],
+      "oneOf": [
+        {
+          "required": ["file"],
+          "properties": {
+            "file": { "type": "string" },
+            "script": { "type": "null" }
+          }
+        },
+        {
+          "required": ["script"],
+          "properties": {
+            "script": { "type": "string" },
+            "file": { "type": "null" }
+          }
+        }
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/contributionId" },
+        "name": { "$ref": "#/$defs/text" },
+        "file": { "$ref": "#/$defs/packagePathNullable" },
+        "script": { "$ref": "#/$defs/packagePathNullable" }
+      }
+    },
+    "keySpec": {
+      "description": "One appended key: text to send, a script to run, or a page to open. Action keys need a label and/or an icon.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "text"],
+          "properties": {
+            "type": { "const": "text" },
+            "text": {
+              "description": "The text the key sends; same rules as key-layout keys: non-blank, at most 64 characters, no ISO control characters. The parser trims surrounding whitespace before measuring, so padded input that fits after trimming still passes it — this schema counts the raw text and is stricter there.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "allOf": [
+                { "pattern": "\\S" },
+                { "not": { "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]" } }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "script"],
+          "anyOf": [
+            { "required": ["label"], "properties": { "label": { "type": "object" } } },
+            { "required": ["icon"], "properties": { "icon": { "type": "string" } } }
+          ],
+          "properties": {
+            "type": { "const": "script" },
+            "script": { "$ref": "#/$defs/packagePath" },
+            "label": {
+              "anyOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }]
+            },
+            "icon": { "$ref": "#/$defs/icon" },
+            "run": { "$ref": "#/$defs/runMode" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "page"],
+          "anyOf": [
+            { "required": ["label"], "properties": { "label": { "type": "object" } } },
+            { "required": ["icon"], "properties": { "icon": { "type": "string" } } }
+          ],
+          "properties": {
+            "type": { "const": "page" },
+            "page": {
+              "description": "Id of a page or panel contributed by the same plugin; must be non-empty and name a declared id (the parser checks the latter).",
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "anyOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }]
+            },
+            "icon": { "$ref": "#/$defs/icon" }
+          }
+        }
+      ]
+    }
+  }
+}

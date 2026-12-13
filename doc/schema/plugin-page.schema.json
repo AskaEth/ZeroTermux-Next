@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerotermux.dev/schemas/plugin-page.schema.json",
+  "title": "ZeroTermux plugin page file",
+  "description": "The JSON file a contributes.pages entry points at: {\"components\": [...]}. This schema mirrors app/src/main/java/dev/zerotermux/plugins/data/PluginPages.kt — every object allows only its documented keys, so style fields (color, font, spacing, size, image) are rejected. A few rules JSON Schema cannot express stay with the parser: component ids must be unique within the page, \"page\" actions may only name ids the same manifest declares, a slider's \"max\" must exceed its \"min\", and \"en\" may be written in any letter case (lowercase is canonical here).",
+  "type": "object",
+  "required": ["components"],
+  "additionalProperties": false,
+  "properties": {
+    "components": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/component" }
+    }
+  },
+  "$defs": {
+    "componentId": {
+      "description": "Keys the component's value in ui.load/ui.event payloads; unique within the page.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "text": {
+      "description": "Localized text: language tags to strings; \"en\" is required and non-blank (the parser accepts any letter case of \"en\"; lowercase is canonical).",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "\\S" },
+      "additionalProperties": { "type": "string" },
+      "required": ["en"],
+      "properties": {
+        "en": { "type": "string", "pattern": "\\S" }
+      }
+    },
+    "textOrNull": {
+      "anyOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }]
+    },
+    "icon": {
+      "description": "One of the app's own icons.",
+      "type": ["string", "null"],
+      "enum": [
+        "add", "ai", "back", "build", "check", "chevron", "close",
+        "cloud-download", "cloud-upload", "copy", "database", "delete", "edit",
+        "expand-more", "export", "file-import", "forum", "history", "info", "key",
+        "keyboard", "keyboard-hide", "layers", "monitor", "more-vert", "open-in-new",
+        "palette", "paste", "play", "plugins", "search", "security-key", "server",
+        "settings", "shield", "speed", "stop", "tab-outline", "terminal",
+        "theme-dark", "theme-light", "theme-system", "verified", "visibility", "visibility-off",
+        null
+      ]
+    },
+    "numberOrNull": { "type": ["number", "null"] },
+    "stringOrNull": { "type": ["string", "null"] },
+    "booleanOrNull": { "type": ["boolean", "null"] },
+    "actionOrNull": {
+      "anyOf": [{ "$ref": "#/$defs/action" }, { "type": "null" }]
+    },
+    "action": {
+      "description": "What a tap does: submit the page's values, open another page or panel of the same plugin, go back, or confirm first.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": { "type": { "const": "submit" } }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": { "type": { "const": "back" } }
+        },
+        {
+          "type": "object",
+          "required": ["type", "page"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "page" },
+            "page": {
+              "description": "Id of a page or panel the same plugin declares.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "text", "action"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "confirm" },
+            "text": { "$ref": "#/$defs/text" },
+            "action": { "$ref": "#/$defs/action" }
+          }
+        }
+      ]
+    },
+    "options": {
+      "description": "Choices for radio and multiselect; may be omitted when ui.load supplies them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["value", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "value": { "type": "string", "pattern": "\\S" },
+          "label": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "button": {
+      "type": "object",
+      "required": ["label", "action"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "$ref": "#/$defs/text" },
+        "icon": { "$ref": "#/$defs/icon" },
+        "action": { "$ref": "#/$defs/action" }
+      }
+    },
+    "component": {
+      "oneOf": [
+        { "$ref": "#/$defs/heading" },
+        { "$ref": "#/$defs/info" },
+        { "$ref": "#/$defs/actionRow" },
+        { "$ref": "#/$defs/textField" },
+        { "$ref": "#/$defs/numberField" },
+        { "$ref": "#/$defs/toggle" },
+        { "$ref": "#/$defs/radio" },
+        { "$ref": "#/$defs/multiSelect" },
+        { "$ref": "#/$defs/slider" },
+        { "$ref": "#/$defs/list" },
+        { "$ref": "#/$defs/buttons" },
+        { "$ref": "#/$defs/progress" },
+        { "$ref": "#/$defs/empty" }
+      ]
+    },
+    "heading": {
+      "type": "object",
+      "required": ["type", "id", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "heading" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "text": { "$ref": "#/$defs/text" }
+      }
+    },
+    "info": {
+      "type": "object",
+      "required": ["type", "id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "info" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "label": { "$ref": "#/$defs/text" },
+        "value": { "$ref": "#/$defs/textOrNull" }
+      }
+    },
+    "actionRow": {
+      "type": "object",
+      "required": ["type", "id", "title", "action"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "action" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "title": { "$ref": "#/$defs/text" },
+        "icon": { "$ref": "#/$defs/icon" },
+        "action": { "$ref": "#/$defs/action" }
+      }
+    },
+    "textField": {
+      "type": "object",
+      "required": ["type", "id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "text" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "label": { "$ref": "#/$defs/text" },
+        "multiline": { "$ref": "#/$defs/booleanOrNull" },
+        "password": { "$ref": "#/$defs/booleanOrNull" },
+        "placeholder": { "$ref": "#/$defs/textOrNull" },
+        "value": { "$ref": "#/$defs/stringOrNull" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "multiline": { "const": true },
+              "password": { "const": true }
+            },
+            "required": ["multiline", "password"]
+          },
+          "then": false
+        }
+      ]
+    },
+    "numberField": {
+      "type": "object",
+      "required": ["type", "id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "number" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "label": { "$ref": "#/$defs/text" },
+        "min": { "$ref": "#/$defs/numberOrNull" },
+        "max": { "$ref": "#/$defs/numberOrNull" },
+        "step": { "$ref": "#/$defs/numberOrNull" },
+        "value": { "$ref": "#/$defs/numberOrNull" }
+      }
+    },
+    "toggle": {
+      "type": "object",
+      "required": ["type", "id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "toggle" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "label": { "$ref": "#/$defs/text" },
+        "value": { "$ref": "#/$defs/booleanOrNull" }
+      }
+    },
+    "radio": {
+      "type": "object",
+      "required": ["type", "id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "radio" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "label": { "$ref": "#/$defs/text" },
+        "options": { "$ref": "#/$defs/options" },
+        "value": { "$ref": "#/$defs/stringOrNull" }
+      }
+    },
+    "multiSelect": {
+      "type": "object",
+      "required": ["type", "id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "multiselect" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "label": { "$ref": "#/$defs/text" },
+        "options": { "$ref": "#/$defs/options" },
+        "value": {
+          "description": "The selected option values.",
+          "type": ["array", "null"],
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "slider": {
+      "type": "object",
+      "required": ["type", "id", "label", "min", "max"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "slider" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "label": { "$ref": "#/$defs/text" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "value": { "$ref": "#/$defs/numberOrNull" }
+      }
+    },
+    "list": {
+      "type": "object",
+      "required": ["type", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "list" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "title": { "$ref": "#/$defs/textOrNull" },
+        "action": { "$ref": "#/$defs/actionOrNull" }
+      }
+    },
+    "buttons": {
+      "type": "object",
+      "required": ["type", "id", "buttons"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "buttons" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "buttons": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/button" }
+        }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "required": ["type", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "progress" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "label": { "$ref": "#/$defs/textOrNull" },
+        "value": {
+          "description": "A fraction 0-1; omit or null for indeterminate.",
+          "$ref": "#/$defs/numberOrNull"
+        }
+      }
+    },
+    "empty": {
+      "type": "object",
+      "required": ["type", "id", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "empty" },
+        "id": { "$ref": "#/$defs/componentId" },
+        "text": { "$ref": "#/$defs/text" }
+      }
+    }
+  }
+}
