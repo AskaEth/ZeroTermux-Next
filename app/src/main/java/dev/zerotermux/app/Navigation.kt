@@ -48,6 +48,8 @@ internal class AppNavigation(startPage: Destination) {
     var permissionsFromSettings by mutableStateOf(false)
     /** A terminal opened from environment details goes back to the details. */
     var terminalFromDetails by mutableStateOf(false)
+    /** The terminal opens with its AI conversation showing; set by an AI session row, cleared on arrival. */
+    var terminalOpenAi by mutableStateOf(false)
     /** A plugin opened from environment details goes back to the details. */
     var pluginFromDetails by mutableStateOf(false)
     /** The page a problem report was opened from; back returns there. */
