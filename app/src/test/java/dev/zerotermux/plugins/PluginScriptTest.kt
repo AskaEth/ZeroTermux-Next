@@ -1,6 +1,9 @@
 package dev.zerotermux.plugins
 
 import java.io.File
+import java.nio.file.FileSystems
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermission
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -22,12 +25,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import dev.zerotermux.environment.DirectoryBind
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.data.DecodedResponse
 import dev.zerotermux.plugins.data.PluginScriptLaunch
 import dev.zerotermux.plugins.data.PluginScriptProtocol
 import dev.zerotermux.plugins.data.PluginScriptRunner
+import dev.zerotermux.plugins.data.prootPluginLaunchSpec
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootNgLaunch
@@ -985,6 +992,128 @@ class PluginScriptTest {
         val prootSpec = ProotLaunch.rootfsLaunch(paths(), rootfs, "/bin/bash", listOf("-l"), fakeRoot = true)
         assertThrows(IllegalArgumentException::class.java) {
             PluginScriptLaunch.rootfsChrootNg(prootSpec, plugin(), "x.sh")
+        }
+    }
+
+    @Test
+    fun prootLaunchCreates0700MountPointsBeforeSpec() {
+        val posix = FileSystems.getDefault().supportedFileAttributeViews().contains("posix")
+        assumeTrue("POSIX permissions required", posix)
+        val tempFilesDir = Files.createTempDirectory("plugin-mp-create").toFile()
+        try {
+            val ownerRwx = setOf(
+                PosixFilePermission.OWNER_READ,
+                PosixFilePermission.OWNER_WRITE,
+                PosixFilePermission.OWNER_EXECUTE,
+            )
+            val termuxEnv = LinuxEnvironment(
+                id = 7,
+                distribution = Distribution.Termux,
+                runtime = RuntimeKind.Termux,
+                storage = "1 GB",
+                status = EnvironmentStatus.Stopped,
+            )
+            val termuxBase = ProotLaunch.termuxLaunch(
+                paths(),
+                File(tempFilesDir, "environments/7").path,
+                "/data/data/com.termux/files/usr/bin/bash",
+                listOf("-l"),
+            )
+            prootPluginLaunchSpec(tempFilesDir, termuxBase, termuxEnv, plugin(), "scripts/switch.sh")
+            val termuxPluginMp = File(tempFilesDir, "environments/7/usr/opt/zerotermux/plugins/dev.example.mirror")
+            val termuxDataMp = File(tempFilesDir, "environments/7/usr/var/lib/zerotermux/plugins/dev.example.mirror")
+            assertTrue(termuxPluginMp.isDirectory)
+            assertTrue(termuxDataMp.isDirectory)
+            assertEquals(ownerRwx, Files.getPosixFilePermissions(termuxPluginMp.toPath()))
+            assertEquals(ownerRwx, Files.getPosixFilePermissions(termuxDataMp.toPath()))
+
+            val prootEnv = LinuxEnvironment(
+                id = 8,
+                distribution = Distribution.Debian,
+                runtime = RuntimeKind.PRoot,
+                storage = "1 GB",
+                status = EnvironmentStatus.Stopped,
+            )
+            val prootRootfs = File(tempFilesDir, "environments/8/rootfs")
+            val prootBase = ProotLaunch.rootfsLaunch(paths(), prootRootfs.path, "/bin/bash", listOf("-l"), fakeRoot = true)
+            prootPluginLaunchSpec(tempFilesDir, prootBase, prootEnv, plugin(), "scripts/status.sh")
+            val prootPluginMp = File(prootRootfs, "opt/zerotermux/plugins/dev.example.mirror")
+            val prootDataMp = File(prootRootfs, "var/lib/zerotermux/plugins/dev.example.mirror")
+            assertTrue(prootPluginMp.isDirectory)
+            assertTrue(prootDataMp.isDirectory)
+            assertEquals(ownerRwx, Files.getPosixFilePermissions(prootPluginMp.toPath()))
+            assertEquals(ownerRwx, Files.getPosixFilePermissions(prootDataMp.toPath()))
+        } finally {
+            tempFilesDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun prootLaunchRepairs000MountPointsAndPreservesReadableDirs() {
+        val posix = FileSystems.getDefault().supportedFileAttributeViews().contains("posix")
+        assumeTrue("POSIX permissions required", posix)
+        val tempFilesDir = Files.createTempDirectory("plugin-mp-repair").toFile()
+        try {
+            val ownerRwx = setOf(
+                PosixFilePermission.OWNER_READ,
+                PosixFilePermission.OWNER_WRITE,
+                PosixFilePermission.OWNER_EXECUTE,
+            )
+            val perms0755 = ownerRwx + setOf(
+                PosixFilePermission.GROUP_READ,
+                PosixFilePermission.GROUP_EXECUTE,
+                PosixFilePermission.OTHERS_READ,
+                PosixFilePermission.OTHERS_EXECUTE,
+            )
+            val termuxEnv = LinuxEnvironment(
+                id = 9,
+                distribution = Distribution.Termux,
+                runtime = RuntimeKind.Termux,
+                storage = "1 GB",
+                status = EnvironmentStatus.Stopped,
+            )
+            val pluginMp = File(tempFilesDir, "environments/9/usr/opt/zerotermux/plugins/dev.example.mirror")
+            val dataMp = File(tempFilesDir, "environments/9/usr/var/lib/zerotermux/plugins/dev.example.mirror")
+            pluginMp.mkdirs()
+            dataMp.mkdirs()
+            // Simulate 000 placeholder directories left by an earlier PRoot session,
+            // and a directory that already has owner rwx + group/other read+execute.
+            Files.setPosixFilePermissions(pluginMp.toPath(), emptySet())
+            Files.setPosixFilePermissions(dataMp.toPath(), emptySet())
+
+            val termuxBase = ProotLaunch.termuxLaunch(
+                paths(),
+                File(tempFilesDir, "environments/9").path,
+                "/data/data/com.termux/files/usr/bin/bash",
+                listOf("-l"),
+            )
+            prootPluginLaunchSpec(tempFilesDir, termuxBase, termuxEnv, plugin(), "scripts/switch.sh")
+            assertEquals(ownerRwx, Files.getPosixFilePermissions(pluginMp.toPath()))
+            assertEquals(ownerRwx, Files.getPosixFilePermissions(dataMp.toPath()))
+
+            Files.setPosixFilePermissions(pluginMp.toPath(), perms0755)
+            prootPluginLaunchSpec(tempFilesDir, termuxBase, termuxEnv, plugin(), "scripts/switch.sh")
+            assertEquals(perms0755, Files.getPosixFilePermissions(pluginMp.toPath()))
+        } finally {
+            tempFilesDir.walkBottomUp().forEach { file ->
+                runCatching { Files.setPosixFilePermissions(file.toPath(), PosixFilePermission.values().toSet()) }
+            }
+            tempFilesDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun ensureMountPointsRejectsBadPluginId() {
+        val tempDir = Files.createTempDirectory("plugin-mp-bad-id").toFile()
+        try {
+            assertThrows(IllegalArgumentException::class.java) {
+                PluginScriptLaunch.ensureMountPoints(tempDir, "a/b")
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                PluginScriptLaunch.ensureMountPoints(tempDir, "..")
+            }
+        } finally {
+            tempDir.deleteRecursively()
         }
     }
 

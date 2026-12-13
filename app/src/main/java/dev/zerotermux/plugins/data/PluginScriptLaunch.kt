@@ -16,6 +16,11 @@ import dev.zerotermux.runtime.TERMUX_PREFIX
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ZtLib
 import java.io.File
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.PosixFilePermission
+import java.nio.file.attribute.PosixFilePermissions
 
 /**
  * Adds what a plugin script needs to a runtime engine [LaunchSpec]: the plugin's
@@ -42,6 +47,46 @@ internal object PluginScriptLaunch {
 
     private const val GUEST_OPT_PLUGINS = "/opt/zerotermux/plugins"
     private const val GUEST_VAR_PLUGINS = "/var/lib/zerotermux/plugins"
+
+    private val OWNER_RWX = setOf(
+        PosixFilePermission.OWNER_READ,
+        PosixFilePermission.OWNER_WRITE,
+        PosixFilePermission.OWNER_EXECUTE,
+    )
+
+    /**
+     * Ensures the plugin and data mountpoints exist under [hostRoot] with owner rwx
+     * permissions so PRoot does not materialize 000 placeholder directories, and repairs
+     * any existing mountpoint missing owner rwx back to 0700.
+     */
+    fun ensureMountPoints(hostRoot: File, pluginId: String) {
+        requireSafeId(pluginId)
+        val relativeDirs = listOf(
+            "${GUEST_OPT_PLUGINS.removePrefix("/")}/$pluginId",
+            "${GUEST_VAR_PLUGINS.removePrefix("/")}/$pluginId",
+        )
+        for (rel in relativeDirs) {
+            val dir = File(hostRoot, rel)
+            val path = dir.toPath()
+            // Do not follow a symlink inside the environment to create or chmod a host target.
+            if (Files.isSymbolicLink(path)) continue
+            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    dir.parentFile?.mkdirs()
+                    Files.createDirectory(path, PosixFilePermissions.asFileAttribute(OWNER_RWX))
+                    continue
+                } catch (_: FileAlreadyExistsException) {
+                    // Fall through to the existing-directory check below.
+                }
+            }
+            if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                val current = Files.getPosixFilePermissions(path, LinkOption.NOFOLLOW_LINKS)
+                if (!current.containsAll(OWNER_RWX)) {
+                    Files.setPosixFilePermissions(path, OWNER_RWX)
+                }
+            }
+        }
+    }
 
     /**
      * Termux environment: the prefix paths sit under the bound com.termux prefix.

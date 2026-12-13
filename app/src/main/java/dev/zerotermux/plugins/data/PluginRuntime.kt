@@ -10,6 +10,7 @@ import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.environment.data.environmentRootfsDir
 import dev.zerotermux.environment.data.pluginScriptSessionAllowed
+import dev.zerotermux.environment.data.termuxPrefixDir
 import dev.zerotermux.environment.data.uiLocaleTag
 import org.json.JSONObject
 import dev.zerotermux.plugins.InstalledPlugin
@@ -330,9 +331,12 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             environmentLaunchSpec(appContext.filesDir, suPaths, environment, profile)
         } ?: return null
         return when (environment.runtime) {
-            RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script, extraEnv, requestFile)
-            RuntimeKind.PRoot, RuntimeKind.Plugin ->
-                PluginScriptLaunch.rootfsProot(base, files, script, extraEnv, requestFile)
+            RuntimeKind.Termux, RuntimeKind.PRoot, RuntimeKind.Plugin ->
+                withContext(Dispatchers.IO) {
+                    prootPluginLaunchSpec(
+                        appContext.filesDir, base, environment, files, script, extraEnv, requestFile,
+                    )
+                }
             RuntimeKind.ChrootNg ->
                 PluginScriptLaunch.rootfsChrootNg(base, files, script, extraEnv, requestFile)
             else -> null
@@ -539,5 +543,31 @@ internal class PluginDataCache {
 
     private companion object {
         const val MAX_ENTRIES = 64
+    }
+}
+
+/**
+ * Ensures the PRoot plugin mountpoints exist on the host root with 0700 permissions before
+ * building the PRoot [LaunchSpec], repairing any 000 placeholder directories left behind by
+ * earlier sessions.
+ */
+internal fun prootPluginLaunchSpec(
+    filesDir: File,
+    base: LaunchSpec,
+    environment: LinuxEnvironment,
+    files: PluginScriptLaunch.PluginFiles,
+    script: String,
+    extraEnv: Map<String, String> = emptyMap(),
+    requestFile: String? = null,
+): LaunchSpec {
+    val hostRoot = when (environment.runtime) {
+        RuntimeKind.Termux -> termuxPrefixDir(filesDir, environment.id)
+        RuntimeKind.PRoot, RuntimeKind.Plugin -> environmentRootfsDir(filesDir, environment)
+        else -> error("not a PRoot plugin runtime: ${environment.runtime}")
+    }
+    PluginScriptLaunch.ensureMountPoints(hostRoot, files.id)
+    return when (environment.runtime) {
+        RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script, extraEnv, requestFile)
+        else -> PluginScriptLaunch.rootfsProot(base, files, script, extraEnv, requestFile)
     }
 }
