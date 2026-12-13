@@ -539,19 +539,23 @@ Standard input is one JSON object, which the app closes after writing; a `sessio
   "kind": "panel.submit",
   "locale": "zh-CN",
   "environment": {"id": 7, "os": {"id": "ubuntu", "idLike": ["debian"], "versionId": "26.04"}, "runtime": "proot", "root": true},
-  "values": {"mirror": "tuna"}
+  "values": {"mirror": "tuna"},
+  "terminal": {"colorScheme": {"foreground": "#C9D1D9", "background": "#0D1117", "cursor": "#58A6FF", "ansi": ["#484F58", "#FF7B72", "#3FB950", "#D29922", "#58A6FF", "#BC8CFF", "#39C5CF", "#B1BAC4", "#6E7681", "#FFA198", "#56D364", "#E3B341", "#79C0FF", "#D2A8FF", "#56D4DD", "#F0F6FC"]}, "extraKeys": [["ESC", "TAB", "CTRL", "ALT"], ["-", "/", "HOME", "UP"]], "fontSize": 13},
+  "session": {"title": "bash", "environmentId": 7}
 }
 ```
 
 - `protocol`: protocol version, currently `2`.
-- `kind`: the call kind: `action`, `panel.load`, `panel.submit`, `info`, `runtime.create`, `runtime.start`, `runtime.stop`, `runtime.status`, `task.run`, `service.start`, or `service.stop`.
+- `kind`: the call kind: `action`, `panel.load`, `panel.submit`, `info`, `runtime.create`, `runtime.start`, `runtime.stop`, `runtime.status`, `task.run`, `service.start`, `service.stop`, `ui.load`, `ui.event`, `data.load`, or `mcp.call`.
 - `locale`: the app's current UI language as a BCP 47 tag (e.g. `zh-CN`, `en`, `fr`). Text the script produces itself (`error`, `message`, `text`, an event's `status`, a dynamic option's `label`) is a plain string; the script picks the language by `locale`.
 - `environment`: where the script runs. `id` is the app's record number for the environment; `os` is the environment's `/etc/os-release` identity — `id` is `ID` (lowercase, empty when unreadable), `idLike` the `ID_LIKE` words, `versionId` the `VERSION_ID` (null when absent); a Termux environment reports `os.id` as `termux`. `runtime` is the runtime the script was launched through: `proot`, `chroot`, `chroot-ng`, `termux` or `plugin`; `root` tells whether the script runs as root (true for PRoot's fake root, chroot and plugin runtimes; false for chroot-ng and Termux).
-- `values`: the call's argument object: the form values on panel submit, parameters for terminal actions, input for background tasks; an empty object when unused. Values may be strings, numbers, booleans, null, objects, and arrays.
+- `values`: the call's argument object: the form values on panel submit, parameters for terminal actions, input for background tasks; `ui.*` and `mcp.call` are described below; an empty object when unused. Values may be strings, numbers, booleans, null, objects, and arrays.
+- `terminal`: the terminal settings in effect when the call was triggered; null for calls with no terminal context (environment pages, plugin details, background tasks). `colorScheme` is the full color scheme data in the `colorSchemes` data-file format (colors as `#RRGGBB` or `#AARRGGBB`); `extraKeys` is the extra-keys layout in the `extraKeys` data-file row format; `fontSize` is the font size in sp. Terminal actions use it to export the `~/.termux` configuration or to build on it.
+- `session`: the terminal session that triggered the call; null for calls with no session (environment actions, plugin pages). `title` is the session's title (null when it has none) and `environmentId` the record number of the environment it belongs to.
 
 Branch on `kind`; the same script may receive several kinds (a panel's `script` answers both `panel.load` and `panel.submit`).
 
-So POSIX sh scripts do not have to parse JSON, the app also sets environment variables: `ZT_PROTOCOL=2`, `ZT_KIND`, `ZT_LOCALE`, `ZT_ENV_ID`, `ZT_OS_ID`, `ZT_OS_ID_LIKE` (space-separated), `ZT_OS_VERSION_ID`, `ZT_RUNTIME`, `ZT_ROOT` (`1`/`0`); each top-level string, number or boolean in `values` also sets `ZT_VALUE_<key>` (keys allow letters, digits and `_` only; keys containing `-` get no variable).
+So POSIX sh scripts do not have to parse JSON, the app also sets environment variables: `ZT_PROTOCOL=2`, `ZT_KIND`, `ZT_LOCALE`, `ZT_ENV_ID`, `ZT_OS_ID`, `ZT_OS_ID_LIKE` (space-separated), `ZT_OS_VERSION_ID`, `ZT_RUNTIME`, `ZT_ROOT` (`1`/`0`), `ZT_TERMINAL_FONT_SIZE` (empty without a terminal context), `ZT_SESSION` (`1`/`0`), `ZT_SESSION_TITLE` (empty without a session or title), `ZT_SESSION_ENV_ID` (empty without a session); each top-level string, number or boolean in `values` also sets `ZT_VALUE_<key>` (keys allow letters, digits and `_` only; keys containing `-` get no variable). The color scheme and key layout are structured data and appear only in the request JSON's `terminal`.
 
 ### Responses and events
 
@@ -562,13 +566,15 @@ Standard output is JSON Lines: one JSON object per line. The line carrying `ok` 
 {"progress": null}
 {"status": "Refreshing package lists"}
 {"open": "https://example.com/report"}
+{"ui": {"values": {"title": "New title"}, "message": "updated"}}
 ```
 
 - `{"progress": 0.4}`: progress from 0 to 1; `{"progress": null}` means indeterminate.
 - `{"status": "…"}`: one line of status, replacing the previous one.
 - `{"open": "…"}`: an openable address; the latest one wins, as does `open` on the final response (below).
+- `{"ui": {…}}`: a plugin-page update; its fields match a `ui.*` response (see "Interface calls" below). A resident script prints it while its page stays open; a malformed line is ignored and does not fail the call.
 
-Event lines may appear in calls of any `kind`; any output after the response line invalidates the output. One exception is `runtime.start`: its answer is the first line carrying `ok`, after which the script keeps running as the supervisor and later lines are read as events only.
+Event lines may appear in calls of any `kind`; any output after the response line invalidates the output. The exception is a resident call — `runtime.start`, `service.start`, or the resident form of `ui.*`: its answer is the first line carrying `ok`, after which the script keeps running and later lines are read as events only; the app ends the process when the page or service closes.
 
 The final response is one JSON object:
 
@@ -580,23 +586,30 @@ The final response is one JSON object:
 - `error`: string; when `ok` is `false`, a sentence for people that the interface shows as is.
 - `text`: string; the content of an `info` call.
 - `message`: string; an extra note; terminal actions may use it to report completion.
-- `values`: object; the form's current values returned by `panel.load`.
+- `values`: object; the form or component values returned by `panel.load` and `ui.*`.
 - `items`: array; entries of a list panel; an entry may carry `"selected": true` to mark the current value.
 - `options`: object; choice-field options returned by `panel.load`, keyed by field `key` with values of `[{"value", "label"}]` (`label` a plain string), replacing the schema's `options` for that field.
 - `command`: string; a `runtime.start` or `runtime.status` response may carry it — sessions opened in that environment afterwards run this command.
 - `state`: string; the runtime's state word in a `runtime.status` response; the app recognises `running`, `stopped` and `failed`.
 - `open`: string; the final response may carry it — the interface asks the user to confirm, then opens it with the system handler (any scheme such as `https` or `vnc`; `intent:`, `file:` and `content:` are refused).
+- `checked`: boolean; an `info` response may carry it — a toggle terminal action shows the switch state from it while its `action` call flips it.
+- `apply`: object; requests a terminal-settings change, fields below ("Terminal settings changes"). Any response may carry it; the app shows the change to the user first and writes only what is confirmed.
+- `environment`: object; requests a change to the environment the script ran in, fields below ("Environment changes"). Any response may carry it; only a plugin that declared `modify-environment` and applies to that environment may use it — otherwise the whole response is invalid and the refusal is logged.
+- `page`: string; a `ui.*` response may carry it — the id of another page of the same plugin to show instead.
+- `close`: boolean; a `ui.*` response may carry it — the app closes the page after the response when true.
+- `content`: the `mcp.call` result — a string for text, an array or object for a structured result.
+- `data`: the `data.load` answer — the data file's content, an array or object in that data file's format.
 
-Use the fields the call needs; a `null` value counts as absent, and a wrongly typed field invalidates the whole response. Print nothing but JSON Lines to standard output: logs and debug output go to standard error, or the output fails to parse. `service.start` is a resident call like `runtime.start`: its answer is the first line carrying `ok`, after which the script keeps running and later lines are read as events only (`status`, `open`, `progress`); see "Services".
+Use the fields the call needs; a `null` value counts as absent, and a wrongly typed field invalidates the whole response. Print nothing but JSON Lines to standard output: logs and debug output go to standard error, or the output fails to parse. `service.start`, `runtime.start` and the resident form of `ui.*` are resident calls: the answer is the first line carrying `ok`, after which the script keeps running and later lines are read as events only — see "Services" and "Interface calls".
 
 ### Timeouts and output limits per call
 
 | `kind` | Timeout |
 | --- | --- |
 | `info` | 10 seconds |
-| `panel.load` | 30 seconds |
+| `panel.load`, `ui.load`, `data.load` | 30 seconds |
 | `action`, `panel.submit` and other user-triggered contributions | none: background runs end by cancellation, session runs by the user |
-| `runtime.*`, `task.run` | set by the caller, no default |
+| `ui.event`, `mcp.call`, `runtime.*`, `task.run` | set by the caller, no default |
 | `service.start` | 2-minute response deadline, then the process stays resident |
 | `service.stop` | 30 seconds |
 
@@ -608,6 +621,88 @@ Standard output is capped at 256 KB and the process is killed past it; event lin
 - Otherwise the interface shows its own text for the failure kind, in the user's language; the script's standard error never reaches the interface. Failure kinds: timeout, output too large, non-zero exit code, standard output not valid JSON, or a response without `ok`; in a persistent call (`runtime.start`, `service.start`) a process that exits after answering counts as an early exit, not invalid JSON. A background run also has two non-failure terminal states — "cancelled" (the user cancelled) and "interrupted" (the app process was killed) — kept apart from failures.
 - Standard error keeps only the last 64 KB and goes to the app log (logcat, tag `PluginRuntime`) together with the failure kind and exit code, for troubleshooting.
 - A non-zero exit code always fails the call even when the script printed valid JSON: the response is still read and `error` is preferred for display. End normally with exit code 0 and a `{"ok": ...}` object.
+
+### Terminal settings changes (`apply`)
+
+Any response may carry an `apply` object requesting terminal-settings changes. Every field is optional and only the ones given change:
+
+- `colorScheme`: object; the full color scheme in the `colorSchemes` data-file format (`foreground`, `background`, optional `cursor`, sixteen `ansi` colors as `#RRGGBB` or `#AARRGGBB`).
+- `extraKeys`: object `{"rows": [[…]]}` or an array of rows, in the `extraKeys` data-file format.
+- `fontSize`: integer; the font size in sp, only 8 to 28.
+
+The protocol only parses and validates: a wrongly typed field, a scheme or layout that fails the data-file format, or an out-of-range size invalidates the whole response. Once valid, the app shows the person what would change and writes only what they confirm. Read the current settings from the request's `terminal`; the two are the read and write sides of the same settings.
+
+```sh
+#!/bin/sh
+. "$ZT_PLUGIN_LIB"
+cat >/dev/null   # request JSON; not needed here
+zt_ok_ex "\"apply\":$(zt_apply fontSize=16),\"message\":$(zt_json_string 'done')"
+```
+
+### Environment changes (`environment`)
+
+Any response may carry an `environment` object requesting a change to the environment the script ran in. The open items:
+
+- `name`: string; a new display name — an empty string clears the custom name.
+- `profile`: string; switch to an existing runtime profile by id.
+- `newProfile`: object; create a new runtime profile and switch to it; fields are the profile store's JSON shape (`sharedStorage`, `binds`, `dns`, `fakeRoot`, `isolate`, `memoryLimitMb`, `cpuLimitPercent`, `hostname`, `readOnlyRoot`, all optional). Never together with `profile`.
+- `loginShell`: string; the login shell new sessions start, an absolute guest path.
+
+The runtime kind, deletion and export are not open. The app accepts the change only when the plugin declared the `modify-environment` capability and applies to that environment (enabled, and `environments`/`requires` allow it); otherwise the whole response is invalid and the reason is logged. As with `apply`, the app shows the change first and writes only what the person confirms.
+
+```sh
+#!/bin/sh
+. "$ZT_PLUGIN_LIB"
+cat >/dev/null
+# needs the modify-environment capability; the app asks the user first
+zt_ok_ex "\"environment\":$(zt_environment name='My Debian'),\"message\":$(zt_json_string 'renamed')"
+```
+
+### Interface calls (`ui.load` / `ui.event`)
+
+The app draws a plugin page from the manifest's page model; the script supplies values and answers interactions. `ui.load` runs when the page opens, with page context in `values`; `ui.event` runs on a component interaction, with `values` of `{"component": "<component id>", "event": "<event kind>", "values": {…current component values…}}`. Both share the same response fields:
+
+- `values`: object; new component values keyed by component id.
+- `page`: string; show another page of the same plugin instead.
+- `close`: boolean; the app closes the page after the response when true.
+- `apply` / `environment`: change requests as in the two sections above.
+- `message`: string; an extra note.
+
+While the page stays open the script may keep running (the resident form, like `service.start`): the answer is the first line carrying `ok`, after which the script keeps printing `{"ui": {…}}` update lines with the same fields as the response; malformed lines are ignored. The app ends the process when the page closes. `ui.event` is a one-shot call whose process exits after answering.
+
+```sh
+#!/bin/sh
+. "$ZT_PLUGIN_LIB"
+request=$(cat)
+case "$request" in
+  *'"kind":"ui.load"'*)
+    zt_ok_ex '"values":{"title":"Hello"}'
+    ;;
+  *'"kind":"ui.event"'*)
+    zt_ui_update values='{"title":"Hi"}' message='updated'
+    ;;
+esac
+```
+
+### Dynamic data and MCP (`data.load` / `mcp.call`)
+
+- `data.load`: supplies data for a dynamic `colorSchemes` / `extraKeys` contribution. `values` carries the contribution context; the response's `data` is the data file's content (an array or object in that data file's format). The app caches the answer per environment and calls again when the plugin version or the environment changes.
+- `mcp.call`: answers one MCP tool call; `values` is the tool's input object and the response's `content` is the tool result — a string for text, an array or object for a structured result.
+- Toggle menu items: an `info` call answers `{"ok":true,"checked":<bool>}` with the current state; the `action` call flips it.
+
+```sh
+#!/bin/sh
+. "$ZT_PLUGIN_LIB"
+request=$(cat)
+case "$request" in
+  *'"kind":"data.load"'*)
+    zt_data '{"foreground":"#C9D1D9","background":"#0D1117","ansi":["#484F58","#FF7B72","#3FB950","#D29922","#58A6FF","#BC8CFF","#39C5CF","#B1BAC4","#6E7681","#FFA198","#56D364","#E3B341","#79C0FF","#D2A8FF","#56D4DD","#F0F6FC"]}'
+    ;;
+  *'"kind":"mcp.call"'*)
+    zt_content "$(zt_json_string 'tool result text')"
+    ;;
+esac
+```
 
 ### Environment variables and directories
 
@@ -628,6 +723,10 @@ Inside the environment, the plugin's files and data directory appear as binds at
 | `ZT_OS_VERSION_ID` | `VERSION_ID`, empty when absent |
 | `ZT_RUNTIME` | Runtime name: `proot`, `chroot`, `chroot-ng`, `termux` or `plugin` |
 | `ZT_ROOT` | `1` when running as root, `0` otherwise |
+| `ZT_TERMINAL_FONT_SIZE` | Terminal font size in sp; empty without a terminal context |
+| `ZT_SESSION` | `1` when a terminal session triggered the call, `0` otherwise |
+| `ZT_SESSION_TITLE` | The triggering session's title; empty without a session or a title |
+| `ZT_SESSION_ENV_ID` | The record number of the environment the triggering session belongs to; empty without a session |
 | `ZT_VALUE_<key>` | A copy of each scalar `values` entry (string, number, boolean) whose key matches `[A-Za-z0-9_]+`; objects and arrays are not exported |
 | `ZT_REQUEST` | `run: "session"` only: path of the temporary file holding the request JSON, deleted when the session ends |
 
@@ -657,8 +756,16 @@ A Termux environment changes no root directory, so `ZT_PLUGIN_DIR` is just an or
 | `zt_text <text>` | Prints the info response `{"ok":true,"text":"<text>"}` |
 | `zt_open <uri>` | Prints an `{"open":"<uri>"}` open event line, asking the app to open the address |
 | `zt_pick <locale=text>…` | Prints the text of the first matching locale argument following `ZT_LOCALE`: the full tag, then its language part, then `en`; returns 1 when none matches |
+| `zt_apply <key=value>…` | Prints an `apply` object: `colorScheme=`/`extraKeys=` take data-file JSON text, `fontSize=` an integer from 8 to 28; only the parts given appear |
+| `zt_environment <key=value>…` | Prints an `environment` object: `name=`/`profile=`/`loginShell=` take plain text, `newProfile=` profile JSON; only the parts given appear |
+| `zt_ui_update <key=value>…` | Prints a `{"ui":{…}}` page-update event line: `values=`/`apply=`/`environment=` take JSON, `page=`/`message=` take plain text, `close` emits `true` (`close=false` emits `false`) |
+| `zt_ok_ex <members>` | Prints a `{"ok":true,<members>}` response; `<members>` is raw JSON object content such as `'"values":{},"apply":{}'`; an empty argument is the same as `zt_ok` |
+| `zt_fail_ex <members>` | Prints a `{"ok":false,<members>}` response, same member rule as `zt_ok_ex` |
+| `zt_data <json>` | Prints `{"ok":true,"data":<json>}` — the `data.load` response |
+| `zt_content <json>` | Prints `{"ok":true,"content":<json>}` — the `mcp.call` response; wrap text results in `zt_json_string` |
+| `zt_checked <true\|false>` | Prints `{"ok":true,"checked":<bool>}` — the `info` response for a toggle menu item |
 
-Progress, status and open lines are events and may appear anywhere before the final response; `zt_ok`, `zt_fail` and `zt_text` each print one complete response line. Each `zt_pick` argument looks like `zh-CN=简体中文`: the part before `=` is a BCP 47 language tag and the part after is the text, which may itself contain `=` and spaces.
+Progress, status, open and `ui` update lines are events and may appear anywhere before the final response (and after it in a resident call); `zt_ok`, `zt_fail`, `zt_text`, the `*_ex` helpers, `zt_data`, `zt_content` and `zt_checked` each print one complete response line. Each `zt_pick` argument looks like `zh-CN=简体中文`: the part before `=` is a BCP 47 language tag and the part after is the text, which may itself contain `=` and spaces. `zt_apply`, `zt_environment` and `zt_ui_update` take the same `key=value` arguments: a member that is always a string takes plain text (escaped internally), one that is always a number takes an integer, and a JSON member takes JSON text the script already produced — the helpers check the member's shape, never the JSON text's validity, so broken JSON invalidates the whole response.
 
 ### Shell example
 

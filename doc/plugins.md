@@ -539,19 +539,23 @@ JSON Schema：[`doc/schema/plugin-manifest.schema.json`](schema/plugin-manifest.
   "kind": "panel.submit",
   "locale": "zh-CN",
   "environment": {"id": 7, "os": {"id": "ubuntu", "idLike": ["debian"], "versionId": "26.04"}, "runtime": "proot", "root": true},
-  "values": {"mirror": "tuna"}
+  "values": {"mirror": "tuna"},
+  "terminal": {"colorScheme": {"foreground": "#C9D1D9", "background": "#0D1117", "cursor": "#58A6FF", "ansi": ["#484F58", "#FF7B72", "#3FB950", "#D29922", "#58A6FF", "#BC8CFF", "#39C5CF", "#B1BAC4", "#6E7681", "#FFA198", "#56D364", "#E3B341", "#79C0FF", "#D2A8FF", "#56D4DD", "#F0F6FC"]}, "extraKeys": [["ESC", "TAB", "CTRL", "ALT"], ["-", "/", "HOME", "UP"]], "fontSize": 13},
+  "session": {"title": "bash", "environmentId": 7}
 }
 ```
 
 - `protocol`：协议版本，当前为 `2`。
-- `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`、`service.start`、`service.stop`。
+- `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`、`service.start`、`service.stop`、`ui.load`、`ui.event`、`data.load`、`mcp.call`。
 - `locale`：应用当前界面语言的 BCP 47 标签（如 `zh-CN`、`en`、`fr`）。脚本自己给出的文字（`error`、`message`、`text`、事件里的 `status`、动态选项的 `label`）是纯字符串，由脚本按 `locale` 选语言。
 - `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号；`os` 是环境 `/etc/os-release` 的身份——`id` 为 `ID`（小写，读不到时为空串），`idLike` 为 `ID_LIKE` 词列表，`versionId` 为 `VERSION_ID`（没有时为 null）；Termux 环境的 `os.id` 固定为 `termux`。`runtime` 是脚本经由的运行时，取值 `proot`、`chroot`、`chroot-ng`、`termux`、`plugin`；`root` 表示脚本以 root 身份运行（PRoot 模拟 root、chroot、插件运行时为 true，chroot-ng 与 Termux 为 false）。
-- `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
+- `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入，`ui.*` 与 `mcp.call` 见下文；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
+- `terminal`：触发调用时的终端设置；没有终端上下文的调用（环境页、插件详情、后台任务）为 null。`colorScheme` 是当前配色的完整数据，格式同 `colorSchemes` 数据文件（颜色为 `#RRGGBB` 或 `#AARRGGBB`）；`extraKeys` 是当前扩展按键布局，格式同 `extraKeys` 数据文件的行数组；`fontSize` 是字号（sp）。终端操作用它导出 `~/.termux` 配置或在其基础上修改。
+- `session`：触发调用的终端会话；环境操作、插件页等没有会话的调用为 null。`title` 是会话标题（没有时为 null），`environmentId` 是会话所属环境的编号。
 
 脚本按 `kind` 分支处理；同一份脚本可能收到多种 `kind`（例如面板的 `script` 同时应答 `panel.load` 与 `panel.submit`）。
 
-为了让 POSIX sh 脚本不解析 JSON，应用同时设置环境变量：`ZT_PROTOCOL=2`、`ZT_KIND`、`ZT_LOCALE`、`ZT_ENV_ID`、`ZT_OS_ID`、`ZT_OS_ID_LIKE`（空格分隔）、`ZT_OS_VERSION_ID`、`ZT_RUNTIME`、`ZT_ROOT`（`1`/`0`）；`values` 里顶层的字符串、数字、布尔值各设 `ZT_VALUE_<键>`（键只允许字母、数字、`_`，含 `-` 的键不设变量）。
+为了让 POSIX sh 脚本不解析 JSON，应用同时设置环境变量：`ZT_PROTOCOL=2`、`ZT_KIND`、`ZT_LOCALE`、`ZT_ENV_ID`、`ZT_OS_ID`、`ZT_OS_ID_LIKE`（空格分隔）、`ZT_OS_VERSION_ID`、`ZT_RUNTIME`、`ZT_ROOT`（`1`/`0`）、`ZT_TERMINAL_FONT_SIZE`（无终端上下文时为空串）、`ZT_SESSION`（`1`/`0`）、`ZT_SESSION_TITLE`（无会话或无标题时为空串）、`ZT_SESSION_ENV_ID`（无会话时为空串）；`values` 里顶层的字符串、数字、布尔值各设 `ZT_VALUE_<键>`（键只允许字母、数字、`_`，含 `-` 的键不设变量）。配色与按键布局是结构化数据，只在请求 JSON 的 `terminal` 里。
 
 ### 回应与事件
 
@@ -562,13 +566,15 @@ JSON Schema：[`doc/schema/plugin-manifest.schema.json`](schema/plugin-manifest.
 {"progress": null}
 {"status": "正在刷新软件包索引"}
 {"open": "https://example.com/report"}
+{"ui": {"values": {"title": "新标题"}, "message": "已更新"}}
 ```
 
 - `{"progress": 0.4}`：0 到 1 的进度；`{"progress": null}` 表示不确定进度。
 - `{"status": "…"}`：一句状态，替换上一句。
 - `{"open": "…"}`：一个可打开的地址，最新一个生效；最终回应里也可带 `open`（见下）。
+- `{"ui": {…}}`：插件页更新，字段与 `ui.*` 回应相同（见下文“界面调用”）。页面打开期间常驻脚本持续输出它；格式不对的行被忽略，不使调用失败。
 
-事件行可以出现在任何 `kind` 的调用里；应答之后再输出任何行都算输出无效。例外是 `runtime.start`：它的应答是第一个含 `ok` 的 JSON 行，应答之后脚本继续运行作为监管进程，之后的行只按事件处理。
+事件行可以出现在任何 `kind` 的调用里；应答之后再输出任何行都算输出无效。例外是常驻调用：`runtime.start`、`service.start` 与 `ui.*` 的常驻形态——它们的应答是第一个含 `ok` 的 JSON 行，应答之后脚本继续运行，之后的行只按事件处理；页面或服务关闭时应用结束进程。
 
 最终回应是一个 JSON 对象：
 
@@ -580,23 +586,30 @@ JSON Schema：[`doc/schema/plugin-manifest.schema.json`](schema/plugin-manifest.
 - `error`：字符串，`ok` 为 `false` 时给人看的一句话，界面直接显示。
 - `text`：字符串，`info` 调用的内容。
 - `message`：字符串，附加说明；终端操作可用它报告完成情况。
-- `values`：对象，`panel.load` 返回的表单当前值。
+- `values`：对象，`panel.load` 与 `ui.*` 返回的表单或组件当前值。
 - `items`：数组，列表面板的条目；条目可带 `"selected": true` 表示当前值。
 - `options`：对象，`panel.load` 返回的选择字段选项，键是字段 `key`，值是 `[{"value", "label"}]`（`label` 为纯字符串），替换结构文件里该字段的 `options`。
 - `command`：字符串，`runtime.start` 与 `runtime.status` 回应可带；之后在该环境新打开的会话运行这条命令。
 - `state`：字符串，`runtime.status` 回应的运行时状态词；应用识别 `running`、`stopped`、`failed`。
 - `open`：字符串，最终回应可带；界面请用户确认后用系统方式打开（`https`、`vnc` 等任意 scheme；`intent:`、`file:`、`content:` 拒绝）。
+- `checked`：布尔，`info` 回应可带；终端操作开关菜单项据此显示开关状态，`action` 调用负责切换。
+- `apply`：对象，请求修改终端设置，字段见下文“终端设置修改”。任何回应可带；应用先向用户展示改动，确认后才写入。
+- `environment`：对象，请求修改脚本运行的环境，字段见下文“环境修改”。任何回应可带；只有声明 `modify-environment` 能力且作用于该环境的插件能用，否则整个回应按无效处理并记日志。
+- `page`：字符串，`ui.*` 回应可带；本插件另一页的 id，页面改显那一页。
+- `close`：布尔，`ui.*` 回应可带；为 `true` 时应用在回应后关闭页面。
+- `content`：`mcp.call` 回应的工具结果：字符串为文本，数组或对象为结构化结果。
+- `data`：`data.load` 回应的数据文件内容，必须是数组或对象，格式与该贡献的数据文件相同。
 
-`ok` 之外的字段按需要选用；值为 `null` 等同于没有；字段类型不对整个回应无效。除 JSON Lines 的行外不要在标准输出打印任何内容：日志、调试信息一律写标准错误，否则输出解析失败。`service.start` 与 `runtime.start` 一样是常驻调用：应答是第一个含 `ok` 的 JSON 行，应答之后脚本继续运行，之后的行只按事件处理（`status`、`open`、`progress`），见“服务”一节。
+`ok` 之外的字段按需要选用；值为 `null` 等同于没有；字段类型不对整个回应无效。除 JSON Lines 的行外不要在标准输出打印任何内容：日志、调试信息一律写标准错误，否则输出解析失败。`service.start`、`runtime.start` 与 `ui.*` 的常驻形态一样是常驻调用：应答是第一个含 `ok` 的 JSON 行，应答之后脚本继续运行，之后的行只按事件处理，见“服务”与“界面调用”两节。
 
 ### 各调用的超时与输出上限
 
 | `kind` | 超时 |
 | --- | --- |
 | `info` | 10 秒 |
-| `panel.load` | 30 秒 |
+| `panel.load`、`ui.load`、`data.load` | 30 秒 |
 | `action`、`panel.submit` 等用户触发的贡献 | 无上限：background 靠用户取消，session 由用户结束 |
-| `runtime.*`、`task.run` | 由调用方决定，没有默认值 |
+| `ui.event`、`mcp.call`、`runtime.*`、`task.run` | 由调用方决定，没有默认值 |
 | `service.start` | 应答期限 2 分钟，进程随后常驻 |
 | `service.stop` | 30 秒 |
 
@@ -608,6 +621,88 @@ JSON Schema：[`doc/schema/plugin-manifest.schema.json`](schema/plugin-manifest.
 - 否则界面按失败种类显示自己的文案（用户界面语言），脚本的标准错误不进界面。失败种类有：超时、输出超限、退出码非 0、标准输出不是合法 JSON、回应缺 `ok`；常驻调用（`runtime.start`、`service.start`）里进程应答后退出，算“提前退出”，不算 JSON 无效。background 运行另有“已取消”（用户取消）与“已中断”（应用进程被杀死）两种终态，都不是失败。
 - 标准错误只保留最后 64 KB 并写入应用日志（logcat，标签 `PluginRuntime`），连同失败种类、退出码一起，用于排错。
 - 退出码非 0 一律算调用失败，即使脚本输出了合法 JSON：回应仍会被读取，`error` 优先用于显示。正常结束请以退出码 0 加 `{"ok": ...}` 收尾。
+
+### 终端设置修改（`apply`）
+
+任何回应都可带 `apply` 对象，请求修改终端设置。它的字段都可省略，给了才改：
+
+- `colorScheme`：对象，完整配色数据，格式同 `colorSchemes` 数据文件（`foreground`、`background`、可选 `cursor`、16 色 `ansi`，颜色为 `#RRGGBB` 或 `#AARRGGBB`）。
+- `extraKeys`：对象 `{"rows": [[…]]}` 或行数组，格式同 `extraKeys` 数据文件。
+- `fontSize`：整数，字号（sp），只接受 8 到 28。
+
+协议只解析与校验：字段类型不对、配色或布局不合数据文件格式、字号越界，整个回应按无效处理。校验通过后应用把改动展示给用户，确认后才写入；取消则什么都不改。请求读当前设置用请求里的 `terminal`，与这里互为读写两面。
+
+```sh
+#!/bin/sh
+. "$ZT_PLUGIN_LIB"
+cat >/dev/null   # 请求 JSON；本例不需要内容
+zt_ok_ex "\"apply\":$(zt_apply fontSize=16),\"message\":$(zt_json_string 'done')"
+```
+
+### 环境修改（`environment`）
+
+任何回应都可带 `environment` 对象，请求修改脚本运行的环境。可改的项：
+
+- `name`：字符串，新显示名；空串表示清除自定义名。
+- `profile`：字符串，改用一份现有运行配置的 id。
+- `newProfile`：对象，新建一份运行配置并切换过去；字段是运行配置存储的 JSON 形状（`sharedStorage`、`binds`、`dns`、`fakeRoot`、`isolate`、`memoryLimitMb`、`cpuLimitPercent`、`hostname`、`readOnlyRoot`，均可省略）。与 `profile` 不能同时出现。
+- `loginShell`：字符串，新会话的登录 Shell，guest 内的绝对路径。
+
+运行方式、删除、导出不开放。只有声明了 `modify-environment` 能力、且插件作用于该环境（启用且 `environments`/`requires` 允许）时应用才接受；否则整个回应按无效处理并在日志里记录原因。同样先向用户展示改动，确认后才写入。
+
+```sh
+#!/bin/sh
+. "$ZT_PLUGIN_LIB"
+cat >/dev/null
+# 需要 modify-environment 能力；应用会先请用户确认
+zt_ok_ex "\"environment\":$(zt_environment name='我的 Debian'),\"message\":$(zt_json_string 'renamed')"
+```
+
+### 界面调用（`ui.load` / `ui.event`）
+
+插件页由应用按清单里的页面模型绘制；脚本负责取值与响应操作。`ui.load` 在页面打开时调用，`values` 带页面上下文；`ui.event` 在用户操作组件时调用，`values` 为 `{"component": "<组件 id>", "event": "<事件种类>", "values": {…当前各组件值…}}`。两者的回应字段相同：
+
+- `values`：对象，组件新值，键是组件 id。
+- `page`：字符串，改显本插件另一页。
+- `close`：布尔，为 `true` 时回应后关闭页面。
+- `apply` / `environment`：同上两节的修改请求。
+- `message`：字符串，附加说明。
+
+页面打开期间脚本可以保持运行（常驻形态，同 `service.start`）：应答是第一个含 `ok` 的 JSON 行，之后脚本继续输出 `{"ui": {…}}` 更新行推送页面变化，字段与回应相同；格式不对的行被忽略。页面关闭时应用结束进程。`ui.event` 是一次性调用，应答后进程退出。
+
+```sh
+#!/bin/sh
+. "$ZT_PLUGIN_LIB"
+request=$(cat)
+case "$request" in
+  *'"kind":"ui.load"'*)
+    zt_ok_ex '"values":{"title":"Hello"}'
+    ;;
+  *'"kind":"ui.event"'*)
+    zt_ui_update values='{"title":"Hi"}' message='updated'
+    ;;
+esac
+```
+
+### 动态数据与 MCP（`data.load` / `mcp.call`）
+
+- `data.load`：动态 `colorSchemes` / `extraKeys` 贡献取数据。`values` 带贡献上下文；回应的 `data` 是数据文件内容（数组或对象，格式同该数据文件）。应用按环境缓存结果，插件版本或环境变化时重新调用。
+- `mcp.call`：回答一条 MCP 工具调用，`values` 是工具的输入对象；回应的 `content` 是工具结果——字符串为文本，数组或对象为结构化结果。
+- 开关菜单项：`info` 调用回 `{"ok":true,"checked":<布尔>}` 报告当前状态，`action` 调用负责切换。
+
+```sh
+#!/bin/sh
+. "$ZT_PLUGIN_LIB"
+request=$(cat)
+case "$request" in
+  *'"kind":"data.load"'*)
+    zt_data '{"foreground":"#C9D1D9","background":"#0D1117","ansi":["#484F58","#FF7B72","#3FB950","#D29922","#58A6FF","#BC8CFF","#39C5CF","#B1BAC4","#6E7681","#FFA198","#56D364","#E3B341","#79C0FF","#D2A8FF","#56D4DD","#F0F6FC"]}'
+    ;;
+  *'"kind":"mcp.call"'*)
+    zt_content "$(zt_json_string 'tool result text')"
+    ;;
+esac
+```
 
 ### 环境变量与目录
 
@@ -628,6 +723,10 @@ JSON Schema：[`doc/schema/plugin-manifest.schema.json`](schema/plugin-manifest.
 | `ZT_OS_VERSION_ID` | `VERSION_ID`，没有时为空串 |
 | `ZT_RUNTIME` | 运行时名：`proot`、`chroot`、`chroot-ng`、`termux`、`plugin` |
 | `ZT_ROOT` | `1` 表示以 root 身份运行，`0` 表示不是 |
+| `ZT_TERMINAL_FONT_SIZE` | 终端字号（sp）；没有终端上下文时为空串 |
+| `ZT_SESSION` | `1` 表示调用由终端会话触发，`0` 表示不是 |
+| `ZT_SESSION_TITLE` | 触发会话的标题；没有会话或会话没有标题时为空串 |
+| `ZT_SESSION_ENV_ID` | 触发会话所属环境的编号；没有会话时为空串 |
 | `ZT_VALUE_<键>` | `values` 里标量值（字符串、数字、布尔）的副本，键名限 `[A-Za-z0-9_]+`；对象与数组不导出 |
 | `ZT_REQUEST` | 仅 `run: "session"`：请求 JSON 所在的临时文件路径，会话结束后删除 |
 
@@ -657,8 +756,16 @@ Termux 环境不更换根目录，`ZT_PLUGIN_DIR` 只是普通目录：插件脚
 | `zt_text <text>` | 打印 info 回应 `{"ok":true,"text":"<text>"}` |
 | `zt_open <uri>` | 打印一行 `{"open":"<uri>"}` 打开事件，请求应用打开该地址 |
 | `zt_pick <locale=文本>…` | 按 `ZT_LOCALE` 打印第一条匹配的文本，依次尝试完整标签、语言部分、`en`；都不匹配返回 1 |
+| `zt_apply <键=值>…` | 打印 `apply` 对象：`colorScheme=`/`extraKeys=` 收数据文件 JSON 文本，`fontSize=` 收 8 到 28 的整数；只输出给出的部分 |
+| `zt_environment <键=值>…` | 打印 `environment` 对象：`name=`/`profile=`/`loginShell=` 收纯文本，`newProfile=` 收运行配置 JSON；只输出给出的部分 |
+| `zt_ui_update <键=值>…` | 打印一行 `{"ui":{…}}` 页面更新事件：`values=`/`apply=`/`environment=` 收 JSON，`page=`/`message=` 收纯文本，`close` 输出 `true`（`close=false` 输出 `false`） |
+| `zt_ok_ex <成员>` | 打印 `{"ok":true,<成员>}` 回应；`<成员>` 是原始 JSON 对象内容，如 `'"values":{},"apply":{}'`，空参数等同 `zt_ok` |
+| `zt_fail_ex <成员>` | 打印 `{"ok":false,<成员>}` 回应，同 `zt_ok_ex` 的规则 |
+| `zt_data <json>` | 打印 `{"ok":true,"data":<json>}`，`data.load` 的回应 |
+| `zt_content <json>` | 打印 `{"ok":true,"content":<json>}`，`mcp.call` 的回应；文本结果用 `zt_json_string` 包一层 |
+| `zt_checked <true\|false>` | 打印 `{"ok":true,"checked":<布尔>}`，开关菜单项的 `info` 回应 |
 
-进度、状态与打开是事件行，可以出现在最终回应之前的任意位置；`zt_ok`、`zt_fail`、`zt_text` 各输出一行完整回应。`zt_pick` 的每个参数形如 `zh-CN=简体中文`：`=` 左边是 BCP 47 语言标签，右边是文本，文本本身可含 `=` 与空格。
+进度、状态、打开与 `ui` 更新是事件行，可以出现在最终回应之前的任意位置（常驻调用里应答之后也可以）；`zt_ok`、`zt_fail`、`zt_text` 及 `*_ex`、`zt_data`、`zt_content`、`zt_checked` 各输出一行完整回应。`zt_pick` 的每个参数形如 `zh-CN=简体中文`：`=` 左边是 BCP 47 语言标签，右边是文本，文本本身可含 `=` 与空格。`zt_apply`、`zt_environment`、`zt_ui_update` 的参数同为 `键=值`：总是字符串的成员收纯文本（内部转义），总是数字的收整数，JSON 成员收脚本已生成的 JSON 文本——助手检查成员形状，不检查 JSON 文本本身，写坏了整个回应无效。
 
 ### shell 示例
 

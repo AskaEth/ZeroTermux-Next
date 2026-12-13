@@ -3,13 +3,22 @@ package dev.zerotermux.plugins.data
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import dev.zerotermux.environment.DirectoryBind
+import dev.zerotermux.plugins.PluginEnvironmentChange
 import dev.zerotermux.plugins.PluginKind
+import dev.zerotermux.plugins.PluginNewProfile
 import dev.zerotermux.plugins.PluginRequest
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginScriptEvent
 import dev.zerotermux.plugins.PluginScriptResult
+import dev.zerotermux.plugins.PluginSessionContext
+import dev.zerotermux.plugins.PluginTerminalApply
+import dev.zerotermux.plugins.PluginTerminalColors
+import dev.zerotermux.plugins.PluginTerminalContext
+import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
+import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.plugins.scriptWireName
 
 /**
@@ -40,11 +49,12 @@ internal object PluginScriptProtocol {
      */
     fun defaultTimeoutMs(kind: PluginKind): Long? = when (kind) {
         PluginKind.Info -> 10_000L
-        PluginKind.PanelLoad -> 30_000L
+        PluginKind.PanelLoad, PluginKind.UiLoad, PluginKind.DataLoad -> 30_000L
         PluginKind.Action, PluginKind.PanelSubmit,
         PluginKind.RuntimeCreate, PluginKind.RuntimeStart, PluginKind.RuntimeStop,
         PluginKind.RuntimeStatus, PluginKind.TaskRun,
-        PluginKind.ServiceStart, PluginKind.ServiceStop -> null
+        PluginKind.ServiceStart, PluginKind.ServiceStop,
+        PluginKind.UiEvent, PluginKind.McpCall -> null
     }
 
     /**
@@ -74,8 +84,41 @@ internal object PluginScriptProtocol {
             .put("locale", request.locale)
             .put("environment", environment)
             .put("values", values)
+            .put("terminal", request.terminal?.let { terminalContextJson(it) } ?: JSONObject.NULL)
+            .put("session", request.session?.let { sessionContextJson(it) } ?: JSONObject.NULL)
             .toString()
     }
+
+    /**
+     * The request's "terminal": the settings in effect when the call was triggered,
+     * in the same shape the plugin data files use — `colorScheme` is a `colorSchemes`
+     * file's content, `extraKeys` the rows of an `extraKeys` file.
+     */
+    private fun terminalContextJson(context: PluginTerminalContext): JSONObject = JSONObject()
+        .put("colorScheme", colorSchemeJson(context.colorScheme))
+        .put("extraKeys", keyRowsJson(context.extraKeys))
+        .put("fontSize", context.fontSize)
+
+    private fun colorSchemeJson(colors: PluginTerminalColors): JSONObject {
+        val scheme = JSONObject()
+            .put("foreground", colorHex(colors.foreground))
+            .put("background", colorHex(colors.background))
+            .put("ansi", JSONArray(colors.ansi.map { colorHex(it) }))
+        colors.cursor?.let { scheme.put("cursor", colorHex(it)) }
+        return scheme
+    }
+
+    /** "#RRGGBB" when fully opaque, "#AARRGGBB" otherwise — the colorSchemes file format. */
+    private fun colorHex(argb: Int): String =
+        if (argb ushr 24 == 0xFF) "#%06X".format(argb and 0xFFFFFF) else "#%08X".format(argb)
+
+    private fun keyRowsJson(rows: List<List<String>>): JSONArray =
+        JSONArray(rows.map { row -> JSONArray(row) })
+
+    /** The request's "session": the terminal session that triggered the call, if any. */
+    private fun sessionContextJson(context: PluginSessionContext): JSONObject = JSONObject()
+        .put("title", context.title ?: JSONObject.NULL)
+        .put("environmentId", context.environmentId)
 
     /**
      * Folds the script's standard output — one JSON object per line — into the call's
@@ -104,7 +147,16 @@ internal object PluginScriptProtocol {
          */
         val responded: Boolean get() = response != null || invalid != null
 
-        fun feed(line: String, onEvent: (PluginScriptEvent) -> Unit = {}) {
+        /**
+         * Folds one output line into the call. [onUi] gets `{"ui": ...}` page updates;
+         * [onEvent] — kept last so the common `feed(line) { ... }` idiom still means
+         * events — gets the progress/status/open lines.
+         */
+        fun feed(
+            line: String,
+            onUi: (PluginUiUpdate) -> Unit = {},
+            onEvent: (PluginScriptEvent) -> Unit = {},
+        ) {
             if (invalid != null || line.isBlank()) return
             if (response != null) {
                 if (eventsAfterResponse) {
@@ -113,7 +165,8 @@ internal object PluginScriptProtocol {
                     val document = parseJsonDocument(line)
                     val json = (document as? JsonDocument.Parsed)?.value
                     if (json is JSONObject && !json.has("ok")) {
-                        decodeEvent(json)?.let(onEvent)
+                        if (json.has("ui")) decodeUiUpdate(json)?.let(onUi)
+                        else decodeEvent(json)?.let(onEvent)
                     }
                 } else {
                     invalid = "data after the final response"
@@ -128,6 +181,7 @@ internal object PluginScriptProtocol {
                     DecodedResponse.MissingOk -> invalid = "response has no boolean ok"
                 }
                 is ScriptLine.Event -> onEvent(decoded.event)
+                is ScriptLine.Ui -> onUi(decoded.update)
                 ScriptLine.Ignored -> Unit
             }
         }
@@ -138,6 +192,9 @@ internal object PluginScriptProtocol {
         /** A line carrying `ok`; [text] is the raw line for [decodeResponse]. */
         data class Response(val text: String) : ScriptLine
         data class Event(val event: PluginScriptEvent) : ScriptLine
+
+        /** A `{"ui": ...}` line: a plugin page update pushed while a call is open. */
+        data class Ui(val update: PluginUiUpdate) : ScriptLine
 
         /** Valid JSON that is neither a response nor a known event; future kinds may use it. */
         data object Ignored : ScriptLine
@@ -151,8 +208,32 @@ internal object PluginScriptProtocol {
         if (json !is JSONObject) return ScriptLine.Invalid("not a JSON object")
         return when {
             json.has("ok") -> ScriptLine.Response(line)
+            json.has("ui") -> decodeUiUpdate(json)?.let { ScriptLine.Ui(it) } ?: ScriptLine.Ignored
             else -> decodeEvent(json)?.let { ScriptLine.Event(it) } ?: ScriptLine.Ignored
         }
+    }
+
+    /**
+     * The page update a `{"ui": ...}` line carries, or null when the object is malformed —
+     * a bad update is ignored like any unknown line rather than failing the call, since
+     * the script's response may already be on its way.
+     */
+    private fun decodeUiUpdate(json: JSONObject): PluginUiUpdate? = try {
+        val ui = json.opt("ui") as? JSONObject ?: return null
+        PluginUiUpdate(
+            values = ui.reqMap("values"),
+            page = ui.reqText("page"),
+            close = ui.reqBool("close"),
+            apply = ui.reqApply("apply"),
+            environment = ui.reqEnvironment("environment"),
+            message = ui.reqText("message"),
+        )
+    } catch (e: JSONException) {
+        null
+    } catch (e: BadResponseField) {
+        null
+    } catch (e: StackOverflowError) {
+        null
     }
 
     /**
@@ -192,6 +273,11 @@ internal object PluginScriptProtocol {
             "ZT_OS_VERSION_ID" to (environment.os.versionId ?: ""),
             "ZT_RUNTIME" to environment.runtime.scriptWireName,
             "ZT_ROOT" to if (environment.root) "1" else "0",
+            // The terminal/session context as flat scalars; structured parts stay JSON-only.
+            "ZT_TERMINAL_FONT_SIZE" to (request.terminal?.fontSize?.toString() ?: ""),
+            "ZT_SESSION" to if (request.session != null) "1" else "0",
+            "ZT_SESSION_TITLE" to (request.session?.title ?: ""),
+            "ZT_SESSION_ENV_ID" to (request.session?.environmentId?.toString() ?: ""),
         )
         for ((key, value) in request.values) {
             if (!VALUE_KEY.matches(key)) continue
@@ -234,6 +320,13 @@ internal object PluginScriptProtocol {
                 command = json.reqText("command"),
                 state = json.reqText("state"),
                 open = json.reqText("open"),
+                apply = json.reqApply("apply"),
+                environment = json.reqEnvironment("environment"),
+                page = json.reqText("page"),
+                close = json.reqBool("close"),
+                content = json.reqContent("content"),
+                data = json.reqData("data"),
+                checked = json.reqBool("checked"),
             )
             DecodedResponse.Response(response)
         } catch (e: JSONException) {
@@ -323,6 +416,149 @@ internal object PluginScriptProtocol {
             response = result.response,
             stderrTail = stderrTail,
         )
+    }
+
+    private fun JSONObject.reqBool(key: String): Boolean? {
+        if (!has(key) || isNull(key)) return null
+        return get(key) as? Boolean ?: throw BadResponseField(key)
+    }
+
+    private fun JSONObject.reqApply(key: String): PluginTerminalApply? {
+        if (!has(key) || isNull(key)) return null
+        val value = get(key)
+        if (value !is JSONObject) throw BadResponseField(key)
+        val apply = PluginTerminalApply(
+            colorScheme = value.reqColorScheme(),
+            extraKeys = value.reqKeyLayout(),
+            fontSize = value.reqFontSize(),
+        )
+        // An empty apply object is not a change; treat it like an absent field.
+        return apply.takeUnless { it.isEmpty }
+    }
+
+    private fun JSONObject.reqColorScheme(): PluginTerminalColors? {
+        if (!has("colorScheme") || isNull("colorScheme")) return null
+        val value = get("colorScheme")
+        if (value !is JSONObject) throw BadResponseField("apply.colorScheme")
+        // The colorSchemes data-file format, parsed by the same parser the files use.
+        return PluginDataFiles.parseColorScheme(value.toString())
+            ?: throw BadResponseField("apply.colorScheme")
+    }
+
+    private fun JSONObject.reqKeyLayout(): List<List<String>>? {
+        if (!has("extraKeys") || isNull("extraKeys")) return null
+        val value = get("extraKeys")
+        if (value !is JSONObject && value !is JSONArray) throw BadResponseField("apply.extraKeys")
+        // The extraKeys data-file format: {"rows":[[...]]} or a bare array of rows.
+        return PluginDataFiles.parseKeyLayout(value.toString())
+            ?: throw BadResponseField("apply.extraKeys")
+    }
+
+    private fun JSONObject.reqFontSize(): Int? {
+        if (!has("fontSize") || isNull("fontSize")) return null
+        val value = get("fontSize")
+        // Only integer JSON numbers; "13.0" and "13px" are not sizes.
+        if (value !is Int && value !is Long) throw BadResponseField("apply.fontSize")
+        val size = (value as Number).toInt()
+        if (size !in TERMINAL_FONT_SIZES) throw BadResponseField("apply.fontSize")
+        return size
+    }
+
+    private fun JSONObject.reqEnvironment(key: String): PluginEnvironmentChange? {
+        if (!has(key) || isNull(key)) return null
+        val value = get(key)
+        if (value !is JSONObject) throw BadResponseField(key)
+        val profile = value.reqText("profile")
+        val newProfile = value.reqNewProfile()
+        if (profile != null && newProfile != null) throw BadResponseField(key)
+        val change = PluginEnvironmentChange(
+            name = value.reqText("name"),
+            profile = profile,
+            newProfile = newProfile,
+            loginShell = value.reqText("loginShell"),
+        )
+        return change.takeUnless { it.isEmpty }
+    }
+
+    /**
+     * `environment.newProfile`: a runtime profile spec in the profile store's JSON shape.
+     * Limits are checked here the way the profile editor checks them — memory a
+     * positive number of MB, CPU a share of 1 to 100 percent.
+     */
+    private fun JSONObject.reqNewProfile(): PluginNewProfile? {
+        if (!has("newProfile") || isNull("newProfile")) return null
+        val value = get("newProfile")
+        if (value !is JSONObject) throw BadResponseField("environment.newProfile")
+        return PluginNewProfile(
+            sharedStorage = value.reqBool("sharedStorage"),
+            binds = value.reqBinds(),
+            dns = value.reqDns(),
+            fakeRoot = value.reqBool("fakeRoot"),
+            isolate = value.reqBool("isolate"),
+            memoryLimitMb = value.reqLimit("memoryLimitMb"),
+            cpuLimitPercent = value.reqLimit("cpuLimitPercent", 1..100),
+            hostname = value.reqText("hostname"),
+            readOnlyRoot = value.reqBool("readOnlyRoot"),
+        )
+    }
+
+    private fun JSONObject.reqBinds(): List<DirectoryBind>? {
+        if (!has("binds") || isNull("binds")) return null
+        val value = get("binds")
+        if (value !is JSONArray) throw BadResponseField("environment.newProfile.binds")
+        return (0 until value.length()).map { index ->
+            val bind = value.get(index)
+            if (bind !is JSONObject) throw BadResponseField("environment.newProfile.binds")
+            val host = bind.reqText("host")
+            val guest = bind.reqText("guest")
+            if (host.isNullOrBlank() || guest.isNullOrBlank()) {
+                throw BadResponseField("environment.newProfile.binds")
+            }
+            DirectoryBind(host, guest, bind.reqBool("readOnly") ?: false)
+        }
+    }
+
+    private fun JSONObject.reqDns(): List<String>? {
+        if (!has("dns") || isNull("dns")) return null
+        val value = get("dns")
+        if (value !is JSONArray) throw BadResponseField("environment.newProfile.dns")
+        return (0 until value.length()).map { index ->
+            val server = value.get(index)
+            if (server !is String || server.isBlank()) {
+                throw BadResponseField("environment.newProfile.dns")
+            }
+            server
+        }
+    }
+
+    private fun JSONObject.reqLimit(key: String, range: IntRange? = null): Int? {
+        if (!has(key) || isNull(key)) return null
+        val value = get(key)
+        if (value !is Int && value !is Long) throw BadResponseField(key)
+        val number = (value as Number).toInt()
+        if (number <= 0 || (range != null && number !in range)) throw BadResponseField(key)
+        return number
+    }
+
+    /**
+     * `mcp.call`'s `content`: any JSON value — the tool result may be text or a
+     * structured object or array, so nothing beyond JSON is rejected here.
+     */
+    private fun JSONObject.reqContent(key: String): Any? {
+        if (!has(key) || isNull(key)) return null
+        return jsonToKotlin(get(key))
+    }
+
+    /**
+     * `data.load`'s `data`: the generated data file's content. The file formats are
+     * objects or arrays (a color scheme, a rows object or bare rows), so anything
+     * else is a malformed answer rather than a value to pass through.
+     */
+    private fun JSONObject.reqData(key: String): Any? {
+        if (!has(key) || isNull(key)) return null
+        val value = get(key)
+        if (value !is JSONObject && value !is JSONArray) throw BadResponseField(key)
+        return jsonToKotlin(value)
     }
 
     private fun JSONObject.reqText(key: String): String? {

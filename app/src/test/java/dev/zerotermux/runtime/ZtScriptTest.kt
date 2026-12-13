@@ -135,4 +135,81 @@ class ZtScriptTest {
             out.lineSequence().filter { it.isNotEmpty() }.toList(),
         )
     }
+
+    @Test
+    fun applyAndEnvironmentBuildTheirObjects() {
+        val out = sh(
+            """
+            . "${'$'}ZT_PLUGIN_LIB"
+            zt_apply fontSize=16 colorScheme='{"foreground":"#fff"}' extraKeys='{"rows":[["ESC"]]}'
+            zt_apply
+            zt_apply fontSize=30 && echo BAD || echo rejected
+            zt_apply fontSize=abc && echo BAD || echo rejected
+            zt_environment name='新名字' loginShell='/bin/bash'
+            zt_environment newProfile='{"isolate":true,"memoryLimitMb":2048}'
+            zt_environment profile='p1' newProfile='{}' && echo BAD || echo rejected
+            zt_environment bogus=1 && echo BAD || echo rejected
+            """.trimIndent(),
+        )
+        val lines = out.lineSequence().filter { it.isNotEmpty() }.toList()
+        assertEquals(8, lines.size)
+
+        val apply = JSONObject(lines[0])
+        assertEquals(16, apply.getInt("fontSize"))
+        assertEquals("#fff", apply.getJSONObject("colorScheme").getString("foreground"))
+        assertEquals("ESC", apply.getJSONObject("extraKeys").getJSONArray("rows")
+            .getJSONArray(0).getString(0))
+        // No arguments prints an empty object, which the protocol reads as absent.
+        assertEquals(0, JSONObject(lines[1]).length())
+        assertEquals("rejected", lines[2])
+        assertEquals("rejected", lines[3])
+
+        val env = JSONObject(lines[4])
+        assertEquals("新名字", env.getString("name"))
+        assertEquals("/bin/bash", env.getString("loginShell"))
+        val spec = JSONObject(lines[5]).getJSONObject("newProfile")
+        assertTrue(spec.getBoolean("isolate"))
+        assertEquals(2048, spec.getInt("memoryLimitMb"))
+        // profile and newProfile never go together — the protocol refuses the pair.
+        assertEquals("rejected", lines[6])
+        assertEquals("rejected", lines[7])
+    }
+
+    @Test
+    fun uiUpdateAndResponseHelpersEmitProtocolLines() {
+        val out = sh(
+            """
+            . "${'$'}ZT_PLUGIN_LIB"
+            zt_ui_update values='{"title":"Hi"}' message='done "ok"' close
+            zt_ui_update page='stats' close=false
+            zt_ok_ex "\"apply\":$(zt_apply fontSize=16),\"message\":$(zt_json_string 'done')"
+            zt_fail_ex "\"error\":$(zt_json_string 'no'),\"environment\":$(zt_environment name='x')"
+            zt_data '{"foreground":"#fff","ansi":[]}'
+            zt_content "$(zt_json_string 'tool result')"
+            zt_checked true
+            zt_checked maybe && echo BAD || echo rejected
+            """.trimIndent(),
+        )
+        val raw = out.lineSequence().filter { it.isNotEmpty() }.toList()
+        assertEquals(8, raw.size)
+        assertEquals("rejected", raw.last())
+        val lines = raw.dropLast(1).map { JSONObject(it) }
+
+        val update = lines[0].getJSONObject("ui")
+        assertEquals("Hi", update.getJSONObject("values").getString("title"))
+        assertEquals("done \"ok\"", update.getString("message"))
+        assertTrue(update.getBoolean("close"))
+        assertEquals("stats", lines[1].getJSONObject("ui").getString("page"))
+        assertFalse(lines[1].getJSONObject("ui").getBoolean("close"))
+
+        assertTrue(lines[2].getBoolean("ok"))
+        assertEquals(16, lines[2].getJSONObject("apply").getInt("fontSize"))
+        assertEquals("done", lines[2].getString("message"))
+        assertFalse(lines[3].getBoolean("ok"))
+        assertEquals("no", lines[3].getString("error"))
+        assertEquals("x", lines[3].getJSONObject("environment").getString("name"))
+        assertEquals("#fff", lines[4].getJSONObject("data").getString("foreground"))
+        assertEquals("tool result", lines[5].getString("content"))
+        assertTrue(lines[6].getBoolean("checked"))
+    }
 }
