@@ -395,6 +395,14 @@
     <string name="action_delete">Delete</string>
     <string name="batch_export_result">Exported %1$d of %2$d environments.</string>
     <string name="batch_delete_configs_only">The files in the selected environments are deleted with them and cannot be recovered.</string>
+    <plurals name="close_sessions_confirm">
+        <item quantity="one">Close %d session?</item>
+        <item quantity="other">Close %d sessions?</item>
+    </plurals>
+    <plurals name="close_sessions_busy">
+        <item quantity="one">%d of them still has a program running or the AI operating it. Closing ends it.</item>
+        <item quantity="other">%d of them still have a program running or the AI operating them. Closing ends them.</item>
+    </plurals>
     <plurals name="selection_count">
         <item quantity="one">%d item selected</item>
         <item quantity="other">%d items selected</item>
