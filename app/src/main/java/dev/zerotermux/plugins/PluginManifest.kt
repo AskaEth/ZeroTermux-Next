@@ -82,10 +82,17 @@ internal data class RequiredCommand(
 )
 
 /**
- * The plugin id format shared by the manifest parser and the script launcher: 3 to 100
- * characters of lowercase letters, digits, `.`, `-` and `_`, starting with a letter or digit.
+ * The plugin id shape: 3 to 100 characters of lowercase letters, digits, `.`, `-` and
+ * `_`, starting with a letter or digit.
  */
 internal val PLUGIN_ID = Regex("[a-z0-9][a-z0-9._-]{2,99}")
+
+/**
+ * Whether [id] may name a plugin: [PLUGIN_ID] plus the required dot — `mirror` alone is
+ * not an id, `dev.example.mirror` is. Shared by the manifest parser and the per-plugin
+ * stores that key files and secrets by plugin id.
+ */
+internal fun isPluginId(id: String): Boolean = PLUGIN_ID.matches(id) && '.' in id
 
 /** What a plugin's scripts may do beyond reading; shown to people before install and on updates. */
 internal enum class PluginCapability { Network, ModifyFiles, Background }

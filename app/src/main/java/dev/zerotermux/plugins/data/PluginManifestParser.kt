@@ -15,7 +15,6 @@ import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginManifest
-import dev.zerotermux.plugins.PLUGIN_ID
 import dev.zerotermux.plugins.PACKAGE_MANAGER_KEYS
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginRunMode
@@ -23,6 +22,7 @@ import dev.zerotermux.plugins.RequiredCommand
 import dev.zerotermux.plugins.RuntimeContribution
 import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.TerminalActionContribution
+import dev.zerotermux.plugins.isPluginId
 import dev.zerotermux.plugins.isSemanticVersion
 
 /**
@@ -711,8 +711,6 @@ private fun isPresent(obj: JSONObject, key: String): Boolean {
     val value = obj.opt(key)
     return value != null && value != JSONObject.NULL
 }
-
-private fun isPluginId(id: String): Boolean = PLUGIN_ID.matches(id) && '.' in id
 
 /**
  * File references stay inside the package: relative paths with no absolute form, no `..`,
