@@ -925,6 +925,12 @@
     <string name="plugin_apply_colors">Couleurs : celles du plugin, qui remplacent vos couleurs personnalisées</string>
     <string name="plugin_apply_font_size">Taille de police : %1$d</string>
     <string name="plugin_apply_confirm">Modifier</string>
+    <string name="plugin_page_confirm">Continuer</string>
+    <string name="plugin_page_failed">Impossible d’ouvrir cette page.</string>
+    <string name="plugin_page_number_invalid">Saisissez un nombre</string>
+    <string name="plugin_page_number_range">Saisissez un nombre entre %1$s et %2$s</string>
+    <string name="plugin_page_number_min">Saisissez %1$s ou plus</string>
+    <string name="plugin_page_number_max">Saisissez %1$s ou moins</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>

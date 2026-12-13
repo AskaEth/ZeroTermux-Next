@@ -38,6 +38,10 @@ internal sealed interface PluginRunResult {
         val open: String?,
         val apply: PluginTerminalApply? = null,
         val environment: PluginEnvironmentChange? = null,
+        /** `ui.event`: component values, another page to show, or whether to close the page. */
+        val values: Map<String, Any?>? = null,
+        val page: String? = null,
+        val close: Boolean? = null,
     ) : PluginRunResult
 
     /** The script answered `ok: false`, or the call failed; [kind] is null for a script's own refusal. */

@@ -1011,4 +1011,10 @@
     <plurals name="plugin_apply_keys">
         <item quantity="other">扩展按键：改用插件提供的布局，共 %d 行</item>
     </plurals>
+    <string name="plugin_page_confirm">继续</string>
+    <string name="plugin_page_failed">无法打开此页面。</string>
+    <string name="plugin_page_number_invalid">请输入数字</string>
+    <string name="plugin_page_number_range">请输入 %1$s 到 %2$s 之间的数</string>
+    <string name="plugin_page_number_min">请输入不小于 %1$s 的数</string>
+    <string name="plugin_page_number_max">请输入不大于 %1$s 的数</string>
 </resources>

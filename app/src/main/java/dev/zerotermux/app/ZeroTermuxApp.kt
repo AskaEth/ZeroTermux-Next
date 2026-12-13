@@ -94,17 +94,19 @@ import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginRejectReason
+import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.TerminalPluginAction
 import dev.zerotermux.plugins.pluginsInstalledFor
 import dev.zerotermux.plugins.runtimeContributions
 import dev.zerotermux.plugins.terminalActionsFor
+import dev.zerotermux.plugins.uiTarget
 import dev.zerotermux.plugins.ui.PluginDetail
 import dev.zerotermux.plugins.ui.PluginImportConfirm
 import dev.zerotermux.plugins.ui.PluginImportErrorDialog
 import dev.zerotermux.plugins.ui.PluginMarket
-import dev.zerotermux.plugins.ui.PluginPanelSheet
+import dev.zerotermux.plugins.ui.PluginPageSheet
 import dev.zerotermux.plugins.ui.pluginResultText
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.plugins.ui.toEntry
@@ -819,7 +821,8 @@ internal fun ZeroTermuxApp(
                 } else {
                     emptyList()
                 }
-                var openPluginPanel by remember { mutableStateOf<TerminalPluginAction?>(null) }
+                // The terminal action whose page or panel the plugin sheet shows.
+                var openPluginUi by remember { mutableStateOf<TerminalPluginAction?>(null) }
                 var pluginActionResult by remember { mutableStateOf<PluginCallResult?>(null) }
                 // A finished action whose response asks to change terminal settings: confirmed first.
                 var pendingApply by remember { mutableStateOf<PluginCallResult.Responded?>(null) }
@@ -844,11 +847,9 @@ internal fun ZeroTermuxApp(
                     }
                 }
                 fun runPluginAction(action: TerminalPluginAction) {
-                    // Only panels have a sheet today; a page target waits for the page UI.
-                    val panel = (action.target as? PluginUiTarget.Panel)?.contribution
                     val script = action.action.script
                     when {
-                        panel != null -> openPluginPanel = action
+                        action.target != null -> openPluginUi = action
                         script != null -> {
                             if (runningPluginAction != null) return
                             runningPluginAction = pluginActionKey(action)
@@ -966,31 +967,28 @@ internal fun ZeroTermuxApp(
                         },
                     )
                 }
-                openPluginPanel?.let { action ->
-                    (action.target as? PluginUiTarget.Panel)?.contribution?.let { panel ->
-                        PluginPanelSheet(
-                            title = panel.title,
-                            load = {
-                                model.pluginRuntime.loadPanel(
-                                    action.plugin, panel, terminalEnvironment,
-                                    profiles.profileFor(terminalEnvironment),
-                                )
-                            },
-                            submit = { values ->
-                                model.submitPluginPanel(
-                                    action.plugin, panel, terminalEnvironment,
-                                    profiles.profileFor(terminalEnvironment), values,
-                                )
-                            },
-                            onDismiss = { openPluginPanel = null },
-                            onReport = if (reportConfigured) { failure ->
-                                openPluginPanel = null
-                                openReport(pluginFailureReport(failure, action.plugin, action.action.id, terminalEnvironment))
-                            } else {
-                                null
-                            },
-                        )
-                    }
+                openPluginUi?.let { action ->
+                    val start = action.target ?: return@let
+                    val profile = profiles.profileFor(terminalEnvironment)
+                    PluginPageSheet(
+                        start = start,
+                        resolve = action.plugin.manifest::uiTarget,
+                        open = { target -> model.openPluginTarget(action.plugin, target, terminalEnvironment, profile) },
+                        send = { target, component, values, row ->
+                            model.sendPluginTarget(action.plugin, target, terminalEnvironment, profile, component, values, row)
+                        },
+                        onApply = { change ->
+                            lastScriptAction = action
+                            pendingApply = PluginCallResult.Responded(PluginResponse(ok = true, apply = change))
+                        },
+                        onDismiss = { openPluginUi = null },
+                        onReport = if (reportConfigured) { failure ->
+                            openPluginUi = null
+                            openReport(pluginFailureReport(failure, action.plugin, action.action.id, terminalEnvironment))
+                        } else {
+                            null
+                        },
+                    )
                 }
                 pendingApply?.let { result ->
                     val change = result.response.apply ?: return@let

@@ -925,6 +925,12 @@
     <string name="plugin_apply_colors">Warna: warna dari plugin, menggantikan warna kustom Anda</string>
     <string name="plugin_apply_font_size">Ukuran font: %1$d</string>
     <string name="plugin_apply_confirm">Ubah</string>
+    <string name="plugin_page_confirm">Lanjutkan</string>
+    <string name="plugin_page_failed">Halaman ini tidak dapat dibuka.</string>
+    <string name="plugin_page_number_invalid">Masukkan angka</string>
+    <string name="plugin_page_number_range">Masukkan angka dari %1$s sampai %2$s</string>
+    <string name="plugin_page_number_min">Masukkan %1$s atau lebih</string>
+    <string name="plugin_page_number_max">Masukkan %1$s atau kurang</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>
