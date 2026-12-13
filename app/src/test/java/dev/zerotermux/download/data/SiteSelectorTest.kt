@@ -1,9 +1,16 @@
 package dev.zerotermux.download.data
 
+import dev.zerotermux.download.DownloadSite
 import dev.zerotermux.download.TestHttpServer
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -154,5 +161,58 @@ class SiteSelectorTest {
         val result = selector().get(server.site, "catalog.json")
         assertEquals(SiteSelector.Fetch.Failed("http 404"), result)
         assertEquals(1, attempts.get())
+    }
+
+    @Test
+    fun cancelledFetchDiscardsTheBlockedReadsFailure() = runBlocking {
+        // Killing the socket mid-read can make the JDK's HTTP parser throw something
+        // other than IOException — an NPE inside parseHTTP on Linux. On a cancelled
+        // fetch that failure belongs to the dead read and must not escape the
+        // coroutine as the fetch's own error.
+        val conn = ParkedConnection(NullPointerException("socket closed mid-parse"))
+        val selector = SiteSelector(
+            allowInsecureHttp = true,
+            dispatcher = Dispatchers.IO,
+            openConnection = { conn },
+        )
+
+        val fetch = launch {
+            selector.get(DownloadSite("http://127.0.0.1/"), "catalog.json")
+        }
+        withTimeout(10_000) { conn.readStarted.await() }
+        fetch.cancel()
+        withTimeout(10_000) { fetch.join() }
+
+        assertTrue(fetch.isCancelled)
+    }
+}
+
+/**
+ * An [HttpURLConnection] whose response read parks until [disconnect] releases it and
+ * then throws [readFailure] — the shape the JDK's HTTP parser produces when a cancelled
+ * fetch kills the socket mid-read. The test never lets a byte through.
+ */
+private class ParkedConnection(
+    private val readFailure: RuntimeException,
+) : HttpURLConnection(URL("http://127.0.0.1/")) {
+    val readStarted = CompletableDeferred<Unit>()
+    private val released = CountDownLatch(1)
+
+    override fun disconnect() {
+        released.countDown()
+    }
+
+    override fun connect() = Unit
+
+    override fun usingProxy(): Boolean = false
+
+    override fun getResponseCode(): Int {
+        readStarted.complete(Unit)
+        try {
+            released.await()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        throw readFailure
     }
 }
