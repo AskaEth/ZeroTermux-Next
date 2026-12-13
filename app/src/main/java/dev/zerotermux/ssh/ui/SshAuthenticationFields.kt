@@ -69,6 +69,7 @@ internal fun SshAuthenticationFields(
 ) {
     var showKeys by rememberSaveable { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf<KeyRequest?>(null) }
+    val keysUnreadable by keyActions.storeUnreadable.collectAsStateWithLifecycle()
     val methods = offeredAuthMethods(securityKeyAuth, selection.method)
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -100,7 +101,9 @@ internal fun SshAuthenticationFields(
         } else {
             val securityKey = selection.method == SshAuthMethod.SecurityKey
             val choices = keys.filter { it.type.securityKey == securityKey }
+            // An unreadable key store takes no new keys, so creating one is not offered.
             val creations = when {
+                keysUnreadable -> emptyList()
                 securityKey -> if (securityKeyAuth) listOf(KeyRequest.SecurityKey) else emptyList()
                 else -> listOf(KeyRequest.Generate, KeyRequest.Import)
             }

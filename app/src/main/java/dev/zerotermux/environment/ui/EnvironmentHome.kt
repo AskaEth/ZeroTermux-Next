@@ -64,6 +64,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.SelectionCircle
 import dev.zerotermux.common.actionCheckbox
@@ -115,6 +116,12 @@ internal fun EnvironmentHome(
     onDetails: (Long) -> Unit,
     onPrimary: (LinuxEnvironment) -> Unit,
     onAddSsh: () -> Unit,
+    /**
+     * The saved SSH hosts could not be read: a notice says so, and adding hosts is not offered
+     * because the store keeps the unreadable copy rather than writing over it.
+     */
+    sshHostsUnreadable: Boolean = false,
+    onReportSshHosts: (() -> Unit)? = null,
     onOpenSsh: (String) -> Unit,
     onEditSsh: (String) -> Unit,
     selectedIds: Set<Long>?,
@@ -143,7 +150,9 @@ internal fun EnvironmentHome(
     val showSsh = display.showSsh && sshHosts.isNotEmpty()
     // Unreadable records are not a first run: the error card explains the empty list instead.
     val firstRun = !selecting && environments.isEmpty() && sshHosts.isEmpty() &&
-        snapshot.recordsFailure == null
+        snapshot.recordsFailure == null && !sshHostsUnreadable
+    // With no SSH entry to offer, "Add" has one destination and goes straight there.
+    val openAdd = { if (sshHostsUnreadable) onCreate() else onShowAdd(true) }
     val now = rememberNow()
     // Measured once for the page: a per-row BoxWithConstraints would subcompose every row while scrolling.
     val density = LocalDensity.current
@@ -178,6 +187,18 @@ internal fun EnvironmentHome(
                     Box(Modifier.animateItem()) { RecordsFailureNotice(failure, onReportRecords) }
                 }
             }
+            if (sshHostsUnreadable) {
+                item(key = "ssh-hosts-unreadable") {
+                    Box(Modifier.animateItem()) {
+                        StoredDataUnreadableNotice(
+                            title = stringResource(R.string.ssh_hosts_unreadable_title),
+                            body = stringResource(R.string.ssh_hosts_unreadable_body),
+                            onReport = onReportSshHosts,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            }
             if (firstRun) {
                 item(key = "first-run") {
                     Box(Modifier.animateItem()) { FirstRunCard(
@@ -207,7 +228,7 @@ internal fun EnvironmentHome(
                             title = stringResource(R.string.home_empty_title),
                             message = stringResource(R.string.home_empty_body),
                             action = {
-                                Button(onClick = { onShowAdd(true) }, elevation = null) {
+                                Button(onClick = openAdd, elevation = null) {
                                     Text(stringResource(R.string.add))
                                 }
                             },
@@ -282,39 +303,13 @@ private fun ContinueRow(environment: LinuxEnvironment, time: String, onClick: ()
 /** The saved environment records failed to decode; the list below may be incomplete. */
 @Composable
 private fun RecordsFailureNotice(failure: EnvironmentRecordsFailure, onReport: (() -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = colors.errorContainer,
-    ) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp)) {
-            Text(
-                when (failure) {
-                    EnvironmentRecordsFailure.Unreadable -> stringResource(R.string.environments_unreadable_title)
-                },
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.onErrorContainer,
-            )
-            Text(
-                when (failure) {
-                    EnvironmentRecordsFailure.Unreadable -> stringResource(R.string.environments_unreadable_body)
-                },
-                modifier = Modifier.padding(top = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onErrorContainer,
-            )
-            // Records the app wrote itself and cannot read back are never the person's doing.
-            onReport?.let { report ->
-                // No side padding: the label lines up with the message above it.
-                ActionTextButton(
-                    onClick = report,
-                    modifier = Modifier.padding(top = 4.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp),
-                    contentColor = colors.onErrorContainer,
-                ) { Text(stringResource(R.string.problem_report_entry)) }
-            }
-        }
+    when (failure) {
+        EnvironmentRecordsFailure.Unreadable -> StoredDataUnreadableNotice(
+            title = stringResource(R.string.environments_unreadable_title),
+            body = stringResource(R.string.environments_unreadable_body),
+            onReport = onReport,
+            modifier = Modifier.padding(top = 8.dp),
+        )
     }
 }
 

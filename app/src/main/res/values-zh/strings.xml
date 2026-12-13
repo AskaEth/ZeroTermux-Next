@@ -1020,4 +1020,8 @@
     <string name="plugin_item_current">当前</string>
     <string name="plugin_page_working">正在处理…</string>
     <string name="plugin_kind_environment_action">环境操作</string>
+    <string name="ssh_hosts_unreadable_title">SSH 主机列表无法读取</string>
+    <string name="ssh_hosts_unreadable_body">无法读取已保存的 SSH 主机，数据未做任何更改。</string>
+    <string name="ssh_keys_unreadable_title">SSH 密钥无法读取</string>
+    <string name="ssh_keys_unreadable_body">无法读取已保存的 SSH 密钥，数据未做任何更改。</string>
 </resources>

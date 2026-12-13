@@ -47,6 +47,7 @@ import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.WORKERS_DEPLOY_URL
 import dev.zerotermux.sync.data.SyncSecrets
 import dev.zerotermux.sync.ui.SyncSettingsPage
+import dev.zerotermux.report.sshKeysReportDraft
 import dev.zerotermux.report.syncReportDraft
 import dev.zerotermux.report.ProblemReportDraft
 import androidx.compose.runtime.setValue
@@ -226,6 +227,8 @@ internal fun SettingsRoute(
         Page.SshKeys -> SshKeysPage(
             keys = sshKeys,
             hosts = sshHosts,
+            unreadable = model.sshKeys.storedKeysUnreadable.collectAsStateWithLifecycle().value,
+            onReport = onSendReport?.let { send -> { send(sshKeysReportDraft()) } },
             onOpen = {
                 nav.sshKeyId = it
                 nav.page = Page.SshKeyDetail

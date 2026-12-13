@@ -140,6 +140,7 @@ import dev.zerotermux.terminal.data.TERMUX_COLORS
 import dev.zerotermux.terminal.TermuxConfigReport
 import dev.zerotermux.plugins.failureId
 import dev.zerotermux.report.environmentRecordsReportDraft
+import dev.zerotermux.report.sshHostsReportDraft
 import dev.zerotermux.report.loginShellReportDraft
 import dev.zerotermux.report.aiReportDraft
 import dev.zerotermux.environment.EnvironmentRecordsFailure
@@ -177,6 +178,9 @@ internal fun ZeroTermuxApp(
     // The download-interrupt fault switch only exists while mock data is on.
     val downloadInterrupted by model.downloadInterrupted.collectAsStateWithLifecycle()
     var showAdd by rememberSaveable { mutableStateOf(false) }
+    // Unreadable SSH stores take no writes, so the entries that would add to them are not offered.
+    val sshHostsUnreadable by model.ssh.storedHostsUnreadable.collectAsStateWithLifecycle()
+    val sshKeysUnreadable by model.sshKeys.storedKeysUnreadable.collectAsStateWithLifecycle()
     // The plugin market's two top-bar buttons each open their card; pressing the same one again closes it.
     var marketCard by rememberSaveable { mutableStateOf<PluginMarketCard?>(null) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
@@ -594,7 +598,7 @@ internal fun ZeroTermuxApp(
                 val host = request.hostId?.let { id -> ssh.hosts.find { it.id == id } }
                     ?: ssh.hosts.filter { it.lastConnectedAt != null }.maxByOrNull { it.lastConnectedAt!! }
                     ?: ssh.hosts.firstOrNull()
-                if (host != null) connectToSshHost(host.id) else showAddSsh = true
+                if (host != null) connectToSshHost(host.id) else if (!sshHostsUnreadable) showAddSsh = true
             }
             ShortcutAction.Plugins -> nav.destination = Destination.Plugins
             ShortcutAction.Repair -> {
@@ -1080,12 +1084,12 @@ internal fun ZeroTermuxApp(
                                     Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
                                 }
                             } else if (key.page == Page.SshKeys) {
-                                SshKeyAddButton(keyActions, showExamples = snapshot.showExamples, onCreated = {})
+                                if (!sshKeysUnreadable) SshKeyAddButton(keyActions, showExamples = snapshot.showExamples, onCreated = {})
                             } else if (key.page == null) {
                                 if (nav.destination == Destination.Environments &&
                                     (snapshot.environments.isNotEmpty() || ssh.hosts.isNotEmpty())
                                 ) {
-                                    AddButton { showAdd = true }
+                                    AddButton { if (sshHostsUnreadable) nav.page = Page.Creation else showAdd = true }
                                 }
                                 if (nav.destination == Destination.Plugins) {
                                     MarketCardButton(PluginMarketCard.Install, marketCard, R.drawable.ic_add, R.string.plugin_add) {
@@ -1344,6 +1348,12 @@ internal fun ZeroTermuxApp(
                             },
                             onPrimary = ::primaryAction,
                             onAddSsh = { showAddSsh = true },
+                            sshHostsUnreadable = sshHostsUnreadable,
+                            onReportSshHosts = if (reportConfigured) {
+                                { openReport(sshHostsReportDraft()) }
+                            } else {
+                                null
+                            },
                             onOpenSsh = ::connectToSshHost,
                             onEditSsh = { editSshId = it },
                             selectedIds = if (selectionVisible) selectedIds.toSet() else null,

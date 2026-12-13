@@ -961,3 +961,7 @@ plugin_page_number_max,,Enter %1$s or less,请输入不大于 %1$s 的数,%1$s �
 plugin_item_current,,Current,当前,現在,
 plugin_page_working,,Working…,正在处理…,処理中…,
 plugin_kind_environment_action,,Environment actions,环境操作,環境の操作,
+ssh_hosts_unreadable_title,,SSH host list could not be read,SSH 主机列表无法读取,SSH ホストの一覧を読み込めませんでした,
+ssh_hosts_unreadable_body,,The saved SSH hosts could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 主机，数据未做任何更改。,保存された SSH ホストを読み込めませんでした。データは変更も削除もされていません。,
+ssh_keys_unreadable_title,,SSH keys could not be read,SSH 密钥无法读取,SSH 鍵を読み込めませんでした,
+ssh_keys_unreadable_body,,The saved SSH keys could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 密钥，数据未做任何更改。,保存された SSH 鍵を読み込めませんでした。データは変更も削除もされていません。,

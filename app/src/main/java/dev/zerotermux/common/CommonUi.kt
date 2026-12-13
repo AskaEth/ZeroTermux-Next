@@ -601,3 +601,42 @@ private fun Modifier.outOfUseWhile(outOfUse: Boolean, alpha: Float): Modifier {
         },
     )
 }
+
+/**
+ * Data the app saved itself cannot be read back. Nothing was changed: the store stops writing
+ * so the unreadable copy survives. The report entry appears when the build can send one, since
+ * the app's own records breaking is never the person's doing.
+ */
+@Composable
+internal fun StoredDataUnreadableNotice(
+    title: String,
+    body: String,
+    onReport: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.errorContainer,
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = colors.onErrorContainer)
+            Text(
+                body,
+                modifier = Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onErrorContainer,
+            )
+            onReport?.let { report ->
+                // No side padding: the label lines up with the message above it.
+                ActionTextButton(
+                    onClick = report,
+                    modifier = Modifier.padding(top = 4.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    contentColor = colors.onErrorContainer,
+                ) { Text(stringResource(R.string.problem_report_entry)) }
+            }
+        }
+    }
+}

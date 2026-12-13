@@ -934,6 +934,10 @@
     <string name="plugin_item_current">Saat ini</string>
     <string name="plugin_page_working">Memproses…</string>
     <string name="plugin_kind_environment_action">Aksi lingkungan</string>
+    <string name="ssh_hosts_unreadable_title">Daftar host SSH tidak dapat dibaca</string>
+    <string name="ssh_hosts_unreadable_body">Host SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
+    <string name="ssh_keys_unreadable_title">Kunci SSH tidak dapat dibaca</string>
+    <string name="ssh_keys_unreadable_body">Kunci SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

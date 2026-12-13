@@ -204,6 +204,14 @@ internal fun pluginReportDraft(failure: String, plugin: ReportPlugin, environmen
 internal fun environmentRecordsReportDraft(): ProblemReportDraft =
     ProblemReportDraft(kind = ProblemKind.Data, code = "data.environments_unreadable")
 
+/** The saved SSH hosts could not be read back. */
+internal fun sshHostsReportDraft(): ProblemReportDraft =
+    ProblemReportDraft(kind = ProblemKind.Data, code = "data.ssh_hosts_unreadable")
+
+/** The saved SSH keys could not be read back. */
+internal fun sshKeysReportDraft(): ProblemReportDraft =
+    ProblemReportDraft(kind = ProblemKind.Data, code = "data.ssh_keys_unreadable")
+
 /** The environment did not take the chosen default shell. */
 internal fun loginShellReportDraft(environment: LinuxEnvironment): ProblemReportDraft =
     ProblemReportDraft(
