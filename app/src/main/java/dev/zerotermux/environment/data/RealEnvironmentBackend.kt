@@ -198,6 +198,8 @@ internal class RealEnvironmentBackend(
         // A killed import leaves swap residue behind; settle it before any install
         // resumes so the recovery job — not a racing bootstrap — owns the files.
         imports.resumeInterrupted()
+        // A killed clone leaves its staging tree under filesDir/clone; sweep it too.
+        EnvironmentClones.current?.resumeInterrupted()
         // Only an install the last process left mid-run resumes by itself, through the
         // same install() a manual retry uses; a recorded failure waits for that retry.
         records.filter { it.rootfs != null }
@@ -235,6 +237,9 @@ internal class RealEnvironmentBackend(
     }
 
     override fun install(id: Long) {
+        // A clone is still writing this environment's files; installing over them
+        // would interleave two writers on the same tree.
+        if (EnvironmentClones.current?.cloningEnvironment(id) == true) return
         val env = currentEnvironment(id) ?: return
         when {
             env.runtime == RuntimeKind.Termux -> {
@@ -250,6 +255,8 @@ internal class RealEnvironmentBackend(
     override suspend fun start(id: Long) {
         val env = currentEnvironment(id) ?: return
         if (synchronized(lock) { id in deletingIds }) return
+        // A clone mid-write is not startable yet; the tap can be retried.
+        if (EnvironmentClones.current?.cloningEnvironment(id) == true) return
         // An export is packing the rootfs; a start now would write into the
         // tree tar is reading. The environment stays Stopped and the tap can
         // be retried.
@@ -525,6 +532,23 @@ internal class RealEnvironmentBackend(
         return id
     }
 
+    override fun cloneEnvironment(source: LinuxEnvironment, name: String): Long? {
+        val record = records.find { it.id == source.id } ?: return null
+        val id = nextEnvironmentId()
+        records += newEnvironmentRecord(id, record.distribution).copy(
+            customName = normalizedName(name),
+            runtime = record.runtime,
+            declaredRuntimes = record.declaredRuntimes,
+            profileId = record.profileId,
+            rootfs = record.rootfs,
+            pluginRuntime = record.pluginRuntime,
+            osRelease = record.osRelease,
+        )
+        persist()
+        refresh()
+        return id
+    }
+
     override fun addTermuxEnvironment(): Long {
         // Every call adds another Termux environment, numbered like any duplicate name;
         // the install itself is idempotent per environment, so it runs right away.
@@ -602,6 +626,9 @@ internal class RealEnvironmentBackend(
     override suspend fun deleteAll(ids: Set<Long>): Boolean {
         val eligible = records.filter { it.id in ids && it.canDelete }
         if (ids.isEmpty() || eligible.size != ids.size) return false
+        // A clone touching any of these — as source or as the new environment — stops
+        // first; its own cleanup removes the partial tree through delete() below.
+        ids.forEach { EnvironmentClones.current?.cancelClone(it) }
         return deleteMutex.withLock {
             synchronized(lock) { deletingIds += ids }
             sessions.blockEnvironments(ids)

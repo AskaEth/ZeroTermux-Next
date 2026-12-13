@@ -2,6 +2,7 @@ package dev.zerotermux.runtime
 
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.findOnPath
+import dev.zerotermux.runtime.data.resolveSuPath
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -715,6 +716,24 @@ class RuriLaunchTest {
         val found = findOnPath("su", "/product/bin::/system_ext/bin:/system/bin:/system/xbin") { it.path in present }
         assertEquals("/system_ext/bin/su", found)
         assertEquals(null, findOnPath("su", "/system/bin:/vendor/bin") { false })
+    }
+
+    @Test
+    fun suFallsBackToDebugRamdiskOnlyAfterPath() {
+        // When PATH already provides su, PATH wins over /debug_ramdisk/su.
+        val bothPresent = setOf("/system_ext/bin/su", "/debug_ramdisk/su")
+        assertEquals(
+            "/system_ext/bin/su",
+            resolveSuPath("/product/bin:/system_ext/bin:/system/bin") { it.path in bothPresent },
+        )
+        // When PATH has no visible su, /debug_ramdisk/su is picked as fallback.
+        val ramdiskOnly = setOf("/debug_ramdisk/su")
+        assertEquals(
+            "/debug_ramdisk/su",
+            resolveSuPath("/product/bin:/system/bin:/system/xbin") { it.path in ramdiskOnly },
+        )
+        // When neither PATH nor fallback exists, null is returned.
+        assertEquals(null, resolveSuPath("/product/bin:/system/bin") { false })
     }
 
     // endregion

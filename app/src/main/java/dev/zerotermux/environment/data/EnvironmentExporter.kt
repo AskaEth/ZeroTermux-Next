@@ -98,7 +98,9 @@ internal class EnvironmentExporter(
     private val _activeJobs = MutableStateFlow(0)
     val activeJobs: StateFlow<Int> = _activeJobs
 
-    private class JobHandle {
+    /** The cancel/process/done triple one running pack shares with its caller; the clone
+     *  pipeline drives [packStream] with its own handle outside the jobs map. */
+    internal class JobHandle {
         @Volatile var process: Process? = null
         @Volatile var cancelled = false
         val done = CompletableDeferred<Unit>()
@@ -194,6 +196,46 @@ internal class EnvironmentExporter(
         }
     }
 
+    /**
+     * Packs [environment] into [out] — the stream half of [export] for callers whose
+     * destination is not a picked document, like the clone pipeline's pipe into the
+     * unpacker. The returned [ExportJob] is the pack's verdict; [ExportJob.Done] means
+     * the whole compressed stream reached [out]. [out] is closed before this returns —
+     * the reader sees EOF exactly when the pack ends — and [handle] takes the same
+     * cancel/process hand-off [export] uses. Unlike [export] this writes no destination
+     * document and touches neither [states] nor the jobs map: the caller owns both.
+     * CancellationException propagates once the packer is dead.
+     */
+    suspend fun packStream(
+        environment: LinuxEnvironment,
+        displayName: String,
+        out: OutputStream,
+        handle: JobHandle,
+        stderrLog: File,
+        onPacked: (Long) -> Unit = {},
+    ): ExportJob {
+        val plan = try {
+            exportPlan(environment, displayName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "export plan failed for environment ${environment.id}", e) }
+            null
+        } ?: return ExportJob.Failed(ExportJob.Reason.Unsupported)
+        try {
+            return pumpPlan(environment.id, plan, out, handle, stderrLog, onPacked)
+        } catch (e: IOException) {
+            // Same verdict export gives a launch that cannot start.
+            val detail = e.message?.takeIf { it.isNotBlank() }?.let { sanitizeReportText(it, emptyList()) }
+            Log.w(TAG, "export pack failed for environment ${environment.id}", e)
+            handle.process?.destroy()
+            return ExportJob.Failed(ExportJob.Reason.Pack, detail = detail)
+        } finally {
+            plan.cleanup()
+            runCatching { out.close() }
+        }
+    }
+
     private suspend fun runExport(
         environment: LinuxEnvironment,
         displayName: String,
@@ -201,10 +243,6 @@ internal class EnvironmentExporter(
         handle: JobHandle,
     ): Boolean {
         val id = environment.id
-        val context = coroutineContext
-        fun checkActive() {
-            if (!context.isActive) throw CancellationException()
-        }
         val plan = try {
             exportPlan(environment, displayName)
         } catch (e: Exception) {
@@ -225,135 +263,12 @@ internal class EnvironmentExporter(
             return false
         }
         setState(id, ExportJob.Running(0))
-        var packed = 0L
         try {
-            // The cancelled check and the process hand-off share cancel()'s monitor: a
-            // cancel that already ran keeps the packer from ever starting.
-            val process = synchronized(handle) {
-                if (handle.cancelled) null else launch(plan.spec).also { handle.process = it }
-            }
-            if (process == null) {
-                setState(id, ExportJob.Failed(ExportJob.Reason.Cancelled))
-                return false
-            }
-            // su specs carry their tar command on stdin; feed it before the packer can block on it.
-            process.feedStdinScript(plan.spec)
-            val stderr = File(filesDir, "export-$id.log")
-            val input = process.inputStream
-            val error = runCatching { process.errorStream }.getOrNull()
-            val errorJob = error?.let {
-                scope.launch(dispatcher) {
-                    runCatching {
-                        it.buffered().use { s -> s.copyTo(java.io.FileOutputStream(stderr)) }
-                    }
-                }
-            }
-            var writeOk = false
-            val exitCode = try {
-                // packedBytes is what the destination document actually holds — the
-                // compressed stream — so "Packed N MB" matches the file the person sees,
-                // not the several-times-larger uncompressed tar feed behind it. Writes
-                // go straight to the wrapped stream: FilterOutputStream's bulk write
-                // fans out to write(int) per byte, which would count everything twice.
-                val counting = object : FilterOutputStream(out) {
-                    override fun write(b: Int) {
-                        out.write(b)
-                        packed++
-                    }
-
-                    override fun write(b: ByteArray, off: Int, len: Int) {
-                        out.write(b, off, len)
-                        packed += len
-                    }
-                }
-                exportCompressor(counting.buffered()).use { zst ->
-                    val buffer = ByteArray(EXPORT_BUFFER_BYTES)
-                    var lastProgressAt = 0L
-                    var lastProgressPacked = 0L
-                    var flushWindowBytes = EXPORT_FLUSH_INPUT_BYTES
-                    var pendingFlushBytes = 0L
-                    var packedAtLastCheck = 0L
-                    while (true) {
-                        checkActive()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        zst.write(buffer, 0, read)
-                        pendingFlushBytes += read
-                        if (pendingFlushBytes >= flushWindowBytes) {
-                            pendingFlushBytes = 0
-                            // Multi-worker zstd parks compressed output inside its job
-                            // pipeline until a job boundary (~34 MiB of input at level 9),
-                            // so a smaller feed writes nothing to the document until
-                            // close. While packed stays put the loop flushes to force a
-                            // boundary — and doubles the check window each time, so the
-                            // flushes stop once jobs complete on their own. A fixed
-                            // cadence instead keeps chopping jobs and measured ~4x
-                            // slower on compressible input.
-                            if (packed == packedAtLastCheck) {
-                                zst.flush()
-                                flushWindowBytes *= 2
-                            }
-                            packedAtLastCheck = packed
-                        }
-                        // Progress is a UI signal, not a byte counter: publishing every
-                        // read chunk recompose-storms the details page and starves the
-                        // nice-20 packer on multi-core devices, so it updates on a time
-                        // cadence — and on compressed-byte growth, so an export that
-                        // finishes inside one cadence window still reports real numbers.
-                        val now = System.nanoTime()
-                        val advanced = packed - lastProgressPacked >=
-                            maxOf(lastProgressPacked / 2, EXPORT_PROGRESS_MIN_ADVANCE_BYTES)
-                        if (now - lastProgressAt >= EXPORT_PROGRESS_INTERVAL_NS || advanced) {
-                            setState(id, ExportJob.Running(packed))
-                            lastProgressAt = now
-                            lastProgressPacked = packed
-                        }
-                    }
-                }
-                // The encoder's tail flushes on close, after the loop's last chance to
-                // publish — report the finished count so progress lands on the file's
-                // real size instead of stopping short of it.
+            val job = pumpPlan(id, plan, out, handle, File(filesDir, "export-$id.log")) { packed ->
                 setState(id, ExportJob.Running(packed))
-                writeOk = true
-                process.waitFor()
-            } catch (e: CancellationException) {
-                process.destroy()
-                throw e
-            } catch (e: IOException) {
-                Log.w(TAG, "export write failed for environment $id", e)
-                process.destroy()
-                -1
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-                process.destroy()
-                -1
-            } finally {
-                runCatching { input.close() }
-                runCatching { errorJob?.join() }
             }
-            if (handle.cancelled) {
-                setState(id, ExportJob.Failed(ExportJob.Reason.Cancelled))
-                return false
-            }
-            if (!writeOk) {
-                setState(id, ExportJob.Failed(ExportJob.Reason.Io))
-                return false
-            }
-            if (exitCode != 0) {
-                val detail = readStderrHead(stderr)
-                Log.w(
-                    TAG,
-                    "export pack failed for environment $id (exit=$exitCode)" +
-                        (detail?.let { ": $it" } ?: ""),
-                )
-                setState(
-                    id,
-                    ExportJob.Failed(ExportJob.Reason.Pack, exitCode = exitCode, detail = detail),
-                )
-                return false
-            }
-            setState(id, ExportJob.Done)
-            return true
+            setState(id, job)
+            return job is ExportJob.Done
         } catch (e: CancellationException) {
             setState(id, ExportJob.Failed(ExportJob.Reason.Cancelled))
             return false
@@ -369,6 +284,144 @@ internal class EnvironmentExporter(
             plan.cleanup()
             runCatching { out.close() }
         }
+    }
+
+    /**
+     * Runs [plan]'s packer and pumps its stdout through zstd into [out], returning the
+     * pack's verdict: [ExportJob.Done] only when the process exited 0 after its whole
+     * stream was written. [onPacked] hears the compressed-byte count on export's
+     * progress cadence; [stderr] collects the packer's stderr for failure detail.
+     * CancellationException propagates after the packer is killed, and an IOException
+     * from a launch that cannot start propagates to the caller's verdict.
+     */
+    private suspend fun pumpPlan(
+        id: Long,
+        plan: ExportPlan,
+        out: OutputStream,
+        handle: JobHandle,
+        stderr: File,
+        onPacked: (Long) -> Unit,
+    ): ExportJob {
+        val context = coroutineContext
+        fun checkActive() {
+            if (!context.isActive) throw CancellationException()
+        }
+        var packed = 0L
+        // The cancelled check and the process hand-off share cancel()'s monitor: a
+        // cancel that already ran keeps the packer from ever starting.
+        val process = synchronized(handle) {
+            if (handle.cancelled) null else launch(plan.spec).also { handle.process = it }
+        } ?: return ExportJob.Failed(ExportJob.Reason.Cancelled)
+        // su specs carry their tar command on stdin; feed it before the packer can block on it.
+        process.feedStdinScript(plan.spec)
+        val input = process.inputStream
+        val error = runCatching { process.errorStream }.getOrNull()
+        val errorJob = error?.let {
+            scope.launch(dispatcher) {
+                runCatching {
+                    it.buffered().use { s -> s.copyTo(java.io.FileOutputStream(stderr)) }
+                }
+            }
+        }
+        var writeOk = false
+        val exitCode = try {
+            // packedBytes is what the destination actually holds — the
+            // compressed stream — so "Packed N MB" matches what the person sees,
+            // not the several-times-larger uncompressed tar feed behind it. Writes
+            // go straight to the wrapped stream: FilterOutputStream's bulk write
+            // fans out to write(int) per byte, which would count everything twice.
+            val counting = object : FilterOutputStream(out) {
+                override fun write(b: Int) {
+                    out.write(b)
+                    packed++
+                }
+
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    out.write(b, off, len)
+                    packed += len
+                }
+            }
+            exportCompressor(counting.buffered()).use { zst ->
+                val buffer = ByteArray(EXPORT_BUFFER_BYTES)
+                var lastProgressAt = 0L
+                var lastProgressPacked = 0L
+                var flushWindowBytes = EXPORT_FLUSH_INPUT_BYTES
+                var pendingFlushBytes = 0L
+                var packedAtLastCheck = 0L
+                while (true) {
+                    checkActive()
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    zst.write(buffer, 0, read)
+                    pendingFlushBytes += read
+                    if (pendingFlushBytes >= flushWindowBytes) {
+                        pendingFlushBytes = 0
+                        // Multi-worker zstd parks compressed output inside its job
+                        // pipeline until a job boundary (~34 MiB of input at level 9),
+                        // so a smaller feed writes nothing until
+                        // close. While packed stays put the loop flushes to force a
+                        // boundary — and doubles the check window each time, so the
+                        // flushes stop once jobs complete on their own. A fixed
+                        // cadence instead keeps chopping jobs and measured ~4x
+                        // slower on compressible input.
+                        if (packed == packedAtLastCheck) {
+                            zst.flush()
+                            flushWindowBytes *= 2
+                        }
+                        packedAtLastCheck = packed
+                    }
+                    // Progress is a UI signal, not a byte counter: publishing every
+                    // read chunk recompose-storms the details page and starves the
+                    // nice-20 packer on multi-core devices, so it updates on a time
+                    // cadence — and on compressed-byte growth, so an export that
+                    // finishes inside one cadence window still reports real numbers.
+                    val now = System.nanoTime()
+                    val advanced = packed - lastProgressPacked >=
+                        maxOf(lastProgressPacked / 2, EXPORT_PROGRESS_MIN_ADVANCE_BYTES)
+                    if (now - lastProgressAt >= EXPORT_PROGRESS_INTERVAL_NS || advanced) {
+                        onPacked(packed)
+                        lastProgressAt = now
+                        lastProgressPacked = packed
+                    }
+                }
+            }
+            // The encoder's tail flushes on close, after the loop's last chance to
+            // publish — report the finished count so progress lands on the real size
+            // instead of stopping short of it.
+            onPacked(packed)
+            writeOk = true
+            process.waitFor()
+        } catch (e: CancellationException) {
+            process.destroy()
+            throw e
+        } catch (e: IOException) {
+            Log.w(TAG, "export write failed for environment $id", e)
+            process.destroy()
+            -1
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            process.destroy()
+            -1
+        } finally {
+            runCatching { input.close() }
+            runCatching { errorJob?.join() }
+        }
+        if (handle.cancelled) {
+            return ExportJob.Failed(ExportJob.Reason.Cancelled)
+        }
+        if (!writeOk) {
+            return ExportJob.Failed(ExportJob.Reason.Io)
+        }
+        if (exitCode != 0) {
+            val detail = readStderrHead(stderr)
+            Log.w(
+                TAG,
+                "export pack failed for environment $id (exit=$exitCode)" +
+                    (detail?.let { ": $it" } ?: ""),
+            )
+            return ExportJob.Failed(ExportJob.Reason.Pack, exitCode = exitCode, detail = detail)
+        }
+        return ExportJob.Done
     }
 
     /** What one export needs on disk while it runs; [cleanup] removes the scratch files. */

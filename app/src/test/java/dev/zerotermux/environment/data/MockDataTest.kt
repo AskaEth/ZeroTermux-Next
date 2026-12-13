@@ -59,6 +59,7 @@ private class StubBackend(val tag: String) : EnvironmentBackend {
         pluginRuntime: PluginRuntimeRef?,
     ): Long { calls += "create"; return 9 }
     override fun addTermuxEnvironment(): Long { calls += "termux"; return 9 }
+    override fun cloneEnvironment(source: LinuxEnvironment, name: String): Long? { calls += "clone"; return 9 }
     override fun resetExamples(showExamples: Boolean) { calls += "examples:$showExamples" }
     override fun rename(id: Long, name: String) { calls += "rename:$id" }
     override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean { calls += "runtime:$id"; return true }

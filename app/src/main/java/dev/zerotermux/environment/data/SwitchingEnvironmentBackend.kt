@@ -129,6 +129,9 @@ internal class SwitchingEnvironmentBackend(
 
     override fun addTermuxEnvironment(): Long = active().addTermuxEnvironment()
 
+    override fun cloneEnvironment(source: LinuxEnvironment, name: String): Long? =
+        active().cloneEnvironment(source, name)
+
     override fun resetExamples(showExamples: Boolean) {
         mockData.setEnabled(showExamples)
         // The mock keeps its own copy of the flag so its snapshot is right the moment it
