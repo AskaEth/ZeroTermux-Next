@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.material3.LocalContentColor
+import dev.zerotermux.plugins.ui.PluginApplyDialog
 import dev.zerotermux.plugins.ui.PluginMarketCard
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentTurn
@@ -820,6 +821,8 @@ internal fun ZeroTermuxApp(
                 }
                 var openPluginPanel by remember { mutableStateOf<TerminalPluginAction?>(null) }
                 var pluginActionResult by remember { mutableStateOf<PluginCallResult?>(null) }
+                // A finished action whose response asks to change terminal settings: confirmed first.
+                var pendingApply by remember { mutableStateOf<PluginCallResult.Responded?>(null) }
                 // One script action at a time: the menu marks the running entry and refuses the rest.
                 var runningPluginAction by remember { mutableStateOf<String?>(null) }
                 // The script action whose result the dialog shows, for its problem report.
@@ -830,9 +833,15 @@ internal fun ZeroTermuxApp(
                     val result = pluginAction ?: return@LaunchedEffect
                     model.pluginActionResult.value = null
                     runningPluginAction = null
-                    // Every outcome gets the dialog: text or error when the script gave one,
-                    // the "done" line when it answered silently.
-                    pluginActionResult = result
+                    // A response that asks to change terminal settings is confirmed first; every
+                    // other outcome gets the dialog: text or error when the script gave one, the
+                    // "done" line when it answered silently.
+                    val apply = (result as? PluginCallResult.Responded)?.response?.apply
+                    if (apply != null && !apply.isEmpty) {
+                        pendingApply = result as PluginCallResult.Responded
+                    } else {
+                        pluginActionResult = result
+                    }
                 }
                 fun runPluginAction(action: TerminalPluginAction) {
                     // Only panels have a sheet today; a page target waits for the page UI.
@@ -982,6 +991,22 @@ internal fun ZeroTermuxApp(
                             },
                         )
                     }
+                }
+                pendingApply?.let { result ->
+                    val change = result.response.apply ?: return@let
+                    PluginApplyDialog(
+                        pluginName = lastScriptAction?.plugin?.manifest?.name?.resolve().orEmpty(),
+                        change = change,
+                        onConfirm = {
+                            pendingApply = null
+                            model.applyTerminalChange(change)
+                            // The script's own words still show once the change is made.
+                            if (result.response.message != null) {
+                                pluginActionResult = PluginCallResult.Responded(result.response.copy(apply = null))
+                            }
+                        },
+                        onDismiss = { pendingApply = null },
+                    )
                 }
                 pluginActionResult?.let { result ->
                     // A script that timed out, crashed or answered nothing readable is not the

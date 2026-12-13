@@ -920,6 +920,11 @@
     <string name="ai_command_skipped">Dilewati</string>
     <string name="ai_command_no_output">Tanpa keluaran</string>
     <string name="ai_models_loading">Memuat model</string>
+    <string name="plugin_apply_title">Ubah pengaturan terminal</string>
+    <string name="plugin_apply_body">%1$s akan mengubah pengaturan terminal berikut:</string>
+    <string name="plugin_apply_colors">Warna: warna dari plugin, menggantikan warna kustom Anda</string>
+    <string name="plugin_apply_font_size">Ukuran font: %1$d</string>
+    <string name="plugin_apply_confirm">Ubah</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>
@@ -1003,5 +1008,8 @@
     </plurals>
     <plurals name="ai_command_output_lines">
         <item quantity="other">%d baris keluaran</item>
+    </plurals>
+    <plurals name="plugin_apply_keys">
+        <item quantity="other">Tombol tambahan: tata letak dari plugin, %d baris</item>
     </plurals>
 </resources>

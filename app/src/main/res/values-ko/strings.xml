@@ -920,6 +920,11 @@
     <string name="ai_command_skipped">건너뜀</string>
     <string name="ai_command_no_output">출력 없음</string>
     <string name="ai_models_loading">모델 목록을 불러오는 중</string>
+    <string name="plugin_apply_title">터미널 설정 변경</string>
+    <string name="plugin_apply_body">%1$s이(가) 다음 터미널 설정을 변경합니다:</string>
+    <string name="plugin_apply_colors">색상: 플러그인의 색상을 사용하고 사용자 지정 색상을 대체합니다</string>
+    <string name="plugin_apply_font_size">글자 크기: %1$d</string>
+    <string name="plugin_apply_confirm">변경</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>
@@ -1003,5 +1008,8 @@
     </plurals>
     <plurals name="ai_command_output_lines">
         <item quantity="other">출력 %d줄</item>
+    </plurals>
+    <plurals name="plugin_apply_keys">
+        <item quantity="other">추가 키: 플러그인 배열, %d줄</item>
     </plurals>
 </resources>
