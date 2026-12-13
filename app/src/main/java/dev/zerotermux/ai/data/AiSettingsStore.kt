@@ -38,6 +38,7 @@ internal class AiSettingsStore(
             remove("address")
             remove("model")
             remove("api_key_set")
+            remove("context_length")
         }
         keys.clear()
         state.value = state.value.copy(connection = null)
@@ -46,16 +47,44 @@ internal class AiSettingsStore(
     /**
      * Saves the connection; [apiKey] replaces the stored key when given, and an empty field keeps
      * the stored one. [AiConnection.apiKeySet] is re-derived from the key store, not trusted.
+     * A null [AiConnection.contextLength] keeps the learned length while format, address and
+     * model are unchanged — the length belongs to the model, so any of them changing drops it.
      */
     fun saveConnection(connection: AiConnection, apiKey: String?) {
         if (!apiKey.isNullOrBlank()) keys.save(apiKey)
+        val prior = state.value.connection
+        val learned = connection.contextLength ?: prior?.contextLength?.takeIf {
+            prior.format == connection.format &&
+                prior.address == connection.address &&
+                prior.model == connection.model
+        }
+        val effective = connection.copy(contextLength = learned)
         preferences.edit {
             putString("format", connection.format.name)
             putString("address", connection.address)
             putString("model", connection.model)
             remove("api_key_set")
+            if (learned != null) putInt("context_length", learned) else remove("context_length")
         }
-        state.value = state.value.copy(connection = connection.copy(apiKeySet = keys.hasKey()))
+        state.value = state.value.copy(connection = effective.copy(apiKeySet = keys.hasKey()))
+    }
+
+    /**
+     * Records a context length the service reported for [connection]'s model — called by the
+     * real backend once per model. It only lands while the saved connection still is that
+     * model: a length learned for a session's own model switch must not leak into settings.
+     */
+    fun learnContextLength(connection: AiConnection, limit: Int) {
+        val current = state.value.connection ?: return
+        if (current.format != connection.format ||
+            current.address != connection.address ||
+            current.model != connection.model ||
+            current.contextLength == limit
+        ) {
+            return
+        }
+        preferences.edit { putInt("context_length", limit) }
+        state.value = state.value.copy(connection = current.copy(contextLength = limit))
     }
 
     private fun read(): AiSettings {
@@ -67,6 +96,7 @@ internal class AiSettingsStore(
                 address = address,
                 model = preferences.getString("model", "").orEmpty(),
                 apiKeySet = keys.hasKey(),
+                contextLength = preferences.getInt("context_length", -1).takeIf { it > 0 },
             )
         } else {
             null

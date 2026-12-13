@@ -5,18 +5,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.zerotermux.ai.AgentReply
+import dev.zerotermux.ai.AgentReplyMeta
 import dev.zerotermux.ai.AgentStep
 import dev.zerotermux.ai.AgentText
 import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.ai.AiApproval
+import dev.zerotermux.ai.AiChatOps
+import dev.zerotermux.ai.AiChatState
+import dev.zerotermux.ai.AiChatStatus
 import dev.zerotermux.ai.AiFailure
+import dev.zerotermux.ai.AiSummary
+import dev.zerotermux.ai.AiUsage
+import dev.zerotermux.ai.lastModelSwitch
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal sealed interface AgentState {
@@ -37,16 +48,26 @@ internal sealed interface AgentState {
 }
 
 /**
- * Lets the AI operate one terminal session: it asks the AI for the next step, waits for the
- * person's go-ahead when [AiApproval] requires it, types and enters the command on the session's
- * transport, and repeats until the AI reports the task done or the person stops it. On a real
- * session a step only counts as done once the command's own end marker comes back on screen —
- * there is no exit status on a terminal — and a session that ends or drops its link stops the
- * task at once instead of typing into the void. Before the first step a probe command proves
- * the session sits at a shell prompt; a program holding the foreground ends the task as
- * [AgentState.NotAtPrompt] rather than receiving the AI's commands. While it runs, the
- * person's own input is paused; a real transport's program output simply arrives, and the
- * lines it added to the screen become the step's output for the next request.
+ * Lets the AI chat inside one terminal session: it keeps the session's conversation as
+ * [AgentTurn] entries — what the person asked, what the AI said and called, each command's
+ * result — and asks the backend ([next], the app's `aiClient`) for the next reply with all of
+ * it. A reply's `run_command` calls are confirmed under [AiApproval], typed and entered on the
+ * session's transport, and their output read back off the screen becomes the tool result the
+ * next request carries; the loop continues until the AI just talks (the turn ends) or the
+ * person stops it. On a real session a command only counts as done once its own end marker
+ * comes back on screen — there is no exit status on a terminal — and a session that ends or
+ * drops its link stops the task at once instead of typing into the void. Before the first
+ * step a probe command proves the session sits at a shell prompt; a program holding the
+ * foreground ends the task as [AgentState.NotAtPrompt] rather than receiving the AI's
+ * commands. While a command is being typed or run, the person's own input is paused; between
+ * turns the terminal is theirs again. The conversation lives only here, in memory, and dies
+ * with the session.
+ *
+ * [chatOps] is the compaction backend: when the reported context use reaches 95% of the
+ * model's limit — or [requestCompaction] is called — the entries before a safe boundary are
+ * summarized into a [AgentTurn.Compacted] marker and later requests send the summary plus
+ * the entries after it. [switchModel] changes the model from the next request on by appending
+ * a [AgentTurn.ModelSwitched] entry; the settings default stays untouched.
  */
 @Stable
 internal class TerminalAgent(
@@ -59,6 +80,8 @@ internal class TerminalAgent(
      * transport's own exit status with the app's link state.
      */
     private val sessionAlive: () -> Boolean,
+    /** The compaction backend; null disables both manual and automatic compression. */
+    private val chatOps: AiChatOps? = null,
     private val typingDelayMs: Long = AI_TYPING_MS,
     private val pollDelayMs: Long = OUTPUT_POLL_MS,
     private val watchDelayMs: Long = SESSION_WATCH_MS,
@@ -78,11 +101,38 @@ internal class TerminalAgent(
     private var probeSeq = 0
     private val markerToken = System.nanoTime().toString(36)
 
+    /**
+     * The conversation, in order. Written only from the agent's own coroutine — [start]'s job
+     * or a compaction it launched — so the backend can read it as an immutable [List] while
+     * [next] is suspended; a copy-on-write list keeps a late mutation from corrupting a read.
+     */
+    private val entries = CopyOnWriteArrayList<AgentTurn>()
+
+    /** The conversation as the UI sees it: entries, live status and the last reported usage. */
+    private val chat = MutableStateFlow(
+        AiChatState(emptyList(), AiChatStatus.Idle, null, null, null, null),
+    )
+    val chatState: StateFlow<AiChatState> = chat.asStateFlow()
+
+    private var chatStatus = AiChatStatus.Idle
+    private var lastUsage: AiUsage? = null
+    private var lastContextUsed: Int? = null
+    private var lastContextLimit: Int? = null
+    private var replyModel: String? = null
+    /** The command whose `run_command` call is being confirmed or executed; its result is owed. */
+    private var pendingStep: AgentStep? = null
+    /** Set when a compaction should run before the next request — by hand or at 95% of the limit. */
+    @Volatile
+    private var compactRequested = false
+    /** The usage level the last compaction attempt saw; suppresses re-flagging without progress. */
+    private var compactedAtTokens: Int? = null
+
     val active: Boolean get() = state is AgentState.Working || state is AgentState.Asking
 
     /**
-     * Starts a task. [next] is asked for each step with everything that happened so far;
-     * [approval] decides which commands wait for the person.
+     * Starts a task. [next] is asked for each turn with the conversation so far; [approval]
+     * decides which commands wait for the person. The task becomes the newest
+     * [AgentTurn.Human] entry — the conversation continues across tasks in the same session.
      */
     fun start(
         task: String,
@@ -118,7 +168,12 @@ internal class TerminalAgent(
         next: suspend (task: String, history: List<AgentTurn>) -> AgentReply,
         approval: AiApproval,
     ) {
-        val history = mutableListOf<AgentTurn>()
+        // A call the last task left unanswered — stopped or ended mid-command — is recorded
+        // as skipped now, so every tool call in the entries has its result before the next
+        // request goes out.
+        abandonPendingStep()
+        entries += AgentTurn.Human(task)
+        publishChat()
         // A real session must prove it sits at a shell prompt before the AI's first command
         // goes out; a scripted transport only ever shows its own prompt, so it skips this.
         if (scripted == null) {
@@ -137,56 +192,192 @@ internal class TerminalAgent(
         }
         while (true) {
             if (sessionEnded()) return
+            if (compactRequested) {
+                compactRequested = false
+                state = AgentState.Working(task, null)
+                compactEntries()
+            }
             state = AgentState.Working(task, null)
+            chatStatus = AiChatStatus.Thinking
+            publishChat()
             // A backend bug must not leave the bar spinning forever; only cancellation escapes.
             val reply = try {
-                next(task, history)
+                next(task, entries)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AgentReply.Failed(AiFailure.Unexpected)
             }
+            reply.meta.entries.forEach { entries += it }
+            mergeMeta(reply.meta)
+            publishChat()
             when (reply) {
                 is AgentReply.Finished -> {
+                    chatStatus = AiChatStatus.Idle
                     state = AgentState.Finished(reply.summary)
+                    publishChat()
                     return
                 }
                 is AgentReply.Failed -> {
+                    chatStatus = AiChatStatus.Idle
                     state = AgentState.Failed(reply.failure)
+                    publishChat()
                     return
                 }
                 is AgentReply.Run -> {
                     val step = reply.step
                     if (sessionEnded()) return
+                    pendingStep = step
                     if (approval.needsConfirmation(step.command)) {
                         state = AgentState.Asking(task, step)
+                        chatStatus = AiChatStatus.AwaitingConfirmation
+                        publishChat()
                         val answer = CompletableDeferred<Boolean>().also { decision = it }
                         val run = answer.await()
                         decision = null
                         if (!run) {
-                            history += AgentTurn(step, ran = false, output = emptyList())
+                            entries += AgentTurn.Command(step, ran = false, output = emptyList())
+                            pendingStep = null
+                            publishChat()
                             continue
                         }
                     }
                     // The person may have taken a while to answer; the session can be gone by now.
                     if (sessionEnded()) return
                     state = AgentState.Working(task, step)
+                    chatStatus = AiChatStatus.RunningCommand
+                    publishChat()
                     val output = runStep(step)
                     if (output == null) {
                         // runStep only gives up when the session is gone; the watcher reports
-                        // the same end, so the state lands either way.
+                        // the same end, so the state lands either way. The owed tool result is
+                        // recorded as skipped by the next task's abandonPendingStep.
+                        chatStatus = AiChatStatus.Idle
                         state = AgentState.Ended
+                        publishChat()
                         return
                     }
-                    history += AgentTurn(step, ran = true, output = output)
+                    entries += AgentTurn.Command(step, ran = true, output = output)
+                    pendingStep = null
+                    publishChat()
                 }
             }
         }
     }
 
     /**
-     * Types and enters one step and reads its output back off the screen; null when the session
-     * ended while the command ran, which [run] reports as [AgentState.Ended].
+     * Folds a reply's token accounting into the chat state and flags auto-compaction once the
+     * reported use reaches 95% of the known limit. [AgentReplyMeta] fields are null when the
+     * reply carried nothing new, so the last known values carry over — including across the
+     * fast-path replies that answer a pending tool call without a new request.
+     */
+    private fun mergeMeta(meta: AgentReplyMeta) {
+        meta.usage?.let { lastUsage = it }
+        meta.contextUsedTokens?.let { lastContextUsed = it }
+        meta.contextLimitTokens?.let { lastContextLimit = it }
+        meta.model?.let { replyModel = it }
+        val used = lastContextUsed
+        val limit = lastContextLimit
+        if (used != null && limit != null && limit > 0 &&
+            used * COMPACT_AT_DENOMINATOR >= limit * COMPACT_AT_NUMERATOR && used != compactedAtTokens
+        ) {
+            compactRequested = true
+        }
+    }
+
+    /**
+     * Compresses the conversation: [chatOps] summarizes the entries before the newest safe
+     * boundary and a [AgentTurn.Compacted] marker is inserted there, so later requests send
+     * "system prompt + summary + the entries after the mark". A failed summary lands as an
+     * inline [AgentTurn.Failed] entry instead — the conversation itself is untouched.
+     */
+    private suspend fun compactEntries() {
+        val ops = chatOps
+        val split = if (ops != null) compactionSplit(entries) else null
+        if (ops == null || split == null) {
+            chatStatus = AiChatStatus.Idle
+            publishChat()
+            return
+        }
+        chatStatus = AiChatStatus.Compacting
+        publishChat()
+        when (val summary = ops.summarize(entries.subList(0, split))) {
+            is AiSummary.Done -> entries.add(split, AgentTurn.Compacted(summary.text))
+            is AiSummary.Failed -> entries += AgentTurn.Failed(summary.failure)
+        }
+        compactedAtTokens = lastContextUsed
+        chatStatus = AiChatStatus.Idle
+        publishChat()
+    }
+
+    /**
+     * Where the conversation may be cut for compaction: before a [AgentTurn.Human] or
+     * [AgentTurn.Ai] entry — never inside a reply's command group, whose tool calls and
+     * results must stay together — leaving at least [MIN_LIVE_ENTRIES] entries live and at
+     * least [MIN_PREFIX_ENTRIES] to summarize. The newest such boundary wins, so compaction
+     * always covers as much of the past as the recency window allows.
+     */
+    private fun compactionSplit(entries: List<AgentTurn>): Int? {
+        val lastCompacted = entries.indexOfLast { it is AgentTurn.Compacted }
+        var best = -1
+        entries.forEachIndexed { index, entry ->
+            if (index <= lastCompacted || entries.size - index < MIN_LIVE_ENTRIES) return@forEachIndexed
+            if (entry is AgentTurn.Human || entry is AgentTurn.Ai) best = index
+        }
+        return best.takeIf { it >= MIN_PREFIX_ENTRIES }
+    }
+
+    /**
+     * Asks the assistant to compress the conversation. While a task runs the request is
+     * honored before the next model request; while idle a standalone pass summarizes the
+     * entries as they are. Without a compaction backend it does nothing.
+     */
+    fun requestCompaction() {
+        if (chatOps == null) return
+        if (active) {
+            compactRequested = true
+        } else {
+            job?.cancel()
+            job = scope.launch {
+                // A task may have started while this was queued; its own loop honors the flag.
+                if (!active) compactEntries()
+            }
+        }
+    }
+
+    /**
+     * Switches the conversation's model from the next request on — per session, the settings
+     * default is untouched. The newest [AgentTurn.ModelSwitched] entry is what the backend
+     * reads; choosing the current model again records nothing.
+     */
+    fun switchModel(model: String) {
+        if (model.isBlank() || entries.lastModelSwitch() == model) return
+        entries += AgentTurn.ModelSwitched(model)
+        publishChat()
+    }
+
+    /** Records the command a stopped or ended task owed a result for as skipped by the person. */
+    private fun abandonPendingStep() {
+        val step = pendingStep ?: return
+        pendingStep = null
+        entries += AgentTurn.Command(step, ran = false, output = emptyList())
+        publishChat()
+    }
+
+    private fun publishChat() {
+        chat.value = AiChatState(
+            entries = entries.toList(),
+            status = chatStatus,
+            usage = lastUsage,
+            contextUsedTokens = lastContextUsed,
+            contextLimitTokens = lastContextLimit,
+            model = entries.lastModelSwitch() ?: replyModel,
+        )
+    }
+
+    /**
+     * Types and enters one command and reads its output back off the screen; null when the
+     * session ended while the command ran, which [run] reports as [AgentState.Ended].
      */
     private suspend fun runStep(step: AgentStep): List<String>? {
         val scripted = scripted
@@ -250,7 +441,7 @@ internal class TerminalAgent(
      * command prints marker+digit — so vim, python or a password prompt swallowing the line
      * simply never answers. The probe is the only input a refused start sends: no ^C, which
      * would land on the program the person is running. The probe never becomes a turn, so it
-     * stays out of the AI's conversation and the step history.
+     * stays out of the AI's conversation and the entries.
      */
     private suspend fun probePrompt(): PromptProbe {
         if (!sessionAlive()) return PromptProbe.Gone
@@ -355,7 +546,14 @@ internal class TerminalAgent(
     private fun sessionEnded(): Boolean {
         if (sessionAlive()) return false
         state = AgentState.Ended
+        settleChat()
         return true
+    }
+
+    /** Nothing is in flight once a task ends, however it ended: the chat bar shows plain entries. */
+    private fun settleChat() {
+        chatStatus = AiChatStatus.Idle
+        publishChat()
     }
 
     /** The person's answer to [AgentState.Asking]: run the command, or skip it and let the AI go on. */
@@ -378,7 +576,10 @@ internal class TerminalAgent(
         decision = null
         stepInFlight = false
         lineDirty = false
-        if (interrupted) state = AgentState.Ended
+        if (interrupted) {
+            state = AgentState.Ended
+            settleChat()
+        }
     }
 
     /** Stops only while the AI is operating; a finished or idle agent keeps its state. */
@@ -390,6 +591,7 @@ internal class TerminalAgent(
         stepInFlight = false
         lineDirty = false
         state = AgentState.Stopped
+        settleChat()
     }
 
     /** Switching the assistant off ends the task without a "stopped" mark; the line returns to the person. */
@@ -401,11 +603,13 @@ internal class TerminalAgent(
         stepInFlight = false
         lineDirty = false
         state = AgentState.Idle
+        settleChat()
     }
 
     /** Closes the finished or stopped bar. */
     fun dismiss() {
         state = AgentState.Idle
+        settleChat()
     }
 
     /** What the startup probe found on the session. */
@@ -425,6 +629,13 @@ internal class TerminalAgent(
         /** One write into the session; a channel this quiet is dead for interactive purposes. */
         const val WRITE_TIMEOUT_MS = 10_000L
         const val NANOS_PER_MS = 1_000_000L
+        /** Auto-compaction fires once reported use reaches this share of the model's limit. */
+        const val COMPACT_AT_NUMERATOR = 19
+        const val COMPACT_AT_DENOMINATOR = 20
+        /** Entries kept live after a compaction boundary; the rest become the summary. */
+        const val MIN_LIVE_ENTRIES = 6
+        /** Fewer summarized entries than this is not worth a request. */
+        const val MIN_PREFIX_ENTRIES = 2
         /** Appended to a step's output when its command was interrupted for never finishing. */
         const val TIMED_OUT_OUTPUT = "[interrupted: the command did not finish in time]"
     }

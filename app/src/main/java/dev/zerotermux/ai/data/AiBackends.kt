@@ -3,21 +3,24 @@ package dev.zerotermux.ai.data
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentTurn
+import dev.zerotermux.ai.AiChatOps
 import dev.zerotermux.ai.AiCheck
 import dev.zerotermux.ai.AiConnection
 import dev.zerotermux.ai.AiFormat
+import dev.zerotermux.ai.AiSummary
 import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The one assistant backend the app talks to: while the debug page's "mock data" switch is on,
- * the connection test, model list and agent steps are answered by the mocks; while it is off,
- * they go to the real service through [real]. The switch is read at call time, so flipping it
- * applies to the next request.
+ * the connection test, model list, chat turns and compaction are answered by the mocks; while
+ * it is off, they go to the real service through [real]. The switch is read at call time, so
+ * flipping it applies to the next request. As [AiChatOps] it is also what the terminal
+ * workspace hands each session's agent for compaction.
  */
 internal class AiBackends(
     private val mockData: StateFlow<Boolean>,
     private val real: RealAi,
-) {
+) : AiChatOps {
     suspend fun check(connection: AiConnection, apiKey: String? = null): AiCheck =
         if (mockData.value) MockAiAssistant.check(connection, apiKey) else real.check(connection, apiKey)
 
@@ -25,7 +28,7 @@ internal class AiBackends(
         if (mockData.value) MockAiAssistant.models(format, address, apiKey) else real.models(format, address, apiKey)
 
     /**
-     * One agent step. The real backend reads the live settings and sends [context]; the mock
+     * One chat turn. The real backend reads the live settings and sends [context]; the mock
      * scripts its answer from the task and picks package commands by the context's
      * distribution — null for an unknown or uncategorized system.
      */
@@ -39,4 +42,8 @@ internal class AiBackends(
         } else {
             real.next(task, history, context)
         }
+
+    /** The compaction summary for a conversation prefix; the mock answers with a canned one. */
+    override suspend fun summarize(entries: List<AgentTurn>): AiSummary =
+        if (mockData.value) MockAiAgent.summarize(entries) else real.summarize(entries)
 }

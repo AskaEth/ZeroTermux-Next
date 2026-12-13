@@ -53,6 +53,107 @@ internal object AiHttp {
     }
 
     /**
+     * A streaming (SSE) request: same exchange as [call], but instead of reading the body whole,
+     * every `data:` payload is handed to [onData] as it arrives — on the worker thread, so the
+     * callback must be quick and thread-safe. [deadlineMs] bounds the whole stream; [readTimeoutMs]
+     * bounds each silent gap between reads, so a stalled stream dies while a slow one lives.
+     * A non-2xx status reads the error body and fails through [failureForStatus], which maps it
+     * to a failure kind the way [AiApi.failureFor] does for plain responses.
+     */
+    suspend fun stream(
+        call: AiHttpCall,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        deadlineMs: Long,
+        onData: (String) -> Unit,
+        failureForStatus: (status: Int, body: String) -> AiFailure,
+    ) {
+        val connection = URL(call.url).openConnection() as HttpURLConnection
+        try {
+            withTimeoutOrNull(deadlineMs) {
+                streamExchange(connection, call, connectTimeoutMs, readTimeoutMs, onData, failureForStatus)
+            } ?: throw AiHttpException(AiFailure.Timeout)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private suspend fun streamExchange(
+        connection: HttpURLConnection,
+        call: AiHttpCall,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        onData: (String) -> Unit,
+        failureForStatus: (status: Int, body: String) -> AiFailure,
+    ): Unit = suspendCancellableCoroutine { cont ->
+        thread(isDaemon = true, name = "ai-stream") {
+            try {
+                blockingStream(connection, call, connectTimeoutMs, readTimeoutMs, onData, failureForStatus)
+                cont.resume(Unit)
+            } catch (e: Throwable) {
+                cont.resumeWithException(e)
+            }
+        }
+        cont.invokeOnCancellation { connection.disconnect() }
+    }
+
+    private fun blockingStream(
+        connection: HttpURLConnection,
+        call: AiHttpCall,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        onData: (String) -> Unit,
+        failureForStatus: (status: Int, body: String) -> AiFailure,
+    ) {
+        try {
+            connection.connectTimeout = connectTimeoutMs
+            connection.readTimeout = readTimeoutMs
+            connection.requestMethod = call.method
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Accept", "text/event-stream")
+            call.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+            if (call.body != null) {
+                connection.doOutput = true
+                val bytes = call.body.toByteArray(StandardCharsets.UTF_8)
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
+            }
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val body = connection.errorStream?.use { readBounded(it) }.orEmpty()
+                throw AiHttpException(failureForStatus(status, body))
+            }
+            val reader = connection.inputStream.bufferedReader(StandardCharsets.UTF_8)
+            // SSE framing: "data:" lines accumulate until a blank line dispatches them;
+            // "event:"/"id:"/"retry:" lines and ":" keep-alives carry nothing the parser needs.
+            val data = StringBuilder()
+            var totalChars = 0
+            while (true) {
+                val line = reader.readLine() ?: break
+                totalChars += line.length
+                if (totalChars > MAX_BODY_BYTES) throw AiHttpException(AiFailure.Malformed)
+                when {
+                    line.isEmpty() -> {
+                        if (data.isNotEmpty()) {
+                            onData(data.toString())
+                            data.setLength(0)
+                        }
+                    }
+                    line.startsWith("data:") -> {
+                        if (data.isNotEmpty()) data.append('\n')
+                        data.append(line.removePrefix("data:").removePrefix(" "))
+                    }
+                }
+            }
+            if (data.isNotEmpty()) onData(data.toString())
+        } catch (e: SocketTimeoutException) {
+            throw AiHttpException(AiFailure.Timeout)
+        } catch (e: IOException) {
+            throw AiHttpException(AiFailure.Unreachable)
+        }
+    }
+
+    /**
      * The blocking half of [call] on its own daemon thread: [suspendCancellableCoroutine]
      * lets the deadline and outer cancellation disconnect the socket under the blocked
      * read right away, which a [kotlinx.coroutines.withContext] block cannot do. If the

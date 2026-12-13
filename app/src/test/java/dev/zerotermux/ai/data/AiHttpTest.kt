@@ -94,6 +94,63 @@ class AiHttpTest {
         }
     }
 
+    // region streaming ---------------------------------------------------------
+
+    @Test
+    fun streamDeliversEachDataPayloadOnce() = runBlocking {
+        responder = {
+            200 to "data: {\"a\":1}\n\ndata: {\"b\":2}\n\n: keep-alive\n\ndata: [DONE]\n\n"
+        }
+        val seen = mutableListOf<String>()
+        AiHttp.stream(request(), CONNECT_MS, READ_MS, 10_000, { seen += it }) { _, _ ->
+            AiFailure.Rejected
+        }
+        assertEquals(listOf("{\"a\":1}", "{\"b\":2}", "[DONE]"), seen)
+    }
+
+    @Test
+    fun streamJoinsMultilineDataAndFlushesTheTail() = runBlocking {
+        // Consecutive data: lines are one payload; a payload with no blank line
+        // before the body ends is still delivered.
+        responder = { 200 to "data: part1\ndata: part2\n\ndata: tail" }
+        val seen = mutableListOf<String>()
+        AiHttp.stream(request(), CONNECT_MS, READ_MS, 10_000, { seen += it }) { _, _ ->
+            AiFailure.Rejected
+        }
+        assertEquals(listOf("part1\npart2", "tail"), seen)
+    }
+
+    @Test
+    fun streamFailsNonSuccessStatusesThroughTheMapper() = runBlocking {
+        responder = { 429 to """{"error":{"type":"rate_limit_error"}}""" }
+        try {
+            AiHttp.stream(request(), CONNECT_MS, READ_MS, 10_000, { _ -> }) { status, _ ->
+                assertEquals(429, status)
+                AiFailure.RateLimited
+            }
+            fail("expected AiHttpException")
+        } catch (e: AiHttpException) {
+            assertEquals(AiFailure.RateLimited, e.failure)
+        }
+    }
+
+    @Test
+    fun aDribblingStreamHitsItsDeadline() = runBlocking {
+        try {
+            withTimeout(15_000) {
+                // The per-read timeout stays huge so only the total deadline can end it.
+                AiHttp.stream(request("/dribble"), 5_000, 60_000, 400, { _ -> }) { _, _ ->
+                    AiFailure.Rejected
+                }
+            }
+            fail("expected AiHttpException")
+        } catch (e: AiHttpException) {
+            assertEquals(AiFailure.Timeout, e.failure)
+        }
+    }
+
+    // endregion
+
     private companion object {
         const val CONNECT_MS = 5_000
         const val READ_MS = 5_000

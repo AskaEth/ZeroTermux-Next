@@ -3,6 +3,7 @@ package dev.zerotermux.ai.data
 import com.sun.net.httpserver.HttpServer
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentReply
+import dev.zerotermux.ai.AgentReplyMeta
 import dev.zerotermux.ai.AgentStep
 import dev.zerotermux.ai.AgentText
 import dev.zerotermux.ai.AgentTurn
@@ -12,6 +13,8 @@ import dev.zerotermux.ai.AiConnection
 import dev.zerotermux.ai.AiFailure
 import dev.zerotermux.ai.AiFormat
 import dev.zerotermux.ai.AiSettings
+import dev.zerotermux.ai.AiSummary
+import dev.zerotermux.ai.AiToolCall
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
@@ -20,16 +23,19 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
- * The real backend against a fake OpenAI-compatible server: request paths, headers and bodies
- * are recorded, and each test scripts the status/body the server answers with.
+ * The real backend against a fake server: request paths, headers and bodies are recorded,
+ * and each test scripts the status/body the server answers with. Chat replies arrive as
+ * SSE `data:` payloads, the way the providers stream them.
  */
 class RealAiTest {
 
@@ -37,6 +43,7 @@ class RealAiTest {
     private lateinit var keys: AiKeyStore
     private lateinit var settings: MutableStateFlow<AiSettings>
     private var responder: (RecordedRequest) -> Pair<Int, String> = { 404 to "{}" }
+    private var learnedLimit: Pair<AiConnection, Int>? = null
     private val requests = CopyOnWriteArrayList<RecordedRequest>()
 
     data class RecordedRequest(
@@ -48,10 +55,15 @@ class RealAiTest {
 
     private val address get() = "http://127.0.0.1:${server.address.port}/v1"
 
-    private fun connection(apiKeySet: Boolean = true) =
-        AiConnection(AiFormat.OpenAi, address, "test-model", apiKeySet)
+    private fun connection(
+        apiKeySet: Boolean = true,
+        format: AiFormat = AiFormat.OpenAi,
+        contextLength: Int? = null,
+    ) = AiConnection(format, address, "test-model", apiKeySet, contextLength)
 
-    private fun ai(sendContext: Boolean = true) = RealAi(keys, settings)
+    private fun ai() = RealAi(keys, settings) { connection, limit ->
+        learnedLimit = connection to limit
+    }
 
     @Before
     fun setUp() {
@@ -68,7 +80,7 @@ class RealAiTest {
             requests += request
             val (status, text) = responder(request)
             val bytes = text.toByteArray(StandardCharsets.UTF_8)
-            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.responseHeaders.add("Content-Type", "text/event-stream")
             exchange.sendResponseHeaders(status, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
         }
@@ -90,7 +102,50 @@ class RealAiTest {
         server.stop(0)
     }
 
-    // region check -----------------------------------------------------------
+    // region SSE helpers -------------------------------------------------------
+
+    /** OpenAI-flavoured stream: `data:` events, a final usage chunk, then [DONE]. */
+    private fun openAiSse(vararg payloads: String): String =
+        payloads.joinToString("") { "data: $it\n\n" } + "data: [DONE]\n\n"
+
+    private fun anthropicSse(vararg payloads: String): String =
+        payloads.joinToString("") { "data: $it\n\n" }
+
+    private fun textReply(text: String, finish: String = "stop") = openAiSse(
+        """{"choices":[{"delta":{"content":${JSONObject.quote(text)}}}]}""",
+        """{"choices":[{"delta":{},"finish_reason":"$finish"}]}""",
+    )
+
+    private fun toolReply(
+        id: String,
+        command: String,
+        purpose: String = "look",
+        finish: String = "tool_calls",
+    ) = openAiSse(
+        """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"$id","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"$command\",\"purpose\":\"$purpose\"}"}}]}}]}""",
+        """{"choices":[{"delta":{},"finish_reason":"$finish"}]}""",
+    )
+
+    private fun aiEntry(text: String, vararg calls: AiToolCall): AgentTurn.Ai =
+        AgentTurn.Ai().also { it.finalize(text, calls.toList()) }
+
+    private fun callEntry(
+        command: String,
+        output: List<String> = emptyList(),
+        toolCallId: String? = "c1",
+    ) = AgentTurn.Command(
+        AgentStep(command, AgentText.Literal("step"), toolCallId = toolCallId),
+        ran = true,
+        output = output,
+    )
+
+    /** The request's message list (system included for OpenAI). */
+    private fun requestMessages(index: Int = 0): JSONArray =
+        JSONObject(requests[index].body).getJSONArray("messages")
+
+    // endregion
+
+    // region check -------------------------------------------------------------
 
     @Test
     fun checkWithoutAKeyFailsBeforeAnyRequest() = runBlocking {
@@ -129,7 +184,7 @@ class RealAiTest {
 
     // endregion
 
-    // region models ----------------------------------------------------------
+    // region models ------------------------------------------------------------
 
     @Test
     fun modelsReturnsTheListedIds() = runBlocking {
@@ -147,7 +202,7 @@ class RealAiTest {
 
     // endregion
 
-    // region agent loop ------------------------------------------------------
+    // region agent loop --------------------------------------------------------
 
     @Test
     fun nextWithoutAConnectionFails() = runBlocking {
@@ -163,25 +218,17 @@ class RealAiTest {
     }
 
     @Test
-    fun nextStopsAtTheStepLimit() = runBlocking {
-        val history = (1..25).map {
-            AgentTurn(AgentStep("ls", AgentText.Literal("list")), ran = true, output = emptyList())
-        }
-        val reply = ai().next("task", history, AgentContext(null))
-        val finished = reply as AgentReply.Finished
-        assertTrue(finished.summary is AgentText.Res)
-        assertTrue(requests.isEmpty())
-    }
-
-    @Test
-    fun nextSendsTheTaskContextAndHistoryAsOneJsonMessage() = runBlocking {
-        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
+    fun nextSendsTheWholeConversationAsMessages() = runBlocking {
+        responder = { _ -> 200 to textReply("all done") }
         val history = listOf(
-            AgentTurn(AgentStep("uname -a", AgentText.Literal("system info")), ran = true, output = listOf("Linux test 6.1")),
-            AgentTurn(AgentStep("rm -rf /", AgentText.Literal("clean")), ran = false, output = emptyList()),
+            AgentTurn.Human("first task"),
+            aiEntry("checking", AiToolCall("c1", "run_command", """{"command":"uname -a","purpose":"info"}""")),
+            callEntry("uname -a", output = listOf("Linux test 6.1")),
+            aiEntry("it is Linux"),
+            AgentTurn.Human("second task"),
         )
-        val reply = ai().next("show system info", history, AgentContext("debian"))
-        assertEquals(AgentText.Literal("ok"), (reply as AgentReply.Finished).summary)
+        val reply = ai().next("second task", history, AgentContext("debian", Distribution.Debian))
+        assertTrue(reply is AgentReply.Finished)
 
         assertEquals(1, requests.size)
         val request = requests[0]
@@ -190,80 +237,135 @@ class RealAiTest {
         assertEquals("Bearer sk-test-key", request.headers["Authorization"]?.first())
         val body = JSONObject(request.body)
         assertEquals("test-model", body.getString("model"))
+        assertTrue(body.getBoolean("stream"))
+        assertTrue(body.has("tools"))
         val messages = body.getJSONArray("messages")
-        assertEquals("system", messages.getJSONObject(0).getString("role"))
-        assertTrue(messages.getJSONObject(0).getString("content").isNotBlank())
-        val user = messages.getJSONObject(1).getString("content")
-        assertTrue(user.contains("show system info"))
-        assertTrue(user.contains("system: debian"))
-        assertTrue(!user.contains("directory"))
-        assertTrue(user.contains("uname -a"))
-        assertTrue(user.contains("Linux test 6.1"))
-        assertTrue(user.contains("skipped by the user"))
-    }
-
-    @Test
-    fun nextNamesThePackageManagerForAKnownDistribution() = runBlocking {
-        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
-        ai().next(
-            "task", emptyList(),
-            AgentContext(system = "archlinux", distribution = Distribution.Arch),
+        // OpenAI takes the system text as the first message; the environment block lives there.
+        val system = messages.getJSONObject(0)
+        assertEquals("system", system.getString("role"))
+        assertTrue(system.getString("content").contains("- system: debian"))
+        assertTrue(system.getString("content").contains("- package manager: apt"))
+        assertEquals("user", messages.getJSONObject(1).getString("role"))
+        assertEquals("first task", messages.getJSONObject(1).getString("content"))
+        val assistant = messages.getJSONObject(2)
+        assertEquals("assistant", assistant.getString("role"))
+        assertEquals("checking", assistant.getString("content"))
+        assertEquals(
+            "c1",
+            assistant.getJSONArray("tool_calls").getJSONObject(0).getString("id"),
         )
-        val user = JSONObject(requests[0].body).getJSONArray("messages").getJSONObject(1).getString("content")
-        assertTrue(user.contains("- system: archlinux"))
-        assertTrue(user.contains("- package manager: pacman"))
-        assertTrue(!user.contains("directory"))
+        val tool = messages.getJSONObject(3)
+        assertEquals("tool", tool.getString("role"))
+        assertEquals("c1", tool.getString("tool_call_id"))
+        assertTrue(tool.getString("content").contains("Linux test 6.1"))
+        assertEquals("it is Linux", messages.getJSONObject(4).getString("content"))
+        assertEquals("second task", messages.getJSONObject(5).getString("content"))
     }
 
     @Test
-    fun nextOmitsThePackageManagerForOtherAndUnknown() = runBlocking {
-        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
-        ai().next("task", emptyList(), AgentContext("other", Distribution.Other))
-        ai().next("task", emptyList(), AgentContext("debian"))
-        assertEquals(2, requests.size)
-        requests.forEach { request ->
-            val user = JSONObject(request.body).getJSONArray("messages").getJSONObject(1).getString("content")
-            assertTrue(!user.contains("package manager"))
-        }
-    }
-
-    @Test
-    fun nextNeverSendsADirectoryItCannotKnow() = runBlocking {
-        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
-        ai().next("task", emptyList(), AgentContext("debian"))
-        val user = JSONObject(requests[0].body).getJSONArray("messages").getJSONObject(1).getString("content")
-        // The session record only ever knew "~" — a claim, not a reading — so
-        // AgentContext carries no directory at all and the request must not grow one.
-        assertTrue(!user.contains("directory"))
-        assertTrue(!user.contains("/root"))
+    fun nextSeedsTheTaskWhenHistoryHasNoHumanEntry() = runBlocking {
+        responder = { _ -> 200 to textReply("hi") }
+        ai().next("do the thing", emptyList(), AgentContext(null))
+        val messages = requestMessages()
+        assertEquals("do the thing", messages.getJSONObject(1).getString("content"))
     }
 
     @Test
     fun nextOmitsTheEnvironmentWhenContextIsOff() = runBlocking {
         settings.value = settings.value.copy(sendContext = false)
-        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
+        responder = { _ -> 200 to textReply("hi") }
         ai().next("task", emptyList(), AgentContext("debian"))
-        val user = JSONObject(requests[0].body).getJSONArray("messages").getJSONObject(1).getString("content")
-        assertTrue(!user.contains("debian"))
+        val system = requestMessages().getJSONObject(0).getString("content")
+        assertTrue(!system.contains("debian"))
+        assertTrue(!system.contains("package manager"))
     }
 
     @Test
-    fun nextReturnsACommandStep() = runBlocking {
-        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"command\",\"command\":\"df -h\",\"purpose\":\"disk usage\"}"}}]}""" }
-        val reply = ai().next("task", emptyList(), AgentContext(null))
-        val run = reply as AgentReply.Run
-        assertEquals(AgentStep("df -h", AgentText.Literal("disk usage")), run.step)
+    fun nextNeverSendsADirectoryItCannotKnow() = runBlocking {
+        responder = { _ -> 200 to textReply("hi") }
+        ai().next("task", emptyList(), AgentContext("debian"))
+        // Only the system text is checked: the tool schema legitimately mentions directories.
+        val system = requestMessages().getJSONObject(0).getString("content")
+        assertTrue(!system.contains("directory"))
+        assertTrue(!system.contains("/root"))
     }
 
     @Test
-    fun nextMapsHttpAndParseFailures() = runBlocking {
+    fun nextReturnsTheCommandStepTheModelCalled() = runBlocking {
+        responder = { _ -> 200 to toolReply("call_9", "df -h", "disk usage") }
+        val reply = ai().next("task", emptyList(), AgentContext(null)) as AgentReply.Run
+        assertEquals("df -h", reply.step.command)
+        assertEquals(AgentText.Literal("disk usage"), reply.step.purpose)
+        assertEquals("call_9", reply.step.toolCallId)
+        // The reply entry carries the same call, so the conversation records both sides.
+        val ai = reply.meta.entries.single() as AgentTurn.Ai
+        assertEquals("call_9", ai.toolCalls.single().id)
+        assertEquals("df -h", JSONObject(ai.toolCalls.single().arguments).getString("command"))
+    }
+
+    @Test
+    fun nextRejectsAnUnrunnableCommand() = runBlocking {
+        responder = { _ ->
+            200 to openAiSse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"run_command","arguments":"{\"command\":\"ls\\nrm -rf /\",\"purpose\":\"x\"}"}}]}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+            )
+        }
+        val reply = ai().next("t", emptyList(), AgentContext(null))
+        assertEquals(AiFailure.Malformed, (reply as AgentReply.Failed).failure)
+    }
+
+    @Test
+    fun nextFinishesOnPlainText() = runBlocking {
+        responder = { _ -> 200 to textReply("  all done  ") }
+        val reply = ai().next("t", emptyList(), AgentContext(null)) as AgentReply.Finished
+        assertEquals(AgentText.Literal("all done"), reply.summary)
+        assertTrue(reply.meta.entries.single() is AgentTurn.Ai)
+        assertEquals("test-model", reply.meta.model)
+    }
+
+    @Test
+    fun nextAnswersPendingToolCallsWithoutANewRequest() = runBlocking {
+        // The last AI entry asked for two commands; the first already has its result.
+        val history = listOf(
+            AgentTurn.Human("task"),
+            aiEntry(
+                "",
+                AiToolCall("c1", "run_command", """{"command":"ls","purpose":"a"}"""),
+                AiToolCall("c2", "run_command", """{"command":"pwd","purpose":"b"}"""),
+            ),
+            callEntry("ls", toolCallId = "c1"),
+        )
+        val reply = ai().next("task", history, AgentContext(null)) as AgentReply.Run
+        assertEquals("pwd", reply.step.command)
+        assertEquals("c2", reply.step.toolCallId)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun nextMapsHttpAndStreamFailures() = runBlocking {
+        suspend fun failureOf(): AiFailure =
+            (ai().next("t", emptyList(), AgentContext(null)) as AgentReply.Failed).failure
         responder = { 500 to "{}" }
-        assertEquals(AgentReply.Failed(AiFailure.Server), ai().next("t", emptyList(), AgentContext(null)))
-        responder = { 200 to """{"choices":[{"message":{"content":"not json at all"}}]}""" }
-        assertEquals(AgentReply.Failed(AiFailure.Malformed), ai().next("t", emptyList(), AgentContext(null)))
-        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"x\"}"}}]}""" }
-        // A readable done reply is not a failure; sanity that the last responder wins.
-        assertTrue(ai().next("t", emptyList(), AgentContext(null)) is AgentReply.Finished)
+        assertEquals(AiFailure.Server, failureOf())
+        // A stream that ends with nothing usable is malformed.
+        responder = { 200 to "" }
+        assertEquals(AiFailure.Malformed, failureOf())
+        // An error event mid-stream maps like an HTTP failure would.
+        responder = { _ -> 200 to openAiSse("""{"error":{"type":"rate_limit_error"}}""") }
+        assertEquals(AiFailure.RateLimited, failureOf())
+    }
+
+    @Test
+    fun nextKeepsThePartialReplyWhenTheStreamDies() = runBlocking {
+        // The server drops mid-reply: the text already streamed stays in the entries.
+        responder = { _ ->
+            200 to "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n"
+        }
+        val reply = ai().next("t", emptyList(), AgentContext(null))
+        assertTrue(reply is AgentReply.Failed)
+        val ai = reply.meta.entries.single() as AgentTurn.Ai
+        assertEquals("partial", ai.text.value)
     }
 
     @Test
@@ -271,28 +373,182 @@ class RealAiTest {
         settings.value = settings.value.copy(
             connection = AiConnection(AiFormat.OpenAi, "http://127.0.0.1:1/v1", "m", apiKeySet = true),
         )
-        assertEquals(
-            AgentReply.Failed(AiFailure.Unreachable),
-            ai().next("t", emptyList(), AgentContext(null)),
+        val reply = ai().next("t", emptyList(), AgentContext(null))
+        assertEquals(AiFailure.Unreachable, (reply as AgentReply.Failed).failure)
+    }
+
+    @Test
+    fun usageAndContextLengthFeedTheReplyMeta() = runBlocking {
+        settings.value = settings.value.copy(
+            connection = connection(contextLength = 128_000),
         )
+        responder = { _ ->
+            200 to openAiSse(
+                """{"choices":[{"delta":{"content":"hi"}}]}""",
+                """{"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":400}}}""",
+            )
+        }
+        val reply = ai().next("t", emptyList(), AgentContext(null)) as AgentReply.Finished
+        val usage = reply.meta.usage!!
+        assertEquals(1000, usage.inputTokens)
+        assertEquals(50, usage.outputTokens)
+        assertEquals(400, usage.cacheReadTokens)
+        assertEquals(1050, reply.meta.contextUsedTokens)
+        assertEquals(128_000, reply.meta.contextLimitTokens)
+    }
+
+    @Test
+    fun contextUseStaysUnknownWhenTheStreamHasNoUsage() = runBlocking {
+        // Usage is the provider's own count; a reply without a usage block reports
+        // nothing, and nothing is estimated in its place.
+        responder = { _ -> 200 to textReply("hi") }
+        val reply = ai().next("t", emptyList(), AgentContext(null)) as AgentReply.Finished
+        assertNull(reply.meta.usage)
+        assertNull(reply.meta.contextUsedTokens)
+        assertNull(reply.meta.contextLimitTokens)
+    }
+
+    @Test
+    fun nextFailsMalformedOnABrokenDataPayload() = runBlocking {
+        // A data: payload that is not JSON ends the request as malformed instead of
+        // being skipped; the text that did arrive stays in the reply entry.
+        responder = { _ ->
+            200 to "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n" +
+                "data: this is not json\n\n" +
+                "data: [DONE]\n\n"
+        }
+        val reply = ai().next("t", emptyList(), AgentContext(null))
+        val failed = reply as AgentReply.Failed
+        assertEquals(AiFailure.Malformed, failed.failure)
+        val ai = failed.meta.entries.single() as AgentTurn.Ai
+        assertEquals("partial", ai.text.value)
+    }
+
+    @Test
+    fun nextFailsMalformedOnToolArgumentsThatAreNotJson() = runBlocking {
+        // The streamed call's arguments never became a JSON object, so there is no
+        // command to confirm — the reply is malformed, not runnable.
+        responder = { _ ->
+            200 to openAiSse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"run_command","arguments":"not json"}}]}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+            )
+        }
+        val reply = ai().next("t", emptyList(), AgentContext(null))
+        assertEquals(AiFailure.Malformed, (reply as AgentReply.Failed).failure)
+    }
+
+    @Test
+    fun nextFailsMalformedOnAnUndecodablePendingToolCall() = runBlocking {
+        // A pending call whose recorded arguments are not JSON cannot become a step;
+        // the fast path reports malformed without sending a new request.
+        val history = listOf(
+            AgentTurn.Human("task"),
+            aiEntry("", AiToolCall("c1", "run_command", "not json")),
+        )
+        val reply = ai().next("task", history, AgentContext(null))
+        assertEquals(AiFailure.Malformed, (reply as AgentReply.Failed).failure)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun modelSwitchOverridesTheRequestModel() = runBlocking {
+        responder = { _ -> 200 to textReply("ok") }
+        val history = listOf(
+            AgentTurn.Human("task"),
+            AgentTurn.ModelSwitched("other-model"),
+        )
+        ai().next("task", history, AgentContext(null))
+        assertEquals("other-model", JSONObject(requests[0].body).getString("model"))
+    }
+
+    @Test
+    fun anthropicStreamsToolCallsAndLearnsTheContextLimit() = runBlocking {
+        settings.value = settings.value.copy(
+            connection = connection(format = AiFormat.Anthropic),
+        )
+        responder = { request ->
+            when {
+                request.path.startsWith("/v1/models/") ->
+                    200 to """{"id":"test-model","max_input_tokens":200000}"""
+                request.path == "/v1/messages" -> 200 to anthropicSse(
+                    """{"type":"message_start","message":{"usage":{"input_tokens":500,"cache_read_input_tokens":100}}}""",
+                    """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu_1","name":"run_command"}}""",
+                    """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"ls\"}"}}""",
+                    """{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":20}}""",
+                    """{"type":"message_stop"}""",
+                )
+                else -> 404 to "{}"
+            }
+        }
+        val reply = ai().next("t", emptyList(), AgentContext(null)) as AgentReply.Run
+        assertEquals("ls", reply.step.command)
+        assertEquals("tu_1", reply.step.toolCallId)
+        // The model detail call learned the limit once and reported it back.
+        assertEquals(200000, reply.meta.contextLimitTokens)
+        assertEquals("test-model", learnedLimit?.first?.model)
+        assertEquals(200000, learnedLimit?.second)
+        val usage = reply.meta.usage!!
+        // input + output + cache read + cache write all occupy the context window.
+        assertEquals(620, usage.contextTokens)
+        assertEquals(620, reply.meta.contextUsedTokens)
     }
 
     @Test
     fun longOutputsAreTruncatedBeforeSending() = runBlocking {
-        responder = { 200 to """{"choices":[{"message":{"content":"{\"action\":\"done\",\"summary\":\"ok\"}"}}]}""" }
+        responder = { _ -> 200 to textReply("ok") }
         val longLine = "x".repeat(600)
         val history = listOf(
-            AgentTurn(
-                AgentStep("cat big", AgentText.Literal("read")),
-                ran = true,
+            AgentTurn.Human("task"),
+            aiEntry("", AiToolCall("c1", "run_command", """{"command":"cat big","purpose":"read"}""")),
+            callEntry(
+                "cat big",
                 output = (1..200).map { "line $it" } + longLine,
             ),
         )
         ai().next("task", history, AgentContext(null))
-        val user = JSONObject(requests[0].body).getJSONArray("messages").getJSONObject(1).getString("content")
-        assertTrue(user.contains("[output truncated]"))
-        assertTrue(!user.contains(longLine))
-        assertTrue(user.contains("line 200"))
+        val tool = requestMessages().let { messages ->
+            (0 until messages.length()).map { messages.getJSONObject(it) }
+                .first { it.optString("role") == "tool" }
+        }
+        val content = tool.getString("content")
+        assertTrue(content.contains("[output truncated]"))
+        assertTrue(!content.contains(longLine))
+        assertTrue(content.contains("line 200"))
+    }
+
+    // endregion
+
+    // region compaction ----------------------------------------------------------
+
+    @Test
+    fun summarizeSendsThePrefixWithoutToolsAndReturnsTheText() = runBlocking {
+        responder = { _ ->
+            200 to """{"choices":[{"message":{"content":"the summary"}}]}"""
+        }
+        val entries = listOf(
+            AgentTurn.Human("task"),
+            aiEntry("a reply"),
+        )
+        val summary = ai().summarize(entries)
+        assertEquals(AiSummary.Done("the summary"), summary)
+        val body = JSONObject(requests[0].body)
+        assertTrue(!body.has("tools"))
+        assertTrue(!body.has("stream"))
+        // The summary request carries the conversation plus the "write the summary" turn.
+        val messages = body.getJSONArray("messages")
+        val last = messages.getJSONObject(messages.length() - 1)
+        assertEquals("user", last.getString("role"))
+        assertTrue(last.getString("content").contains("summary"))
+    }
+
+    @Test
+    fun summarizeMapsFailures() = runBlocking {
+        responder = { 401 to "{}" }
+        assertEquals(
+            AiSummary.Failed(AiFailure.Unauthorized),
+            ai().summarize(listOf(AgentTurn.Human("t"))),
+        )
     }
 
     // endregion

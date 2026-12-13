@@ -1,10 +1,14 @@
 package dev.zerotermux.terminal
 
 import dev.zerotermux.ai.AgentReply
+import dev.zerotermux.ai.AgentReplyMeta
 import dev.zerotermux.ai.AgentStep
 import dev.zerotermux.ai.AgentText
 import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.ai.AiApproval
+import dev.zerotermux.ai.AiChatOps
+import dev.zerotermux.ai.AiChatStatus
+import dev.zerotermux.ai.AiSummary
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -54,28 +58,33 @@ class TerminalAgentTest {
         stepTimeoutMs: Long = 300_000,
         probeTimeoutMs: Long = 500,
         answerProbe: Boolean = true,
+        chatOps: AiChatOps? = null,
     ): Pair<TerminalAgent, CoroutineScope> {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         // Same combination the workspace makes: the transport's exit status plus the app's link state.
-        // A real shell answers the startup probe with marker+digit on screen; the fake does the
-        // same so step tests run unchanged — answerProbe = false leaves the foreground "busy".
-        var probeAnswered = false
+        // A real shell answers every startup probe with marker+digit on screen; the fake does
+        // the same, once per marker, so step tests and restarted tasks run unchanged —
+        // answerProbe = false leaves the foreground "busy".
+        val answeredProbes = mutableSetOf<String>()
         val screenText = {
             val base = screen()
-            if (!answerProbe || probeAnswered) {
+            if (!answerProbe) {
                 base
             } else {
-                val marker = probeMarkerPattern.findAll(transport.input).lastOrNull()?.value
+                val marker = probeMarkerPattern.findAll(transport.input)
+                    .map { it.value }
+                    .lastOrNull { it !in answeredProbes }
                 if (marker == null) {
                     base
                 } else {
-                    probeAnswered = true
+                    answeredProbes += marker
                     "$base\n$marker" + "0\n"
                 }
             }
         }
         val agent = TerminalAgent(
             scope, transport, screenText, { transport.exitStatus.value == null && alive() },
+            chatOps = chatOps,
             typingDelayMs = 1, pollDelayMs = 10, watchDelayMs = 20,
             stepTimeoutMs = stepTimeoutMs, probeTimeoutMs = probeTimeoutMs,
         )
@@ -93,6 +102,16 @@ class TerminalAgentTest {
 
     private fun markerOf(input: String, step: Int): String =
         Regex("__ZT_AI_END_${step}_[0-9a-z]+_").find(input)!!.value
+
+    /**
+     * True once step [step]'s marker echo was typed AND submitted: the input holds
+     * `<marker>$?` followed by its own Enter. Waiting on this — not on a trailing `\r` —
+     * is what keeps the flaky window between the command's Enter and the marker line shut.
+     */
+    private fun markerTyped(input: String, step: Int): Boolean {
+        val marker = Regex("__ZT_AI_END_${step}_[0-9a-z]+_").find(input)?.value ?: return false
+        return input.contains(marker + "\$?\r")
+    }
 
     /**
      * The screen after a step: the command's echo, its output, then the marker echo typed
@@ -120,31 +139,37 @@ class TerminalAgentTest {
         try {
             // The first command is typed with its marker suffix and entered. The suffix must
             // reach the shell as a bare `$?` — a `\$?` would print a literal `?` that zsh reads
-            // as a glob and refuses with "no matches found".
-            assertTrue(await { transport.input.contains("echo one") && transport.input.endsWith("\r") })
+            // as a glob and refuses with "no matches found". Wait for the marker line's own
+            // Enter: between the command's Enter and the marker typing there is a window where
+            // input merely ends with "\r", which used to end the wait too early.
+            assertTrue(await {
+                transport.input.contains("echo one") && markerTyped(transport.input.toString(), 1)
+            })
             val markerEarly = markerOf(transport.input.toString(), 1)
             assertTrue(transport.input.contains("${markerEarly}\$?"))
             assertFalse(transport.input.contains("\\\$?"))
-            // No marker yet: the AI must not be asked for a second step.
+            // No marker answer yet: the AI must not be asked for a second step.
             Thread.sleep(150)
             assertEquals(1, calls.size)
 
             val marker = markerOf(transport.input.toString(), 1)
             screen = finishedScreen("echo one", "output one", marker)
             assertTrue(await { calls.size == 2 })
-            val first = calls[1].single()
+            val first = calls[1].filterIsInstance<AgentTurn.Command>().single()
             assertEquals("echo one", first.step.command)
             assertTrue(first.output.any { it.contains("output one") })
             assertTrue(first.output.any { it.contains("[exit code: 0]") })
             assertTrue(first.output.none { it.contains("__ZT_AI_END") })
 
             // The second step gets its own marker; only its marker completes it.
-            assertTrue(await { transport.input.contains("echo two") && transport.input.endsWith("\r") })
+            assertTrue(await {
+                transport.input.contains("echo two") && markerTyped(transport.input.toString(), 2)
+            })
             val marker2 = markerOf(transport.input.toString(), 2)
             screen = finishedScreen("echo two", "output two", marker2, code = 1)
             assertTrue(await { calls.size == 3 })
             assertTrue(await { agent.state is AgentState.Finished })
-            assertTrue(calls[2].last().output.any { it.contains("[exit code: 1]") })
+            assertTrue(calls[2].filterIsInstance<AgentTurn.Command>().last().output.any { it.contains("[exit code: 1]") })
             // Nothing was interrupted along the way.
             assertFalse(transport.input.contains(Char(3)))
         } finally {
@@ -208,7 +233,9 @@ class TerminalAgentTest {
         )
         try {
             // The first command finishes; the second request is in flight when the session exits.
-            assertTrue(await { transport.input.contains("echo hi") && transport.input.endsWith("\r") })
+            assertTrue(await {
+                transport.input.contains("echo hi") && markerTyped(transport.input.toString(), 1)
+            })
             val marker = markerOf(transport.input.toString(), 1)
             screen = finishedScreen("echo hi", "hi", marker)
             assertTrue(await { calls == 2 })
@@ -298,18 +325,21 @@ class TerminalAgentTest {
         val calls = mutableListOf<List<AgentTurn>>()
         agent.start("task", { _, history -> calls += history.toList(); replies.removeFirst() }, AiApproval.None)
         try {
-            // The probe answered itself; the AI's first request sees an empty history.
+            // The probe answered itself; the AI's first request sees only the task entry —
+            // the probe never became a turn.
             assertTrue(await { calls.size == 1 })
-            assertTrue(calls[0].isEmpty())
+            assertEquals(listOf(AgentTurn.Human("task")), calls[0])
             // The real step then runs to completion as usual.
-            assertTrue(await { transport.input.contains("echo hi") && transport.input.endsWith("\r") })
+            assertTrue(await { transport.input.contains("echo hi") && markerTyped(transport.input.toString(), 1) })
             val marker = markerOf(transport.input.toString(), 1)
             screen = finishedScreen("echo hi", "hi", marker)
             assertTrue(await { agent.state is AgentState.Finished })
             // The probe reached the terminal but never became a turn.
             assertTrue(transport.input.contains("__ZT_AI_PROBE_"))
             calls.forEach { history ->
-                history.forEach { assertFalse(it.step.command.contains("__ZT_AI_PROBE")) }
+                history.filterIsInstance<AgentTurn.Command>().forEach {
+                    assertFalse(it.step.command.contains("__ZT_AI_PROBE"))
+                }
             }
         } finally {
             scope.cancel()
@@ -378,7 +408,7 @@ class TerminalAgentTest {
         try {
             assertTrue(await { agent.state is AgentState.Finished })
             assertTrue(transport.input.contains(Char(3)))
-            val timedOut = calls[1].single()
+            val timedOut = calls[1].filterIsInstance<AgentTurn.Command>().single()
             assertTrue(timedOut.output.any { it.contains("interrupted") })
         } finally {
             scope.cancel()
@@ -472,4 +502,183 @@ class TerminalAgentTest {
     }
 
     // endregion
+
+    // region chat state ---------------------------------------------------------
+
+    /** An [AgentTurn.Ai] entry as a finished reply would leave it. */
+    private fun aiEntry(text: String): AgentTurn.Ai =
+        AgentTurn.Ai().also { it.finalize(text, emptyList()) }
+
+    /** A Run reply that also records its AI entry, like the real backend does. */
+    private fun runReply(step: AgentStep, text: String = ""): AgentReply =
+        AgentReply.Run(step, AgentReplyMeta(entries = listOf(aiEntry(text))))
+
+    @Test
+    fun chatStateMirrorsTheConversationAndItsStatus() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        val (agent, scope) = agent(transport, { screen })
+        val replies = ArrayDeque(
+            listOf(
+                runReply(AgentStep("echo hi", AgentText.Literal("say hi")), "on it"),
+                AgentReply.Finished(AgentText.Literal("done"),
+                    AgentReplyMeta(entries = listOf(aiEntry("all done")), model = "test-model")),
+            ),
+        )
+        agent.start("task", { _, _ -> replies.removeFirst() }, AiApproval.None)
+        try {
+            // While the command is in flight the chat reports RunningCommand.
+            assertTrue(await { agent.chatState.value.status == AiChatStatus.RunningCommand })
+            assertTrue(await { markerTyped(transport.input.toString(), 1) })
+            val marker = markerOf(transport.input.toString(), 1)
+            screen = finishedScreen("echo hi", "hi", marker)
+            assertTrue(await { agent.state is AgentState.Finished })
+            val chat = agent.chatState.value
+            assertEquals(AiChatStatus.Idle, chat.status)
+            assertEquals("test-model", chat.model)
+            assertTrue(chat.entries.first() is AgentTurn.Human)
+            assertTrue(chat.entries.any { it is AgentTurn.Ai })
+            assertTrue(chat.entries.any { it is AgentTurn.Command })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun requestCompactionSummarizesThePrefixIntoAMarker() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        val ops = FakeChatOps()
+        val (agent, scope) = agent(transport, { screen }, chatOps = ops)
+        // Four commands make nine entries — enough for a compaction boundary.
+        val replies = ArrayDeque(
+            (1..4).map { i ->
+                runReply(AgentStep("echo $i", AgentText.Literal("s$i")), "step $i")
+            } + AgentReply.Finished(AgentText.Literal("done")),
+        )
+        agent.start("task", { _, _ -> replies.removeFirst() }, AiApproval.None)
+        try {
+            for (i in 1..4) {
+                assertTrue(await { markerTyped(transport.input.toString(), i) })
+                screen = finishedScreen("echo $i", "out $i", markerOf(transport.input.toString(), i))
+            }
+            assertTrue(await { agent.state is AgentState.Finished })
+            assertTrue(ops.summarized.isEmpty())
+
+            agent.requestCompaction()
+            assertTrue(await {
+                agent.chatState.value.entries.any { it is AgentTurn.Compacted }
+            })
+            assertEquals(1, ops.summarized.size)
+            val marker = agent.chatState.value.entries.filterIsInstance<AgentTurn.Compacted>().single()
+            assertEquals("summary text", marker.summary)
+            // The summarized prefix went to the backend; the live tail stayed entries.
+            assertTrue(ops.summarized[0].isNotEmpty())
+            assertTrue(ops.summarized[0].none { it is AgentTurn.Compacted })
+            assertEquals(AiChatStatus.Idle, agent.chatState.value.status)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun usageNearTheLimitCompactsBeforeTheNextRequest() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        val ops = FakeChatOps()
+        val (agent, scope) = agent(transport, { screen }, chatOps = ops)
+        // Three ordinary steps, then a reply reporting 96% of the model's context.
+        val hot = AgentReply.Run(
+            AgentStep("echo 4", AgentText.Literal("s")),
+            AgentReplyMeta(
+                entries = listOf(aiEntry("checking")),
+                contextUsedTokens = 960,
+                contextLimitTokens = 1_000,
+            ),
+        )
+        val replies = ArrayDeque(
+            (1..3).map { i -> runReply(AgentStep("echo $i", AgentText.Literal("s$i")), "r$i") } +
+                listOf(hot, AgentReply.Finished(AgentText.Literal("done"))),
+        )
+        val requestCount = mutableListOf<Int>()
+        agent.start("task", { _, _ -> requestCount += 1; replies.removeFirst() }, AiApproval.None)
+        try {
+            for (i in 1..4) {
+                assertTrue(await { markerTyped(transport.input.toString(), i) })
+                screen = finishedScreen("echo $i", "out $i", markerOf(transport.input.toString(), i))
+            }
+            assertTrue(await { agent.state is AgentState.Finished })
+            // The 95% rule fired between the hot step and the next request.
+            assertEquals(1, ops.summarized.size)
+            assertTrue(agent.chatState.value.entries.any { it is AgentTurn.Compacted })
+            assertEquals(5, requestCount.size)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun switchModelRecordsTheChoiceOnce() = runBlocking {
+        val transport = FakeTransport()
+        val (agent, scope) = agent(transport, { "" })
+        try {
+            agent.switchModel("other-model")
+            agent.switchModel("other-model")
+            agent.switchModel("  ")
+            val switches = agent.chatState.value.entries.filterIsInstance<AgentTurn.ModelSwitched>()
+            assertEquals(listOf("other-model"), switches.map { it.model })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun stoppingMidCommandRecordsTheSkippedToolResult() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        val (agent, scope) = agent(transport, { screen })
+        agent.start(
+            "first",
+            next = { _, _ -> runReply(AgentStep("sleep 100", AgentText.Literal("wait"))) },
+            approval = AiApproval.None,
+        )
+        try {
+            // The command is typed and its marker line sent; it is still running.
+            assertTrue(await { markerTyped(transport.input.toString(), 1) })
+            agent.stop()
+            assertEquals(AgentState.Stopped, agent.state)
+
+            val histories = mutableListOf<List<AgentTurn>>()
+            agent.start(
+                "second",
+                next = { _, history -> histories += history.toList(); AgentReply.Finished(AgentText.Literal("done")) },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            val history = histories.single()
+            // The owed tool result was recorded as skipped before the new task's entry.
+            val skipped = history.filterIsInstance<AgentTurn.Command>().single()
+            assertEquals("sleep 100", skipped.step.command)
+            assertFalse(skipped.ran)
+            // The owed result lands before the new task's own entry.
+            assertTrue(
+                history.indexOfFirst { it is AgentTurn.Command } <
+                    history.indexOfLast { it is AgentTurn.Human },
+            )
+            assertTrue(history.any { it is AgentTurn.Human && it.text == "second" })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    // endregion
+
+    /** Records what the compaction backend was asked to summarize and answers with a fixed summary. */
+    private class FakeChatOps : AiChatOps {
+        val summarized = mutableListOf<List<AgentTurn>>()
+        override suspend fun summarize(entries: List<AgentTurn>): AiSummary {
+            summarized += entries.toList()
+            return AiSummary.Done("summary text")
+        }
+    }
 }
