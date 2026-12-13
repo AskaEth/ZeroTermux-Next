@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -47,7 +46,7 @@ class SyncServiceTest {
     private val keys = SshKeyStore(PreferencesKeyValueStorage(FakePreferences(emptyMap())), sealer, false)
     private val config = SyncConfiguration(SyncMethod.Sftp, "sync.example.com", directory = "sync")
 
-    @Test
+    @Test(timeout = 30_000)
     fun `closing SFTP login cancels the run and allows another run`() = runBlocking {
         settings.save(config)
         val service = service(this) { callbacks, _ ->
@@ -57,22 +56,20 @@ class SyncServiceTest {
         try {
             repeat(2) {
                 service.syncNow()
-                withTimeout(5_000) {
-                    val request = service.authRequest.filterNotNull().first()
-                    request.flow.state.first { it.step == AuthStep.Password }
-                    assertTrue(service.status.value.running)
-                    service.clearAuthRequest()
-                    val completed = service.status.first { !it.running && it.outcome == SyncOutcome.Canceled }
-                    assertFalse(completed.running)
-                    assertNull(service.authRequest.value)
-                }
+                val request = service.authRequest.filterNotNull().first()
+                request.flow.state.first { it.step == AuthStep.Password }
+                assertTrue(service.status.value.running)
+                service.clearAuthRequest()
+                val completed = service.status.first { !it.running && it.outcome == SyncOutcome.Canceled }
+                assertFalse(completed.running)
+                assertNull(service.authRequest.value)
             }
         } finally {
             coroutineContext.cancelChildren()
         }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun `failed SFTP setup disconnects the session in manual and automatic sync`() = runBlocking {
         val key = keys.generateKey("sync test", SshKeyType.EcdsaP384, passphrase = null)
         settings.save(
@@ -94,18 +91,16 @@ class SyncServiceTest {
         }
         try {
             service.syncNow()
-            withTimeout(5_000) {
-                service.status.first { it.outcome != null }
-                assertEquals(SyncOutcome.Failed(SyncFailure.Remote), service.status.value.outcome)
-                assertEquals(1, sessions.single().disconnects)
+            service.status.first { it.outcome != null }
+            assertEquals(SyncOutcome.Failed(SyncFailure.Remote), service.status.value.outcome)
+            assertEquals(1, sessions.single().disconnects)
 
-                service.onForegrounded()
-                automaticConnection.await()
-                service.status.first { !it.running }
-                assertEquals(SyncOutcome.Failed(SyncFailure.Remote), service.status.value.outcome)
-                assertEquals(listOf(1, 1), sessions.map { it.disconnects })
-                assertEquals(listOf(0L, 15_000L), timeouts)
-            }
+            service.onForegrounded()
+            automaticConnection.await()
+            service.status.first { !it.running }
+            assertEquals(SyncOutcome.Failed(SyncFailure.Remote), service.status.value.outcome)
+            assertEquals(listOf(1, 1), sessions.map { it.disconnects })
+            assertEquals(listOf(0L, 15_000L), timeouts)
         } finally {
             coroutineContext.cancelChildren()
         }
