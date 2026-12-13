@@ -109,6 +109,7 @@ const STRINGS = {
     "err.request.malformed": "The request was malformed.",
     "err.environment.not_running": "The environment is not running or its files are not ready.",
     "err.session.unavailable": "The session is unavailable.",
+    "err.internal_error": "The server failed. Try again later.",
     "err.server": "The server failed. Try again later.",
     "err.generic": "The operation failed. Try again.",
 
@@ -222,6 +223,7 @@ const STRINGS = {
     "err.request.malformed": "请求格式不正确。",
     "err.environment.not_running": "环境未运行或文件未就绪，无法打开会话。",
     "err.session.unavailable": "会话已不可用。",
+    "err.internal_error": "服务器出错，请稍后重试。",
     "err.server": "服务器出错，请稍后重试。",
     "err.generic": "操作失败，请重试。",
 

@@ -469,4 +469,12 @@ class RemoteRequestHandlerTest {
         assertEquals(401, apiResp.status)
         assertEquals(RemoteErrorKind.AUTH_REQUIRED, errorKind(apiResp))
     }
+
+    @Test
+    fun assetReadFailureReturns500WithInternalErrorKind() = kotlinx.coroutines.runBlocking {
+        val brokenAssets = RemoteAssets { throw java.io.IOException("disk read error") }
+        val resp = handler(assets = brokenAssets).handle(request("GET", "/index.html"))
+        assertEquals(500, resp.status)
+        assertEquals(RemoteErrorKind.INTERNAL_ERROR, errorKind(resp))
+    }
 }

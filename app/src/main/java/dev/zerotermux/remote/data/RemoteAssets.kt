@@ -3,7 +3,7 @@ package dev.zerotermux.remote.data
 import android.content.res.AssetManager
 import dev.zerotermux.remote.RemoteErrorKind
 import dev.zerotermux.remote.RemoteResponse
-import java.io.IOException
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.net.URLDecoder
 
@@ -40,7 +40,11 @@ internal class RemoteAssets(
 ) {
     fun read(requestPath: String): RemoteAsset? {
         val relativePath = normalizePath(requestPath) ?: return null
-        val stream = openAsset("$ASSET_ROOT/$relativePath") ?: return null
+        val stream = try {
+            openAsset("$ASSET_ROOT/$relativePath")
+        } catch (_: FileNotFoundException) {
+            null
+        } ?: return null
         val bytes = stream.use { it.readBytes() }
         val (contentType, isText) = contentTypeFor(relativePath)
         return RemoteAsset(bytes = bytes, contentType = contentType, isText = isText)
@@ -75,7 +79,7 @@ internal class RemoteAssets(
         fun fromAssetManager(assets: AssetManager): RemoteAssets = RemoteAssets { path ->
             try {
                 assets.open(path)
-            } catch (_: IOException) {
+            } catch (_: FileNotFoundException) {
                 null
             }
         }

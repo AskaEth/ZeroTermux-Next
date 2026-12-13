@@ -96,4 +96,7 @@ internal object RemoteErrorKind {
 
     /** The session or its environment vanished between lookup and attach. */
     const val SESSION_UNAVAILABLE = "session.unavailable"
+
+    /** Unexpected server or asset read failure. */
+    const val INTERNAL_ERROR = "internal_error"
 }

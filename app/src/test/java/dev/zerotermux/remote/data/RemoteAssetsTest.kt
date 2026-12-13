@@ -5,8 +5,11 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.FileNotFoundException
+import java.io.IOException
 
 class RemoteAssetsTest {
 
@@ -94,5 +97,20 @@ class RemoteAssetsTest {
         assertNull(assets.read("/api/environments"))
         assertNull(assets.read("/api/pairing"))
         assertEquals(404, assets.serve("/api/environments").status)
+    }
+
+    @Test
+    fun fileNotFoundIs404WhileOtherIoErrorsPropagate() {
+        val missingByException = RemoteAssets { throw FileNotFoundException("missing") }
+        assertNull(missingByException.read("/index.html"))
+        assertEquals(404, missingByException.serve("/index.html").status)
+
+        val brokenAssets = RemoteAssets { throw IOException("corrupt asset") }
+        assertThrows(IOException::class.java) {
+            brokenAssets.read("/index.html")
+        }
+        assertThrows(IOException::class.java) {
+            brokenAssets.serve("/index.html")
+        }
     }
 }

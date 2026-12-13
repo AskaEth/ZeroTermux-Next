@@ -17,6 +17,7 @@ import dev.zerotermux.access.data.RemoteAccessStore
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 
 /**
  * The transport-independent half of remote web access: routing, authentication, permission
@@ -47,7 +48,11 @@ internal class RemoteRequestHandler(
         return when {
             request.method == "POST" && segments == API_PAIRING -> pair(request)
             segments.firstOrNull() == API_ROOT -> api(request, segments.drop(1))
-            request.method == "GET" -> assets.serve(request.path)
+            request.method == "GET" -> try {
+                assets.serve(request.path)
+            } catch (_: IOException) {
+                error(500, RemoteErrorKind.INTERNAL_ERROR)
+            }
             else -> error(404, RemoteErrorKind.NOT_FOUND)
         }
     }
