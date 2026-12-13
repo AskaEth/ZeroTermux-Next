@@ -962,4 +962,477 @@ class PluginManifestTest {
         }
         assertProblems(parse(notArray), ProblemKind.WrongType to "contributes.services")
     }
+
+    @Test
+    fun dataSourcesAcceptAFileOrAScript() {
+        val m = manifest {
+            firstOf(this, "colorSchemes").apply {
+                remove("file")
+                put("script", "scripts/scheme.sh")
+            }
+            firstOf(this, "extraKeys").apply {
+                remove("file")
+                put("script", "scripts/keys.sh")
+            }
+        }
+        assertNull(m.contributions.colorSchemes[0].file)
+        assertEquals("scripts/scheme.sh", m.contributions.colorSchemes[0].script)
+        assertEquals("scripts/keys.sh", m.contributions.extraKeys[0].script)
+        // Script-sourced data counts as script contributions like any other.
+        assertTrue(m.hasScriptContributions)
+    }
+
+    @Test
+    fun dataSourcesNeedExactlyOneOfFileOrScript() {
+        // Neither source.
+        val neither = validManifest()
+        firstOf(neither, "colorSchemes").remove("file")
+        assertProblems(
+            parse(neither),
+            ProblemKind.ConflictingSource to "contributes.colorSchemes[0]",
+        )
+        // Both sources.
+        val both = validManifest()
+        firstOf(both, "colorSchemes").put("script", "scripts/scheme.sh")
+        assertProblems(
+            parse(both),
+            ProblemKind.ConflictingSource to "contributes.colorSchemes[0]",
+        )
+        // Null counts as absent on both sides: file plus script:null stays file-only.
+        val nullScript = validManifest()
+        firstOf(nullScript, "colorSchemes").put("script", JSONObject.NULL)
+        check(parse(nullScript) is ManifestResult.Success) { "file + script:null must parse" }
+        // script:null alone leaves the source empty.
+        val onlyNull = validManifest()
+        firstOf(onlyNull, "colorSchemes").apply {
+            remove("file")
+            put("script", JSONObject.NULL)
+        }
+        assertProblems(
+            parse(onlyNull),
+            ProblemKind.ConflictingSource to "contributes.colorSchemes[0]",
+        )
+        // A malformed value still counts as present for the exclusivity check.
+        val badBoth = validManifest()
+        firstOf(badBoth, "extraKeys").put("script", 5)
+        assertProblems(
+            parse(badBoth),
+            ProblemKind.WrongType to "contributes.extraKeys[0].script",
+            ProblemKind.ConflictingSource to "contributes.extraKeys[0]",
+        )
+    }
+
+    @Test
+    fun extraKeyAdditionsAppendTextScriptAndPageKeys() {
+        val m = manifest {
+            getJSONObject("contributes").put(
+                "extraKeyAdditions",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", "ops")
+                        .put("name", JSONObject().put("en", "Ops keys"))
+                        .put(
+                            "keys",
+                            JSONArray()
+                                .put(JSONObject().put("type", "text").put("text", "sudo -i"))
+                                .put(
+                                    JSONObject()
+                                        .put("type", "script")
+                                        .put("script", "scripts/op.sh")
+                                        .put("label", JSONObject().put("en", "Run op"))
+                                        .put("icon", "play")
+                                        .put("run", "session"),
+                                )
+                                .put(
+                                    JSONObject()
+                                        .put("type", "page")
+                                        .put("page", "mirrors")
+                                        .put("icon", "server"),
+                                ),
+                        ),
+                ),
+            )
+        }
+        val addition = m.contributions.extraKeyAdditions.single()
+        assertEquals("ops", addition.id)
+        assertEquals(3, addition.keys.size)
+        val text = addition.keys[0] as ExtraKeySpec.Text
+        assertEquals("sudo -i", text.text)
+        val script = addition.keys[1] as ExtraKeySpec.Script
+        assertEquals("scripts/op.sh", script.script)
+        assertEquals("Run op", script.label?.texts?.get("en"))
+        assertEquals(PluginIcon.Play, script.icon)
+        assertEquals(PluginRunMode.Session, script.run)
+        val page = addition.keys[2] as ExtraKeySpec.Page
+        assertEquals("mirrors", page.page)
+        assertEquals(PluginIcon.Server, page.icon)
+        assertNull(page.label)
+        assertTrue(m.hasScriptContributions)
+    }
+
+    @Test
+    fun extraKeyAdditionsValidateEveryKey() {
+        fun documentWith(keys: JSONArray): JSONObject {
+            val document = validManifest()
+            document.getJSONObject("contributes").put(
+                "extraKeyAdditions",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", "ops")
+                        .put("name", JSONObject().put("en", "Ops keys"))
+                        .put("keys", keys),
+                ),
+            )
+            return document
+        }
+
+        // keys is required and must hold at least one key.
+        val missingKeys = validManifest()
+        missingKeys.getJSONObject("contributes").put(
+            "extraKeyAdditions",
+            JSONArray().put(JSONObject().put("id", "ops").put("name", JSONObject().put("en", "Ops"))),
+        )
+        assertProblems(
+            parse(missingKeys),
+            ProblemKind.MissingField to "contributes.extraKeyAdditions[0].keys",
+        )
+        assertProblems(
+            parse(documentWith(JSONArray())),
+            ProblemKind.EmptyValue to "contributes.extraKeyAdditions[0].keys",
+        )
+        assertProblems(
+            parse(documentWith(JSONArray().put("not-an-object"))),
+            ProblemKind.WrongType to "contributes.extraKeyAdditions[0].keys[0]",
+        )
+
+        // Text keys follow the same rules as key-layout file keys.
+        for (bad in listOf("", "   ", "x".repeat(65), "a\tb")) {
+            assertProblems(
+                parse(
+                    documentWith(
+                        JSONArray().put(JSONObject().put("type", "text").put("text", bad)),
+                    ),
+                ),
+                ProblemKind.InvalidKey to "contributes.extraKeyAdditions[0].keys[0].text",
+            )
+        }
+        manifest {
+            getJSONObject("contributes").put(
+                "extraKeyAdditions",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", "ops")
+                        .put("name", JSONObject().put("en", "Ops"))
+                        .put("keys", JSONArray().put(JSONObject().put("type", "text").put("text", " ls -la "))),
+                ),
+            )
+        }.let { m ->
+            // Surrounding whitespace is trimmed away before the key is stored.
+            val key = m.contributions.extraKeyAdditions.single().keys.single() as ExtraKeySpec.Text
+            assertEquals("ls -la", key.text)
+        }
+
+        // Action keys need a label and/or an icon, and every type needs its payload.
+        assertProblems(
+            parse(
+                documentWith(
+                    JSONArray().put(JSONObject().put("type", "script").put("script", "s.sh")),
+                ),
+            ),
+            ProblemKind.InvalidKey to "contributes.extraKeyAdditions[0].keys[0]",
+        )
+        assertProblems(
+            parse(
+                documentWith(
+                    JSONArray().put(JSONObject().put("type", "page").put("page", "mirrors")),
+                ),
+            ),
+            ProblemKind.InvalidKey to "contributes.extraKeyAdditions[0].keys[0]",
+        )
+        assertProblems(
+            parse(
+                documentWith(
+                    JSONArray().put(JSONObject().put("type", "script").put("label", JSONObject().put("en", "X"))),
+                ),
+            ),
+            ProblemKind.MissingField to "contributes.extraKeyAdditions[0].keys[0].script",
+        )
+        assertProblems(
+            parse(
+                documentWith(
+                    JSONArray().put(JSONObject().put("text", "x")),
+                ),
+            ),
+            ProblemKind.MissingField to "contributes.extraKeyAdditions[0].keys[0].type",
+        )
+        assertProblems(
+            parse(
+                documentWith(
+                    JSONArray().put(JSONObject().put("type", "macro")),
+                ),
+            ),
+            ProblemKind.UnknownValue to "contributes.extraKeyAdditions[0].keys[0].type",
+        )
+        // Page keys resolve against the same panel+page id namespace.
+        assertProblems(
+            parse(
+                documentWith(
+                    JSONArray().put(
+                        JSONObject()
+                            .put("type", "page")
+                            .put("page", "missing")
+                            .put("label", JSONObject().put("en", "X")),
+                    ),
+                ),
+            ),
+            ProblemKind.UnknownPanel to "contributes.extraKeyAdditions[0].keys[0].page",
+        )
+        // An unknown icon is rejected, and the key is then also invalid for having no
+        // usable label or icon.
+        val badIcon = documentWith(
+            JSONArray().put(
+                JSONObject()
+                    .put("type", "script")
+                    .put("script", "s.sh")
+                    .put("icon", "not-an-icon"),
+            ),
+        )
+        assertProblems(
+            parse(badIcon),
+            ProblemKind.UnknownValue to "contributes.extraKeyAdditions[0].keys[0].icon",
+            ProblemKind.InvalidKey to "contributes.extraKeyAdditions[0].keys[0]",
+        )
+    }
+
+    @Test
+    fun textOnlyKeyAdditionsAreDataNotScripts() {
+        val m = manifest {
+            val contributes = getJSONObject("contributes")
+            listOf("terminalActions", "panels", "infoRows", "runtimes", "backgroundTasks")
+                .forEach { contributes.remove(it) }
+            remove("capabilities")
+            contributes.put(
+                "extraKeyAdditions",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", "ops")
+                        .put("name", JSONObject().put("en", "Ops"))
+                        .put("keys", JSONArray().put(JSONObject().put("type", "text").put("text", "ls"))),
+                ),
+            )
+        }
+        // A text-only addition changes no script reach: the plugin stays data-only.
+        assertFalse(m.hasScriptContributions)
+        assertTrue(m.dataOnly)
+        assertEquals(
+            listOf(ContributionKind.ColorScheme, ContributionKind.ExtraKeys),
+            declaredChanges(m).ui,
+        )
+    }
+
+    @Test
+    fun terminalActionsTakeAnIconAndAKind() {
+        val m = manifest {
+            firstOf(this, "terminalActions").apply {
+                put("icon", "speed")
+                put("kind", "toggle")
+                put("script", "scripts/measure.sh")
+            }
+        }
+        val action = m.contributions.terminalActions[0]
+        assertEquals(PluginIcon.Speed, action.icon)
+        assertEquals(TerminalActionKind.Toggle, action.kind)
+        assertEquals(TerminalActionKind.Action, m.contributions.terminalActions[1].kind)
+
+        // A toggle flips state, so it must run a script — a panel cannot do that.
+        val togglePanel = validManifest()
+        firstOf(togglePanel, "terminalActions").apply {
+            remove("script")
+            put("panel", "mirrors")
+            put("kind", "toggle")
+        }
+        assertProblems(
+            parse(togglePanel),
+            ProblemKind.InvalidToggle to "contributes.terminalActions[0]",
+        )
+
+        val badIcon = validManifest()
+        firstOf(badIcon, "terminalActions").put("icon", "party-popper")
+        assertProblems(
+            parse(badIcon),
+            ProblemKind.UnknownValue to "contributes.terminalActions[0].icon",
+        )
+        val badKind = validManifest()
+        firstOf(badKind, "terminalActions").put("kind", "switch")
+        assertProblems(
+            parse(badKind),
+            ProblemKind.UnknownValue to "contributes.terminalActions[0].kind",
+        )
+        manifest {
+            firstOf(this, "terminalActions").put("kind", "action")
+        }
+    }
+
+    private fun manifestWithPages(pageId: String = "dashboard"): JSONObject {
+        val document = validManifest()
+        document.getJSONObject("contributes").put(
+            "pages",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", pageId)
+                    .put("title", JSONObject().put("en", "Dashboard"))
+                    .put("file", "pages/dashboard.json")
+                    .put("script", "scripts/dashboard.sh")
+                    .put("run", "session"),
+            ),
+        )
+        return document
+    }
+
+    @Test
+    fun pagesParseAndShareTheUiTargetNamespace() {
+        val document = manifestWithPages()
+        document.put("settings", "dashboard")
+        val result = parse(document)
+        check(result is ManifestResult.Success) { "expected a valid manifest, got $result" }
+        val m = result.manifest
+        val page = m.contributions.pages.single()
+        assertEquals("pages/dashboard.json", page.file)
+        assertEquals("scripts/dashboard.sh", page.script)
+        assertEquals(PluginRunMode.Session, page.run)
+        assertEquals("dashboard", m.settings)
+        assertTrue(m.hasScriptContributions)
+        // Pages count as the Panel kind until a dedicated kind exists.
+        assertTrue(ContributionKind.Panel in declaredChanges(m).ui)
+
+        // `panel` references resolve against pages as well as panels.
+        val toPage = manifestWithPages()
+        firstOf(toPage, "terminalActions").apply {
+            remove("script")
+            put("panel", "dashboard")
+        }
+        val actionResult = parse(toPage)
+        check(actionResult is ManifestResult.Success) { "expected Success, got $actionResult" }
+        assertEquals("dashboard", actionResult.manifest.contributions.terminalActions[0].panel)
+    }
+
+    @Test
+    fun pageIdsCannotRepeatPanelIds() {
+        val clash = manifestWithPages(pageId = "mirrors")
+        assertProblems(
+            parse(clash),
+            ProblemKind.DuplicateId to "contributes.pages[0].id",
+        )
+    }
+
+    @Test
+    fun pagesValidateLikePanels() {
+        val missingFile = manifestWithPages()
+        firstOf(missingFile, "pages").remove("file")
+        assertProblems(
+            parse(missingFile),
+            ProblemKind.MissingField to "contributes.pages[0].file",
+        )
+        val badPath = manifestWithPages()
+        firstOf(badPath, "pages").put("script", "../escape.sh")
+        assertProblems(
+            parse(badPath),
+            ProblemKind.InvalidPath to "contributes.pages[0].script",
+        )
+        val badRun = manifestWithPages()
+        firstOf(badRun, "pages").put("run", "foreground")
+        assertProblems(
+            parse(badRun),
+            ProblemKind.UnknownValue to "contributes.pages[0].run",
+        )
+        val duplicate = manifestWithPages()
+        duplicate.getJSONObject("contributes").getJSONArray("pages").put(
+            JSONObject(
+                """{"id":"dashboard","title":{"en":"Again"},"file":"pages/again.json","script":"scripts/again.sh"}""",
+            ),
+        )
+        assertProblems(
+            parse(duplicate),
+            ProblemKind.DuplicateId to "contributes.pages[1].id",
+        )
+    }
+
+    @Test
+    fun mcpToolsDeclareNameSchemaScriptAndPermission() {
+        fun documentWith(tool: JSONObject): JSONObject {
+            val document = validManifest()
+            document.getJSONObject("contributes").put(
+                "mcpTools",
+                JSONArray().put(tool),
+            )
+            return document
+        }
+        fun toolJson(extra: JSONObject.() -> Unit = {}): JSONObject = JSONObject()
+            .put("id", "check")
+            .put("name", "check_mirror")
+            .put("description", JSONObject().put("en", "Measures a mirror."))
+            .put("inputSchema", JSONObject().put("type", "object"))
+            .put("script", "scripts/mcp.sh")
+            .put("permission", "operate")
+            .apply(extra)
+
+        val m = manifest {
+            getJSONObject("contributes").put("mcpTools", JSONArray().put(toolJson()))
+        }
+        val tool = m.contributions.mcpTools.single()
+        assertEquals("check", tool.id)
+        assertEquals("check_mirror", tool.name)
+        assertEquals(McpToolPermission.Operate, tool.permission)
+        assertEquals("scripts/mcp.sh", tool.script)
+        assertTrue(tool.inputSchema.contains("\"type\""))
+        assertTrue(m.hasScriptContributions)
+
+        // Every field is required; permission must name a known tier.
+        assertProblems(
+            parse(documentWith(toolJson { remove("permission") })),
+            ProblemKind.MissingField to "contributes.mcpTools[0].permission",
+        )
+        assertProblems(
+            parse(documentWith(toolJson { put("permission", "admin") })),
+            ProblemKind.UnknownValue to "contributes.mcpTools[0].permission",
+        )
+        assertProblems(
+            parse(documentWith(toolJson { put("name", "check mirror!") })),
+            ProblemKind.InvalidId to "contributes.mcpTools[0].name",
+        )
+        assertProblems(
+            parse(documentWith(toolJson { put("inputSchema", JSONArray()) })),
+            ProblemKind.WrongType to "contributes.mcpTools[0].inputSchema",
+        )
+        assertProblems(
+            parse(documentWith(toolJson { remove("inputSchema") })),
+            ProblemKind.MissingField to "contributes.mcpTools[0].inputSchema",
+        )
+        assertProblems(
+            parse(documentWith(toolJson { put("script", "../mcp.sh") })),
+            ProblemKind.InvalidPath to "contributes.mcpTools[0].script",
+        )
+    }
+
+    @Test
+    fun modifyEnvironmentIsASeparateFlag() {
+        val m = manifest {
+            put("capabilities", JSONArray().put("network").put("modify-environment"))
+        }
+        assertTrue(m.modifyEnvironment)
+        // It is not a PluginCapability: the set only carries the three reaches.
+        assertEquals(setOf(PluginCapability.Network), m.capabilities)
+        assertTrue(declaredChanges(m).modifyEnvironment)
+
+        val changes = capabilityChanges(manifest { remove("capabilities") }, m)
+        assertTrue(changes.addedModifyEnvironment)
+        assertFalse(capabilityChanges(m, m).addedModifyEnvironment)
+
+        val unknown = validManifest()
+        unknown.put("capabilities", JSONArray().put("modify_environment"))
+        assertProblems(
+            parse(unknown),
+            ProblemKind.UnknownValue to "capabilities[0]",
+        )
+    }
 }

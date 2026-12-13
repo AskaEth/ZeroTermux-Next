@@ -396,6 +396,154 @@ class PluginPackageTest {
 
     // endregion
 
+    // region contributed page files and script references
+
+    private val validPage =
+        """{"components":[{"type":"empty","id":"e","text":{"en":"Nothing"}}]}"""
+
+    private fun pageContributions() = PluginContributions(
+        pages = listOf(
+            PageContribution(
+                "main",
+                LocalizedText(mapOf("en" to "Main")),
+                "pages/main.json",
+                "scripts/main.sh",
+            ),
+        ),
+    )
+
+    private fun pageZip(page: String = validPage): File = validZip(
+        "pages/main.json" to page.toByteArray(),
+        "scripts/main.sh" to "#!/bin/sh\n".toByteArray(),
+    )
+
+    @Test
+    fun inspectAcceptsAValidPageFile() {
+        val result = PluginPackages.inspect(pageZip(), parseAs(testManifest(contributions = pageContributions())))
+
+        assertTrue(result is PackageResult.Success)
+    }
+
+    @Test
+    fun inspectRejectsMalformedPageFile() {
+        // A style field is exactly what the component model forbids.
+        val bad = """{"components":[{"type":"empty","id":"e","text":{"en":"T"},"color":"red"}]}"""
+
+        val result = PluginPackages.inspect(pageZip(bad), parseAs(testManifest(contributions = pageContributions())))
+
+        val failure = result as PackageResult.InvalidPageFile
+        assertEquals("pages/main.json", failure.path)
+        assertTrue(failure.problems.any { it.location == "components[0].color" })
+    }
+
+    @Test
+    fun inspectRejectsPageActionToUndeclaredTarget() {
+        // The page's own id is the only target this manifest declares.
+        val bad = """{"components":[{"type":"action","id":"a","title":{"en":"A"},"action":{"type":"page","page":"missing"}}]}"""
+
+        val result = PluginPackages.inspect(pageZip(bad), parseAs(testManifest(contributions = pageContributions())))
+
+        val failure = result as PackageResult.InvalidPageFile
+        assertTrue(failure.problems.any { it.location == "components[0].action.page" })
+    }
+
+    @Test
+    fun pageFileTargetsIncludePanels() {
+        // A page may navigate to a panel of the same plugin.
+        val contributions = PluginContributions(
+            panels = listOf(
+                PanelContribution("pick", LocalizedText(mapOf("en" to "Pick")), "panels/pick.json", "scripts/pick.sh"),
+            ),
+            pages = listOf(
+                PageContribution(
+                    "main",
+                    LocalizedText(mapOf("en" to "Main")),
+                    "pages/main.json",
+                    "scripts/main.sh",
+                ),
+            ),
+        )
+        val page = """{"components":[{"type":"action","id":"a","title":{"en":"A"},"action":{"type":"page","page":"pick"}}]}"""
+        val zip = validZip(
+            "panels/pick.json" to validSchema.toByteArray(),
+            "scripts/pick.sh" to "#!/bin/sh\n".toByteArray(),
+            "pages/main.json" to page.toByteArray(),
+            "scripts/main.sh" to "#!/bin/sh\n".toByteArray(),
+        )
+
+        val result = PluginPackages.inspect(zip, parseAs(testManifest(contributions = contributions)))
+
+        assertTrue(result is PackageResult.Success)
+    }
+
+    @Test
+    fun referencedFilesCoverPagesAndNewScriptKinds() {
+        val contributions = PluginContributions(
+            pages = listOf(
+                PageContribution(
+                    "main",
+                    LocalizedText(mapOf("en" to "Main")),
+                    "pages/main.json",
+                    "scripts/main.sh",
+                ),
+            ),
+            extraKeyAdditions = listOf(
+                ExtraKeyAdditionContribution(
+                    "ops",
+                    LocalizedText(mapOf("en" to "Ops")),
+                    listOf(ExtraKeySpec.Script("scripts/op.sh", null, null)),
+                ),
+            ),
+            mcpTools = listOf(
+                McpToolContribution(
+                    "check",
+                    "check_mirror",
+                    LocalizedText(mapOf("en" to "Check")),
+                    """{"type":"object"}""",
+                    "scripts/mcp.sh",
+                    McpToolPermission.Read,
+                ),
+            ),
+        )
+        val entries = listOf<Pair<String, ByteArray?>>(
+            "pages/main.json" to validPage.toByteArray(),
+            "scripts/main.sh" to "#!/bin/sh\n".toByteArray(),
+            "scripts/op.sh" to "#!/bin/sh\n".toByteArray(),
+            "scripts/mcp.sh" to "#!/bin/sh\n".toByteArray(),
+        )
+        fun zipWithout(missing: String) = validZip(
+            *entries.filter { it.first != missing }.toTypedArray(),
+        )
+
+        // Every referenced file must ship in the package.
+        for ((path, _) in entries) {
+            val result = PluginPackages.inspect(zipWithout(path), parseAs(testManifest(contributions = contributions)))
+            assertEquals(PackageResult.MissingFile(path), result)
+        }
+        val complete = PluginPackages.inspect(
+            validZip(*entries.toTypedArray()),
+            parseAs(testManifest(contributions = contributions)),
+        )
+        assertTrue(complete is PackageResult.Success)
+    }
+
+    @Test
+    fun scriptSourcedDataFilesNeedTheirScriptNotADataFile() {
+        val contributions = PluginContributions(
+            colorSchemes = listOf(
+                ColorSchemeContribution("auto", LocalizedText(mapOf("en" to "Auto")), null, "scripts/scheme.sh"),
+            ),
+        )
+        val zip = validZip("scripts/scheme.sh" to "#!/bin/sh\n".toByteArray())
+
+        val result = PluginPackages.inspect(zip, parseAs(testManifest(contributions = contributions)))
+
+        // No static file to validate: the script generates the scheme per environment.
+        assertTrue(result is PackageResult.Success)
+    }
+
+    // endregion
+
     @Test
     fun installExtractsVersionAndSetsCurrent() {
         val pluginsRoot = newPluginsRoot()

@@ -311,6 +311,10 @@ dependencies {
     testImplementation("org.apache.sshd:sshd-sftp:2.20.1")
     // Without a binding the MINA server logs nothing, which makes test failures opaque.
     testImplementation("org.slf4j:slf4j-simple:2.0.20")
+    // JSON Schema draft 2020-12 validation for doc/schema/*.schema.json in tests; Apache-2.0
+    // and test-scoped only, so it never ships. everit-json-schema stops at draft-07, and the
+    // 2.x line rewrote the API, so tests pin the 1.x JsonSchemaFactory one.
+    testImplementation("com.networknt:json-schema-validator:1.5.9")
     // Sync transports need HTTP methods HttpURLConnection refuses (MKCOL, PROPFIND); OkHttp is
     // the standard client for arbitrary methods, Apache-2.0.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
