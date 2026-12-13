@@ -1,0 +1,84 @@
+{
+  "components": [
+    { "type": "heading", "id": "title", "text": { "en": "Mirror dashboard" } },
+    {
+      "type": "info",
+      "id": "current",
+      "label": { "en": "Current mirror" },
+      "value": { "en": "deb.debian.org" }
+    },
+    {
+      "type": "action",
+      "id": "refresh",
+      "title": { "en": "Re-measure" },
+      "icon": "speed",
+      "action": { "type": "submit" }
+    },
+    {
+      "type": "text",
+      "id": "custom",
+      "label": { "en": "Custom mirror" },
+      "placeholder": { "en": "https://mirror.example.com" },
+      "value": "https://deb.debian.org"
+    },
+    {
+      "type": "number",
+      "id": "timeout",
+      "label": { "en": "Timeout (s)" },
+      "min": 1,
+      "max": 60,
+      "step": 1,
+      "value": 10
+    },
+    { "type": "toggle", "id": "auto", "label": { "en": "Switch automatically" }, "value": true },
+    {
+      "type": "radio",
+      "id": "protocol",
+      "label": { "en": "Protocol" },
+      "options": [
+        { "value": "http", "label": { "en": "HTTP" } },
+        { "value": "https", "label": { "en": "HTTPS" } }
+      ],
+      "value": "https"
+    },
+    {
+      "type": "multiselect",
+      "id": "distros",
+      "label": { "en": "Distros" },
+      "options": [
+        { "value": "debian", "label": { "en": "Debian" } },
+        { "value": "ubuntu", "label": { "en": "Ubuntu" } }
+      ],
+      "value": ["debian"]
+    },
+    {
+      "type": "slider",
+      "id": "threshold",
+      "label": { "en": "Threshold" },
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "value": 50
+    },
+    {
+      "type": "list",
+      "id": "results",
+      "title": { "en": "Measurements" },
+      "action": {
+        "type": "confirm",
+        "text": { "en": "Use {title}?" },
+        "action": { "type": "submit" }
+      }
+    },
+    {
+      "type": "buttons",
+      "id": "row",
+      "buttons": [
+        { "label": { "en": "Apply" }, "icon": "check", "action": { "type": "submit" } },
+        { "label": { "en": "Back" }, "action": { "type": "back" } }
+      ]
+    },
+    { "type": "progress", "id": "progress", "label": { "en": "Measuring" }, "value": 0.4 },
+    { "type": "empty", "id": "empty", "text": { "en": "No measurements yet" } }
+  ]
+}

@@ -705,9 +705,12 @@ internal class PluginStore(
         contributions = PluginContributions(),
     )
 
+    // Script-sourced schemes and key layouts produce their data per environment, so they
+    // have no static file to preload here; the runtime resolves them when it runs.
     private fun colorEntries(versionDir: File, manifest: PluginManifest): List<PluginColorSchemeEntry> =
         manifest.contributions.colorSchemes.mapNotNull { contribution ->
-            val colors = readDataFile(versionDir, contribution.file)
+            val file = contribution.file ?: return@mapNotNull null
+            val colors = readDataFile(versionDir, file)
                 ?.let(PluginDataFiles::parseColorScheme)
                 ?: return@mapNotNull null
             PluginColorSchemeEntry(manifest.id, contribution.id, contribution.name, colors)
@@ -715,7 +718,8 @@ internal class PluginStore(
 
     private fun keyEntries(versionDir: File, manifest: PluginManifest): List<PluginKeyLayoutEntry> =
         manifest.contributions.extraKeys.mapNotNull { contribution ->
-            val rows = readDataFile(versionDir, contribution.file)
+            val file = contribution.file ?: return@mapNotNull null
+            val rows = readDataFile(versionDir, file)
                 ?.let(PluginDataFiles::parseKeyLayout)
                 ?: return@mapNotNull null
             PluginKeyLayoutEntry(manifest.id, contribution.id, contribution.name, rows)
@@ -787,6 +791,7 @@ internal class PluginStore(
             is PluginPackages.PackageResult.PackageTooLarge -> PluginRejectReason.PackageTooLarge
             is PluginPackages.PackageResult.MissingFile -> PluginRejectReason.MissingFile
             is PluginPackages.PackageResult.InvalidDataFile -> PluginRejectReason.InvalidManifest
+            is PluginPackages.PackageResult.InvalidPageFile -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.IoError -> PluginRejectReason.IoError
             is PluginPackages.PackageResult.NewerAppRequired -> PluginRejectReason.InvalidManifest
             is PluginPackages.PackageResult.Success -> PluginRejectReason.IoError
@@ -794,8 +799,12 @@ internal class PluginStore(
 
     /** The file-level detail a rejection carries, when the package check produced one. */
     private val PluginPackages.PackageResult.rejectDetail: PluginRejectDetail?
-        get() = (this as? PluginPackages.PackageResult.InvalidDataFile)?.let {
-            PluginRejectDetail.InvalidDataFile(it.path, it.kind)
+        get() = when (this) {
+            is PluginPackages.PackageResult.InvalidDataFile ->
+                PluginRejectDetail.InvalidDataFile(path, kind)
+            is PluginPackages.PackageResult.InvalidPageFile ->
+                PluginRejectDetail.InvalidPageFile(path, problems)
+            else -> null
         }
 
     private companion object {

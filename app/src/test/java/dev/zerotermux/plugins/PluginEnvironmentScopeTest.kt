@@ -91,9 +91,9 @@ class PluginEnvironmentScopeTest {
         val actions = plugins.environmentActionsFor(env, null)
         assertEquals(2, actions.size)
         assertEquals("clean", actions[0].action.id)
-        assertNull(actions[0].panel)
+        assertNull(actions[0].target)
         assertEquals("pick", actions[1].action.id)
-        assertEquals(panel, actions[1].panel)
+        assertEquals(PluginUiTarget.Panel(panel), actions[1].target)
     }
 
     @Test
@@ -152,7 +152,7 @@ class PluginEnvironmentScopeTest {
         )
 
         val settings = p.settings(environments, { null }) { true }
-        assertEquals(panel, settings!!.panel)
+        assertEquals(PluginUiTarget.Panel(panel), settings!!.target)
         assertEquals(2L, settings.environment.id)
     }
 

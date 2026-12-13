@@ -8,25 +8,28 @@
 
 插件是一个 `.ztplugin` 文件（zip），不含 Android 代码，应用也不加载插件代码。插件的一切行为都是在环境里以你的用户身份运行的脚本，经运行引擎启动，权限与你在终端里执行命令相同：能用环境里已装的软件包，能联网，能改环境里的文件，代价是没有额外权限，也没有沙箱。
 
-界面上插件只能接入八个固定的扩展点，由应用自己的组件显示，样式与原生界面一致：
+界面上插件只能接入十二个固定的扩展点，由应用自己的组件显示，样式与原生界面一致：
 
 | 扩展点 | `contributes` 键 | 插件提供 | 应用怎么显示 |
 | --- | --- | --- | --- |
-| 终端配色 | `colorSchemes` | 配色数据文件 | 设置里的配色选项，用户选一套 |
-| 扩展按键 | `extraKeys` | 按键布局数据文件 | 终端页的按键布局选项，用户选一套 |
-| 终端操作 | `terminalActions` | 名称和脚本，或一个面板 | 终端“更多”菜单里的一项 |
-| 环境操作 | `environmentActions` | 名称和脚本，或一个面板 | 环境详情页“插件”分组里的一行 |
+| 终端配色 | `colorSchemes` | 配色数据文件，或按环境生成数据的脚本 | 设置里的配色选项，用户选一套 |
+| 扩展按键 | `extraKeys` | 按键布局数据文件，或按环境生成数据的脚本 | 终端页的按键布局选项，用户选一套 |
+| 追加按键 | `extraKeyAdditions` | 追加到当前布局末尾的键：文本、脚本或打开界面 | 终端输入区按键行的末尾 |
+| 终端操作 | `terminalActions` | 名称、可选图标和脚本，或一个界面目标；可声明开关 | 终端“更多”菜单里的一项 |
+| 环境操作 | `environmentActions` | 名称和脚本，或一个界面目标 | 环境详情页“插件”分组里的一行 |
 | 面板 | `panels` | 表单或列表的结构（JSON）和数据脚本 | 底部面板或页面 |
+| 页面 | `pages` | 组件树页面（包内 JSON）和数据脚本 | 应用内页面，可从菜单、按键、设置打开 |
 | 环境信息行 | `infoRows` | 返回一行文字的脚本 | 环境详情页的一行 |
 | 运行方式 | `runtimes` | 创建、启动、停止、查状态四个脚本 | 创建页里的新运行方式，环境由插件脚本驱动 |
 | 后台任务 | `backgroundTasks` | 脚本和运行间隔 | 插件详情页里的状态，可逐个停止 |
 | 服务 | `services` | 环境运行期间常驻的脚本 | 环境详情页里的状态，可单独停止或重启 |
+| MCP 工具 | `mcpTools` | 工具名、说明、参数模式和脚本 | MCP 客户端可调用的工具 |
 
 下面逐个说明，`contributes` 里的每一项都以这个插件为例：`dev.example.mirror`，一个换源助手。
 
 ### 终端配色 `colorSchemes`
 
-一项一个配色方案。`file` 指向包内的数据文件，内容是一个 JSON 对象：
+一项一个配色方案。`file` 与 `script` 二选一：`file` 指向包内的数据文件，内容是一个 JSON 对象；`script` 由脚本应答 `data.load` 按环境生成同样格式的数据（见“脚本协议”），应用按环境缓存结果：
 
 ```json
 {
@@ -51,7 +54,7 @@
 
 ### 扩展按键 `extraKeys`
 
-一项一个按键布局。`file` 是包内的数据文件：一个 JSON 对象 `{"rows": [[键, …], …]}`，或直接是行数组 `[[键, …], …]`。每个键就是要显示并发送的文本：
+一项一个按键布局。`file` 与 `script` 二选一，规则同 `colorSchemes`：`file` 是包内的数据文件，一个 JSON 对象 `{"rows": [[键, …], …]}`，或直接是行数组 `[[键, …], …]`。每个键就是要显示并发送的文本：
 
 ```json
 {"rows": [["ESC", "TAB", "CTRL"], ["-", "/", "HOME", "↑", "END"]]}
@@ -69,22 +72,49 @@
 
 用户在终端页选中后，终端输入区上方按这套布局显示按键。
 
+### 追加按键 `extraKeyAdditions`
+
+在用户当前选中的整套布局之后追加按键，不必自带一套布局。`keys` 是键的数组，每项一个键，按顺序显示在按键行末尾。键有三种，`type` 必填：
+
+- `{"type": "text", "text": "sudo -i"}`：发送一段文本。`text` 的规则与按键布局文件里的键相同：去掉首尾空白后非空、最多 64 个字符、不含控制字符。
+- `{"type": "script", "script": "scripts/op.sh", "label": {"en": "Run op"}, "icon": "play", "run": "session"}`：运行脚本（调用种类 `action`）。`label`（文本对象）与 `icon`（应用图标名，名单见“终端操作”一节）至少给一个；`run` 可选，规则同 `terminalActions` 的 `run`。
+- `{"type": "page", "page": "dashboard", "label": {"en": "Dashboard"}}`：打开本插件 `pages` 或 `panels` 里声明的一个界面；`page` 必须是同插件声明的 id，`label`/`icon` 同样至少给一个。
+
+```json
+"extraKeyAdditions": [
+  {"id": "ops", "name": {"en": "Ops keys", "zh": "运维键"},
+   "keys": [
+     {"type": "text", "text": "sudo -i"},
+     {"type": "script", "script": "scripts/op.sh", "label": {"en": "Run op"}, "icon": "play"},
+     {"type": "page", "page": "dashboard", "icon": "server"}
+   ]}
+]
+```
+
+只含 `text` 键的追加不运行任何脚本；含 `script` 或 `page` 键时按脚本贡献对待（`page` 键打开的界面本身由脚本供数据）。
+
 ### 终端操作 `terminalActions`
 
-终端“更多”菜单里的一项。`script` 在当前会话所在的环境里运行（调用种类 `action`）；`panel` 打开本插件 `panels` 里声明的面板。两者给且只给一个，`panel` 必须指向同一插件声明的面板 id。`run` 决定脚本怎么跑（见“脚本协议”）：`"background"`（缺省）在应用后台运行，可取消，关掉页面不中断；`"session"` 在该环境新开一个终端会话运行脚本，标题取 `title`。
+终端“更多”菜单里的一项；同一插件声明的多项在菜单里连续排列。`script` 在当前会话所在的环境里运行（调用种类 `action`）；`panel` 打开本插件 `pages` 或 `panels` 里声明的一个界面。两者给且只给一个，`panel` 必须指向同一插件声明的 id（页面与面板共用一个 id 空间，见“页面”一节）。`run` 决定脚本怎么跑（见“脚本协议”）：`"background"`（缺省）在应用后台运行，可取消，关掉页面不中断；`"session"` 在该环境新开一个终端会话运行脚本，标题取 `title`。
+
+`icon` 可选，从应用自带的图标里选一个，取值是下列名字之一：`add`、`ai`、`back`、`build`、`check`、`chevron`、`close`、`cloud-download`、`cloud-upload`、`copy`、`database`、`delete`、`edit`、`expand-more`、`export`、`file-import`、`forum`、`history`、`info`、`key`、`keyboard`、`keyboard-hide`、`layers`、`monitor`、`more-vert`、`open-in-new`、`palette`、`paste`、`play`、`plugins`、`search`、`security-key`、`server`、`settings`、`shield`、`speed`、`stop`、`tab-outline`、`terminal`、`theme-dark`、`theme-light`、`theme-system`、`verified`、`visibility`、`visibility-off`。插件不带图片，界面画的是应用自己的图标。
+
+`kind` 可选：`"action"`（缺省）是普通操作；`"toggle"` 是开关项，当前开关状态由脚本的 `info` 调用给出（见“脚本协议”），点按时仍以 `action` 调用切换。开关项必须有 `script`——界面无法上报状态。
 
 ```json
 "terminalActions": [
   {"id": "switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "script": "scripts/switch.sh"},
   {"id": "flashed", "title": {"en": "Flash firmware", "zh": "刷写固件"},
    "script": "scripts/flash.sh", "run": "session"},
+  {"id": "measure", "title": {"en": "Measure mirrors", "zh": "测量镜像"},
+   "script": "scripts/measure.sh", "icon": "speed", "kind": "toggle"},
   {"id": "choose", "title": {"en": "Choose mirror", "zh": "选择镜像"}, "panel": "mirrors"}
 ]
 ```
 
 ### 环境操作 `environmentActions`
 
-环境详情页“插件”分组里的一行，只在插件适用、且该环境能运行脚本时出现。字段与 `terminalActions` 相同：`script` 在该环境里运行（调用种类 `action`），`panel` 打开本插件 `panels` 里声明的面板，两者给且只给一个。`run` 可选，取 `"background"`（缺省）或 `"session"`，决定脚本怎样交付结果：后台运行把进度与结果记进应用的操作登记，面板关掉也不中断；会话运行在该环境开一个终端会话执行脚本。
+环境详情页“插件”分组里的一行，只在插件适用、且该环境能运行脚本时出现。字段比 `terminalActions` 少 `icon` 与 `kind`：`script` 在该环境里运行（调用种类 `action`），`panel` 打开本插件 `pages` 或 `panels` 里声明的一个界面，两者给且只给一个。`run` 可选，取 `"background"`（缺省）或 `"session"`，决定脚本怎样交付结果：后台运行把进度与结果记进应用的操作登记，面板关掉也不中断；会话运行在该环境开一个终端会话执行脚本。
 
 ```json
 "environmentActions": [
@@ -133,6 +163,23 @@
    "schema": "panels/mirrors.json", "script": "scripts/mirrors.sh"}
 ]
 ```
+
+面板的结构文件保持上面的写法；应用把它映射成“插件界面”一节组件模型的子集——表单字段变成对应组件再加一个提交按钮行，列表变成一个列表组件——所以面板与页面由同一套界面渲染。
+
+### 页面 `pages`
+
+应用用“插件界面”一节的组件模型画的一页。`file` 是包内描述组件树的 JSON 文件，`script` 应答 `ui.load`（页面打开时取各组件的当前值、可选项与列表条目）与 `ui.event`（用户操作：组件 id、事件种类、当前各组件值）；协议细节见“脚本协议”一节。`run` 只影响 `ui.event` 的提交：`"background"`（缺省）在后台运行，`"session"` 在终端会话里运行；`ui.load` 总在自己的超时内运行。
+
+页面文件的格式、每个组件的字段与操作见“插件界面”一节；组件 `id` 在 `ui.load`/`ui.event` 的值里作键，页内必须唯一。
+
+```json
+"pages": [
+  {"id": "dashboard", "title": {"en": "Mirror dashboard", "zh": "镜像面板"},
+   "file": "pages/dashboard.json", "script": "scripts/dashboard.sh", "run": "session"}
+]
+```
+
+`pages` 与 `panels` 共用同一个 id 空间：`terminalActions`、`environmentActions`、`settings`、追加按键的 `page` 键和页面内 `page` 动作都可以指向任一方，但同一插件里页面 id 不能与面板 id 相同。
 
 ### 环境信息行 `infoRows`
 
@@ -193,6 +240,19 @@
 
 `service.stop` 是一次普通的单发调用：应用写完请求后等待应答（30 秒上限），随后无论结果如何终止进程树。`service.start` 的应答期限是 2 分钟。服务状态有四种：未运行、启动中、运行中（附最新的 `status` 与 `open`）、失败（附错误说明或退出码）。
 
+### MCP 工具 `mcpTools`
+
+插件对 MCP 客户端暴露的一个工具。`name` 是客户端看到的工具名（字母、数字、`-`、`_`，1–64 个字符）；`description` 是说明（文本对象）；`inputSchema` 是参数的 JSON Schema 对象，原样保留；`script` 应答 `mcp.call`（协议细节见“脚本协议”一节）；`permission` 必填，声明这个工具需要的权限档位，取 `read`（只读，没有副作用）、`operate`（可以改环境里的东西，但不能删除或改设置）、`delete`（可以删除数据或修改设置，最高档）。
+
+```json
+"mcpTools": [
+  {"id": "check", "name": "check_mirror",
+   "description": {"en": "Measures one mirror's latency.", "zh": "测量一个镜像的延迟。"},
+   "inputSchema": {"type": "object", "properties": {"host": {"type": "string"}}, "required": ["host"]},
+   "script": "scripts/mcp.sh", "permission": "read"}
+]
+```
+
 ### 做不到的事
 
 - 不能包含 Android 代码，不能改应用界面本身；终端顶栏不开放给插件。
@@ -213,6 +273,7 @@ mirror.ztplugin
 │   ├── mirror.sh
 │   └── check.sh
 ├── panels/mirrors.json  面板结构
+├── pages/dashboard.json 页面文件（如有）
 ├── rt/                   运行方式的四个脚本（如有）
 └── colors/, keys/        配色与按键数据文件（如有）
 ```
@@ -223,7 +284,7 @@ mirror.ztplugin
 - 条目路径相对包根：不允许绝对路径、`..`、`.` 或空的路径段、反斜杠；目录条目以 `/` 结尾。
 - 不允许符号链接条目。
 - 条目总数不超过 2000 个；单个文件解压后不超过 20 MiB，全部文件解压后合计不超过 50 MiB（按实际解压出的字节计）。
-- `plugin.json` 里引用的每个文件（配色、按键、各脚本、面板结构）都必须在包里。
+- `plugin.json` 里引用的每个文件（配色、按键、各脚本、面板与页面结构）都必须在包里；页面文件还要通过“插件界面”一节的组件模型校验，任何一处不合格都拒绝安装，拒绝原因写明是哪个文件、哪个位置、什么问题。
 
 装好以后，插件的文件放在应用数据目录的 `<插件标识>/<版本>/` 下，旁边有 `current` 和 `previous` 两个文本文件记录当前与上一个版本；新版本先解到 `.staging-<版本>` 暂存目录、全部写完才改名生效，同版本重装先移出旧目录再替换，归档里的 Unix 权限位（含可执行位）在解包时保留。旧版本保留到新版本确认可用：`current` 持续指向新版本并经过应用的一次重启后，启动清理才删除旧目录；也可随时手动回退，回退后失败版本的目录一并删除。每个插件另有一个可写的数据目录，卸载插件时两个目录一起删除；应用启动时还会清理所有未被 `current`/`previous` 引用的目录（暂存与替换残留、孤儿版本）以及已卸载插件的数据目录。
 
@@ -246,19 +307,19 @@ mirror.ztplugin
 | `license` | 字符串 | 许可证，非空，写 SPDX 标识，如 `Apache-2.0`、`MIT`、`GPL-3.0-only` |
 | `source` | 字符串 | 源码或主页地址，必须是完整的 https 链接 |
 | `feedback` | 字符串 | 可选。问题反馈或工单页面地址，必须是完整的 https 链接；详情页只在提供时显示反馈入口 |
-| `settings` | 字符串 | 可选。指向本插件 `panels` 里声明的一个面板 id；插件详情页出现“设置”入口，用该插件适用且最近使用过的环境打开这个面板，没有适用环境时入口不出现 |
+| `settings` | 字符串 | 可选。指向本插件 `pages` 或 `panels` 里声明的一个界面 id；插件详情页出现“设置”入口，用该插件适用且最近使用过的环境打开这个界面，没有适用环境时入口不出现 |
 | `environments` | 字符串数组 | 可选。插件适用的系统：每个词与环境 `/etc/os-release` 的 `ID` 或 `ID_LIKE` 逐词匹配（如 `debian`、`ubuntu`、`fedora`、`arch`、`alpine`、`kali`、`rocky`、`opensuse`、`void`、`openeuler`），字面量 `termux` 匹配原生 Termux 环境；词不限于上列取值，匹配不分大小写；省略表示所有环境 |
-| `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）；省略表示不声明 |
+| `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）；另有 `modify-environment`：脚本可以请求修改它所在的环境本身（名称、运行配置、登录 Shell 等，协议见“脚本协议”一节），每次修改先经用户确认；省略表示不声明 |
 | `requires` | 对象 | 可选。脚本运行的前提：`root`（布尔，脚本需要 root 身份；PRoot 的模拟 root、chroot 与插件运行时算满足，chroot-ng 与 Termux 不算）与 `commands`（数组，每项含 `name` 命令名和 `packages` 对象——键为包管理器 `apt`、`apk`、`pkg`、`pacman`、`dnf`、`zypper`、`xbps`，值为提供该命令的包名）。环境不满足时该插件的脚本贡献不在其中出现 |
-| `contributes` | 对象 | 可选。扩展点贡献，键为上面八节的名字，值是条目数组 |
+| `contributes` | 对象 | 可选。扩展点贡献，键为上面“能做什么”各节的名字，值是条目数组 |
 
 文本对象是键为 BCP 47 语言标签（如 `en`、`zh`、`zh-Hant`、`fr-CA`）的对象：`en` 必填且非空，其余标签可选；应用按用户语言取用，先找完整标签，再找语言部分，最后回退英文。`name`、`summary`、`description` 和每个贡献条目的 `name`、`title`、`label` 都是文本对象。
 
-`capabilities` 的声明会在安装前和更新时展示给用户。插件的脚本不做沙箱，声明是如实说明实际会做什么；清单之外的行为无法被声明约束，所以只声明真实需要的能力。另外，除了配色和按键（纯数据文件）之外，每一种贡献都会让插件详情的“会改变什么”里出现“运行脚本”。
+`capabilities` 的声明会在安装前和更新时展示给用户。插件的脚本不做沙箱，声明是如实说明实际会做什么；清单之外的行为无法被声明约束，所以只声明真实需要的能力。另外，只要插件有任何由脚本驱动的贡献——脚本版配色与按键、含脚本或页面键的追加按键，以及 `terminalActions`、`environmentActions`、`panels`、`pages`、`infoRows`、`runtimes`、`backgroundTasks`、`services`、`mcpTools`——插件详情的“会改变什么”里就会出现“运行脚本”；只由应用读取的数据（文件版配色与按键、纯文本追加按键）不算。
 
-贡献条目的共通规则：`id` 为 1 到 100 个字符的小写字母、数字、`-`、`_`，在同一类列表内唯一；`file`、`script`、`schema`、`create` 等路径字段相对包根，规则与 zip 条目相同。`terminalActions` 与 `environmentActions` 的条目用 `title`，`panels` 用 `title`，`infoRows` 用 `label`，`colorSchemes`、`extraKeys`、`runtimes`、`services` 用 `name`。
+贡献条目的共通规则：`id` 为 1 到 100 个字符的小写字母、数字、`-`、`_`，在同一类列表内唯一；`file`、`script`、`schema`、`create` 等路径字段相对包根，规则与 zip 条目相同。`terminalActions`、`environmentActions` 与 `pages` 的条目用 `title`，`panels` 用 `title`，`infoRows` 用 `label`，`colorSchemes`、`extraKeys`、`extraKeyAdditions`、`runtimes`、`services` 用 `name`；`mcpTools` 的 `name` 是工具名（字符串，不是文本对象），给用户看的说明用 `description`（文本对象）。
 
-`backgroundTasks` 的 `everyMinutes` 是整数，最小 15。`runtimes` 的四个脚本缺一不可。
+`backgroundTasks` 的 `everyMinutes` 是整数，最小 15。`runtimes` 的四个脚本缺一不可。`pages` 的 `file` 与 `script` 都必填，`run` 规则同 `panels`；`mcpTools` 的 `permission` 必填。
 
 完整示例：
 
@@ -314,9 +375,148 @@ mirror.ztplugin
 }
 ```
 
-清单里没有用到的 `contributes` 键可以省略；未知字段会被忽略，但写错必填字段会让整个清单被拒绝。应用会检查出全部问题：安装被拒时界面给出拒绝原因，完整的问题清单（每一项的位置与类型）写入应用日志（logcat，标签 `PluginStore`）。
+清单里没有用到的 `contributes` 键可以省略；未知字段会被忽略，但写错必填字段会让整个清单被拒绝。覆盖全部扩展点（追加按键、页面、MCP 工具、脚本生成的数据文件、图标与开关）的完整示例见 [`doc/schema/examples/plugin-manifest.example.json`](schema/examples/plugin-manifest.example.json)；`plugin.json` 与页面文件的 JSON Schema（draft 2020-12）在 [`doc/schema/`](schema/)，编辑器关联方法见“插件界面”一节末尾。应用会检查出全部问题：安装被拒时界面给出拒绝原因，完整的问题清单（每一项的位置与类型）写入应用日志（logcat，标签 `PluginStore`）。
 
-`environments` 与 `requires` 在运行时判定：环境详情页、终端操作、面板、信息行、运行时贡献和后台任务只在适用的环境里出现；`requires.commands` 声明的命令缺失时由运行流程先检查再安装对应包。由旧版应用安装的 schema 1 插件不再解析，保留在插件列表中、处于停用状态，详情页提示需要更新；卸载后安装新版即可。
+`environments` 与 `requires` 在运行时判定：环境详情页、终端操作、面板与页面、信息行、运行时贡献和后台任务只在适用的环境里出现；`requires.commands` 声明的命令缺失时由运行流程先检查再安装对应包。由旧版应用安装的 schema 1 插件不再解析，保留在插件列表中、处于停用状态，详情页提示需要更新；卸载后安装新版即可。
+
+## 插件界面
+
+`pages` 贡献的页面文件是一个 JSON 对象 `{"components": [...]}`：`components` 是组件数组，按顺序从上到下显示。应用用自己的组件画这些组件，样式与原生界面一致；文件里不允许任何样式字段——颜色、字体、间距、尺寸、图片一律写不进，写了安装就被拒。加载中、出错、空、提交中这些状态由组件自带，页面文件不描述它们。
+
+共通规则：
+
+- 每个组件是 `{"type": "...", "id": "...", ...}`：`type` 取下面的组件名，`id` 是这个组件在页面里的键——`ui.load`/`ui.event` 的值都按它取值——1–64 个字符的字母、数字、`-`、`_`，页内唯一。
+- 所有给用户看的文字都是文本对象（规则同 `plugin.json`：`en` 必填）。
+- 组件的可选字段写 `null` 等同于不写。
+- 文件只允许文档列出的键：多一个键（包括样式字段）整个文件无效，安装被拒并指出位置。
+
+组件集共 13 种：
+
+**`heading` 分组标题**
+
+```json
+{"type": "heading", "id": "net", "text": {"en": "Network", "zh": "网络"}}
+```
+
+把下面几行归为一组的标题；`text` 必填。
+
+**`info` 信息行**
+
+```json
+{"type": "info", "id": "mirror", "label": {"en": "Current mirror"}, "value": {"en": "deb.debian.org"}}
+```
+
+标签加取值的一行；`label` 必填，`value` 可选（静态值，`ui.load` 可按 `id` 覆盖）。
+
+**`action` 操作行**
+
+```json
+{"type": "action", "id": "refresh", "title": {"en": "Re-measure"}, "icon": "speed",
+ "action": {"type": "submit"}}
+```
+
+可点的一行；`title` 必填，`icon` 可选（图标名同“终端操作”一节），`action` 必填，取下面四种动作之一。
+
+**`text` 文本框**
+
+```json
+{"type": "text", "id": "host", "label": {"en": "Host"}, "multiline": false,
+ "password": false, "placeholder": {"en": "mirror.example.com"}, "value": ""}
+```
+
+`label` 必填；`multiline` 允许换行，`password` 显示为密码（两者不能同时为真）；`placeholder` 与 `value`（初始文本）可选。
+
+**`number` 数字**
+
+```json
+{"type": "number", "id": "timeout", "label": {"en": "Timeout (s)"}, "min": 1, "max": 60, "step": 1, "value": 10}
+```
+
+`label` 必填；`min`、`max`、`step`、`value` 都是可选数字。
+
+**`toggle` 开关**
+
+```json
+{"type": "toggle", "id": "auto", "label": {"en": "Switch automatically"}, "value": true}
+```
+
+`label` 必填；`value` 是初始状态，缺省为关。
+
+**`radio` 单选**
+
+```json
+{"type": "radio", "id": "proto", "label": {"en": "Protocol"},
+ "options": [{"value": "https", "label": {"en": "HTTPS"}}, {"value": "http", "label": {"en": "HTTP"}}],
+ "value": "https"}
+```
+
+`label` 必填；`options` 是 `{"value", "label"}` 对象数组（`value` 非空字符串，`label` 文本对象），可省略由 `ui.load` 提供；`value` 是当前选中的值。
+
+**`multiselect` 多选**
+
+```json
+{"type": "multiselect", "id": "distros", "label": {"en": "Distros"},
+ "options": [{"value": "debian", "label": {"en": "Debian"}}], "value": ["debian"]}
+```
+
+字段同 `radio`，`value` 是已选值的数组。
+
+**`slider` 滑条**
+
+```json
+{"type": "slider", "id": "threshold", "label": {"en": "Threshold"}, "min": 0, "max": 100, "step": 5, "value": 50}
+```
+
+`label`、`min`、`max` 必填，且 `max` 必须大于 `min`；`step` 必须为正数，`value` 可选。
+
+**`list` 列表**
+
+```json
+{"type": "list", "id": "results", "title": {"en": "Measurements"},
+ "action": {"type": "confirm", "text": {"en": "Use {title}?"}, "action": {"type": "submit"}}}
+```
+
+行由 `ui.load` 的条目提供（条目格式同列表面板的 `items`）；`title`、`action` 可选。`action` 在点某一行时执行，文字里可写 `{title}`，替换为所点行的标题。
+
+**`buttons` 按钮行**
+
+```json
+{"type": "buttons", "id": "row",
+ "buttons": [
+   {"label": {"en": "Apply"}, "icon": "check", "action": {"type": "submit"}},
+   {"label": {"en": "Back"}, "action": {"type": "back"}}]}
+```
+
+一行按钮，至少一个；每个按钮 `label`（文本对象）与 `action` 必填，`icon` 可选。
+
+**`progress` 进度**
+
+```json
+{"type": "progress", "id": "work", "label": {"en": "Measuring"}, "value": 0.4}
+```
+
+`label` 与 `value`（0 到 1 的小数，缺省为不确定进度）都可选。
+
+**`empty` 空状态**
+
+```json
+{"type": "empty", "id": "none", "text": {"en": "No measurements yet"}}
+```
+
+一段占位文字，`text` 必填；页面或列表没有内容时显示。
+
+动作对象有四种，`action`、`buttons` 与 `list.action` 里用同一套：
+
+- `{"type": "submit"}`：把页面当前各组件的值提交给页面脚本（`ui.event`）。
+- `{"type": "page", "page": "other"}`：打开本插件 `pages` 或 `panels` 里声明的另一个界面；`page` 必须是同插件声明的 id。
+- `{"type": "back"}`：返回上一个页面。
+- `{"type": "confirm", "text": {"en": "Sure?"}, "action": {...}}`：先弹确认框，`text` 里可写 `{title}`（列表行操作时替换为行标题），确认后执行内层 `action`；`action` 可再嵌套 `confirm`。
+
+页面打开时脚本收 `ui.load` 取值：回应的 `values` 按组件 `id` 给文本、数字、开关、选项等当前值，`options` 按组件 `id` 给动态选项，`items` 给列表行（格式同面板）。用户操作时脚本收 `ui.event`：带触发的组件 `id`、事件种类和页面当前各组件值；回应可以更新组件值、整页跳到本插件另一页、关闭页面或带修改请求。页面打开期间脚本可以保持运行，用事件行继续推送 `{"ui": ...}` 更新；页面关闭时进程结束。请求与回应的完整字段见“脚本协议”一节。
+
+`panels` 的结构文件不写组件：应用把它映射成这套组件模型的子集——表单字段变成对应组件再加一个提交按钮行，列表变成一个列表组件——所以面板与页面由同一套界面渲染。
+
+JSON Schema：[`doc/schema/plugin-manifest.schema.json`](schema/plugin-manifest.schema.json) 与 [`doc/schema/plugin-page.schema.json`](schema/plugin-page.schema.json)（draft 2020-12）与上面的解析规则一一对应，配套示例在 [`doc/schema/examples/`](schema/examples/)。编辑器里可以把它们关联到对应文件做补全与即时校验：VS Code 在设置里给 `plugin.json` 与页面 JSON 文件各加一条 `json.schemas`（`fileMatch` 指向文件名模式，`url` 指向 schema 文件的路径）；JetBrains 系编辑器在 Settings → Languages & Frameworks → Schemas and DTDs → JSON Schema Mappings 里加两条映射即可。
 
 ## 脚本协议
 

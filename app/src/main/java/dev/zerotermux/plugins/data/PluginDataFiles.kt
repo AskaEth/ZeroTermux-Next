@@ -105,7 +105,9 @@ internal object PluginDataFiles {
     private fun parseField(obj: JSONObject?): PanelField? {
         obj ?: return null
         val key = obj.optString("key")
-        if (!FIELD_KEY.matches(key)) return null
+        // `__`-prefixed keys are reserved: PanelSchema.components() gives its synthetic
+        // submit/list components those ids, and a field key doubles as a component id.
+        if (!FIELD_KEY.matches(key) || key.startsWith("__")) return null
         val label = parseLocalized(obj.opt("label")) ?: return null
         val type = when (obj.optString("type", "text")) {
             "text" -> PanelFieldType.Text

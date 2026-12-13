@@ -1,0 +1,106 @@
+{
+  "schema": 2,
+  "id": "dev.zerotermux.mirror-tools",
+  "version": "1.4.0",
+  "minAppVersion": 2,
+  "name": { "en": "Mirror tools", "zh": "镜像工具" },
+  "summary": { "en": "Measures apt mirrors and switches to a faster one." },
+  "description": {
+    "en": "Lists mirrors with measured speed, rewrites the source configuration and reports the result."
+  },
+  "developer": "ZeroTermux",
+  "license": "Apache-2.0",
+  "source": "https://github.com/ixcmstudio/ZeroTermux-Plugin",
+  "feedback": "https://github.com/ixcmstudio/ZeroTermux-Plugin/issues",
+  "environments": ["debian", "ubuntu"],
+  "capabilities": ["network", "modify-files", "modify-environment"],
+  "requires": {
+    "commands": [
+      { "name": "curl", "packages": { "apt": "curl", "apk": "curl" } }
+    ]
+  },
+  "contributes": {
+    "colorSchemes": [
+      { "id": "mirror-dark", "name": { "en": "Mirror dark" }, "file": "colors/dark.json" },
+      { "id": "mirror-auto", "name": { "en": "Mirror auto" }, "script": "scripts/scheme.sh" }
+    ],
+    "extraKeys": [
+      { "id": "dev-keys", "name": { "en": "Dev keys" }, "file": "keys/dev.json" }
+    ],
+    "extraKeyAdditions": [
+      {
+        "id": "ops-keys",
+        "name": { "en": "Ops keys" },
+        "keys": [
+          { "type": "text", "text": "sudo -i" },
+          {
+            "type": "script",
+            "script": "scripts/op.sh",
+            "label": { "en": "Run op" },
+            "icon": "play",
+            "run": "session"
+          },
+          { "type": "page", "page": "dashboard", "label": { "en": "Dashboard" } }
+        ]
+      }
+    ],
+    "terminalActions": [
+      {
+        "id": "measure",
+        "title": { "en": "Measure mirrors" },
+        "script": "scripts/measure.sh",
+        "icon": "speed",
+        "kind": "toggle"
+      },
+      {
+        "id": "choose",
+        "title": { "en": "Choose mirror" },
+        "panel": "mirrors",
+        "icon": "server"
+      }
+    ],
+    "environmentActions": [
+      {
+        "id": "clean-cache",
+        "title": { "en": "Clean apt cache" },
+        "script": "scripts/clean.sh",
+        "run": "background"
+      }
+    ],
+    "panels": [
+      {
+        "id": "mirrors",
+        "title": { "en": "Mirrors" },
+        "schema": "panels/mirrors.json",
+        "script": "scripts/mirrors.sh"
+      }
+    ],
+    "pages": [
+      {
+        "id": "dashboard",
+        "title": { "en": "Mirror dashboard" },
+        "file": "pages/dashboard.json",
+        "script": "scripts/dashboard.sh",
+        "run": "session"
+      }
+    ],
+    "infoRows": [
+      { "id": "last", "label": { "en": "Last check" }, "script": "scripts/last.sh" }
+    ],
+    "mcpTools": [
+      {
+        "id": "mirror-check",
+        "name": "check_mirror",
+        "description": { "en": "Measures one mirror's latency." },
+        "inputSchema": {
+          "type": "object",
+          "properties": { "host": { "type": "string" } },
+          "required": ["host"]
+        },
+        "script": "scripts/mcp.sh",
+        "permission": "read"
+      }
+    ]
+  },
+  "settings": "dashboard"
+}
