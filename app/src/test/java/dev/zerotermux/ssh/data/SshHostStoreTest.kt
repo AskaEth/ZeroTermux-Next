@@ -101,6 +101,24 @@ class SshHostStoreTest {
     }
 
     @Test
+    fun `corrupt stored hosts report unreadable and are never overwritten`() {
+        val storage = MemoryStorage()
+        storage.putString("hosts", "not json")
+        val store = SshHostStore(storage, MemoryStorage())
+        assertTrue(store.hosts.value.isEmpty())
+        assertTrue(store.storedHostsUnreadable.value)
+
+        // Writes still update memory but must not persist over the unreadable data.
+        store.update { it + host("added") }
+        assertEquals(listOf("added"), store.hosts.value.map { it.id })
+        assertEquals("not json", storage.getString("hosts"))
+        // A fresh read hits the same wall: the corrupt bytes survived the session.
+        val restarted = SshHostStore(storage, MemoryStorage())
+        assertTrue(restarted.storedHostsUnreadable.value)
+        assertTrue(restarted.hosts.value.isEmpty())
+    }
+
+    @Test
     fun `saved hosts load from storage and blank storage migrates once`() {
         val storage = MemoryStorage()
         val legacy = MemoryStorage()

@@ -268,7 +268,13 @@ internal object SshKeyMaterial {
             .substringAfter("-----BEGIN OPENSSH PRIVATE KEY-----", "")
             .substringBefore("-----END OPENSSH PRIVATE KEY-----", "")
             .filterNot(Char::isWhitespace)
-        val blob = runCatching { Base64.getMimeDecoder().decode(body) }.getOrNull() ?: return false
+        val blob = try {
+            Base64.getMimeDecoder().decode(body)
+        } catch (e: IllegalArgumentException) {
+            // Undecodable base64 cannot be an OpenSSH key blob; report it as not
+            // encrypted so the decode failure itself answers Unreadable.
+            return false
+        }
         if (blob.size < OPENSSH_MAGIC.size ||
             !blob.copyOfRange(0, OPENSSH_MAGIC.size).contentEquals(OPENSSH_MAGIC)
         ) {

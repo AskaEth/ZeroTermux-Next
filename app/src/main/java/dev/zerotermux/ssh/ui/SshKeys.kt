@@ -77,6 +77,7 @@ import dev.zerotermux.ssh.offeredKeyRequests
 import dev.zerotermux.terminal.TerminalBackground
 import dev.zerotermux.terminal.TerminalForeground
 import dev.zerotermux.terminal.TerminalTextStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -154,7 +155,7 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
     val scope = rememberCoroutineScope()
     var importUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var importPassphrase by remember { mutableStateOf("") }
-    var importError by remember { mutableStateOf<Int?>(null) }
+    var actionError by remember { mutableStateOf<Int?>(null) }
 
     fun finishImport(uri: android.net.Uri, passphrase: String?) {
         scope.launch {
@@ -164,9 +165,9 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
                     importUri = uri
                     importPassphrase = ""
                 }
-                KeyImportResult.Unsupported -> importError = R.string.ssh_key_import_unsupported
-                KeyImportResult.UnsupportedCurve -> importError = R.string.ssh_key_import_ecdsa_only
-                KeyImportResult.Unreadable -> importError = R.string.ssh_key_import_unreadable
+                KeyImportResult.Unsupported -> actionError = R.string.ssh_key_import_unsupported
+                KeyImportResult.UnsupportedCurve -> actionError = R.string.ssh_key_import_ecdsa_only
+                KeyImportResult.Unreadable -> actionError = R.string.ssh_key_import_unreadable
             }
         }
     }
@@ -181,7 +182,17 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
         KeyRequest.Generate -> GenerateKeyDialog(
             onDismiss = { onFinished(null) },
             onGenerate = { name, type, passphrase ->
-                scope.launch { onFinished(runCatching { keyActions.generate(name, type, passphrase) }.getOrNull()) }
+                scope.launch {
+                    try {
+                        onFinished(keyActions.generate(name, type, passphrase))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        // Generation can fail at the crypto provider or the keystore;
+                        // the dialog explains it instead of closing like a cancel.
+                        actionError = R.string.ai_fail_unexpected
+                    }
+                }
             },
         )
         KeyRequest.SecurityKey -> RegisterSecurityKeyDialog(
@@ -222,12 +233,12 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
             },
         )
     }
-    importError?.let { message ->
+    actionError?.let { message ->
         AlertDialog(
-            onDismissRequest = { importError = null; onFinished(null) },
+            onDismissRequest = { actionError = null; onFinished(null) },
             text = { Text(stringResource(message)) },
             confirmButton = {
-                ActionTextButton(onClick = { importError = null; onFinished(null) }) { Text(stringResource(R.string.close)) }
+                ActionTextButton(onClick = { actionError = null; onFinished(null) }) { Text(stringResource(R.string.close)) }
             },
         )
     }

@@ -395,6 +395,26 @@ class SshKeyStoreTest {
         assertSignsVerifiably(readyIdentity(second, imported.id))
     }
 
+    @Test
+    fun corruptStoredKeysReportUnreadableAndAreNeverOverwritten() {
+        val storage = MemoryStorage()
+        storage.putString("keys", "not json")
+        val store = newStore(storage)
+        assertTrue(store.keys.value.isEmpty())
+        assertTrue(store.storedKeysUnreadable.value)
+
+        // Persisted material is frozen while unreadable; the in-memory list still updates.
+        runBlocking { store.generateKey("fresh", SshKeyType.Ed25519, null) }
+        assertEquals("not json", storage.getString("keys"))
+        assertTrue(newStore(storage).storedKeysUnreadable.value)
+
+        // A bad entry in otherwise valid JSON fails the same way: no key is silently dropped.
+        storage.putString("keys", """[{"id":"k1","name":"k1"}]""")
+        val partiallyCorrupt = newStore(storage)
+        assertTrue(partiallyCorrupt.keys.value.isEmpty())
+        assertTrue(partiallyCorrupt.storedKeysUnreadable.value)
+    }
+
     /** The public blob the store must publish for [file], built from the fixture's JCA public key. */
     private fun expectedPublicBlob(file: String): ByteArray = fixtures.publicBlob.getValue(file)
 

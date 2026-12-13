@@ -1,6 +1,7 @@
 package dev.zerotermux.ssh.data
 
 import dev.zerotermux.ssh.SshConnectException
+import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.CancellationException
@@ -115,7 +116,14 @@ internal class SftpPosixRenamer(private val client: SshClient) {
                 if (status.getInt() != POSIX_RENAME_REQUEST_ID) continue
                 val code = status.getInt()
                 if (code == STATUS_OK) return
-                val message = runCatching { status.string() }.getOrDefault("")
+                // The message string is optional in practice: a packet that ends after
+                // the status code has none to read. A corrupt length still fails as a
+                // malformed packet through string()'s own check.
+                val message = try {
+                    status.string()
+                } catch (e: BufferUnderflowException) {
+                    ""
+                }
                 // A refused rename is a refused write, same as the statuses SftpClientStore maps.
                 val kind = when (SftpStatusCode.fromCode(code)) {
                     SftpStatusCode.PERMISSION_DENIED -> SshConnectException.Kind.PermissionDenied

@@ -5,6 +5,7 @@ import dev.zerotermux.ssh.RemoteSystem
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.readSshAuthentication
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -48,13 +49,19 @@ internal object SshHostJson {
         return data.toString()
     }
 
+    /**
+     * The stored or synced host list. A missing value reads as no hosts; text that is not
+     * a JSON array throws [JSONException] so the caller can tell an empty store from an
+     * unreadable one — answering corrupt data with an empty list would let the next save
+     * overwrite it. Entries that are not usable hosts are still skipped one by one.
+     */
     fun decode(text: String?): List<SshHost> = decode(text, deviceFields = true)
 
     /** Sync import reads only the configured fields; device records in the file are ignored. */
     fun decodeForSync(text: String?): List<SshHost> = decode(text, deviceFields = false)
 
     private fun decode(text: String?, deviceFields: Boolean): List<SshHost> {
-        val data = runCatching { JSONArray(text ?: "[]") }.getOrNull() ?: return emptyList()
+        val data = JSONArray(text ?: "[]")
         return (0 until data.length()).mapNotNull { index ->
             val entry = data.optJSONObject(index) ?: return@mapNotNull null
             val id = entry.optString("id")
