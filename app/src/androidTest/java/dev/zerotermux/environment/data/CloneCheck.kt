@@ -179,8 +179,18 @@ internal object CloneCheck {
                 "ownership manifest presence differs for #$newId"
             }
             if (srcManifest.isFile) {
-                check(srcManifest.readBytes().contentEquals(cloneManifest.readBytes())) {
-                    "ownership manifest differs for #$newId"
+                val srcOwners = ChrootOwnership.manifestEntries(srcManifest.readText())
+                    .filterNot { it.path in SETUP_MANAGED_FILES }
+                    .associateBy { it.path }
+                val cloneOwners = ChrootOwnership.manifestEntries(cloneManifest.readText())
+                    .filterNot { it.path in SETUP_MANAGED_FILES }
+                    .associateBy { it.path }
+                check(srcOwners == cloneOwners) {
+                    val missing = srcOwners.keys - cloneOwners.keys
+                    val extra = cloneOwners.keys - srcOwners.keys
+                    val changed = srcOwners.keys.intersect(cloneOwners.keys)
+                        .filter { srcOwners[it] != cloneOwners[it] }
+                    "ownership manifest differs for #$newId: missing=${missing.take(5)}, extra=${extra.take(5)}, changed=${changed.take(5)}"
                 }
             }
             report.appendLine(
@@ -404,7 +414,7 @@ internal object CloneCheck {
                 } catch (_: Exception) {
                     continue
                 }
-                val sig = sig(child, attrs, linkHashes, guestRoots)
+                val sig = sig(child, attrs, linkHashes, guestRoots, excludedTops)
                 entries[childRel] = sig
                 if (sig.type == 'f') files[childRel] = child.toFile()
                 if (attrs.isDirectory) {
@@ -450,8 +460,9 @@ internal object CloneCheck {
         attrs: BasicFileAttributes,
         linkHashes: MutableMap<String, String?>,
         guestRoots: List<Pair<String, Path>>,
+        excludedTops: Set<String>,
     ): Sig = when {
-        attrs.isSymbolicLink -> linkSig(file, linkHashes, guestRoots)
+        attrs.isSymbolicLink -> linkSig(file, linkHashes, guestRoots, excludedTops)
         attrs.isDirectory -> Sig('d', 0, perms(file), null, null)
         attrs.isRegularFile -> Sig('f', attrs.size(), perms(file), null, null)
         else -> Sig('o', attrs.size(), perms(file), null, null)
@@ -473,6 +484,7 @@ internal object CloneCheck {
         link: Path,
         linkHashes: MutableMap<String, String?>,
         guestRoots: List<Pair<String, Path>>,
+        excludedTops: Set<String>,
     ): Sig {
         val firstText = try {
             Files.readSymbolicLink(link).toString()
@@ -487,6 +499,9 @@ internal object CloneCheck {
         while (hops++ < MAX_LINK_HOPS) {
             val next = resolveLinkTarget(current, text, guestRoots)
                 ?: return unresolvedLinkSig(firstText)
+            if (isUnderExcludedTop(next, guestRoots, excludedTops)) {
+                return unresolvedLinkSig(firstText)
+            }
             if (Files.isSymbolicLink(next)) {
                 current = next
                 text = try {
@@ -560,6 +575,26 @@ internal object CloneCheck {
             }
         }
         return literal
+    }
+
+    /**
+     * True when [target] lies under an excluded top-level directory (such as `run/` or
+     * `tmp/`) inside any guest root: exports leave those directories empty, so a link
+     * into them (e.g. `var/lock -> ../run/lock`) can only be compared by its link text.
+     */
+    private fun isUnderExcludedTop(
+        target: Path,
+        guestRoots: List<Pair<String, Path>>,
+        excludedTops: Set<String>,
+    ): Boolean {
+        if (excludedTops.isEmpty()) return false
+        val normalized = target.toAbsolutePath().normalize()
+        return guestRoots.any { (_, root) ->
+            val absRoot = root.toAbsolutePath().normalize()
+            normalized.startsWith(absRoot) &&
+                normalized != absRoot &&
+                absRoot.relativize(normalized).getName(0).toString() in excludedTops
+        }
     }
 
     private fun unresolvedLinkSig(text: String): Sig =
@@ -644,11 +679,21 @@ internal object CloneCheck {
         }
         // A directory with no execute bit anywhere (PRoot's mode-000 sdcard mount point,
         // a chroot mount point stripped to 0666 by the runtime) cannot round-trip its
-        // mode; files keep strict mode comparison.
+        // mode; files keep strict mode comparison. For normal directories, RootfsUnpack
+        // always adds owner rwx (OWNER_RWX_MODE) so read-only dirs like 0555 become 0755.
         val permsWildcard = expected.perms.isEmpty() ||
             (expected.type == 'd' && "EXECUTE" !in expected.perms)
-        if (!permsWildcard && expected.perms != actual.perms) {
-            return false
+        if (!permsWildcard) {
+            val expectedPerms = if (expected.type == 'd') {
+                (expected.perms.split(',').filter { it.isNotEmpty() } +
+                    listOf("OWNER_READ", "OWNER_WRITE", "OWNER_EXECUTE"))
+                    .distinct().sorted().joinToString(",")
+            } else {
+                expected.perms
+            }
+            if (expectedPerms != actual.perms) {
+                return false
+            }
         }
         if (expected.link != actual.link || expected.to != actual.to) {
             return false
