@@ -11,4 +11,5 @@ local.properties
 *.keystore
 app/src/main/jniLibs/
 app/src/main/assets/upstream/
+tools/remote-web/node_modules/
 

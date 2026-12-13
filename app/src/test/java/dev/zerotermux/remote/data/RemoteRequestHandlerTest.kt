@@ -106,13 +106,20 @@ class RemoteRequestHandlerTest {
         backend.sessions += session(10, environmentId = 1)
     }
 
+    private fun defaultAssets(): RemoteAssets {
+        val files = mapOf("remote/index.html" to "<!doctype html><html><body>web-ui</body></html>".toByteArray())
+        return RemoteAssets { path -> files[path]?.inputStream() }
+    }
+
     private fun handler(
         templates: List<AccessTemplate> = BuiltInAccessTemplate.entries.toList(),
+        assets: RemoteAssets = defaultAssets(),
     ) = RemoteRequestHandler(
         store = store,
         pairing = pairing,
         backend = backend,
         templates = { templates },
+        assets = assets,
         now = { now },
     )
 
@@ -176,11 +183,11 @@ class RemoteRequestHandlerTest {
     // --- pairing page and endpoint --------------------------------------------
 
     @Test
-    fun rootServesPairingPage() = kotlinx.coroutines.runBlocking {
+    fun rootServesWebIndexFromAssets() = kotlinx.coroutines.runBlocking {
         val response = handler().handle(request("GET", "/"))
         assertEquals(200, response.status)
         assertEquals("text/html; charset=utf-8", response.contentType)
-        assertTrue(response.body!!.contains("Pair this browser"))
+        assertTrue(response.body!!.contains("web-ui"))
     }
 
     @Test
@@ -434,5 +441,40 @@ class RemoteRequestHandlerTest {
         val response = handler().handle(request("GET", "/api/terminal/10", credential = "cred"))
         assertEquals(405, response.status)
         assertEquals(RemoteErrorKind.METHOD_NOT_ALLOWED, errorKind(response))
+    }
+
+    @Test
+    fun assetsHandlerServesStaticFilesAndKeepsApiSeparate() = kotlinx.coroutines.runBlocking {
+        val files = mapOf(
+            "remote/index.html" to "<html>web-app</html>".toByteArray(),
+            "remote/assets/app.js" to "export default 1;".toByteArray(),
+        )
+        val assets = RemoteAssets { path -> files[path]?.inputStream() }
+        val h = handler(assets = assets)
+
+        val root = h.handle(request("GET", "/"))
+        assertEquals(200, root.status)
+        assertEquals("text/html; charset=utf-8", root.contentType)
+        assertEquals("<html>web-app</html>", root.body)
+
+        val js = h.handle(request("GET", "/assets/app.js"))
+        assertEquals(200, js.status)
+        assertEquals("application/javascript; charset=utf-8", js.contentType)
+
+        val missing = h.handle(request("GET", "/assets/missing.js"))
+        assertEquals(404, missing.status)
+
+        // /api/* must still go through auth/API routing, never RemoteAssets.
+        val apiResp = h.handle(request("GET", "/api/environments"))
+        assertEquals(401, apiResp.status)
+        assertEquals(RemoteErrorKind.AUTH_REQUIRED, errorKind(apiResp))
+    }
+
+    @Test
+    fun assetReadFailureReturns500WithInternalErrorKind() = kotlinx.coroutines.runBlocking {
+        val brokenAssets = RemoteAssets { throw java.io.IOException("disk read error") }
+        val resp = handler(assets = brokenAssets).handle(request("GET", "/index.html"))
+        assertEquals(500, resp.status)
+        assertEquals(RemoteErrorKind.INTERNAL_ERROR, errorKind(resp))
     }
 }

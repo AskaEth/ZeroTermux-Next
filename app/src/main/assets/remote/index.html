@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <title>ZeroTermux</title>
+    <link rel="stylesheet" href="./assets/app-9AECE1F3.css">
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <aside id="sidebar" class="sidebar" aria-label="ZeroTermux 导航">
+        <div class="brand">
+          <div>
+            <strong>ZeroTermux</strong>
+            <span id="brandSubtitle"></span>
+          </div>
+        </div>
+        <nav id="nav" class="nav"></nav>
+      </aside>
+
+      <div class="workspace">
+        <header class="topbar">
+          <button id="menuToggle" class="icon-button mobile-only" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false">
+            <svg class="button-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h16"></path>
+              <path d="M4 12h16"></path>
+              <path d="M4 18h16"></path>
+            </svg>
+          </button>
+          <div class="topbar-actions">
+            <span id="connectionLabel" class="muted"></span>
+          </div>
+        </header>
+
+        <main id="view" class="content" tabindex="-1"></main>
+
+        <footer id="pageFooter" class="zt-footer"></footer>
+      </div>
+    </div>
+
+    <div class="toast-stack">
+      <div id="errorToastRegion" class="toast-region" aria-live="assertive" aria-atomic="false"></div>
+      <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+    </div>
+    <div id="dialogRegion"></div>
+    <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <script type="module" src="./assets/app-NO7UBXG2.js"></script>
+  </body>
+</html>

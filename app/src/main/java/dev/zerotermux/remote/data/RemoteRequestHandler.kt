@@ -17,6 +17,7 @@ import dev.zerotermux.access.data.RemoteAccessStore
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 
 /**
  * The transport-independent half of remote web access: routing, authentication, permission
@@ -37,6 +38,7 @@ internal class RemoteRequestHandler(
     private val pairing: PairingManager,
     private val backend: RemoteBackend,
     private val templates: () -> List<AccessTemplate>,
+    private val assets: RemoteAssets,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -44,9 +46,13 @@ internal class RemoteRequestHandler(
     suspend fun handle(request: RemoteRequest): RemoteResponse {
         val segments = request.path.split('/').filter(String::isNotEmpty)
         return when {
-            request.method == "GET" && segments.isEmpty() -> html(PAIRING_PAGE_HTML)
             request.method == "POST" && segments == API_PAIRING -> pair(request)
             segments.firstOrNull() == API_ROOT -> api(request, segments.drop(1))
+            request.method == "GET" -> try {
+                assets.serve(request.path)
+            } catch (_: IOException) {
+                error(500, RemoteErrorKind.INTERNAL_ERROR)
+            }
             else -> error(404, RemoteErrorKind.NOT_FOUND)
         }
     }
@@ -272,9 +278,6 @@ internal class RemoteRequestHandler(
     /** The remote access entry's permission resolved against current templates; null when dangling. */
     private fun currentPermission(): AccessPermission? =
         store.config.value.permission.resolve(templates())
-
-    private fun html(body: String): RemoteResponse =
-        RemoteResponse(200, body, "text/html; charset=utf-8")
 
     private fun json(status: Int, body: JSONObject, vararg headers: Pair<String, String>): RemoteResponse =
         RemoteResponse(status, body.toString(), "application/json; charset=utf-8", headers.toList())

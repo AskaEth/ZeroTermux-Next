@@ -60,7 +60,7 @@ All responses are `application/json; charset=utf-8`. Errors share one envelope:
 {"error": {"kind": "<kind>", ...}}
 ```
 
-`error.kind` values: `auth.required` (401), `permission.denied` (403), `not_found` (404), `method.not_allowed` (405), `request.malformed` (400, body is not the JSON shape the endpoint takes), `pairing.*` (see the table above), `environment.not_running` (409, the environment cannot host a session: not running or files unfinished), `session.unavailable` (409, the session or its environment vanished before attach). Non-numeric path parameters count as `not_found`.
+`error.kind` values: `auth.required` (401), `permission.denied` (403), `not_found` (404), `method.not_allowed` (405), `request.malformed` (400, body is not the JSON shape the endpoint takes), `pairing.*` (see the table above), `environment.not_running` (409, the environment cannot host a session: not running or files unfinished), `session.unavailable` (409, the session or its environment vanished before attach), `internal_error` (500, unexpected server or static asset read failure). Non-numeric path parameters count as `not_found`.
 
 ### `GET /api/environments`
 
@@ -139,3 +139,17 @@ All writes go through the session's single ordered write path, interleaving safe
 ## Certificates and trust
 
 A self-signed certificate triggers a browser warning; the pairing flow asks the user to compare the SHA-256 fingerprint shown on the phone (`CertificateMetadata.fingerprint`, colon-separated uppercase hex) before continuing. Regenerating the certificate replaces only the certificate, not pairing — paired browsers must re-trust the new fingerprint. Uploaded certificates import as PEM (certificate chain, leaf first, plus a PKCS#8/PKCS#1/SEC1 private key) or PKCS#12 (with password); import validates key-to-certificate match and the validity window, and the private key is sealed — never stored in plaintext.
+
+## Web pages
+
+The web UI source lives in `tools/remote-web/`, and its pre-built static bundle ships in `app/src/main/assets/remote/`. `remote/data/RemoteAssets.kt` serves these files with strict path normalization inside `assets/remote/` (`/` maps to `index.html`; `/api/` paths are excluded).
+
+- **Pages**:
+  - **Pairing**: shown when unpaired; submits the six-digit code shown on the phone and polls pairing status so a paired browser enters the environment list automatically.
+  - **Environments**: lists name, distribution, runtime, status, storage, install phase, and failure reason; Start and Stop follow permissions (`filesReady === false` omits Start).
+  - **Sessions**: groups sessions by environment with working directory, last command, running program, and activity time, plus New session and Open terminal actions.
+  - **Web terminal**: built on xterm.js 5.5 and `@xterm/addon-fit`, speaking the WebSocket terminal protocol above with automatic resize frames, exit/end notices, and reconnect support.
+  - **Licenses**: the footer credits the PurevEP / PureLXC / PureVM projects for the UI styles and links to the bundled MIT (xterm.js) and MPL-2.0 (PureLXC styles) license texts.
+- **Language and theme**: follows the browser language (Simplified Chinese for `zh*`, English otherwise) and the system light/dark preference; API errors map from `error.kind` to localized copy without exposing error codes.
+- **Style attribution**: base layout, tokens, and component styles are reused from the PurevEP / PureLXC / PureVM projects (MPL-2.0); the terminal uses xterm.js (MIT).
+- **Regenerating assets**: run `npm install && npm run build` inside `tools/remote-web/` (bundled with esbuild) to regenerate `app/src/main/assets/remote/`. Gradle does not invoke Node during Android builds.
