@@ -4,6 +4,7 @@ import android.net.Uri
 import android.util.Base64
 import dev.zerotermux.R
 import java.security.MessageDigest
+import kotlinx.coroutines.flow.StateFlow
 
 internal enum class SshKeyType(val label: String, val algorithm: String, val securityKey: Boolean) {
     EcdsaP384("ECDSA P-384", "ecdsa-sha2-nistp384", false),
@@ -92,4 +93,6 @@ internal class SshKeyActions(
     val import: suspend (uri: Uri, passphrase: String?) -> KeyImportResult,
     val registerSecurityKey: (name: String, pin: Boolean) -> SshKey,
     val authenticator: SshAuthenticator,
+    /** True while the saved keys cannot be read; the store then takes no new key, so none is offered. */
+    val storeUnreadable: StateFlow<Boolean>,
 )

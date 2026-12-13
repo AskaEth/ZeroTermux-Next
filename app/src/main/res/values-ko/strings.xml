@@ -934,6 +934,10 @@
     <string name="plugin_item_current">현재</string>
     <string name="plugin_page_working">처리 중…</string>
     <string name="plugin_kind_environment_action">환경 작업</string>
+    <string name="ssh_hosts_unreadable_title">SSH 호스트 목록을 읽을 수 없습니다</string>
+    <string name="ssh_hosts_unreadable_body">저장된 SSH 호스트를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
+    <string name="ssh_keys_unreadable_title">SSH 키를 읽을 수 없습니다</string>
+    <string name="ssh_keys_unreadable_body">저장된 SSH 키를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>

@@ -1,5 +1,6 @@
 package dev.zerotermux.ssh.ui
 
+import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.rememberCopyConfirmation
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import androidx.compose.animation.togetherWith
@@ -378,9 +379,21 @@ internal fun SshKeysPage(
     hosts: List<SshHost>,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** The saved keys could not be read; the store keeps them untouched and takes no new ones. */
+    unreadable: Boolean = false,
+    onReport: (() -> Unit)? = null,
 ) {
     CenteredList(modifier) {
-        if (keys.isEmpty()) {
+        if (unreadable) {
+            item(key = "unreadable") {
+                StoredDataUnreadableNotice(
+                    title = stringResource(R.string.ssh_keys_unreadable_title),
+                    body = stringResource(R.string.ssh_keys_unreadable_body),
+                    onReport = onReport,
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        } else if (keys.isEmpty()) {
             item {
                 Text(
                     stringResource(R.string.ssh_keys_empty),

@@ -194,6 +194,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         import = { uri, passphrase -> importSshKey(application, sshKeys, uri, passphrase) },
         registerSecurityKey = sshKeys::registerSecurityKey,
         authenticator = MockSshAuthenticator,
+        storeUnreadable = sshKeys.storedKeysUnreadable,
     )
     /** Example hosts and sessions go to the mock; hosts the person added connect for real. */
     val ssh = SshBackends(

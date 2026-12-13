@@ -934,6 +934,10 @@
     <string name="plugin_item_current">Actuel</string>
     <string name="plugin_page_working">Traitement…</string>
     <string name="plugin_kind_environment_action">Actions d’environnement</string>
+    <string name="ssh_hosts_unreadable_title">Impossible de lire la liste des hôtes SSH</string>
+    <string name="ssh_hosts_unreadable_body">Les hôtes SSH enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.</string>
+    <string name="ssh_keys_unreadable_title">Impossible de lire les clés SSH</string>
+    <string name="ssh_keys_unreadable_body">Les clés SSH enregistrées n’ont pas pu être lues. Rien n’a été modifié ni supprimé.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>

@@ -1075,4 +1075,8 @@
     <string name="plugin_item_current">Current</string>
     <string name="plugin_page_working">Working…</string>
     <string name="plugin_kind_environment_action">Environment actions</string>
+    <string name="ssh_hosts_unreadable_title">SSH host list could not be read</string>
+    <string name="ssh_hosts_unreadable_body">The saved SSH hosts could not be read. Nothing has been changed or deleted.</string>
+    <string name="ssh_keys_unreadable_title">SSH keys could not be read</string>
+    <string name="ssh_keys_unreadable_body">The saved SSH keys could not be read. Nothing has been changed or deleted.</string>
 </resources>
