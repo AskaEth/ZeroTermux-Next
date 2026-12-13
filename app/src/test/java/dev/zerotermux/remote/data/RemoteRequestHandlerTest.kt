@@ -106,16 +106,21 @@ class RemoteRequestHandlerTest {
         backend.sessions += session(10, environmentId = 1)
     }
 
+    private fun defaultAssets(): RemoteAssets {
+        val files = mapOf("remote/index.html" to "<!doctype html><html><body>web-ui</body></html>".toByteArray())
+        return RemoteAssets { path -> files[path]?.inputStream() }
+    }
+
     private fun handler(
         templates: List<AccessTemplate> = BuiltInAccessTemplate.entries.toList(),
-        assets: RemoteAssets? = null,
+        assets: RemoteAssets = defaultAssets(),
     ) = RemoteRequestHandler(
         store = store,
         pairing = pairing,
         backend = backend,
         templates = { templates },
-        now = { now },
         assets = assets,
+        now = { now },
     )
 
     private fun environment(id: Long) = RemoteEnvironment(
@@ -178,11 +183,11 @@ class RemoteRequestHandlerTest {
     // --- pairing page and endpoint --------------------------------------------
 
     @Test
-    fun rootServesPairingPage() = kotlinx.coroutines.runBlocking {
+    fun rootServesWebIndexFromAssets() = kotlinx.coroutines.runBlocking {
         val response = handler().handle(request("GET", "/"))
         assertEquals(200, response.status)
         assertEquals("text/html; charset=utf-8", response.contentType)
-        assertTrue(response.body!!.contains("Pair this browser"))
+        assertTrue(response.body!!.contains("web-ui"))
     }
 
     @Test

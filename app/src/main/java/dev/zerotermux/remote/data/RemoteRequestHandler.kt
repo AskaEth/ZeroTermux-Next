@@ -37,8 +37,8 @@ internal class RemoteRequestHandler(
     private val pairing: PairingManager,
     private val backend: RemoteBackend,
     private val templates: () -> List<AccessTemplate>,
+    private val assets: RemoteAssets,
     private val now: () -> Long = System::currentTimeMillis,
-    private val assets: RemoteAssets? = null,
 ) {
 
     /** Handles one HTTP request; [RemoteRequest.path] carries no query string. */
@@ -47,8 +47,7 @@ internal class RemoteRequestHandler(
         return when {
             request.method == "POST" && segments == API_PAIRING -> pair(request)
             segments.firstOrNull() == API_ROOT -> api(request, segments.drop(1))
-            request.method == "GET" && assets != null -> assets.serve(request.path)
-            request.method == "GET" && segments.isEmpty() -> html(PAIRING_PAGE_HTML)
+            request.method == "GET" -> assets.serve(request.path)
             else -> error(404, RemoteErrorKind.NOT_FOUND)
         }
     }
@@ -274,9 +273,6 @@ internal class RemoteRequestHandler(
     /** The remote access entry's permission resolved against current templates; null when dangling. */
     private fun currentPermission(): AccessPermission? =
         store.config.value.permission.resolve(templates())
-
-    private fun html(body: String): RemoteResponse =
-        RemoteResponse(200, body, "text/html; charset=utf-8")
 
     private fun json(status: Int, body: JSONObject, vararg headers: Pair<String, String>): RemoteResponse =
         RemoteResponse(status, body.toString(), "application/json; charset=utf-8", headers.toList())
