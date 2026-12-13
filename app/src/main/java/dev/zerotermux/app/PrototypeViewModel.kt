@@ -54,6 +54,7 @@ import dev.zerotermux.environment.data.PickedBackups
 import dev.zerotermux.environment.data.RootfsInstalls
 import dev.zerotermux.environment.data.RuntimeProbes
 import dev.zerotermux.environment.data.RuntimeProfiles
+import dev.zerotermux.environment.data.TermuxInstalls
 import dev.zerotermux.environment.data.deleteExportDocument
 import dev.zerotermux.environment.data.loginShellSaveFails
 import dev.zerotermux.environment.data.safUriInsideEnvironment
@@ -104,6 +105,7 @@ import dev.zerotermux.report.data.ProblemReportService
 import dev.zerotermux.report.data.SendResult
 import dev.zerotermux.report.parseProblemReport
 import dev.zerotermux.report.toJson
+import dev.zerotermux.runtime.data.TermuxBootstrap
 import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.Destination
 import dev.zerotermux.settings.HomeDisplaySettings
@@ -176,7 +178,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
     /** The download-site catalog for the creation page; empty-site builds report Unconfigured. */
     val catalogRepository = CatalogRepository(
-        cacheDir = File(application.cacheDir, "catalog"),
+        cacheDir = CatalogRepository.cacheDir(application),
         scope = viewModelScope,
         sites = DownloadSite.all(application),
     )
@@ -989,13 +991,25 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             return@withContext null
         }
         val compression = BackupProbe.detectCompression(file)
-        val inspection = BackupProbe.probe(file, compression, EnvironmentExports.deviceArchProbe(context)) {
+        val inspection = BackupProbe.probe(
+            file,
+            compression,
+            EnvironmentExports.deviceArchProbe(context),
+            // The pinned release decides whether a bootstrap-shaped pick imports; without
+            // a readable registry such a file simply reads as unsupported.
+            bootstrap = TermuxBootstrap.load(context.assets),
+        ) {
             if (!job.isActive) throw CancellationException()
         }
-        if (inspection is BackupInspection.Unsupported || inspection is BackupInspection.ArchMismatch) {
+        if (inspection is BackupInspection.Unsupported) {
             file.delete()
             null
         } else {
+            if (inspection is BackupInspection.ArchMismatch ||
+                inspection is BackupInspection.BootstrapMismatch
+            ) {
+                file.delete()
+            }
             ProbedBackup(inspection, file, documentDisplayName(context, uri).ifBlank { file.name })
         }
     }
@@ -1019,6 +1033,22 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             val compression = BackupProbe.detectCompression(file)
             imports.importTermux(id, file, compression)
         }
+    }
+
+    /**
+     * Creates a native Termux environment whose bootstrap installs from the already-copied
+     * archive [probed] points at — a bootstrap pick verified against the pinned release.
+     * The copy is claimed under the new environment's id like a restore's; the installer
+     * stages it into the environment's state directory and every retry reads that copy.
+     */
+    fun installTermuxBootstrap(probed: ProbedBackup, name: String) {
+        val context = getApplication<Application>()
+        val file = probed.file
+        val id = backend.createEnvironment(
+            Distribution.Termux, name, RuntimeKind.Termux, null, null, null,
+        )
+        PickedBackups.claimTermux(id, file)
+        TermuxInstalls.installer(context).installFromFile(id, file)
     }
 
     /**

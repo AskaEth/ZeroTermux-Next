@@ -3,6 +3,7 @@ package dev.zerotermux.environment.data
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.NetworkState
+import dev.zerotermux.environment.BootstrapSource
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentStatus
@@ -79,7 +80,9 @@ class EnvironmentBackendTest {
                     null
                 }
             },
-            bundledArchive = { _, _ -> false },
+            bootstrapPackage = { null },
+            fetch = { _, _, _ -> DownloadResult.IoError("unused") },
+            networkState = null,
             secondStage = { true },
             dispatcher = Dispatchers.Unconfined,
         )
@@ -730,14 +733,15 @@ class EnvironmentBackendTest {
     }
 
     @Test
-    fun `a failed Termux install reports Failed with the unpack phase`() {
-        // The stub installer has no release, so the install fails before unpacking.
+    fun `a failed Termux install reports Failed with the download phase`() {
+        // The stub installer has no release, so the install fails before the archive
+        // is even fetched — the next step on disk is the download.
         val backend = backend()
         val id = backend.addTermuxEnvironment()
 
         val environment = env(backend, id)
         assertEquals(
-            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack),
+            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Download),
             environment.install,
         )
         assertEquals(EnvironmentStatus.Failed, environment.status)
@@ -751,11 +755,11 @@ class EnvironmentBackendTest {
         val id = first.addTermuxEnvironment()
 
         // A new backend over the same files and records is the restarted process: the
-        // marker's phase survives, so the card still reads the failed unpack step.
+        // marker's phase survives, so the card still reads the failed download step.
         val second = backend(prefs)
         val environment = env(second, id)
         assertEquals(
-            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Unpack),
+            RootfsInstall.Failed(EnvironmentFailure.Install.Files, RootfsInstall.Phase.Download),
             environment.install,
         )
         assertEquals(EnvironmentStatus.Failed, environment.status)
@@ -765,8 +769,8 @@ class EnvironmentBackendTest {
     fun `a Termux install killed mid-run reads as interrupted install`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val prefs = FakePreferences(emptyMap())
-        // The archive copy parks forever — the killed-process stand-in — after the
-        // in-progress marker already named the unpack step.
+        // The download parks forever — the killed-process stand-in — after the
+        // in-progress marker already named the download step.
         val parked = TermuxInstaller(
             filesDir = filesDir,
             scope = scope,
@@ -779,7 +783,17 @@ class EnvironmentBackendTest {
                     ),
                 )
             },
-            bundledArchive = { _, _ -> awaitCancellation() },
+            bootstrapPackage = {
+                BootstrapSource(
+                    url = "bootstrap/a.zip",
+                    sha256 = "0".repeat(64),
+                    size = 0,
+                    chunkSize = null,
+                    chunkSha256 = emptyList(),
+                )
+            },
+            fetch = { _, _, _ -> awaitCancellation() },
+            networkState = null,
             secondStage = { true },
             dispatcher = Dispatchers.Unconfined,
         )
@@ -793,7 +807,7 @@ class EnvironmentBackendTest {
         val id = first.addTermuxEnvironment()
         assertTrue(File(filesDir, "environments/$id/termux/.installing").isFile)
         assertEquals(
-            RootfsInstall.Installing(RootfsInstall.Phase.Unpack),
+            RootfsInstall.Installing(RootfsInstall.Phase.Download),
             env(first, id).install,
         )
 
@@ -801,7 +815,7 @@ class EnvironmentBackendTest {
         val restarted = backend(prefs)
         val environment = env(restarted, id)
         assertEquals(
-            RootfsInstall.Interrupted(RootfsInstall.Phase.Unpack),
+            RootfsInstall.Interrupted(RootfsInstall.Phase.Download),
             environment.install,
         )
         assertEquals(EnvironmentStatus.Stopped, environment.status)

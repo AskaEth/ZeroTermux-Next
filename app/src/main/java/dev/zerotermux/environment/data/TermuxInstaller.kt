@@ -4,7 +4,20 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
+import dev.zerotermux.BuildConfig
+import dev.zerotermux.catalog.BootstrapItem
+import dev.zerotermux.catalog.data.CatalogRepository
+import dev.zerotermux.catalog.data.CatalogStore
 import dev.zerotermux.common.deleteTree
+import dev.zerotermux.download.DownloadChunks
+import dev.zerotermux.download.DownloadRequest
+import dev.zerotermux.download.DownloadResult
+import dev.zerotermux.download.DownloadSite
+import dev.zerotermux.download.NetworkState
+import dev.zerotermux.download.data.NetworkMonitor
+import dev.zerotermux.download.data.fetchDownload
+import dev.zerotermux.download.data.resolveDownloadTarget
+import dev.zerotermux.environment.BootstrapSource
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.runtime.RuntimePaths
@@ -25,19 +38,23 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Installs the official Termux bootstrap that ships inside the app, following
- * doc/runtime.md: the pinned release comes from the bundled registry asset and the
- * archive itself is a bundled asset installed by `tools/upstream.py prepare` — nothing
- * is fetched at run time. The archive is copied out, verified against the pinned
- * SHA-256, unpacked by [TermuxBootstrap.install] and finished by the package's own
- * second-stage script run inside the new prefix.
+ * Installs the official Termux bootstrap, following doc/runtime.md: the pinned release
+ * comes from the bundled registry asset and the archive itself is fetched through the
+ * shared downloader — resumable `.part` files, per-block and whole-file SHA-256, the same
+ * pipeline rootfs downloads use — or staged from a file the user imported. Whatever
+ * produced it, the archive is verified against the pinned SHA-256, unpacked by
+ * [TermuxBootstrap.install] and finished by the package's own second-stage script run
+ * inside the new prefix.
  *
  * Every Termux environment installs independently under its own `environments/<id>/`
  * directory — prefix, home and package cache — so several can exist and run at once.
@@ -46,23 +63,29 @@ import kotlinx.coroutines.withContext
  * otherwise. A failed run is recorded on disk and stays failed across restarts until
  * [install] is called explicitly; a run killed mid-install leaves only the in-progress
  * marker, reads as [State.Interrupted] and is resumed by the backend's resumeInstalls on
- * a normal launch. A retry resumes where it stopped — the second stage is tracked by a
- * marker, so calling [install] again only redoes what is missing.
+ * a normal launch. A retry resumes where it stopped — the staged archive and the
+ * second stage are tracked on disk, so calling [install] again only redoes what is
+ * missing.
  */
 internal class TermuxInstaller(
     private val filesDir: File,
     private val scope: CoroutineScope,
     private val release: () -> TermuxBootstrap.Release?,
     /**
-     * Copies the bundled archive for [archive] into [target]; false when the asset is
-     * missing or unreadable. Production reads it from the app's assets; tests inject a
-     * file copy, which is also what proves no network is involved.
+     * The catalog's bootstrap package to download; null when no verified catalog offers
+     * one (no cache yet, the item is gone, or the build has no download sites). Production
+     * reads the catalog cache; tests inject a fixed source or null.
      */
-    private val bundledArchive: suspend (TermuxBootstrap.Archive, File) -> Boolean,
+    private val bootstrapPackage: () -> BootstrapSource?,
+    /** Fetches [source] into [target] with (downloaded, total) progress; the shared downloader. */
+    private val fetch: suspend (BootstrapSource, File, (Long, Long) -> Unit) -> DownloadResult,
+    private val networkState: StateFlow<NetworkState>?,
     /** Runs the second-stage script inside environment [id]'s prefix; false on failure. */
     private val secondStage: suspend (Long) -> Boolean,
     private val startService: () -> Unit = {},
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val offlinePauseLimitMs: Long = OFFLINE_INSTALL_LIMIT_MS,
+    private val stalledDownloadLimitMs: Long = STALLED_DOWNLOAD_LIMIT_MS,
 ) {
 
     /** The install's position; the environment card reads it through [toRootfsInstall]. */
@@ -70,7 +93,12 @@ internal class TermuxInstaller(
         /** Nothing is running; the prefix may or may not be installed yet. */
         data object Idle : State
 
-        data class Installing(val phase: Phase) : State
+        data class Installing(
+            val phase: Phase,
+            /** Download progress; only Phase.Download reports real byte counts. */
+            val downloadedBytes: Long = 0,
+            val totalBytes: Long = 0,
+        ) : State
 
         /** The prefix is unpacked and the second stage has run. */
         data object Installed : State
@@ -86,11 +114,19 @@ internal class TermuxInstaller(
         data class Failed(val reason: EnvironmentFailure.Install, val phase: Phase) : State
     }
 
-    enum class Phase { Install, SecondStage }
+    enum class Phase { Download, Install, SecondStage }
 
     /** Install position per environment id; environments without an entry are not installing. */
     private val _states = MutableStateFlow<Map<Long, State>>(emptyMap())
     val states: StateFlow<Map<Long, State>> = _states
+
+    /**
+     * The same positions in the shared [RootfsInstall] vocabulary the stalled-download
+     * watcher reads; byte counts only exist for the Download phase.
+     */
+    val rootfsStates: StateFlow<Map<Long, RootfsInstall>> = _states
+        .map { installs -> installs.mapValues { (_, state) -> state.toRootfsInstall() } }
+        .stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     /**
      * Running install jobs, counted separately from [states]: a job exists from the moment
@@ -101,6 +137,23 @@ internal class TermuxInstaller(
     val activeJobs: StateFlow<Int> = _activeJobs
 
     private val jobs = ConcurrentHashMap<Long, Job>()
+
+    init {
+        // Same guards the rootfs installer runs: a download parked on a dead network would
+        // hold the foreground service open indefinitely, and a half-connected network that
+        // still claims to be up stalls the byte count without ever tripping the offline
+        // watcher. Both stop the download; the `.part` file stays for a later resume.
+        watchOfflineInstallLimit(networkState, scope, offlinePauseLimitMs) {
+            activeIds()
+                .filter { (_states.value[it] as? State.Installing)?.phase == Phase.Download }
+                .forEach(::cancel)
+        }
+        watchStalledDownloads(rootfsStates, scope, stalledDownloadLimitMs) { id ->
+            if ((_states.value[id] as? State.Installing)?.phase == Phase.Download) {
+                cancel(id)
+            }
+        }
+    }
 
     /** Whether the environment's prefix exists on disk; sessions may only attach a real process then. */
     fun installed(id: Long): Boolean = termuxPrefixDir(filesDir, id).isDirectory
@@ -157,12 +210,23 @@ internal class TermuxInstaller(
 
     /**
      * Starts (or resumes) [id]'s install; a no-op while one is already running or the prefix
-     * is fully installed. Raises the foreground service first so the unpack survives the app
-     * going to the background.
+     * is fully installed. Raises the foreground service first so the download survives the
+     * app going to the background.
      */
-    fun install(id: Long) {
+    fun install(id: Long) = launchInstall(id, localFile = null)
+
+    /**
+     * Starts an install that takes its bootstrap archive from [file] — the app-owned copy
+     * a bootstrap pick staged under filesDir — instead of the catalog download. The file
+     * is claimed like a backup restore's until the job stages it into the environment's
+     * state directory; afterwards the staged copy is what every retry reads, so a resume
+     * never needs the picked file again.
+     */
+    fun installFromFile(id: Long, file: File) = launchInstall(id, localFile = file)
+
+    private fun launchInstall(id: Long, localFile: File?) {
         // The check and the registration must be one step: two callers racing here would
-        // otherwise both pass the check and unpack twice.
+        // otherwise both pass the check and install twice.
         val job = synchronized(jobs) {
             if (jobs[id]?.isActive == true) return
             // The prefix binds expect these directories before the first launch; creating them
@@ -173,7 +237,7 @@ internal class TermuxInstaller(
             if (stateOf(id) is State.Installed) return
             _activeJobs.update { it + 1 }
             startService()
-            scope.launch(dispatcher) { runInstall(id) }
+            scope.launch(dispatcher) { runInstall(id, localFile) }
                 .also { jobs[id] = it }
         }
         // invokeOnCompletion — not a finally inside the coroutine — because a job cancelled
@@ -219,9 +283,12 @@ internal class TermuxInstaller(
         _states.update { it + (id to state) }
     }
 
-    private suspend fun runInstall(id: Long) {
+    private suspend fun runInstall(id: Long, localFile: File?) {
+        // The picked copy is claimed inside the job, like the distro install's: a job
+        // cancelled before its first dispatch never runs this and can never leak a claim.
+        if (localFile != null) PickedBackups.claimTermux(id, localFile)
         try {
-            val result = installSteps(id)
+            val result = installSteps(id, localFile)
             setState(id, result)
             // Installed means no install is in progress; a Failed result recorded its own
             // markers inside fail(). The in-progress marker goes either way.
@@ -238,10 +305,14 @@ internal class TermuxInstaller(
             logWarn("termux install failed for environment $id", e)
             val phase = (_states.value[id] as? State.Installing)?.phase ?: pendingPhase(id)
             setState(id, fail(id, EnvironmentFailure.Install.Files, phase))
+        } finally {
+            // Staging releases the claim as soon as the state directory carries the bytes;
+            // this covers a run that never reached staging or failed before it.
+            if (localFile != null) PickedBackups.releaseTermux(filesDir, id)
         }
     }
 
-    private suspend fun installSteps(id: Long): State {
+    private suspend fun installSteps(id: Long, localFile: File?): State {
         val context = coroutineContext
         fun checkActive() {
             if (!context.isActive) throw CancellationException()
@@ -258,25 +329,65 @@ internal class TermuxInstaller(
         deleteTree(termuxDeletingDir(filesDir, id).toPath())
         val release = release() ?: return fail(id, EnvironmentFailure.Install.Files, pendingPhase(id))
         val archive = release.archive
+        val zip = File(termuxStateDir(filesDir, id), archive.fileName)
 
         if (!installed(id)) {
-            // The in-progress marker names the phase a kill would leave behind; it is
-            // rewritten as the install advances and removed when the run ends.
-            markPhase(id, Phase.Install)
-            setState(id, State.Installing(Phase.Install))
-            // The bundled archive is copied out of the assets first: TermuxBootstrap works
-            // on files, and the copy doubles as the space the unpack then needs accounted for.
-            val zip = File(termuxStateDir(filesDir, id), archive.fileName)
-            if (!bundledArchive(archive, zip)) {
-                return fail(id, EnvironmentFailure.Install.Files, Phase.Install)
+            if (!zip.isFile) {
+                // The archive is not on the device yet: an imported bootstrap's local copy
+                // goes first, otherwise the catalog package downloads through the shared
+                // fetcher — the same resumable, verified pipeline rootfs downloads use.
+                markPhase(id, Phase.Download)
+                setState(id, State.Installing(Phase.Download))
+                if (localFile != null) {
+                    if (!stageLocalArchive(localFile, zip)) {
+                        return fail(id, EnvironmentFailure.Install.Files, Phase.Download)
+                    }
+                    // The state directory carries the bytes from here on; the picked copy
+                    // is no longer needed, whether staging worked or not.
+                    PickedBackups.releaseTermux(filesDir, id)
+                    checkActive()
+                } else {
+                    if (networkState?.value?.available == false) {
+                        return fail(id, EnvironmentFailure.Install.NoNetwork, Phase.Download)
+                    }
+                    val source = bootstrapPackage()
+                    if (source == null) {
+                        return fail(id, EnvironmentFailure.Install.Files, Phase.Download)
+                    }
+                    setState(id, State.Installing(Phase.Download, 0, source.size))
+                    val result = fetch(source, zip) { downloaded, total ->
+                        checkActive()
+                        setState(id, State.Installing(Phase.Download, downloaded, total))
+                    }
+                    checkActive()
+                    when (result) {
+                        is DownloadResult.Success -> Unit
+                        is DownloadResult.ChecksumMismatch -> {
+                            // The archive on disk cannot be trusted; drop it and its resume state.
+                            deleteDownloadResidue(zip)
+                            return fail(id, EnvironmentFailure.Install.Verify, Phase.Download)
+                        }
+                        is DownloadResult.InsufficientSpace ->
+                            return fail(id, EnvironmentFailure.Install.Space, Phase.Download)
+                        is DownloadResult.Cancelled -> return State.Idle
+                        else -> return fail(id, EnvironmentFailure.Install.Download, Phase.Download)
+                    }
+                }
             }
-            checkActive()
+            // Whatever produced the staged zip — a finished download, an imported file, or
+            // a previous attempt's leftover — it must be the pinned release before it
+            // unpacks; the registry stays the acceptance authority for both paths.
             when (val verify = TermuxBootstrap.verify(zip, archive)) {
                 TermuxBootstrap.Result.Success -> Unit
-                is TermuxBootstrap.Result.ChecksumMismatch ->
-                    return fail(id, EnvironmentFailure.Install.Verify, Phase.Install)
-                else -> return fail(id, EnvironmentFailure.Install.Files, Phase.Install)
+                is TermuxBootstrap.Result.ChecksumMismatch -> {
+                    zip.delete()
+                    return fail(id, EnvironmentFailure.Install.Verify, Phase.Download)
+                }
+                else -> return fail(id, EnvironmentFailure.Install.Files, Phase.Download)
             }
+            checkActive()
+            markPhase(id, Phase.Install)
+            setState(id, State.Installing(Phase.Install))
             when (val install = TermuxBootstrap.install(
                 zip,
                 termuxPrefixDir(filesDir, id),
@@ -325,9 +436,52 @@ internal class TermuxInstaller(
         return State.Failed(reason, phase)
     }
 
-    /** The step the next run enters: unpack without a prefix, the second stage with one. */
-    private fun pendingPhase(id: Long): Phase =
-        if (installed(id)) Phase.SecondStage else Phase.Install
+    /**
+     * The step the next run enters: fetch or stage the archive without one on disk, unpack
+     * with a staged one but no prefix, the second stage with a prefix. The staged name
+     * comes from the release, which a failed run may not have, so any zip in the state
+     * directory counts — only the archive is ever written there.
+     */
+    private fun pendingPhase(id: Long): Phase = when {
+        installed(id) -> Phase.SecondStage
+        termuxStateDir(filesDir, id).listFiles()?.any { it.extension == "zip" } == true -> Phase.Install
+        else -> Phase.Download
+    }
+
+    /**
+     * An imported bootstrap's archive is already a file on the device: the picked copy is
+     * copied into the download slot, and the registry checksum check that follows every
+     * obtain path decides whether it is the bootstrap this app accepts.
+     */
+    private fun stageLocalArchive(local: File, zip: File): Boolean {
+        if (!local.isFile) {
+            logWarn("local bootstrap archive is missing")
+            return false
+        }
+        // Copy-then-rename: a kill mid-copy must not leave a truncated file under the
+        // archive's name — the verify step would read it as a checksum failure.
+        val temporary = File(zip.parentFile, zip.name + ".tmp")
+        return try {
+            zip.parentFile?.mkdirs()
+            local.copyTo(temporary, overwrite = true)
+            if (!temporary.renameTo(zip)) {
+                temporary.copyTo(zip, overwrite = true)
+                temporary.delete()
+            }
+            true
+        } catch (e: IOException) {
+            temporary.delete()
+            logWarn("could not stage the picked bootstrap archive", e)
+            false
+        }
+    }
+
+    /** Drops a finished-but-untrusted archive and the downloader's resume state beside it. */
+    private fun deleteDownloadResidue(zip: File) {
+        zip.delete()
+        File(zip.parentFile, zip.name + ".part").delete()
+        File(zip.parentFile, zip.name + ".part.json").delete()
+    }
 
     private fun markPhase(id: Long, phase: Phase) {
         installingMarker(id).apply { parentFile?.mkdirs() }.writeText(phase.name)
@@ -356,19 +510,22 @@ internal class TermuxInstaller(
 
 /**
  * The Termux install in the shared [RootfsInstall] vocabulary the environment card reads:
- * the bootstrap unpack is the Unpack step and the second stage is Setup — the bundled
- * archive is no download, so no byte counts are reported.
+ * the bootstrap download is Download, the unpack is Unpack and the second stage is Setup.
  */
 internal fun TermuxInstaller.State.toRootfsInstall(): RootfsInstall = when (this) {
     TermuxInstaller.State.Idle -> RootfsInstall.Idle
-    is TermuxInstaller.State.Installing -> RootfsInstall.Installing(phase.toRootfsPhase())
+    is TermuxInstaller.State.Installing -> RootfsInstall.Installing(
+        phase.toRootfsPhase(),
+        downloadedBytes = downloadedBytes,
+        totalBytes = totalBytes,
+    )
     TermuxInstaller.State.Installed -> RootfsInstall.Installed
     is TermuxInstaller.State.Interrupted -> RootfsInstall.Interrupted(phase.toRootfsPhase())
     is TermuxInstaller.State.Failed -> RootfsInstall.Failed(reason, phase.toRootfsPhase())
 }
 
-/** Termux's two steps on the shared three-step scale: no download, so Install unpacks and SecondStage sets up. */
 private fun TermuxInstaller.Phase.toRootfsPhase(): RootfsInstall.Phase = when (this) {
+    TermuxInstaller.Phase.Download -> RootfsInstall.Phase.Download
     TermuxInstaller.Phase.Install -> RootfsInstall.Phase.Unpack
     TermuxInstaller.Phase.SecondStage -> RootfsInstall.Phase.Setup
 }
@@ -522,6 +679,62 @@ internal fun migrateTermuxFiles(filesDir: File, id: Long) {
 }
 
 /**
+ * The request [source.url] describes: a site-relative path is fetched from every configured
+ * site so the downloader can split across them; an absolute URL pins one site. The url
+ * shape is the shared [resolveDownloadTarget] rule, the same definition catalog parsing
+ * validates against, so an accepted catalog url can never fail here.
+ */
+internal fun bootstrapRequest(url: String, sites: List<DownloadSite>): Pair<List<DownloadSite>, String>? =
+    resolveDownloadTarget(url, sites)
+
+/**
+ * Fetches the catalog bootstrap archive into [target]: the size and checksums come from the
+ * catalog entry itself, then the shared downloader does the verified, resumable fetch.
+ * [onProgress] gets (downloaded, total) byte counts.
+ */
+internal suspend fun fetchBootstrapArchive(
+    source: BootstrapSource,
+    target: File,
+    sites: List<DownloadSite>,
+    networkState: StateFlow<NetworkState>?,
+    onProgress: (Long, Long) -> Unit,
+): DownloadResult {
+    val (siteList, path) = bootstrapRequest(source.url, sites)
+        ?: return DownloadResult.IoError("bad catalog url: ${source.url}")
+    if (siteList.isEmpty()) return DownloadResult.IoError("no download sites configured")
+    val chunks = source.chunkSize?.let { DownloadChunks(chunkSize = it, sha256 = source.chunkSha256) }
+    return fetchDownload(
+        sites = siteList,
+        request = DownloadRequest(path = path, sha256 = source.sha256, size = source.size, chunks = chunks),
+        target = target,
+        networkState = networkState,
+        onProgress = onProgress,
+    )
+}
+
+/**
+ * The catalog's bootstrap package as an install source, or null when this build cannot
+ * offer one: no configured download sites, no verified catalog cache, or a catalog without
+ * a bootstrap item. The cache is the last verified catalog — the same trust the creation
+ * page's lists read.
+ */
+private fun bootstrapPackage(app: Context): BootstrapSource? {
+    if (DownloadSite.all(app).isEmpty()) return null
+    val cached = CatalogStore.readCache(
+        CatalogRepository.cacheDir(app),
+        BuildConfig.CATALOG_PUBLIC_KEY,
+    ) ?: return null
+    val item = cached.catalog.items.filterIsInstance<BootstrapItem>().firstOrNull() ?: return null
+    return BootstrapSource(
+        url = item.url,
+        sha256 = item.sha256,
+        size = item.size,
+        chunkSize = item.chunks?.chunkSize,
+        chunkSha256 = item.chunks?.sha256.orEmpty(),
+    )
+}
+
+/**
  * The process-wide [TermuxInstaller]: the environment backend drives installs,
  * [RootfsInstallService] watches [TermuxInstaller.activeJobs] and
  * [BackupImports] marks restored prefixes — they must share this one instance.
@@ -536,23 +749,22 @@ internal object TermuxInstalls {
 
     private fun create(app: Context): TermuxInstaller {
         val paths = runtimePaths(app)
+        val monitor = NetworkMonitor(app)
         return TermuxInstaller(
             filesDir = app.filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             release = { TermuxBootstrap.load(app.assets) },
-            bundledArchive = { archive, target ->
-                try {
-                    app.assets.open(archive.asset).use { input ->
-                        target.parentFile?.mkdirs()
-                        target.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            bootstrapPackage = { bootstrapPackage(app) },
+            fetch = { source, target, onProgress ->
+                fetchBootstrapArchive(
+                    source, target, DownloadSite.all(app), monitor.state, onProgress,
+                ).also { result ->
+                    if (result !is DownloadResult.Success) {
+                        logWarn("bootstrap fetch failed: $result")
                     }
-                    true
-                } catch (e: IOException) {
-                    // A missing or unreadable asset is an install failure the caller
-                    // reports as Files; other errors propagate and fail the same way.
-                    false
                 }
             },
+            networkState = monitor.state,
             secondStage = { id -> runTermuxSecondStage(paths, id) },
             startService = {
                 try {

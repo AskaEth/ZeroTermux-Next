@@ -20,26 +20,14 @@ import org.json.JSONObject
 
 /**
  * The official Termux bootstrap archive: the pinned release is read from the
- * upstream registry bundled as an asset, the archive itself ships inside the app
- * as an asset installed by `tools/upstream.py prepare`, and integrity
- * verification plus extraction into the Termux prefix work on local files only.
- *
- * The caller copies the bundled archive out of the assets, runs [verify],
- * checks the space with [requiredSpace] and then calls [install]. Extraction
- * goes to a staging directory first and only becomes the prefix through an
- * atomic rename once every entry is written, so an interrupted or malformed
- * install never leaves a half-written prefix.
+ * upstream registry bundled as an asset, the archive itself is fetched through the
+ * shared downloader or imported as a file, and integrity verification plus
+ * extraction into the Termux prefix work on local files only.
  */
 internal object TermuxBootstrap {
 
     /** Asset path of the registry file Gradle copies from upstream/ at build time. */
     const val REGISTRY_ASSET = "upstream/termux-bootstrap.json"
-
-    /**
-     * Asset directory the pinned archives are installed into; each registry output
-     * under app/src/main/assets/ lands here, named after the release file.
-     */
-    const val ARCHIVE_ASSET_DIR = "upstream/termux-bootstrap"
 
     /**
      * Second-stage script inside the prefix, relative to the prefix root. The runtime
@@ -64,12 +52,6 @@ internal object TermuxBootstrap {
     data class Archive(val url: String, val sha256: String) {
         /** The release file name, also the name of the staged copy inside the prefix. */
         val fileName: String get() = url.substringAfterLast('/')
-
-        /**
-         * The bundled asset holding this archive: prepare installs each release file
-         * under [ARCHIVE_ASSET_DIR] under its own name, which is [fileName].
-         */
-        val asset: String get() = "$ARCHIVE_ASSET_DIR/$fileName"
     }
 
     /** The pinned bootstrap release: the tag plus its single arm64 archive. */
@@ -211,6 +193,23 @@ internal object TermuxBootstrap {
             deleteTree(stagingPath)
         }
         return result
+    }
+
+    /**
+     * Whether [file] is shaped like a Termux bootstrap archive: a zip carrying the
+     * SYMLINKS.txt manifest and the second-stage script every bootstrap ships. This only
+     * recognizes the shape — acceptance is decided by [verify] against the pinned release,
+     * so a look-alike zip still fails the checksum.
+     */
+    fun isBootstrapArchive(file: File): Boolean = try {
+        ZipFile(file).use { archive ->
+            archive.getEntry(SYMLINKS_ENTRY) != null &&
+                archive.getEntry(SECOND_STAGE_SCRIPT) != null
+        }
+    } catch (e: IOException) {
+        false
+    } catch (e: RuntimeException) {
+        false
     }
 
     /** Lowercase hex SHA-256 of [file]; throws [IOException] when it cannot be read. */

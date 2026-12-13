@@ -1025,6 +1025,7 @@ internal fun ZeroTermuxApp(
                     onAddTermux = ::addTermux,
                     probeBackup = model::probeBackup,
                     onImportTermux = model::importTermuxBackup,
+                    onInstallBootstrap = model::installTermuxBootstrap,
                     onResumeInstall = model.backend::install,
                     onCancelInstall = model::cancelInstall,
                     onStart = { id ->

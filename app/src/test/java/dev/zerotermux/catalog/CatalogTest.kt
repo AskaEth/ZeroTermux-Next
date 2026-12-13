@@ -91,6 +91,19 @@ class CatalogTest {
         .put("compression", "xz")
         .put("installedSize", 800_000_000L)
 
+    private fun baseBootstrapItem(): JSONObject = JSONObject()
+        .put("kind", "bootstrap")
+        .put("id", "termux-bootstrap-aarch64")
+        .put("origin", "official")
+        .put("version", "bootstrap-2026.12.06-r1")
+        .put("url", "bootstrap/bootstrap-aarch64.zip")
+        .put("sha256", "d".repeat(64))
+        .put("size", 33L * 1024 * 1024)
+        .put("chunks", JSONObject()
+            .put("chunkSize", 4L * 1024 * 1024)
+            .put("sha256", JSONArray(List(9) { "e".repeat(64) })))
+        .put("runtimes", JSONArray(listOf("termux")))
+
     @Test
     fun signatureVerifiesAndRejectsTampering() {
         val catalog = "catalog".toByteArray()
@@ -184,6 +197,28 @@ class CatalogTest {
         val chunks = rootfs.chunks
         assertEquals(4L * 1024 * 1024, chunks?.chunkSize)
         assertEquals(5, chunks?.sha256?.size)
+    }
+
+    @Test
+    fun parseReadsBootstrapItem() {
+        // The bootstrap entry carries only the download fields; no page lists it, so it
+        // has no display text to validate.
+        val catalog = parse(catalogBytes(baseBootstrapItem()))
+
+        assertEquals(1, catalog?.items?.size)
+        assertEquals(0, catalog?.skipped?.size)
+        val item = catalog?.items?.get(0) as BootstrapItem
+        assertEquals("termux-bootstrap-aarch64", item.id)
+        assertEquals(CatalogOrigin.Official, item.origin)
+        assertEquals("bootstrap-2026.12.06-r1", item.version)
+        assertEquals("bootstrap/bootstrap-aarch64.zip", item.url)
+        assertEquals("d".repeat(64), item.sha256)
+        assertEquals(33L * 1024 * 1024, item.size)
+        assertEquals(4L * 1024 * 1024, item.chunks?.chunkSize)
+        assertEquals(9, item.chunks?.sha256?.size)
+        assertEquals(setOf(RuntimeKind.Termux), item.runtimes)
+        assertNull(item.sharedBy)
+        assertNull(item.publishedAt)
     }
 
     @Test

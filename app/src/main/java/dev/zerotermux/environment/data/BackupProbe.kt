@@ -10,6 +10,7 @@ import dev.zerotermux.runtime.data.MANIFEST_FILE_NAME
 import dev.zerotermux.runtime.data.TERMUX_HOME_ENTRY
 import dev.zerotermux.runtime.data.TERMUX_INFO_JSON_ENTRY
 import dev.zerotermux.runtime.data.TERMUX_USR_ENTRY
+import dev.zerotermux.runtime.data.TermuxBootstrap
 import dev.zerotermux.runtime.data.agreedElfArchitecture
 import dev.zerotermux.runtime.data.inspectBackup
 import java.io.File
@@ -111,14 +112,23 @@ internal object BackupProbe {
      * architecture check; the result tells the review page what can be imported and how.
      * [checkActive] runs once per archive member so a cancelled pick stops decompressing;
      * a thrown [CancellationException] propagates instead of reading as "unsupported".
+     * [bootstrap] is the pinned Termux release the app accepts: a zip shaped like the
+     * bootstrap is checked against it before the tar scan ever runs.
      */
     fun probe(
         file: File,
         compression: String,
         deviceArch: ElfArchitecture,
         limits: ProbeLimits = ProbeLimits(),
+        bootstrap: TermuxBootstrap.Release? = null,
         checkActive: () -> Unit = {},
     ): BackupInspection {
+        if (bootstrap != null && TermuxBootstrap.isBootstrapArchive(file)) {
+            return when (TermuxBootstrap.verify(file, bootstrap.archive)) {
+                TermuxBootstrap.Result.Success -> BackupInspection.Bootstrap(bootstrap.version)
+                else -> BackupInspection.BootstrapMismatch
+            }
+        }
         val scan = try {
             scan(file, compression, checkActive, limits)
         } catch (e: CancellationException) {

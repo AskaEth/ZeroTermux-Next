@@ -22,6 +22,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
 import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import dev.zerotermux.runtime.data.TermuxBootstrap
 
 /**
  * The backup probe's contract: the three importable layouts are told apart by content, the
@@ -573,6 +576,56 @@ class BackupProbeTest {
         assertTrue(
             "the probe kept reading past the verdict: $membersSeen of ${entries.size}",
             membersSeen < entries.size,
+        )
+    }
+
+    // ---- the pinned bootstrap archive -------------------------------------------
+
+    private fun bootstrapZip(): File {
+        val file = File(work, "bootstrap-${System.nanoTime()}.zip")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("SYMLINKS.txt"))
+            zip.write("bin/real←bin/tool\n".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry(TermuxBootstrap.SECOND_STAGE_SCRIPT))
+            zip.write("#!/bin/sh\n".toByteArray())
+            zip.closeEntry()
+        }
+        return file
+    }
+
+    private fun bootstrapRelease(zip: File, sha256: String? = null, version: String = "test-bootstrap") =
+        TermuxBootstrap.parseRelease(
+            """{"version":"$version","files":{"aarch64":{"url":"https://example.com/bootstrap-aarch64.zip","sha256":"${sha256 ?: TermuxBootstrap.sha256Hex(zip)}"}}}""",
+        )!!
+
+    @Test
+    fun bootstrapArchiveMatchingThePinReadsAsBootstrap() {
+        val zip = bootstrapZip()
+        val release = bootstrapRelease(zip, version = "bootstrap-2099.01.01-r1")
+        val result = BackupProbe.probe(zip, "none", ElfArchitecture.Arm64, bootstrap = release)
+        val bootstrap = result as BackupInspection.Bootstrap
+        assertEquals("bootstrap-2099.01.01-r1", bootstrap.version)
+    }
+
+    @Test
+    fun bootstrapArchiveWithWrongChecksumReadsAsMismatch() {
+        val zip = bootstrapZip()
+        val release = bootstrapRelease(zip, sha256 = "0".repeat(64))
+        assertEquals(
+            BackupInspection.BootstrapMismatch,
+            BackupProbe.probe(zip, "none", ElfArchitecture.Arm64, bootstrap = release),
+        )
+    }
+
+    @Test
+    fun bootstrapShapedFileWithoutAPinFallsThroughToTheTarScan() {
+        // No release to check against (the registry did not load): the zip is not a
+        // tar, so the ordinary scan reads it as unsupported like any other junk file.
+        val zip = bootstrapZip()
+        assertEquals(
+            BackupInspection.Unsupported,
+            BackupProbe.probe(zip, "none", ElfArchitecture.Arm64),
         )
     }
 }

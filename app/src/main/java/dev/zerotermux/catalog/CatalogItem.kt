@@ -79,6 +79,24 @@ internal data class PluginItem(
     val installs: Long,
 ) : CatalogItem
 
+/**
+ * The Termux bootstrap archive listed in the catalog: a native Termux environment downloads
+ * it through the shared downloader instead of reading a bundled copy. It carries only the
+ * download fields every item shares — no display text, because no page lists it.
+ */
+internal data class BootstrapItem(
+    override val id: String,
+    override val origin: CatalogOrigin,
+    override val version: String,
+    override val url: String,
+    override val sha256: String,
+    override val size: Long,
+    override val chunks: CatalogChunks?,
+    override val sharedBy: String?,
+    override val publishedAt: Long?,
+    override val runtimes: Set<RuntimeKind>?,
+) : CatalogItem
+
 /** A rootfs or backup archive listed in the catalog. */
 internal data class RootfsItem(
     override val id: String,
