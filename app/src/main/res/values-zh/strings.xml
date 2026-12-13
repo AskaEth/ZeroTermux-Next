@@ -443,7 +443,7 @@
     <string name="other_distributions">下载其他发行版</string>
     <string name="from_cloud_body">下载 Ubuntu、Debian 等发行版。需要联网。</string>
     <string name="from_local_body">从之前导出的备份文件恢复环境。</string>
-    <string name="termux_default_body">Termux 的命令行环境与软件包管理器，随应用附带，不需要下载。</string>
+    <string name="termux_default_body">Termux 的命令行环境与软件包管理器，添加时下载。</string>
     <string name="plugin_search">搜索插件</string>
     <string name="filter_all">全部</string>
     <string name="filter_installed">已安装</string>
@@ -1029,4 +1029,5 @@
     <string name="ai_session_waiting">AI 正在等你确认命令</string>
     <string name="ai_session_idle">AI 对话</string>
     <string name="ai_session_last_question">最近的问题：%1$s</string>
+    <string name="bootstrap_mismatch">这个文件不是本应用使用的 Termux 引导包。</string>
 </resources>

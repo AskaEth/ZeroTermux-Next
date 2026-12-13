@@ -360,8 +360,9 @@ private fun FirstRunCard(
                 onOtherDistribution,
                 icon = R.drawable.ic_layers,
             )
+            // Native Termux downloads its bootstrap from the same catalog.
+            AppActionRow(stringResource(R.string.add_termux), onAddTermux, icon = R.drawable.ic_terminal)
         }
-        AppActionRow(stringResource(R.string.add_termux), onAddTermux, icon = R.drawable.ic_terminal)
         AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)
     }
 }

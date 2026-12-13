@@ -187,6 +187,8 @@ internal fun CreateEnvironmentScreen(
     }
     var filename by rememberSaveable { mutableStateOf("") }
     var fileError by rememberSaveable { mutableStateOf(false) }
+    // A Termux bootstrap archive that is not the pinned one says so rather than "unsupported".
+    var bootstrapMismatch by rememberSaveable { mutableStateOf(false) }
     // An arch mismatch is its own refusal: the package's binaries cannot run here.
     var archMismatch by remember { mutableStateOf<Pair<String, String>?>(null) }
     // The probed distro import: its RootfsSource is built at startTransfer from the staged copy.
@@ -226,6 +228,7 @@ internal fun CreateEnvironmentScreen(
 
     fun acceptProbed(probed: ProbedBackup) {
         fileError = false
+        bootstrapMismatch = false
         archMismatch = null
         probedDistro = null
         probedTermux = null
@@ -262,13 +265,20 @@ internal fun CreateEnvironmentScreen(
                 probedBootstrap = probed
                 stage = CreationStage.Review
             }
-            BackupInspection.BootstrapMismatch -> fileError = true
+            BackupInspection.BootstrapMismatch -> {
+                fileError = false
+                bootstrapMismatch = true
+            }
             is BackupInspection.ArchMismatch -> {
                 archMismatch = inspection.packageArch.name.lowercase() to
                     inspection.deviceArch.name.lowercase()
                 fileError = false
+                bootstrapMismatch = false
             }
-            BackupInspection.Unsupported -> fileError = true
+            BackupInspection.Unsupported -> {
+                fileError = true
+                bootstrapMismatch = false
+            }
         }
     }
 
@@ -277,12 +287,18 @@ internal fun CreateEnvironmentScreen(
             probeJob?.cancel()
             reading = true
             fileError = false
+            bootstrapMismatch = false
             archMismatch = null
             probeJob = scope.launch {
                 try {
                     val probed = probeBackup(uri)
                     if (stage == CreationStage.LocalFile) {
-                        if (probed == null) fileError = true else acceptProbed(probed)
+                        if (probed == null) {
+                            fileError = true
+                            bootstrapMismatch = false
+                        } else {
+                            acceptProbed(probed)
+                        }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -451,18 +467,23 @@ internal fun CreateEnvironmentScreen(
                             onClick = {
                                 source = CreationSource.Local
                                 fileError = false
+                                bootstrapMismatch = false
                                 stage = CreationStage.LocalFile
                             },
                             icon = R.drawable.ic_file_import,
                             supporting = stringResource(R.string.from_local_body),
                         )
                     }
-                    AppActionRow(
-                        stringResource(R.string.termux_default_environment),
-                        onClick = onAddTermux,
-                        icon = R.drawable.ic_terminal,
-                        supporting = stringResource(R.string.termux_default_body),
-                    )
+                    // Adding it downloads the bootstrap, which needs the download catalog; without
+                    // one a bootstrap file is still importable above.
+                    if (catalogConfigured) {
+                        AppActionRow(
+                            stringResource(R.string.termux_default_environment),
+                            onClick = onAddTermux,
+                            icon = R.drawable.ic_terminal,
+                            supporting = stringResource(R.string.termux_default_body),
+                        )
+                    }
                 }
                 CreationStage.CloudCatalog -> {
                     when (catalogState) {
@@ -551,6 +572,9 @@ internal fun CreateEnvironmentScreen(
                         }
                         if (fileError) {
                             Text(stringResource(R.string.unsupported_import), color = MaterialTheme.colorScheme.error)
+                        }
+                        if (bootstrapMismatch) {
+                            Text(stringResource(R.string.bootstrap_mismatch), color = MaterialTheme.colorScheme.error)
                         }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
