@@ -27,10 +27,12 @@ internal fun EnvironmentBatchBar(
     canStart: Boolean,
     canStop: Boolean,
     canExport: Boolean,
+    canClone: Boolean,
     canDelete: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onExport: () -> Unit,
+    onClone: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -51,6 +53,10 @@ internal fun EnvironmentBatchBar(
                 ActionTextButton(onClick = onExport, enabled = canExport, modifier = Modifier.heightIn(min = 48.dp)) {
                     AppIcon(R.drawable.ic_export, modifier = Modifier.padding(end = 8.dp))
                     Text(stringResource(R.string.action_export))
+                }
+                ActionTextButton(onClick = onClone, enabled = canClone, modifier = Modifier.heightIn(min = 48.dp)) {
+                    AppIcon(R.drawable.ic_copy, modifier = Modifier.padding(end = 8.dp))
+                    Text(stringResource(R.string.action_clone))
                 }
                 ActionTextButton(
                     onClick = onDelete,

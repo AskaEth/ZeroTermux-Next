@@ -28,6 +28,7 @@ import dev.zerotermux.download.data.NetworkMonitor
 import dev.zerotermux.environment.BACKUP_MIME
 import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentClone
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
@@ -44,6 +45,7 @@ import dev.zerotermux.environment.data.BackupImportJobs
 import dev.zerotermux.environment.data.BackupProbe
 import dev.zerotermux.environment.data.ChrootLeave
 import dev.zerotermux.environment.data.EnvironmentBackend
+import dev.zerotermux.environment.data.EnvironmentClones
 import dev.zerotermux.environment.data.EnvironmentExports
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.ManifestExportResults
@@ -890,6 +892,24 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** A batch export in flight or finished; [BatchExport.exported] stays null while it runs. */
     val batchExport = MutableStateFlow<BatchExport?>(null)
 
+    /** The multi-select bar's clone batch: its sources and, once it ends, each one's result. */
+    val batchClone = MutableStateFlow<BatchClone?>(null)
+
+    /** Clone progress per source environment id, for the batch dialog. */
+    val cloneJobs = EnvironmentClones.cloner(getApplication()).states
+
+    /** Clones [environments] one after another into new environments next to them. */
+    fun cloneEnvironments(environments: List<LinuxEnvironment>) {
+        if (batchClone.value?.results == null && batchClone.value != null) return
+        batchClone.value = BatchClone(environments.map { it.id })
+        viewModelScope.launch {
+            val results = EnvironmentClones.cloner(getApplication()).cloneAll(environments)
+            batchClone.value = batchClone.value?.copy(results = results)
+        }
+    }
+
+    fun cancelClones() = EnvironmentClones.cloner(getApplication()).cancelAll()
+
     /** The details page's export result, keyed by environment id; consumed once shown. */
     val manifestExport = ManifestExportResults()
 
@@ -1417,6 +1437,16 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
 /** A batch export in flight or finished; [exported] stays null while it runs. */
 internal data class BatchExport(val requested: Int, val exported: Int? = null)
+
+/**
+ * A clone batch: [sourceIds] in selection order, [results] once every clone has ended.
+ * [hidden] is the person sending the progress behind the page; the results show regardless.
+ */
+internal data class BatchClone(
+    val sourceIds: List<Long>,
+    val results: List<EnvironmentClone>? = null,
+    val hidden: Boolean = false,
+)
 
 /** What a finished environment delete asks the page layer to do; consumed once shown. */
 internal sealed interface EnvironmentDeleteResult {

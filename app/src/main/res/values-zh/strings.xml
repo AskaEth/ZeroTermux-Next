@@ -1030,4 +1030,17 @@
     <string name="ai_session_idle">AI 对话</string>
     <string name="ai_session_last_question">最近的问题：%1$s</string>
     <string name="bootstrap_mismatch">这个文件不是本应用使用的 Termux 引导包。</string>
+    <string name="action_clone">克隆</string>
+    <string name="clone_hide">隐藏</string>
+    <string name="cloning_environment">正在克隆</string>
+    <string name="clone_waiting">等待中</string>
+    <string name="clone_copied">已复制 %1$s / %2$s</string>
+    <string name="clone_cancel">停止克隆</string>
+    <string name="clone_done">已克隆为 %1$s</string>
+    <string name="clone_done_plain">已克隆</string>
+    <string name="clone_needs_stop">正在运行，请先停止再克隆</string>
+    <string name="clone_unsupported">这个环境无法克隆</string>
+    <string name="clone_no_space">存储空间不足</string>
+    <string name="clone_failed">克隆失败，未留下任何文件</string>
+    <string name="clone_cancelled">已停止</string>
 </resources>

@@ -1085,4 +1085,17 @@
     <string name="ai_session_idle">AI conversation</string>
     <string name="ai_session_last_question">Last asked: %1$s</string>
     <string name="bootstrap_mismatch">This file is not the Termux bootstrap this app uses.</string>
+    <string name="action_clone">Clone</string>
+    <string name="clone_hide">Hide</string>
+    <string name="cloning_environment">Cloning</string>
+    <string name="clone_waiting">Waiting</string>
+    <string name="clone_copied">Copied %1$s of %2$s</string>
+    <string name="clone_cancel">Stop cloning</string>
+    <string name="clone_done">Cloned as %1$s</string>
+    <string name="clone_done_plain">Cloned</string>
+    <string name="clone_needs_stop">Running. Stop it first, then clone it.</string>
+    <string name="clone_unsupported">This environment cannot be cloned</string>
+    <string name="clone_no_space">Not enough storage space</string>
+    <string name="clone_failed">Cloning failed. Nothing was left behind.</string>
+    <string name="clone_cancelled">Stopped</string>
 </resources>

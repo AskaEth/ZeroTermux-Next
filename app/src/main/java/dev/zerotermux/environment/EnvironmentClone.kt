@@ -10,8 +10,10 @@ internal sealed interface CloneJob {
      * [copiedBytes] counts the uncompressed bytes written into the new environment so far;
      * [totalBytes] is the source's size estimate — the same figure the up-front space check
      * used, so the bar reads as a fraction of the expected total rather than of the stream.
+     * [environmentId] is the environment being written, so its row can say so instead of
+     * offering actions on files that are not complete yet.
      */
-    data class Running(val copiedBytes: Long, val totalBytes: Long) : CloneJob
+    data class Running(val environmentId: Long, val copiedBytes: Long, val totalBytes: Long) : CloneJob
 
     data object Done : CloneJob
 

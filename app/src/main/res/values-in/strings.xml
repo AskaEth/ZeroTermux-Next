@@ -944,6 +944,19 @@
     <string name="ai_session_idle">Percakapan AI</string>
     <string name="ai_session_last_question">Pertanyaan terakhir: %1$s</string>
     <string name="bootstrap_mismatch">File ini bukan bootstrap Termux yang dipakai aplikasi ini.</string>
+    <string name="action_clone">Klon</string>
+    <string name="clone_hide">Sembunyikan</string>
+    <string name="cloning_environment">Mengklon</string>
+    <string name="clone_waiting">Menunggu</string>
+    <string name="clone_copied">%1$s dari %2$s disalin</string>
+    <string name="clone_cancel">Hentikan klon</string>
+    <string name="clone_done">Diklon sebagai %1$s</string>
+    <string name="clone_done_plain">Diklon</string>
+    <string name="clone_needs_stop">Sedang berjalan. Hentikan dulu, lalu klon.</string>
+    <string name="clone_unsupported">Lingkungan ini tidak dapat diklon</string>
+    <string name="clone_no_space">Ruang penyimpanan tidak cukup</string>
+    <string name="clone_failed">Klon gagal. Tidak ada file yang tertinggal.</string>
+    <string name="clone_cancelled">Dihentikan</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

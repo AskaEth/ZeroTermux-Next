@@ -140,6 +140,8 @@ internal fun EnvironmentHome(
      * files); their row shows progress in place of the action until the export ends.
      */
     exportingIds: Set<Long> = emptySet(),
+    /** Environments a clone is still writing; their rows take no actions until it ends. */
+    cloningIds: Set<Long> = emptySet(),
     /** Display names for plugin runtimes by [PluginRuntimeRef]; other runtimes use their label. */
     pluginRuntimeNames: Map<PluginRuntimeRef, String> = emptyMap(),
     modifier: Modifier = Modifier,
@@ -215,7 +217,7 @@ internal fun EnvironmentHome(
             if (showLocal) {
                 localEnvironmentItems(
                     snapshot, now, stackedRows, onDetails, onPrimary, selectedIds, onSelect, onSendReport,
-                    deletingIds, exportingIds, pluginRuntimeNames,
+                    deletingIds, exportingIds, cloningIds, pluginRuntimeNames,
                 )
             }
             if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh, selectedHostIds, onSelectHost)
@@ -378,6 +380,7 @@ private fun LazyListScope.localEnvironmentItems(
     onSendReport: ((LinuxEnvironment) -> Unit)?,
     deletingIds: Set<Long>,
     exportingIds: Set<Long>,
+    cloningIds: Set<Long>,
     pluginRuntimeNames: Map<PluginRuntimeRef, String> = emptyMap(),
 ) {
     val environments = snapshot.environments
@@ -397,6 +400,7 @@ private fun LazyListScope.localEnvironmentItems(
             onSelect = { onSelect(environment.id) },
             onSendReport = onSendReport?.let { send -> { send(environment) } },
             deleting = environment.id in deletingIds,
+            cloning = environment.id in cloningIds,
             exporting = environment.id in exportingIds,
             first = index == 0,
             last = index == environments.lastIndex,
@@ -436,6 +440,7 @@ private fun EnvironmentRow(
     onSelect: () -> Unit,
     onSendReport: (() -> Unit)?,
     deleting: Boolean,
+    cloning: Boolean,
     exporting: Boolean,
     first: Boolean,
     last: Boolean,
@@ -447,8 +452,14 @@ private fun EnvironmentRow(
         bottomStart = if (last) 20.dp else 0.dp,
         bottomEnd = if (last) 20.dp else 0.dp,
     )
-    // An environment being deleted takes no clicks at all, so it never joins a selection.
-    val selectable = environment.canDelete && !deleting
+    // An environment being deleted, or still being written by a clone, takes no clicks at
+    // all, so it never joins a selection.
+    val busyLabel = when {
+        deleting -> R.string.deleting_environment
+        cloning -> R.string.cloning_environment
+        else -> null
+    }
+    val selectable = environment.canDelete && busyLabel == null
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
@@ -460,7 +471,7 @@ private fun EnvironmentRow(
                 Modifier.animateContentSize(tween(SHORT_UI_TRANSITION_MS), Alignment.TopStart),
             ) {
                 val rowAction = when {
-                    deleting -> Modifier
+                    busyLabel != null -> Modifier
                     selected == null -> Modifier.actionRow(
                         onClickLabel = stringResource(R.string.environment_details),
                         onLongClickLabel = stringResource(R.string.select_item_for, name)
@@ -488,8 +499,8 @@ private fun EnvironmentRow(
                                     compact = true,
                                     runtimeName = environment.pluginRuntime?.let { pluginRuntimeNames[it] },
                                 )
-                                if (deleting) {
-                                    EnvironmentDeleting()
+                                if (busyLabel != null) {
+                                    EnvironmentBusy(busyLabel)
                                 } else {
                                     EnvironmentState(environment.status, activitySummary(environment, sessionCount, now), environment.install)
                                 }
@@ -506,7 +517,7 @@ private fun EnvironmentRow(
                             Box(Modifier.hiddenWhile(selected != null)) {
                                 AnimatedContent(
                                     // The install's kind, not its byte counts, decides the button.
-                                    targetState = Triple(deleting || exporting, environment.status, environment.install?.let { it::class }),
+                                    targetState = Triple(busyLabel != null || exporting, environment.status, environment.install?.let { it::class }),
                                     transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                                     contentAlignment = Alignment.CenterEnd,
                                     label = "row action",
@@ -526,7 +537,7 @@ private fun EnvironmentRow(
                         SelectionMark(visible = selected != null && selectable, checked = selected == true)
                     }
                 }
-                if (stacked && !deleting && !exporting && environment.status != EnvironmentStatus.Starting) {
+                if (stacked && busyLabel == null && !exporting && environment.status != EnvironmentStatus.Starting) {
                     Box(
                         Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp).hiddenWhile(selected != null),
                         Alignment.CenterEnd,
@@ -534,7 +545,7 @@ private fun EnvironmentRow(
                         EnvironmentAction(environment.status, onPrimary, sessionCount > 0, compactFor = name, install = environment.install)
                     }
                 }
-                if (!deleting && environment.status == EnvironmentStatus.Failed) {
+                if (busyLabel == null && environment.status == EnvironmentStatus.Failed) {
                     Column(
                         Modifier.padding(start = 72.dp, end = 16.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -566,9 +577,9 @@ private fun EnvironmentRow(
     }
 }
 
-/** The row's state line while its delete runs: a spinner and a word, like Starting's. */
+/** The row's state line while a delete or a clone holds it: a spinner and a word, like Starting's. */
 @Composable
-private fun EnvironmentDeleting() {
+private fun EnvironmentBusy(label: Int) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -579,7 +590,7 @@ private fun EnvironmentDeleting() {
             strokeWidth = 2.dp,
         )
         Text(
-            stringResource(R.string.deleting_environment),
+            stringResource(label),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelMedium,
         )
