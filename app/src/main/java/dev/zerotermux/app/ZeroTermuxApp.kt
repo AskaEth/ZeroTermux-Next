@@ -930,6 +930,8 @@ internal fun ZeroTermuxApp(
                                 if (next == null) closePage() else nav.terminalSessionId = next.id
                             }
                         },
+                        openAiOnStart = nav.terminalOpenAi,
+                        onAiOpened = { nav.terminalOpenAi = false },
                     )
                 }
             } else if (key.page == Page.SshTerminal && sshSession != null && sshHost != null) {
@@ -1386,6 +1388,11 @@ internal fun ZeroTermuxApp(
                             onClose = ::closeLocalSession,
                             onCloseSsh = ::closeSshSession,
                             aiActive = model.workspace::agentActive,
+                            aiChat = model.workspace::chatState,
+                            onOpenAi = { session ->
+                                nav.terminalOpenAi = true
+                                resume(session)
+                            },
                             onEnvironmentTab = { nav.destination = Destination.Environments },
                             selectedKeys = if (sessionSelectionVisible) selectedSessions.orEmpty().toSet() else null,
                             onToggle = ::toggleSessionSelection,

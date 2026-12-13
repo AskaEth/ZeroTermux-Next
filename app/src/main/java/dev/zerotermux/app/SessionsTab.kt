@@ -21,7 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.R
+import dev.zerotermux.ai.AgentTurn
+import dev.zerotermux.ai.AiChatState
+import dev.zerotermux.ai.AiChatStatus
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.BOTTOM_BAR_HEIGHT
@@ -30,12 +34,13 @@ import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.SelectionMark
 import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.actionRow
-import dev.zerotermux.common.hiddenWhile
 import dev.zerotermux.common.facts
+import dev.zerotermux.common.hiddenWhile
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.EnvironmentSnapshot
+import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.ui.DistributionIcon
 import dev.zerotermux.environment.ui.EmptyContent
@@ -44,8 +49,9 @@ import dev.zerotermux.ssh.SshPreviewState
 import dev.zerotermux.ssh.ui.SshHostIcon
 import dev.zerotermux.ssh.ui.endpoint
 import dev.zerotermux.terminal.CloseSessionButton
-import dev.zerotermux.terminal.rememberSessionCloser
 import dev.zerotermux.terminal.TerminalTextStyle
+import dev.zerotermux.terminal.rememberSessionCloser
+import kotlinx.coroutines.flow.StateFlow
 
 /** The selection key of a local session; local and SSH sessions share one selection. */
 internal fun localSessionKey(session: TerminalSession): String = "local:${session.id}"
@@ -70,6 +76,10 @@ internal fun SessionList(
     onCloseSsh: (String) -> Unit,
     /** Whether the AI is operating the session with this terminal key. */
     aiActive: (String) -> Boolean,
+    /** The AI conversation of the session with this terminal key; null when it never had one. */
+    aiChat: (String) -> StateFlow<AiChatState>? = { null },
+    /** Opens a session with its AI conversation showing. */
+    onOpenAi: (TerminalSession) -> Unit = onOpen,
     onEnvironmentTab: () -> Unit,
     /** Keys ([localSessionKey], [sshSessionKey]) of the selected sessions; null while not selecting. */
     selectedKeys: Set<String>?,
@@ -94,32 +104,33 @@ internal fun SessionList(
     }
     val now = rememberNow()
     CenteredList(modifier) {
-        if (sessions.isNotEmpty()) item { HomeGroupHeading(stringResource(R.string.local_sessions)) }
-        items(sessions, key = { it.id }) { session ->
-            val environment = snapshot.environments.find { it.id == session.environmentId } ?: return@items
-            val key = localSessionKey(session)
-            val name = facts(environment.displayName(), stringResource(R.string.session_number, session.number))
-            ListItem(
-                modifier = Modifier.animateItem().clip(MaterialTheme.shapes.large)
-                    .sessionRowAction(name, selectedKeys?.contains(key), { onToggle(key) }) { onOpen(session) },
-                leadingContent = { DistributionIcon(environment.distribution) },
-                headlineContent = { Text(name) },
-                supportingContent = {
-                    Column {
-                        Text(session.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        session.lastCommand?.let { Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        Text(relativeTime(session.lastActiveAt, now), style = MaterialTheme.typography.bodySmall)
-                    }
-                },
-                trailingContent = {
-                    SessionRowEnd(selectedKeys?.contains(key)) {
-                        CloseSessionButton {
-                            requestClose(session.number, session.id.toString(), session.runningProgram) { onClose(session) }
-                        }
-                    }
-                },
-                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            )
+        // A session the AI has talked in is listed apart: it is the way back to that conversation,
+        // which lives only as long as its terminal session.
+        val (aiSessions, plainSessions) = sessions.partition { session ->
+            aiChat(session.id.toString())?.value?.entries?.isNotEmpty() == true
+        }
+        listOf(
+            R.string.ai_sessions to aiSessions,
+            R.string.local_sessions to plainSessions,
+        ).forEach { (heading, group) ->
+            if (group.isNotEmpty()) item(key = "heading-$heading") { HomeGroupHeading(stringResource(heading)) }
+            items(group, key = { it.id }) { session ->
+                val environment = snapshot.environments.find { it.id == session.environmentId } ?: return@items
+                val chat = if (heading == R.string.ai_sessions) aiChat(session.id.toString()) else null
+                LocalSessionRow(
+                    session = session,
+                    environment = environment,
+                    now = now,
+                    chat = chat,
+                    selected = selectedKeys?.contains(localSessionKey(session)),
+                    onToggle = { onToggle(localSessionKey(session)) },
+                    onOpen = { if (chat != null) onOpenAi(session) else onOpen(session) },
+                    onClose = {
+                        requestClose(session.number, session.id.toString(), session.runningProgram) { onClose(session) }
+                    },
+                    modifier = Modifier.animateItem(),
+                )
+            }
         }
         if (ssh.sessions.isNotEmpty()) item { HomeGroupHeading(stringResource(R.string.my_ssh_sessions)) }
         items(ssh.sessions, key = { it.id }) { session ->
@@ -192,4 +203,51 @@ internal fun SessionBatchBar(canClose: Boolean, onClose: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun LocalSessionRow(
+    session: TerminalSession,
+    environment: LinuxEnvironment,
+    now: Long,
+    /** The session's AI conversation when it is listed as an AI session. */
+    chat: StateFlow<AiChatState>?,
+    selected: Boolean?,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val name = facts(environment.displayName(), stringResource(R.string.session_number, session.number))
+    val state = chat?.collectAsStateWithLifecycle()?.value
+    ListItem(
+        modifier = modifier.clip(MaterialTheme.shapes.large).sessionRowAction(name, selected, onToggle, onOpen),
+        leadingContent = { DistributionIcon(environment.distribution) },
+        headlineContent = { Text(name) },
+        supportingContent = {
+            Column {
+                state?.let { AiSessionLine(it) }
+                Text(session.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                session.lastCommand?.let { Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(relativeTime(session.lastActiveAt, now), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        trailingContent = { SessionRowEnd(selected) { CloseSessionButton(onClose) } },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    )
+}
+
+/** What the AI is doing in the session, or the last thing the person asked it when it is idle. */
+@Composable
+private fun AiSessionLine(state: AiChatState) {
+    val colors = MaterialTheme.colorScheme
+    val (text, color) = when (state.status) {
+        AiChatStatus.AwaitingConfirmation -> stringResource(R.string.ai_session_waiting) to colors.error
+        AiChatStatus.Idle -> {
+            val asked = state.entries.filterIsInstance<AgentTurn.Human>().lastOrNull()?.text?.lineSequence()?.firstOrNull()
+            (asked?.let { stringResource(R.string.ai_session_last_question, it) } ?: stringResource(R.string.ai_session_idle)) to colors.onSurfaceVariant
+        }
+        else -> stringResource(R.string.ai_session_working) to colors.primary
+    }
+    Text(text, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }

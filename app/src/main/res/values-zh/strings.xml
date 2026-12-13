@@ -1024,4 +1024,9 @@
     <string name="ssh_hosts_unreadable_body">无法读取已保存的 SSH 主机，数据未做任何更改。</string>
     <string name="ssh_keys_unreadable_title">SSH 密钥无法读取</string>
     <string name="ssh_keys_unreadable_body">无法读取已保存的 SSH 密钥，数据未做任何更改。</string>
+    <string name="ai_sessions">AI 会话</string>
+    <string name="ai_session_working">AI 正在工作</string>
+    <string name="ai_session_waiting">AI 正在等你确认命令</string>
+    <string name="ai_session_idle">AI 对话</string>
+    <string name="ai_session_last_question">最近的问题：%1$s</string>
 </resources>

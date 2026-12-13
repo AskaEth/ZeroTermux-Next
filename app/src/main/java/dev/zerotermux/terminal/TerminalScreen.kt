@@ -176,6 +176,10 @@ internal fun TerminalScreen(
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onClose: (String) -> Unit,
+    /** Opens the AI conversation as the page appears, for an AI session picked on the sessions page. */
+    openAiOnStart: Boolean = false,
+    /** Called once the conversation was opened for [openAiOnStart], so it happens only on arrival. */
+    onAiOpened: () -> Unit = {},
     /**
      * The program [key]'s session is running right now, read fresh rather than from the
      * sampled [TerminalTab.running]; null at an idle prompt. Asked only when a close
@@ -247,6 +251,12 @@ internal fun TerminalScreen(
     // An ended session keeps its last screen but is as good as disconnected for input.
     val sessionConnected = connected && !current.ended
     var showAi by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openAiOnStart) {
+        if (openAiOnStart) {
+            showAi = true
+            onAiOpened()
+        }
+    }
     var showSessions by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var loginShellOptions by remember { mutableStateOf<LoginShellOptions?>(null) }

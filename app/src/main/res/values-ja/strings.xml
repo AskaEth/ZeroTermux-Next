@@ -938,6 +938,11 @@
     <string name="ssh_hosts_unreadable_body">保存された SSH ホストを読み込めませんでした。データは変更も削除もされていません。</string>
     <string name="ssh_keys_unreadable_title">SSH 鍵を読み込めませんでした</string>
     <string name="ssh_keys_unreadable_body">保存された SSH 鍵を読み込めませんでした。データは変更も削除もされていません。</string>
+    <string name="ai_sessions">AI セッション</string>
+    <string name="ai_session_working">AI が作業中</string>
+    <string name="ai_session_waiting">AI がコマンドの確認を待っています</string>
+    <string name="ai_session_idle">AI との会話</string>
+    <string name="ai_session_last_question">最後の質問：%1$s</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>

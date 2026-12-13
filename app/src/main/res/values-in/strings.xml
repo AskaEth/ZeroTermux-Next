@@ -938,6 +938,11 @@
     <string name="ssh_hosts_unreadable_body">Host SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
     <string name="ssh_keys_unreadable_title">Kunci SSH tidak dapat dibaca</string>
     <string name="ssh_keys_unreadable_body">Kunci SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
+    <string name="ai_sessions">Sesi AI</string>
+    <string name="ai_session_working">AI sedang bekerja</string>
+    <string name="ai_session_waiting">AI menunggu Anda mengonfirmasi perintah</string>
+    <string name="ai_session_idle">Percakapan AI</string>
+    <string name="ai_session_last_question">Pertanyaan terakhir: %1$s</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

@@ -938,6 +938,11 @@
     <string name="ssh_hosts_unreadable_body">Les hôtes SSH enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.</string>
     <string name="ssh_keys_unreadable_title">Impossible de lire les clés SSH</string>
     <string name="ssh_keys_unreadable_body">Les clés SSH enregistrées n’ont pas pu être lues. Rien n’a été modifié ni supprimé.</string>
+    <string name="ai_sessions">Sessions IA</string>
+    <string name="ai_session_working">L’IA travaille</string>
+    <string name="ai_session_waiting">L’IA attend que vous confirmiez une commande</string>
+    <string name="ai_session_idle">Conversation IA</string>
+    <string name="ai_session_last_question">Dernière question : %1$s</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
