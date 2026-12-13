@@ -270,7 +270,10 @@ class EnvironmentClonerTest {
         filesDir = filesDir,
         scope = scope,
         release = { null },
-        bundledArchive = { _, _ -> false },
+        bootstrapPackage = { null },
+        // Cloning copies an installed environment; a test that reaches a download is wrong.
+        fetch = { _, _, _ -> error("clone tests never download a bootstrap") },
+        networkState = null,
         secondStage = { false },
     )
 
