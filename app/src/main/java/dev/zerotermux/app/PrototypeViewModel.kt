@@ -48,6 +48,7 @@ import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PluginRunResult
 import dev.zerotermux.plugins.PluginRunStart
+import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.settings.Destination
 import dev.zerotermux.settings.data.AppLanguages
@@ -1059,11 +1060,22 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         RealSessions.endedTransport()
     }
 
-    fun attachTerminal(session: TerminalSession, environment: LinuxEnvironment, profile: RuntimeProfile?) {
+    /**
+     * Connects [session]'s terminal to its process. Getting the process can spawn it — the
+     * launch spec reads the rootfs and writes the session's stand-in files, then the engine
+     * forks — so it runs off the main thread: done there it froze the terminal page's
+     * entrance on every first start.
+     */
+    suspend fun attachTerminal(
+        session: TerminalSession,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        colors: PluginTerminalColors,
+    ) {
         val key = session.id.toString()
-        val transport = sessions.transport(session, environment, profile)
+        val transport = withContext(Dispatchers.IO) { sessions.transport(session, environment, profile) }
         if (transport != null) {
-            workspace.attach(key, transport)
+            workspace.attachWithRuntime(key, transport, colors)
         } else {
             workspace.attachInitial(key) { initialTerminalTransport(session, environment) }
         }

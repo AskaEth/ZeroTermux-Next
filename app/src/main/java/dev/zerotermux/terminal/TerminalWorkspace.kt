@@ -8,9 +8,15 @@ import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.ssh.SshPreviewSession
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * What each terminal session keeps while it is open: its transport, the termlib runtime drawing
@@ -40,9 +46,38 @@ internal class TerminalWorkspace(
      */
     fun attach(key: String, transport: TerminalTransport) {
         if (transports[key]?.delegate === transport) return
+        install(key, orderedTransport(transport, scope))
+    }
+
+    /**
+     * [attach] with the session's runtime built ahead of the surface. Creating the emulator in
+     * the terminal page's first composition held up its entrance; built on a background thread
+     * here and published with the transport, the page finds it ready. [colors] is the palette
+     * the first frame must already use.
+     */
+    suspend fun attachWithRuntime(key: String, transport: TerminalTransport, colors: PluginTerminalColors) {
+        if (transports[key]?.delegate === transport) return
+        val ordered = orderedTransport(transport, scope)
+        // Not cancellable, so a cancelled caller still gets the runtime back to release it.
+        val runtime = withContext(NonCancellable + Dispatchers.Default) {
+            TerminalRuntime(ordered, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines(), colors)
+        }
+        // The caller was cancelled, or another attach of this transport landed meanwhile. Only the
+        // wrappers go: closing them would end the process the live attach is using.
+        if (!currentCoroutineContext().isActive || transports[key]?.delegate === transport) {
+            runtime.release()
+            ordered.discard()
+            currentCoroutineContext().ensureActive()
+            return
+        }
+        install(key, ordered)
+        runtimes[key] = runtime
+        runtime.start()
+    }
+
+    private fun install(key: String, ordered: OrderedTransport) {
         agents[key]?.endSession()
         closeTransport(key)
-        val ordered = orderedTransport(transport, scope)
         transports[key] = ordered
         // A real process reports its exit once; mock transports simply never do.
         exitJobs[key] = scope.launch {
