@@ -53,6 +53,7 @@ The source root package is `dev.zerotermux`, which contains only `MainActivity`.
 | `environment` | Models for environments and sessions, backup inspection results and export job types; `data/` backend interface and real/mock implementations (`SwitchingEnvironmentBackend` master switch), runtime probing, environment records, Termux and rootfs installers, backup probe/import/export, session launch descriptions, the documents provider; `ui/` environment names and badges, home page, details, creation, install progress, multi-select bar, confirmation dialogs |
 | `terminal` | Terminal page and the termlib surface, `TerminalWorkspace` holding each session's transport and AI, `TerminalAgent` that lets AI operate a session, and the AI bar above the input area; `data/` is the mock shell implementing `TerminalTransport`, the local pseudo-terminal `PtyProcess` (JNI `libztpty.so`), the process-wide session host `SessionHost`/`RealSessions`, and the `TerminalSessionService` foreground service |
 | `ai` | AI settings, confirmation modes, models of AI steps and replies; `data/` settings storage, API-key sealing, the real backend (`RealAi`/`AiApi`/`AiHttp`) plus mock AI and connection test; `ui/` settings page, panel for composing a task in the terminal |
+| `access` | The permission model for external access (MCP services and remote access): functional zones and levels, object scopes, permission templates (three built-ins plus user templates), and service permissions (a template reference or an edited copy); `data/` stores for templates, MCP services and tokens, the remote access configuration and paired browsers, with key material sealed by Android Keystore. No `ui/` yet; all configuration stays on the device and never syncs |
 | `ssh` | Models for hosts, authentication methods, keys, connect callbacks, and connections; `data/` mock backend for example hosts, the real backend with session hosting (cbssh connections, event-driven auth flow, reconnects), and the key store; `ui/` host rows and edit dialog, authentication, key pages |
 | `plugins` | Plugin model, manifest and script protocol types; `data/` plugin catalog and install state, `plugin.json` parsing, `.ztplugin` package checks and installation, catalog plugin package downloads, script calls; `ui/` marketplace and details. Catalog examples (`Plugin`) and real plugins installed from `.ztplugin` files (`InstalledPlugin`) are two data sets, merged for the UI as `PluginEntry` |
 | `catalog` | Item types of the `catalog.json` download catalog shared by plugins and rootfs; `data/` signature verification, parsing, skip reasons, and local cache read/write |
@@ -109,6 +110,7 @@ Hosts that live as long as the process — longer than the ViewModel — are pro
 
    | Referencing package | Packages it may depend on |
    | --- | --- |
+   | `access` | `ai`, `ssh` |
    | `ai` | `environment`†, `ssh`† |
    | `catalog` | `download`, `environment`†, `plugins`† |
    | `download` | — |

@@ -135,6 +135,21 @@ Not adopted:
 - Encrypting the sync file directly with Android Keystore: Keystore keys cannot be exported, so files written on one device could not be opened after a reinstall; the sync passphrase is a secret the user remembers, which is what makes it the cross-device key.
 - Fully automatic background sync: no timed wakeups and no automatic download of newer remote content; automatic sync covers only the "upload when local is newer" case, see above.
 
+## External access (MCP and remote access)
+
+The `access/` package holds the configuration for external access: permission templates (three built-ins plus user templates), MCP services (name, path segment, permission, disabled flag) with their access tokens, and the remote access switches, port, permission, certificate source and metadata, and paired browsers. All of it is local data; the three stores each use one SharedPreferences file: `access_templates`, `access_mcp`, `access_remote`.
+
+Key material is always sealed with Android Keystore (AES-GCM, the same mechanism as SSH private keys under different aliases): an MCP access token is stored only as a sealed copy, and the interface learns "set / unset / unreadable, regenerate" through `tokenStatus`; an uploaded remote certificate's private key is sealed the same way, while a generated certificate's key stays a non-exportable Keystore key held by the TLS layer and never passes through here. Paired browsers store only the SHA-256 digest of their credential; the credential itself is never written.
+
+The three stores tell "no data" apart from "damaged data" when reading: a missing key reads as an empty configuration, while a key whose JSON fails to parse, an entry that does not decode, or a token or private key whose base64 fails to decode is reported through `AccessStorageState.Damaged`. While a document is damaged its writes throw `AccessStorageDamagedException` and the stored bytes stay untouched; the interface shows the damaged state, and `clearDamagedTemplates` / `clearDamagedServices` / `clearDamagedSettings` / `clearDamagedConfig` drop them explicitly so setup can start over.
+
+None of this configuration syncs, for these reasons:
+
+- Access tokens and pairing credentials are the keys this device hands to outside clients; syncing them to another device copies the keys, and the same token there would be accepted as a legitimate client.
+- Paired browsers' credential digests and last-access records only mean something on this device; after moving devices the browser has to pair again anyway.
+- An uploaded certificate's private key is sealed under this device's Keystore and cannot be opened after a reinstall; syncing would carry ciphertext that opens nowhere.
+- Permission templates do not sync yet: template references resolve by id, so syncing templates while services still reference this device's ids would leave dangling references; they join sync once the format covers templates and references together.
+
 ## Download site and catalog
 
 - The app gets downloadable content only from the download site. Plugins and rootfs are listed in one catalog, `catalog.json`, with its signature `catalog.json.sig`: one catalog, one signature, and one set of download and verification code keep both the app and the site simpler.
