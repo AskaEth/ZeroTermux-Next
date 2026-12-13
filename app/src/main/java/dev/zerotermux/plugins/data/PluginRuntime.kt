@@ -11,6 +11,7 @@ import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.environment.data.environmentRootfsDir
 import dev.zerotermux.environment.data.pluginScriptSessionAllowed
 import dev.zerotermux.environment.data.uiLocaleTag
+import org.json.JSONObject
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PanelSchema
@@ -19,6 +20,9 @@ import dev.zerotermux.plugins.PluginEnvironmentInfo
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginPanelData
 import dev.zerotermux.plugins.PluginPanelResult
+import dev.zerotermux.plugins.PluginSessionContext
+import dev.zerotermux.plugins.PluginTerminalContext
+import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.PluginRequest
 import dev.zerotermux.plugins.PluginResponse
@@ -27,6 +31,7 @@ import dev.zerotermux.plugins.PluginScriptResult
 import dev.zerotermux.plugins.SCRIPT_HOST_RUNTIMES
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
+import dev.zerotermux.plugins.canModifyEnvironment
 import dev.zerotermux.plugins.panelItems
 import dev.zerotermux.plugins.panelSchemaWithOptions
 import dev.zerotermux.plugins.scriptRunsAsRoot
@@ -51,6 +56,7 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
     private val paths = runtimePaths(appContext)
     private val pluginsRoot = File(appContext.filesDir, PluginDirs.ROOT)
     private val dataRoot = File(appContext.filesDir, PluginDirs.DATA)
+    private val pluginDataCache = PluginDataCache()
 
     /** Whether [environment] can host plugin scripts: real files on a runtime with a script launch. */
     override fun supportsScripts(environment: LinuxEnvironment): Boolean =
@@ -60,9 +66,12 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
     /**
      * One script call. [kind] picks the default timeout unless [timeoutMs] overrides it —
      * the `runtime.*` and `task.run` kinds have no default because their callers decide.
-     * [values] is the request payload (form values, the selected panel item). Event lines
-     * the script prints reach [onEvent] while it runs. The plugin must be enabled and
-     * apply to [environment] — the callers filter contributions, this does not check again.
+     * [values] is the request payload (form values, the selected panel item). [terminal]
+     * and [session] are the request context the caller supplies — null when the call has
+     * none. Event lines the script prints reach [onEvent] and `{"ui": ...}` page updates
+     * reach [onUi] while it runs. The plugin must be enabled and apply to [environment] —
+     * the callers filter contributions, this does not check again. An `environment` change
+     * in the response is refused unless the plugin declared `modify-environment`.
      */
     suspend fun call(
         plugin: InstalledPlugin,
@@ -73,8 +82,11 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         values: Map<String, Any?> = emptyMap(),
         timeoutMs: Long? = null,
         onEvent: (PluginScriptEvent) -> Unit = {},
+        terminal: PluginTerminalContext? = null,
+        session: PluginSessionContext? = null,
+        onUi: (PluginUiUpdate) -> Unit = {},
     ): PluginCallResult {
-        val request = pluginRequest(environment, profile, kind, values)
+        val request = pluginRequest(environment, profile, kind, values, terminal, session)
         // Building the spec touches the filesystem (rootfs checks, resolv.conf, the data
         // directory), so it runs on the IO dispatcher like the process spawn itself. The
         // request's ZT_* variables ride the same spec as environment pairs.
@@ -99,10 +111,26 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
                 ?: error("plugin call $kind has no timeout")
             when (
                 val result = PluginScriptRunner.run(
-                    spec, PluginScriptProtocol.encodeRequest(request), timeout, onEvent = onEvent,
+                    spec, PluginScriptProtocol.encodeRequest(request), timeout,
+                    onEvent = onEvent, onUi = onUi,
                 )
             ) {
-                is PluginScriptResult.Responded -> PluginCallResult.Responded(result.response)
+                is PluginScriptResult.Responded -> {
+                    val response = result.response
+                    // The refusal is computed only when the response asks for a change;
+                    // a null here means either no request or an accepted one.
+                    val refusal = response.environment
+                        ?.let { environmentChangeRefusal(plugin, environment) }
+                    if (refusal != null) {
+                        Log.w(
+                            TAG,
+                            "plugin=${plugin.id} kind=${kind.wireName} environment change refused: $refusal",
+                        )
+                        PluginCallResult.Failed(ScriptFailureKind.InvalidJson, null)
+                    } else {
+                        PluginCallResult.Responded(response)
+                    }
+                }
                 is PluginScriptResult.Failed -> {
                     logScriptFailure(plugin, kind, result.failure)
                     // The interface words failures itself per ScriptFailureKind; the
@@ -159,6 +187,80 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
                 }
             }
         }
+    }
+
+    /**
+     * `data.load` for a dynamic `colorSchemes`/`extraKeys` contribution: the script
+     * generates the data file's content for [environment], with [contributionId] and
+     * [values] telling it which entry to produce. The answer is cached per environment
+     * and replayed until the plugin version or the environment's script-visible
+     * identity changes — see [PluginDataCache].
+     */
+    suspend fun loadPluginData(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        contributionId: String,
+        script: String,
+        values: Map<String, Any?> = emptyMap(),
+        terminal: PluginTerminalContext? = null,
+        session: PluginSessionContext? = null,
+    ): PluginCallResult {
+        val key = pluginDataCacheKey(plugin, contributionId, environment, profile, values)
+        pluginDataCache.get(key)?.let { cached ->
+            // A cached answer still faces the environment-change gate: replaying it must
+            // not smuggle a refused modification past the check a fresh response gets.
+            val refusal = cached.environment
+                ?.let { environmentChangeRefusal(plugin, environment) }
+            return if (refusal != null) {
+                PluginCallResult.Failed(ScriptFailureKind.InvalidJson, null)
+            } else {
+                PluginCallResult.Responded(cached)
+            }
+        }
+        val result = call(
+            plugin, environment, profile, PluginKind.DataLoad, script, values,
+            terminal = terminal, session = session,
+        )
+        if (result is PluginCallResult.Responded &&
+            result.response.ok && result.response.data != null
+        ) {
+            pluginDataCache.put(key, result.response)
+        }
+        return result
+    }
+
+    /**
+     * The [PluginDataCache] key for one `data.load` call: the plugin and contribution,
+     * the environment id, the plugin version, and a fingerprint of everything the
+     * script can see of the environment — os-release identity, runtime, profile and
+     * root — plus the request values. A plugin update or an environment change
+     * produces a different key, which is the invalidation.
+     */
+    private fun pluginDataCacheKey(
+        plugin: InstalledPlugin,
+        contributionId: String,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        values: Map<String, Any?>,
+    ): String {
+        val fingerprint = listOf(
+            environment.osRelease?.id,
+            environment.osRelease?.versionId,
+            environment.osRelease?.idLike?.joinToString(" "),
+            environment.runtime.name,
+            environment.profileId,
+            scriptRunsAsRoot(environment.runtime, profile).toString(),
+        ).joinToString("|") { it ?: "" }
+        return "${plugin.id}|${plugin.manifest.version}|$contributionId|" +
+            "${environment.id}|$fingerprint|${valuesJson(values)}"
+    }
+
+    /** The request values as canonical JSON for cache keys; order variance only misses. */
+    private fun valuesJson(values: Map<String, Any?>): String {
+        val json = JSONObject()
+        for ((key, value) in values) json.put(key, JSONObject.wrap(value))
+        return json.toString()
     }
 
     /** Writes the failure's diagnostics — kind, exit status, stderr tail — to logcat. */
@@ -247,6 +349,8 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         profile: RuntimeProfile?,
         kind: PluginKind,
         values: Map<String, Any?>,
+        terminal: PluginTerminalContext? = null,
+        session: PluginSessionContext? = null,
     ): PluginRequest = PluginRequest(
         kind = kind,
         locale = uiLocaleTag(appContext),
@@ -257,6 +361,8 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             root = scriptRunsAsRoot(environment.runtime, profile),
         ),
         values = values,
+        terminal = terminal,
+        session = session,
     )
 
     /**
@@ -273,9 +379,13 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         script: String,
         responseTimeoutMs: Long,
         profile: RuntimeProfile? = null,
+        values: Map<String, Any?> = emptyMap(),
+        terminal: PluginTerminalContext? = null,
+        session: PluginSessionContext? = null,
         onEvent: (PluginScriptEvent) -> Unit = {},
+        onUi: (PluginUiUpdate) -> Unit = {},
     ): PluginRuntimeCall {
-        val request = pluginRequest(environment, profile, kind, emptyMap())
+        val request = pluginRequest(environment, profile, kind, values, terminal, session)
         val spec = try {
             withContext(Dispatchers.IO) {
                 scriptSpec(
@@ -294,12 +404,25 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             when (
                 val result = PluginScriptRunner.runPersistent(
                     spec, PluginScriptProtocol.encodeRequest(request), responseTimeoutMs,
-                    onEvent = onEvent,
+                    onEvent = onEvent, onUi = onUi,
                 )
             ) {
                 is PluginScriptRunner.PersistentScriptResult.Ready -> {
-                    PluginOpens.emit(result.response.open)
-                    PluginRuntimeCall.Ready(result.response, result.call)
+                    val refusal = result.response.environment
+                        ?.let { environmentChangeRefusal(plugin, environment) }
+                    if (refusal != null) {
+                        Log.w(
+                            TAG,
+                            "plugin=${plugin.id} kind=${kind.wireName} environment change refused: $refusal",
+                        )
+                        result.call.close()?.let {
+                            Log.w(TAG, "plugin=${plugin.id} refused-call cleanup: $it")
+                        }
+                        PluginRuntimeCall.Failed(ScriptFailureKind.InvalidJson, null)
+                    } else {
+                        PluginOpens.emit(result.response.open)
+                        PluginRuntimeCall.Ready(result.response, result.call)
+                    }
                 }
                 is PluginScriptRunner.PersistentScriptResult.Failed -> {
                     logScriptFailure(plugin, kind, result.failure)
@@ -359,7 +482,8 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
     }
 }
 
-/** The outcome of [PluginRuntime.callPersistent]. */
+/**
+ * The outcome of [PluginRuntime.callPersistent]. */
 internal sealed interface PluginRuntimeCall {
     /** The script answered and stays alive; close [call] to end the runtime. */
     data class Ready(
@@ -371,4 +495,49 @@ internal sealed interface PluginRuntimeCall {
 
     /** The environment cannot host the script right now (files gone, runtime unsupported). */
     data object Unsupported : PluginRuntimeCall
+}
+
+/**
+ * Why [plugin] may not ask to change [environment], or null when it may: the plugin
+ * must be enabled, apply to the environment, and declare `modify-environment`. The
+ * capability check compares the enum name because the manifest parser owns the enum
+ * value (parallel task); until it lands no plugin can hold it, so every environment
+ * change is refused — the safe default. [hasCapability] is a parameter so tests can
+ * exercise the enabled/applies-to half before the enum entry exists.
+ */
+internal fun environmentChangeRefusal(
+    plugin: InstalledPlugin,
+    environment: LinuxEnvironment,
+    hasCapability: Boolean = plugin.canModifyEnvironment(),
+): String? = when {
+    !plugin.enabled -> "plugin is disabled"
+    !plugin.appliesTo(environment) -> "plugin does not apply to environment ${environment.id}"
+    !hasCapability -> "plugin lacks the modify-environment capability"
+    else -> null
+}
+
+/**
+ * The `data.load` answer cache: one entry per composite key built by
+ * [PluginRuntime.pluginDataCacheKey], so a plugin update or an environment change
+ * simply misses instead of needing explicit invalidation. Bounded — past
+ * [MAX_ENTRIES] the map resets; generated files are small and reload cheaply.
+ */
+internal class PluginDataCache {
+    private val entries = LinkedHashMap<String, PluginResponse>()
+
+    @Synchronized
+    fun get(key: String): PluginResponse? = entries[key]
+
+    @Synchronized
+    fun put(key: String, response: PluginResponse) {
+        if (entries.size >= MAX_ENTRIES) entries.clear()
+        entries[key] = response
+    }
+
+    @Synchronized
+    fun clear() = entries.clear()
+
+    private companion object {
+        const val MAX_ENTRIES = 64
+    }
 }

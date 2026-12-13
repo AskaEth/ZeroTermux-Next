@@ -6,7 +6,13 @@ package dev.zerotermux.plugins
  * host plugin scripts at all".
  */
 internal sealed interface PluginCallResult {
-    /** The script answered with a valid protocol response; [PluginResponse.ok] says whether it succeeded. */
+    /**
+     * The script answered with a valid protocol response; [PluginResponse.ok] says whether
+     * it succeeded. The response may carry pending modifications — [PluginResponse.apply]
+     * and [PluginResponse.environment] — which the app confirms with the person before
+     * writing; an `environment` change only survives when the plugin declared
+     * `modify-environment`.
+     */
     data class Responded(val response: PluginResponse) : PluginCallResult
 
     /**

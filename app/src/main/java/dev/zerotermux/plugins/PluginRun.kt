@@ -28,8 +28,17 @@ internal sealed interface PluginRunProgress {
 
 /** How a background run ended; [Interrupted] is only produced after the process died. */
 internal sealed interface PluginRunResult {
-    /** The script answered `ok: true`; [message] and [open] come from that response when present. */
-    data class Succeeded(val message: String?, val open: String?) : PluginRunResult
+    /**
+     * The script answered `ok: true`; [message] and [open] come from that response when
+     * present. [apply] and [environment] are the pending modifications the response
+     * asked for — the app confirms each with the person before writing it.
+     */
+    data class Succeeded(
+        val message: String?,
+        val open: String?,
+        val apply: PluginTerminalApply? = null,
+        val environment: PluginEnvironmentChange? = null,
+    ) : PluginRunResult
 
     /** The script answered `ok: false`, or the call failed; [kind] is null for a script's own refusal. */
     data class Failed(val kind: ScriptFailureKind?, val message: String?, val open: String?) : PluginRunResult

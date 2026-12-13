@@ -26,6 +26,7 @@ import dev.zerotermux.plugins.BackgroundScriptResult
 import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginScriptEvent
 import dev.zerotermux.plugins.PluginScriptResult
+import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.runtime.LaunchSpec
@@ -98,9 +99,10 @@ internal object PluginScriptRunner {
     /**
      * Runs the encoded request [requestJson] under [spec]. [timeoutMs] must be positive;
      * [maxOutput] is the standard-output cap in bytes. Standard output is JSON Lines: event
-     * lines reach [onEvent] as they arrive and the `ok` line becomes the response. A failure
-     * to spawn the process throws [IOException] instead of producing a
-     * [PluginScriptResult]. Cancelling the call kills the process tree before the
+     * lines reach [onEvent] as they arrive and the `ok` line becomes the response; `{"ui": ...}`
+     * lines reach [onUi]. [onEvent] stays the last parameter so a trailing lambda still means
+     * events. A failure to spawn the process throws [IOException] instead of
+     * producing a [PluginScriptResult]. Cancelling the call kills the process tree before the
      * cancellation proceeds.
      */
     suspend fun run(
@@ -108,6 +110,7 @@ internal object PluginScriptRunner {
         requestJson: String,
         timeoutMs: Long,
         maxOutput: Int = PluginScriptProtocol.DEFAULT_MAX_OUTPUT,
+        onUi: (PluginUiUpdate) -> Unit = {},
         onEvent: (PluginScriptEvent) -> Unit = {},
     ): PluginScriptResult {
         require(timeoutMs > 0) { "timeoutMs must be positive" }
@@ -117,7 +120,7 @@ internal object PluginScriptRunner {
             writeRequestAsync(spawned.process, requestJson)
             val decoder = PluginScriptProtocol.StreamDecoder()
             val pipes = openPipes(spawned, maxOutput) { line ->
-                decoder.feed(line, onEvent)
+                decoder.feed(line, onUi, onEvent)
             }
             try {
                 val timedOut = !awaitExit(spawned.process, timeoutMs)
@@ -159,14 +162,16 @@ internal object PluginScriptRunner {
      * `ok` on standard output. Once it arrives the process stays alive under the returned
      * [PersistentScriptCall]; the caller owns its lifetime through
      * [PersistentScriptCall.close]. Event lines — before and after the response — reach
-     * [PersistentScriptCall.events]. A process that exits or stays silent past the
-     * deadline is killed like a timed-out call.
+     * [PersistentScriptCall.events]; `{"ui": ...}` page updates reach
+     * [PersistentScriptCall.uiEvents], [onUi] and [onEvent]. A process that exits or stays silent
+     * past the deadline is killed like a timed-out call.
      */
     suspend fun runPersistent(
         spec: LaunchSpec,
         requestJson: String,
         responseTimeoutMs: Long,
         maxOutput: Int = PluginScriptProtocol.DEFAULT_MAX_OUTPUT,
+        onUi: (PluginUiUpdate) -> Unit = {},
         onEvent: (PluginScriptEvent) -> Unit = {},
     ): PersistentScriptResult {
         require(responseTimeoutMs > 0) { "responseTimeoutMs must be positive" }
@@ -176,11 +181,19 @@ internal object PluginScriptRunner {
             writeRequestAsync(spawned.process, requestJson)
             val decoder = PluginScriptProtocol.StreamDecoder(eventsAfterResponse = true)
             val events = MutableSharedFlow<PluginScriptEvent>(extraBufferCapacity = 64)
+            val uiEvents = MutableSharedFlow<PluginUiUpdate>(extraBufferCapacity = 64)
             val pipes = openPipes(spawned, maxOutput) { line ->
-                decoder.feed(line) { event ->
-                    events.tryEmit(event)
-                    onEvent(event)
-                }
+                decoder.feed(
+                    line,
+                    onUi = { update ->
+                        uiEvents.tryEmit(update)
+                        onUi(update)
+                    },
+                    onEvent = { event ->
+                        events.tryEmit(event)
+                        onEvent(event)
+                    },
+                )
             }
             var ready = false
             // Every failure below reads pipe output the drain threads may still be
@@ -204,7 +217,7 @@ internal object PluginScriptRunner {
                         ready = true
                         PersistentScriptResult.Ready(
                             decoder.response!!,
-                            PersistentScriptCall(spawned, events),
+                            PersistentScriptCall(spawned, events, uiEvents),
                         )
                     }
                     decoder.invalid != null -> {
@@ -271,12 +284,15 @@ internal object PluginScriptRunner {
      * Lines exactly like [run]; the difference is that nothing here ever times out.
      * The returned [BackgroundScriptCall] carries the outcome once the process ends and
      * its [BackgroundScriptCall.cancel] sends SIGTERM, then SIGKILL after the cancel
-     * grace period.
+     * grace period. Event lines reach [onEvent] and `{"ui": ...}` page updates reach
+     * [onUi] as they arrive; [onEvent] stays the last parameter so a trailing lambda
+     * still means events.
      */
     suspend fun startBackground(
         spec: LaunchSpec,
         requestJson: String,
         maxOutput: Int = PluginScriptProtocol.DEFAULT_MAX_OUTPUT,
+        onUi: (PluginUiUpdate) -> Unit = {},
         onEvent: (PluginScriptEvent) -> Unit = {},
     ): BackgroundScriptCall {
         require(maxOutput > 0) { "maxOutput must be positive" }
@@ -285,7 +301,7 @@ internal object PluginScriptRunner {
             writeRequestAsync(spawned.process, requestJson)
             val decoder = PluginScriptProtocol.StreamDecoder()
             val pipes = openPipes(spawned, maxOutput) { line ->
-                decoder.feed(line, onEvent)
+                decoder.feed(line, onUi = onUi, onEvent = onEvent)
             }
             BackgroundScriptCall(spawned, decoder, pipes)
         }
@@ -436,6 +452,8 @@ internal object PluginScriptRunner {
         private val spawned: Spawned,
         /** Event lines the supervisor prints after (and before) its response. */
         val events: SharedFlow<PluginScriptEvent>,
+        /** `{"ui": ...}` page-update lines the script pushes while it stays resident. */
+        val uiEvents: SharedFlow<PluginUiUpdate>,
     ) {
         val alive: Boolean get() = spawned.process.isAlive
 

@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins
 
+import dev.zerotermux.environment.DirectoryBind
 import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
@@ -39,6 +40,14 @@ internal enum class PluginKind(val wireName: String) {
     ServiceStart("service.start"),
     /** Let one contributed service shut down before its process tree is killed. */
     ServiceStop("service.stop"),
+    /** Fill a plugin page's component values when the page opens. */
+    UiLoad("ui.load"),
+    /** Deliver one user interaction inside a plugin page. */
+    UiEvent("ui.event"),
+    /** Generate a dynamic `colorSchemes`/`extraKeys` contribution's data for one environment. */
+    DataLoad("data.load"),
+    /** Answer one tool call a plugin contributes to the MCP server. */
+    McpCall("mcp.call"),
 }
 
 /** The environment a script runs in, sent as the request's "environment". */
@@ -51,6 +60,33 @@ internal data class PluginEnvironmentInfo(
     val root: Boolean,
 )
 
+/**
+ * The terminal settings in effect when a script call was triggered, sent as the
+ * request's "terminal". Scripts read them to export the current configuration (the
+ * `~/.termux` files) or to build on it. Null on the request when the call has no
+ * terminal context — environment pages, plugin details, background tasks.
+ */
+internal data class PluginTerminalContext(
+    /** The color scheme in effect, in the `colorSchemes` data-file format. */
+    val colorScheme: PluginTerminalColors,
+    /** The extra-keys layout in effect, as rows of key labels. */
+    val extraKeys: List<List<String>>,
+    /** The terminal font size in sp. */
+    val fontSize: Int,
+)
+
+/**
+ * The terminal session that triggered a script call, sent as the request's
+ * "session" — a terminal action runs inside one, an environment action or a
+ * plugin page does not. Null on the request when no session triggered the call.
+ */
+internal data class PluginSessionContext(
+    /** The session's title; null when the session has none. */
+    val title: String?,
+    /** The environment the session belongs to. */
+    val environmentId: Long,
+)
+
 /** The JSON object written to the script's standard input. */
 internal data class PluginRequest(
     val kind: PluginKind,
@@ -59,6 +95,10 @@ internal data class PluginRequest(
     val environment: PluginEnvironmentInfo,
     /** Form values, action parameters or task input; an empty object when unused. */
     val values: Map<String, Any?> = emptyMap(),
+    /** The terminal settings the call may read; null when the call has no terminal context. */
+    val terminal: PluginTerminalContext? = null,
+    /** The session that triggered the call; null when none did. */
+    val session: PluginSessionContext? = null,
 )
 
 /**
@@ -88,6 +128,78 @@ internal fun scriptRunsAsRoot(runtime: RuntimeKind, profile: RuntimeProfile?): B
 }
 
 /**
+ * A terminal-settings change a script asked for with `apply`. Every field is
+ * optional; the app shows the person what would change, and only an accepted
+ * change is written. The wire formats match the plugin data files: [colorScheme]
+ * is a `colorSchemes` file's content, [extraKeys] an `extraKeys` file's rows.
+ */
+internal data class PluginTerminalApply(
+    val colorScheme: PluginTerminalColors? = null,
+    val extraKeys: List<List<String>>? = null,
+    /** Terminal font size in sp; the protocol accepts only the app's own range. */
+    val fontSize: Int? = null,
+) {
+    /** Nothing to change; the decoder treats an empty `apply` as absent. */
+    val isEmpty: Boolean get() = colorScheme == null && extraKeys == null && fontSize == null
+}
+
+/**
+ * The spec for a runtime profile an `environment` response asks to create
+ * (`environment.newProfile`). Every field is optional; an absent field takes the
+ * [RuntimeProfile] default when the profile is built, so a spec can carry only the
+ * settings the plugin actually changes. Wire names match the profile store's JSON.
+ */
+internal data class PluginNewProfile(
+    val sharedStorage: Boolean? = null,
+    val binds: List<DirectoryBind>? = null,
+    val dns: List<String>? = null,
+    val fakeRoot: Boolean? = null,
+    val isolate: Boolean? = null,
+    val memoryLimitMb: Int? = null,
+    val cpuLimitPercent: Int? = null,
+    val hostname: String? = null,
+    val readOnlyRoot: Boolean? = null,
+) {
+    /** Builds the profile once the app has picked [id], [runtime] and a display [name]. */
+    fun toProfile(id: String, runtime: RuntimeKind, name: String?): RuntimeProfile = RuntimeProfile(
+        id = id,
+        runtime = runtime,
+        name = name,
+        sharedStorage = sharedStorage ?: true,
+        binds = binds ?: emptyList(),
+        dns = dns ?: emptyList(),
+        fakeRoot = fakeRoot ?: true,
+        isolate = isolate ?: false,
+        memoryLimitMb = memoryLimitMb,
+        cpuLimitPercent = cpuLimitPercent,
+        hostname = hostname,
+        readOnlyRoot = readOnlyRoot ?: false,
+    )
+}
+
+/**
+ * A change to the environment the script ran in, asked for with `environment`.
+ * Only plugins declaring the `modify-environment` capability may request one, and
+ * only for an environment the plugin applies to; the app confirms every accepted
+ * change before writing it. [profile] picks an existing runtime profile while
+ * [newProfile] describes a new one — the two never appear together.
+ */
+internal data class PluginEnvironmentChange(
+    /** A new display name; blank clears the custom name like the rename dialog does. */
+    val name: String? = null,
+    /** Id of an existing runtime profile to switch the environment to. */
+    val profile: String? = null,
+    /** A new runtime profile to create and switch to. */
+    val newProfile: PluginNewProfile? = null,
+    /** Guest-absolute path of the shell new sessions start; must be one the runtime offers. */
+    val loginShell: String? = null,
+) {
+    /** Nothing to change; the decoder treats an empty `environment` as absent. */
+    val isEmpty: Boolean get() =
+        name == null && profile == null && newProfile == null && loginShell == null
+}
+
+/**
  * The JSON object read back from the script's standard output. Only the fields
  * the protocol defines are kept; unknown fields are ignored. Which fields are
  * meaningful depends on [PluginKind]: `info` answers with [text], `panel.load`
@@ -112,6 +224,43 @@ internal data class PluginResponse(
      * Any final response may carry it; [openablePluginUri] decides what survives.
      */
     val open: String? = null,
+    /**
+     * A terminal-settings change to confirm then apply. Any response may carry it;
+     * the app layer decides which calls may use it.
+     */
+    val apply: PluginTerminalApply? = null,
+    /**
+     * A change to the environment the script ran in. Accepted only when the plugin
+     * declared `modify-environment` and applies to that environment — the runtime
+     * turns a refused one into an invalid response and logs the reason.
+     */
+    val environment: PluginEnvironmentChange? = null,
+    /** `ui.*`: id of another page of the same plugin to show instead of the current one. */
+    val page: String? = null,
+    /** `ui.*`: close the page after this response. */
+    val close: Boolean? = null,
+    /** `mcp.call`: the tool result — text, or a structured JSON object or array. */
+    val content: Any? = null,
+    /** `data.load`: the generated data file's content, an object or an array. */
+    val data: Any? = null,
+    /** `info` for a toggle menu item: the switch's current state. */
+    val checked: Boolean? = null,
+)
+
+/**
+ * The payload of a `{"ui": ...}` event line: a plugin page update pushed by a
+ * resident script while its page stays open (the same mechanism services use for
+ * `status`/`open`/`progress`). The fields mirror what a `ui.*` response may carry;
+ * [values] holds the new component values keyed by component id. Page content is
+ * passed as raw JSON here — the typed component model lands with the manifest work.
+ */
+internal data class PluginUiUpdate(
+    val values: Map<String, Any?>? = null,
+    val page: String? = null,
+    val close: Boolean? = null,
+    val apply: PluginTerminalApply? = null,
+    val environment: PluginEnvironmentChange? = null,
+    val message: String? = null,
 )
 
 /**
@@ -209,3 +358,16 @@ internal sealed interface BackgroundScriptResult {
 /** The stable lowercase id a script failure is reported under; null means the run ended without saying why. */
 internal val ScriptFailureKind?.failureId: String
     get() = this?.name?.replace(Regex("([a-z])([A-Z])"), "$1_$2")?.lowercase() ?: "unknown"
+
+/**
+ * The [PluginCapability] enum name the manifest parser gives the `modify-environment`
+ * capability (doc/plugins.md). The enum value itself lands with the manifest work;
+ * comparing names keeps this file compilable before it does. An unrecognized name
+ * never matches, so until the enum entry exists every environment change is refused
+ * — the safe default, and the loud kind of wrong once it does exist.
+ */
+internal const val MODIFY_ENVIRONMENT_CAPABILITY = "ModifyEnvironment"
+
+/** Whether [plugin] declared the capability that lets its scripts request environment changes. */
+internal fun InstalledPlugin.canModifyEnvironment(): Boolean =
+    manifest.capabilities.any { it.name == MODIFY_ENVIRONMENT_CAPABILITY }

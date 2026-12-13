@@ -16,9 +16,12 @@ import org.junit.Test
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import dev.zerotermux.environment.DirectoryBind
 import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.data.DecodedResponse
@@ -62,11 +65,15 @@ class PluginScriptTest {
         ),
         locale: String = "en-US",
         values: Map<String, Any?> = emptyMap(),
+        terminal: PluginTerminalContext? = null,
+        session: PluginSessionContext? = null,
     ) = PluginRequest(
         kind = kind,
         locale = locale,
         environment = environment,
         values = values,
+        terminal = terminal,
+        session = session,
     )
 
     private fun requestJson(kind: PluginKind = PluginKind.Info): String =
@@ -192,6 +199,10 @@ class PluginScriptTest {
                 "ZT_OS_VERSION_ID" to "13",
                 "ZT_RUNTIME" to "proot",
                 "ZT_ROOT" to "1",
+                "ZT_TERMINAL_FONT_SIZE" to "",
+                "ZT_SESSION" to "0",
+                "ZT_SESSION_TITLE" to "",
+                "ZT_SESSION_ENV_ID" to "",
                 "ZT_VALUE_mirror" to "tuna",
                 "ZT_VALUE_retries" to "2",
                 "ZT_VALUE_force" to "true",
@@ -236,9 +247,85 @@ class PluginScriptTest {
                 "action", "panel.load", "panel.submit", "info",
                 "runtime.create", "runtime.start", "runtime.stop", "runtime.status", "task.run",
                 "service.start", "service.stop",
+                "ui.load", "ui.event", "data.load", "mcp.call",
             ),
             PluginKind.entries.map { it.wireName }.toSet(),
         )
+    }
+
+    @Test
+    fun encodeRequestWritesTerminalAndSessionContext() {
+        val terminal = PluginTerminalContext(
+            colorScheme = PluginTerminalColors(
+                foreground = 0xFFEEEEEE.toInt(),
+                background = 0xFF101418.toInt(),
+                cursor = 0x8000FF00.toInt(),
+                ansi = List(16) { 0xFF000000.toInt() or it },
+            ),
+            extraKeys = listOf(listOf("ESC", "TAB", "CTRL+c"), listOf("ALT+x", "ENTER")),
+            fontSize = 15,
+        )
+        val session = PluginSessionContext(title = "ssh 主机", environmentId = 7)
+        val json = JSONObject(
+            PluginScriptProtocol.encodeRequest(request(terminal = terminal, session = session)),
+        )
+
+        val t = json.getJSONObject("terminal")
+        val scheme = t.getJSONObject("colorScheme")
+        // Opaque colors lose their alpha like the data files; translucent ones keep it.
+        assertEquals("#EEEEEE", scheme.getString("foreground"))
+        assertEquals("#101418", scheme.getString("background"))
+        assertEquals("#8000FF00", scheme.getString("cursor"))
+        val ansi = scheme.getJSONArray("ansi")
+        assertEquals(16, ansi.length())
+        assertEquals("#000000", ansi.getString(0))
+        assertEquals("#00000F", ansi.getString(15))
+        val keys = t.getJSONArray("extraKeys")
+        assertEquals(2, keys.length())
+        assertEquals("ESC", keys.getJSONArray(0).getString(0))
+        assertEquals("CTRL+c", keys.getJSONArray(0).getString(2))
+        assertEquals("ALT+x", keys.getJSONArray(1).getString(0))
+        assertEquals(15, t.getInt("fontSize"))
+
+        val s = json.getJSONObject("session")
+        assertEquals("ssh 主机", s.getString("title"))
+        assertEquals(7L, s.getLong("environmentId"))
+    }
+
+    @Test
+    fun encodeRequestWritesNullContextAndNullSessionTitle() {
+        // No context at all: both members are JSON null, not absent.
+        val bare = JSONObject(PluginScriptProtocol.encodeRequest(request()))
+        assertTrue(bare.isNull("terminal"))
+        assertTrue(bare.isNull("session"))
+
+        // A session without a title keeps the member as null inside the object.
+        val json = JSONObject(
+            PluginScriptProtocol.encodeRequest(
+                request(session = PluginSessionContext(title = null, environmentId = 3)),
+            ),
+        )
+        val session = json.getJSONObject("session")
+        assertTrue(session.isNull("title"))
+        assertEquals(3L, session.getLong("environmentId"))
+    }
+
+    @Test
+    fun environmentVariablesCarryTheContextScalars() {
+        val variables = PluginScriptProtocol.environmentVariables(
+            request(
+                terminal = PluginTerminalContext(
+                    colorScheme = PluginTerminalColors(0, 0, null, List(16) { 0 }),
+                    extraKeys = emptyList(),
+                    fontSize = 17,
+                ),
+                session = PluginSessionContext(title = "主会话", environmentId = 9),
+            ),
+        )
+        assertEquals("17", variables["ZT_TERMINAL_FONT_SIZE"])
+        assertEquals("1", variables["ZT_SESSION"])
+        assertEquals("主会话", variables["ZT_SESSION_TITLE"])
+        assertEquals("9", variables["ZT_SESSION_ENV_ID"])
     }
 
     // endregion
@@ -339,6 +426,163 @@ class PluginScriptTest {
         }
     }
 
+    private val ansiJson = (0 until 16).joinToString(",") { "\"#1020${"%02X".format(it)}\"" }
+
+    private fun schemeJson() =
+        """{"foreground":"#EEEEEE","background":"#101418","cursor":"#00FF00","ansi":[$ansiJson]}"""
+
+    @Test
+    fun decodeResponseReadsApply() {
+        val decoded = PluginScriptProtocol.decodeResponse(
+            """{"ok":true,"apply":{"colorScheme":${schemeJson()},"extraKeys":{"rows":[["ESC","TAB"],["ALT+x"]]},"fontSize":15}}""",
+        )
+        val apply = (decoded as DecodedResponse.Response).response.apply!!
+        val scheme = apply.colorScheme!!
+        assertEquals(0xFFEEEEEE.toInt(), scheme.foreground)
+        assertEquals(0xFF101418.toInt(), scheme.background)
+        assertEquals(0xFF00FF00.toInt(), scheme.cursor)
+        assertEquals(16, scheme.ansi.size)
+        assertEquals(0xFF102000.toInt(), scheme.ansi[0])
+        assertEquals(listOf(listOf("ESC", "TAB"), listOf("ALT+x")), apply.extraKeys)
+        assertEquals(15, apply.fontSize)
+    }
+
+    @Test
+    fun decodeResponseReadsApplyPartsAndBareKeyRows() {
+        // A bare rows array is the extraKeys file format too; absent parts stay null.
+        val decoded = PluginScriptProtocol.decodeResponse(
+            """{"ok":true,"apply":{"extraKeys":[["CTRL+c"]],"fontSize":8}}""",
+        )
+        val apply = (decoded as DecodedResponse.Response).response.apply!!
+        assertNull(apply.colorScheme)
+        assertEquals(listOf(listOf("CTRL+c")), apply.extraKeys)
+        assertEquals(8, apply.fontSize)
+    }
+
+    @Test
+    fun decodeResponseRejectsMalformedApply() {
+        for (output in listOf(
+            // fontSize must be an integer inside the app's 8..28 range.
+            """{"ok":true,"apply":{"fontSize":30}}""",
+            """{"ok":true,"apply":{"fontSize":7}}""",
+            """{"ok":true,"apply":{"fontSize":"15"}}""",
+            """{"ok":true,"apply":{"fontSize":13.5}}""",
+            // colorScheme must parse like a colorSchemes data file.
+            """{"ok":true,"apply":{"colorScheme":{"foreground":"red"}}}""",
+            """{"ok":true,"apply":{"colorScheme":{"foreground":"#EEEEEE","background":"#101418","ansi":["#000000"]}}}""",
+            """{"ok":true,"apply":{"colorScheme":"#EEEEEE"}}""",
+            // extraKeys must parse like an extraKeys data file.
+            """{"ok":true,"apply":{"extraKeys":{"rows":[[1,2]]}}}""",
+            """{"ok":true,"apply":{"extraKeys":"ESC TAB"}}""",
+            """{"ok":true,"apply":[1,2]}""",
+        )) {
+            val decoded = PluginScriptProtocol.decodeResponse(output)
+            assertTrue("expected Invalid for <$output>", decoded is DecodedResponse.Invalid)
+        }
+    }
+
+    @Test
+    fun decodeResponseTreatsEmptyApplyAsAbsent() {
+        val decoded = PluginScriptProtocol.decodeResponse("""{"ok":true,"apply":{}}""")
+        assertNull((decoded as DecodedResponse.Response).response.apply)
+    }
+
+    @Test
+    fun decodeResponseReadsEnvironment() {
+        val decoded = PluginScriptProtocol.decodeResponse(
+            """{"ok":true,"environment":{"name":"我的 Debian","profile":"small","loginShell":"/bin/bash"}}""",
+        )
+        val change = (decoded as DecodedResponse.Response).response.environment!!
+        assertEquals("我的 Debian", change.name)
+        assertEquals("small", change.profile)
+        assertNull(change.newProfile)
+        assertEquals("/bin/bash", change.loginShell)
+
+        val withProfile = PluginScriptProtocol.decodeResponse(
+            """{"ok":true,"environment":{"newProfile":{"sharedStorage":false,"binds":[{"host":"/sdcard","guest":"/sdcard","readOnly":true}],"dns":["1.1.1.1","8.8.8.8"],"fakeRoot":false,"isolate":true,"memoryLimitMb":2048,"cpuLimitPercent":50,"hostname":"myhost","readOnlyRoot":true}}}""",
+        )
+        val spec = (withProfile as DecodedResponse.Response).response.environment!!.newProfile!!
+        assertEquals(false, spec.sharedStorage)
+        assertEquals(
+            listOf(DirectoryBind("/sdcard", "/sdcard", readOnly = true)),
+            spec.binds,
+        )
+        assertEquals(listOf("1.1.1.1", "8.8.8.8"), spec.dns)
+        assertEquals(false, spec.fakeRoot)
+        assertEquals(true, spec.isolate)
+        assertEquals(2048, spec.memoryLimitMb)
+        assertEquals(50, spec.cpuLimitPercent)
+        assertEquals("myhost", spec.hostname)
+        assertEquals(true, spec.readOnlyRoot)
+        // toProfile fills the fields the spec left out with RuntimeProfile defaults.
+        val profile = spec.toProfile("p1", RuntimeKind.PRoot, "Small")
+        assertEquals("p1", profile.id)
+        assertEquals("Small", profile.name)
+        assertEquals(false, profile.sharedStorage)
+        assertEquals(true, profile.readOnlyRoot)
+    }
+
+    @Test
+    fun decodeResponseRejectsMalformedEnvironment() {
+        for (output in listOf(
+            // profile and newProfile never appear together.
+            """{"ok":true,"environment":{"profile":"a","newProfile":{"isolate":true}}}""",
+            """{"ok":true,"environment":"rename"}""",
+            """{"ok":true,"environment":{"name":5}}""",
+            // newProfile members must have their store types and ranges.
+            """{"ok":true,"environment":{"newProfile":{"memoryLimitMb":0}}}""",
+            """{"ok":true,"environment":{"newProfile":{"memoryLimitMb":"2048"}}}""",
+            """{"ok":true,"environment":{"newProfile":{"cpuLimitPercent":101}}}""",
+            """{"ok":true,"environment":{"newProfile":{"cpuLimitPercent":0}}}""",
+            """{"ok":true,"environment":{"newProfile":{"binds":[{"host":"","guest":"/x"}]}}}""",
+            """{"ok":true,"environment":{"newProfile":{"binds":[{"host":"/a","guest":"/b","readOnly":"yes"}]}}}""",
+            """{"ok":true,"environment":{"newProfile":{"dns":["","8.8.8.8"]}}}""",
+            """{"ok":true,"environment":{"newProfile":{"dns":"1.1.1.1"}}}""",
+            """{"ok":true,"environment":{"newProfile":"isolate"}}""",
+        )) {
+            val decoded = PluginScriptProtocol.decodeResponse(output)
+            assertTrue("expected Invalid for <$output>", decoded is DecodedResponse.Invalid)
+        }
+    }
+
+    @Test
+    fun decodeResponseTreatsEmptyEnvironmentAsAbsent() {
+        val decoded = PluginScriptProtocol.decodeResponse("""{"ok":true,"environment":{}}""")
+        assertNull((decoded as DecodedResponse.Response).response.environment)
+    }
+
+    @Test
+    fun decodeResponseReadsUiPageContentDataAndChecked() {
+        val decoded = PluginScriptProtocol.decodeResponse(
+            """{"ok":true,"page":"stats","close":true,"content":{"rows":[1,2]},"data":["a"],"checked":false}""",
+        )
+        val response = (decoded as DecodedResponse.Response).response
+        assertEquals("stats", response.page)
+        assertEquals(true, response.close)
+        assertEquals(mapOf("rows" to listOf(1, 2)), response.content)
+        assertEquals(listOf("a"), response.data)
+        assertEquals(false, response.checked)
+
+        // content takes any JSON value — mcp.call results are not shape-checked.
+        val text = PluginScriptProtocol.decodeResponse("""{"ok":true,"content":"tool text"}""")
+        assertEquals("tool text", (text as DecodedResponse.Response).response.content)
+    }
+
+    @Test
+    fun decodeResponseRejectsMalformedExtensionFields() {
+        for (output in listOf(
+            """{"ok":true,"page":5}""",
+            """{"ok":true,"close":"yes"}""",
+            """{"ok":true,"checked":"true"}""",
+            // data is the generated file's content: an object or an array only.
+            """{"ok":true,"data":"text"}""",
+            """{"ok":true,"data":42}""",
+        )) {
+            val decoded = PluginScriptProtocol.decodeResponse(output)
+            assertTrue("expected Invalid for <$output>", decoded is DecodedResponse.Invalid)
+        }
+    }
+
     // endregion
 
     // region timeouts and failure messages
@@ -347,12 +591,15 @@ class PluginScriptTest {
     fun defaultTimeoutsFollowTheProtocol() {
         assertEquals(10_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.Info))
         assertEquals(30_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.PanelLoad))
+        assertEquals(30_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.UiLoad))
+        assertEquals(30_000L, PluginScriptProtocol.defaultTimeoutMs(PluginKind.DataLoad))
         // User-triggered contributions run in the background registry or a session: no cap.
         for (kind in listOf(
             PluginKind.Action, PluginKind.PanelSubmit,
             PluginKind.RuntimeCreate, PluginKind.RuntimeStart, PluginKind.RuntimeStop,
             PluginKind.RuntimeStatus, PluginKind.TaskRun,
             PluginKind.ServiceStart, PluginKind.ServiceStop,
+            PluginKind.UiEvent, PluginKind.McpCall,
         )) {
             assertNull("expected no default for $kind", PluginScriptProtocol.defaultTimeoutMs(kind))
         }
@@ -496,6 +743,66 @@ class PluginScriptTest {
             assertTrue(decoder.responded)
             assertFalse("responded turned true before the response was visible", violated)
         }
+    }
+
+    @Test
+    fun streamDecoderRoutesUiLinesToOnUi() {
+        val updates = mutableListOf<PluginUiUpdate>()
+        val events = mutableListOf<PluginScriptEvent>()
+        val decoder = PluginScriptProtocol.StreamDecoder()
+        decoder.feed(
+            """{"ui":{"values":{"title":"Hi"},"message":"upd","apply":{"fontSize":16}}}""",
+            onUi = { updates += it },
+            onEvent = { events += it },
+        )
+        decoder.feed("""{"progress":0.5}""") { events += it }
+        decoder.feed("""{"ok":true,"page":"main","close":true}""")
+        assertEquals(1, updates.size)
+        assertEquals(mapOf("title" to "Hi"), updates[0].values)
+        assertEquals("upd", updates[0].message)
+        assertEquals(16, updates[0].apply?.fontSize)
+        assertEquals(listOf(PluginScriptEvent.Progress(0.5)), events)
+        assertEquals("main", decoder.response?.page)
+        assertEquals(true, decoder.response?.close)
+    }
+
+    @Test
+    fun streamDecoderIgnoresMalformedUiLines() {
+        // A broken {"ui":...} line is ignored like any unknown object — it must
+        // not fail a call whose response is still coming.
+        val updates = mutableListOf<PluginUiUpdate>()
+        val decoder = PluginScriptProtocol.StreamDecoder()
+        decoder.feed("""{"ui":"not-an-object"}""", onUi = { updates += it })
+        decoder.feed("""{"ui":{"close":"yes"}}""", onUi = { updates += it })
+        decoder.feed("""{"ui":{"values":"x"}}""", onUi = { updates += it })
+        assertTrue(updates.isEmpty())
+        assertFalse(decoder.responded)
+        decoder.feed("""{"ok":true}""")
+        assertTrue(decoder.response?.ok == true)
+    }
+
+    @Test
+    fun streamDecoderUiLinesAfterResponseNeedPersistentMode() {
+        // Without eventsAfterResponse a {"ui":...} line after the answer fails the call.
+        val plain = PluginScriptProtocol.StreamDecoder()
+        plain.feed("""{"ok":true}""")
+        plain.feed("""{"ui":{"close":true}}""")
+        assertEquals("data after the final response", plain.invalid)
+
+        // A persistent call routes it to onUi instead, next to the status events.
+        val updates = mutableListOf<PluginUiUpdate>()
+        val events = mutableListOf<PluginScriptEvent>()
+        val persistent = PluginScriptProtocol.StreamDecoder(eventsAfterResponse = true)
+        persistent.feed("""{"ok":true}""")
+        persistent.feed("""{"ui":{"close":true,"values":{"x":1}}}""", onUi = { updates += it }) { events += it }
+        persistent.feed("""{"status":"still up"}""") { events += it }
+        persistent.feed("""{"ui":{"not":"valid","close":"yes"}}""", onUi = { updates += it })
+        assertEquals(1, updates.size)
+        assertEquals(true, updates[0].close)
+        assertEquals(mapOf("x" to 1), updates[0].values)
+        assertEquals(listOf(PluginScriptEvent.Status("still up")), events)
+        assertNull(persistent.invalid)
+        assertNotNull(persistent.response)
     }
 
     // endregion
@@ -1365,6 +1672,39 @@ class PluginScriptTest {
         try {
             val event = withTimeout(5_000) { ready.call.events.first() }
             assertEquals(PluginScriptEvent.Status("still up"), event)
+        } finally {
+            ready.call.close()
+        }
+    }
+
+    @Test
+    fun runPersistentStreamsUiUpdatesToCallbackAndFlow() = runBlocking {
+        // A resident ui.load script answers, then keeps pushing {"ui":...} lines;
+        // they reach both the onUi callback and the call's uiEvents flow.
+        val viaCallback = mutableListOf<PluginUiUpdate>()
+        val result = PluginScriptRunner.runPersistent(
+            shSpec(
+                "cat >/dev/null\n" +
+                    "printf '%s\\n' '{\"ok\":true}'\n" +
+                    "sleep 1\n" +
+                    "printf '%s\\n' '{\"ui\":{\"values\":{\"page\":\"stats\"},\"message\":\"half\"}}'\n" +
+                    "printf '%s\\n' '{\"ui\":{\"close\":true}}'\n" +
+                    "exec sleep 30",
+            ),
+            requestJson(PluginKind.UiLoad),
+            responseTimeoutMs = 10_000,
+            onUi = { viaCallback += it },
+        )
+        val ready = result as PluginScriptRunner.PersistentScriptResult.Ready
+        try {
+            val viaFlow = withTimeout(10_000) { ready.call.uiEvents.take(2).toList() }
+            val deadline = System.currentTimeMillis() + 5_000
+            while (viaCallback.size < 2 && System.currentTimeMillis() < deadline) delay(20)
+            assertEquals(2, viaCallback.size)
+            assertEquals(viaFlow, viaCallback)
+            assertEquals(mapOf("page" to "stats"), viaFlow[0].values)
+            assertEquals("half", viaFlow[0].message)
+            assertEquals(true, viaFlow[1].close)
         } finally {
             ready.call.close()
         }
