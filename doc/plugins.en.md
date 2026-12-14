@@ -319,6 +319,8 @@ A resident script run while a terminal session is open: it emits `{"status": "<t
 ]
 ```
 
+When a `.ztplugin` is installed, the app re-resolves `dependencies` against the installed plugins and the download-site catalog: dependencies the catalog can supply are downloaded and installed first in dependency order (a dependency's own dependencies come before it), the confirm page shows the progress, and the picked package installs only after they all land. If any dependency fails to download or install, the whole install stops: the picked package is not installed and dependencies already installed stay, since each is a valid plugin on its own. The install is rejected when a dependency cannot be satisfied: the plugin is neither installed nor in the catalog; the catalog version is below `minVersion`; or the dependency chain loops. A dependency already installed at a satisfying version is not downloaded again.
+
 ### What you cannot do
 
 - No Android code, no changes to the app's interface itself; the terminal top bar is not open to plugins.
