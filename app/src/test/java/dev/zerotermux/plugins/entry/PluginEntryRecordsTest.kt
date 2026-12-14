@@ -13,7 +13,7 @@ class PluginEntryRecordsTest {
         target = PluginEntryTarget.TerminalAction("a.dev.one", 10L, "refresh"),
         pinnedAt = 1_700_000_000_000L,
     )
-    private val bootKey = PluginEntryTarget.Boot("a.dev.one", 10L, "scripts/boot.sh").key
+    private val bootKey = PluginEntryTarget.Boot("a.dev.one", 10L, "daily-sync").key
     private val homeKey = PluginEntryTarget.Panel("a.dev.one", 10L, "dash").key
 
     @Test

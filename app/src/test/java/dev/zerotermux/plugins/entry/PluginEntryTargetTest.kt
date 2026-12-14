@@ -10,7 +10,7 @@ class PluginEntryTargetTest {
         PluginEntryTarget.TerminalAction("a.dev.one", 4L, "refresh"),
         PluginEntryTarget.EnvironmentAction("b.dev.two", 9L, "clean"),
         PluginEntryTarget.Panel("c.dev.three", 1L, "dashboard"),
-        PluginEntryTarget.Boot("d.dev.four", 7L, "scripts/boot.sh"),
+        PluginEntryTarget.Boot("d.dev.four", 7L, "daily-sync"),
     )
 
     @Test
@@ -35,7 +35,7 @@ class PluginEntryTargetTest {
 
     @Test
     fun `refs needing escapes survive the codec`() {
-        val target = PluginEntryTarget.Boot("a.dev.one", 4L, "scripts/boot \"final\".sh")
+        val target = PluginEntryTarget.Boot("a.dev.one", 4L, "daily \"sync\"")
         assertEquals(target, PluginEntryTarget.parse(target.key))
     }
 

@@ -8,6 +8,7 @@ import android.util.Log
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.plugins.PluginCallResult
+import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.entry.PluginBootEntry
@@ -18,6 +19,7 @@ import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
 import dev.zerotermux.plugins.entry.PluginEntryLaunch
 import dev.zerotermux.plugins.entry.PluginEntryPlan
 import dev.zerotermux.plugins.entry.PluginEntryResolution
+import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.runs.PluginRunOutcome
 import dev.zerotermux.plugins.runs.PluginRunRecord
 import java.util.concurrent.atomic.AtomicBoolean
@@ -114,6 +116,20 @@ internal object PluginBoot {
         }
     }
 
+    /**
+     * Runs one boot target immediately, outside the scheduled pass — an entry point
+     * dispatching a stored Boot target. The same gates as [PluginEntryPlan.bootDue]
+     * apply: repair mode and a plugin without the `background` capability skip it.
+     */
+    internal suspend fun runEntry(context: Context, target: PluginEntryTarget.Boot) {
+        if (RepairMode.requested) return
+        val resolution = PluginEntrySupport.resolve(context, target)
+        val launch = (resolution as? PluginEntryResolution.Ready)?.launch
+            as? PluginEntryLaunch.Boot ?: return
+        if (PluginCapability.Background !in launch.plugin.manifest.capabilities) return
+        runOne(context.applicationContext, PluginBootEntry(target, launch))
+    }
+
     /** One boot target end to end: resolve fresh, start the environment, run the script. */
     private suspend fun runOne(app: Context, entry: PluginBootEntry) = runLock.withLock {
         val startedAt = System.currentTimeMillis()
@@ -187,13 +203,13 @@ internal object PluginBoot {
             result(PluginBootOutcome.Failed, PluginBootPhase.RunScript)
         }
         _results.value = (listOf(finished) + _results.value).take(MAX_RESULTS)
-        // The boot script's path stands in for a contribution id until the manifest's
-        // onBoot entries carry their own; it is the only name the target has.
+        // The contribution id the boot target names doubles as the run record's
+        // contributionId — the same name actions and panels record under.
         runRecords(app).append(
             PluginRunRecord(
                 pluginId = finished.target.pluginId,
                 kind = PluginKind.TaskRun,
-                contributionId = entry.target.script,
+                contributionId = entry.target.contributionId,
                 environmentId = finished.target.environmentId,
                 startedAt = finished.startedAt,
                 durationMs = finished.durationMs,

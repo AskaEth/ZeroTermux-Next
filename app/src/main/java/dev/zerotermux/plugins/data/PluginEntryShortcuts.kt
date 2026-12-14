@@ -14,6 +14,7 @@ import dev.zerotermux.environment.data.uiLocaleTag
 import dev.zerotermux.environment.label
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.ShortcutContribution
 import dev.zerotermux.plugins.entry.PluginEntryContract
 import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
 import dev.zerotermux.plugins.entry.PluginEntryLaunch
@@ -106,10 +107,16 @@ internal object PluginEntryShortcuts {
     /**
      * Asks the launcher to pin [target]. The target must resolve now — a pin that
      * cannot run would be disabled on the next reconcile anyway — and must not be a
-     * boot script. The pin record itself is written by [PluginEntryPinReceiver] when
-     * the launcher confirms; until then [PluginEntryStore.pinForTarget] sees nothing.
+     * boot script. [shortcut] is the `contributes.shortcuts` declaration the offer
+     * came from: its title and icon label the pinned shortcut when present. The pin
+     * record itself is written by [PluginEntryPinReceiver] when the launcher confirms;
+     * until then [PluginEntryStore.pinForTarget] sees nothing.
      */
-    suspend fun pin(context: Context, target: PluginEntryTarget): PluginEntryPinResult {
+    suspend fun pin(
+        context: Context,
+        target: PluginEntryTarget,
+        shortcut: ShortcutContribution? = null,
+    ): PluginEntryPinResult {
         val app = context.applicationContext
         PluginEntryStore.init(app)
         if (target is PluginEntryTarget.Boot) return PluginEntryPinResult.UnsupportedTarget
@@ -123,7 +130,7 @@ internal object PluginEntryShortcuts {
             return PluginEntryPinResult.AlreadyPinned(it.shortcutId)
         }
         val shortcutId = "plugin-entry-${UUID.randomUUID()}"
-        val info = shortcutInfo(app, shortcutId, launch, target)
+        val info = shortcutInfo(app, shortcutId, launch, target, shortcut)
         val callback = PendingIntent.getBroadcast(
             app,
             shortcutId.hashCode(),
@@ -201,18 +208,21 @@ internal object PluginEntryShortcuts {
         shortcutId: String,
         launch: PluginEntryLaunch,
         target: PluginEntryTarget,
+        shortcut: ShortcutContribution?,
     ): ShortcutInfoCompat {
-        val title = launch.title.resolve(uiLocaleTag(context))
+        // The shortcut contribution's own title and icon win; the resolved
+        // contribution's text is the fallback for pins made without one.
+        val title = (shortcut?.title ?: launch.title).resolve(uiLocaleTag(context))
         val environmentName = launch.environment.customName
             ?: context.getString(launch.environment.distribution.label)
-        val icon = when (launch) {
+        val iconRes = shortcut?.icon?.drawableRes ?: when (launch) {
             is PluginEntryLaunch.Panel -> R.drawable.shortcut_plugins
             else -> R.drawable.shortcut_terminal
         }
         return ShortcutInfoCompat.Builder(context, shortcutId)
             .setShortLabel(title)
             .setLongLabel("$title · $environmentName")
-            .setIcon(IconCompat.createWithResource(context, icon))
+            .setIcon(IconCompat.createWithResource(context, iconRes))
             .setIntent(
                 Intent().setClassName(context.packageName, PluginEntryContract.TRAMPOLINE_CLASS)
                     .setAction(PluginEntryContract.ACTION)
