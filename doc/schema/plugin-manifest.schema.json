@@ -60,10 +60,55 @@
       "items": { "type": "string", "pattern": "\\S" }
     },
     "capabilities": {
-      "description": "What scripts may do beyond reading. \"modify-environment\" is separate: it lets scripts ask to change the environment they run in.",
+      "description": "What scripts may do beyond reading. \"modify-environment\" lets scripts ask to change the environment they run in; phone abilities are requested over the host-call channel.",
       "type": ["array", "null"],
       "items": {
-        "enum": ["network", "modify-files", "background", "modify-environment"]
+        "enum": [
+          "network",
+          "modify-files",
+          "background",
+          "modify-environment",
+          "notify",
+          "clipboard",
+          "share",
+          "open",
+          "pick-file",
+          "save-file",
+          "vibrate"
+        ]
+      }
+    },
+    "dependencies": {
+      "description": "Other plugins this plugin requires; cannot name itself or repeat an id (the parser checks this).",
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["id", "minVersion"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "allOf": [
+              { "pattern": "^[a-z0-9][a-z0-9._-]{2,99}$" },
+              { "pattern": "\\." }
+            ]
+          },
+          "minVersion": {
+            "type": "string",
+            "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*)?$"
+          }
+        }
+      }
+    },
+    "exports": {
+      "description": "Public operations other plugins declaring a dependency on this one may invoke via call.",
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["id", "script"],
+        "properties": {
+          "id": { "$ref": "#/$defs/contributionId" },
+          "script": { "$ref": "#/$defs/packagePath" }
+        }
       }
     },
     "requires": {
@@ -329,6 +374,67 @@
                 "enum": ["read", "operate", "delete"]
               }
             }
+          }
+        },
+        "hooks": {
+          "description": "Lifecycle hooks mapped from event name to a package script.",
+          "type": ["object", "null"],
+          "propertyNames": {
+            "enum": [
+              "environment.created",
+              "environment.beforeStart",
+              "environment.started",
+              "environment.beforeStop",
+              "session.opened"
+            ]
+          },
+          "additionalProperties": { "$ref": "#/$defs/packagePath" }
+        },
+        "shortcuts": {
+          "description": "Desktop shortcut definitions pointing to an action, panel or page id of this plugin.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "target"],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "title": { "$ref": "#/$defs/text" },
+              "target": { "$ref": "#/$defs/nonBlank" },
+              "icon": { "$ref": "#/$defs/icon" }
+            }
+          }
+        },
+        "onBoot": {
+          "description": "Scripts that may run on device boot when enabled by the user and the plugin declares \"background\".",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["id", "script"],
+            "properties": {
+              "id": { "$ref": "#/$defs/contributionId" },
+              "title": { "anyOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }] },
+              "script": { "$ref": "#/$defs/packagePath" }
+            }
+          }
+        },
+        "secrets": {
+          "description": "Named secrets the plugin asks the user to store for host-channel secret.get reads.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["name", "description"],
+            "properties": {
+              "name": { "$ref": "#/$defs/contributionId" },
+              "description": { "$ref": "#/$defs/text" }
+            }
+          }
+        },
+        "terminalStatus": {
+          "description": "Persistent script emitting {\"status\", \"action\"} lines while a terminal session is open.",
+          "type": ["object", "null"],
+          "required": ["script"],
+          "properties": {
+            "script": { "$ref": "#/$defs/packagePath" }
           }
         }
       }
