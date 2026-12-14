@@ -29,12 +29,17 @@ import dev.zerotermux.plugins.PluginRunResult
 import dev.zerotermux.plugins.PluginRunStart
 import dev.zerotermux.plugins.PluginRunState
 import dev.zerotermux.plugins.PluginScriptEvent
+import dev.zerotermux.plugins.PluginSessionContext
+import dev.zerotermux.plugins.PluginTerminalContext
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.data.PluginDirs
 import dev.zerotermux.plugins.data.PluginRunStore
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginScriptProtocol
 import dev.zerotermux.plugins.data.PluginScriptRunner
+import dev.zerotermux.plugins.host.data.PluginHostChannel
+import dev.zerotermux.plugins.runs.PluginRunOutcome
+import dev.zerotermux.plugins.runs.PluginRunRecord
 import dev.zerotermux.terminal.data.SessionHost
 import dev.zerotermux.terminal.data.SessionOverride
 
@@ -87,10 +92,12 @@ internal class PluginRuns(
         mode: PluginRunMode,
         title: LocalizedText?,
         contributionId: String,
+        terminal: PluginTerminalContext? = null,
+        session: PluginSessionContext? = null,
     ): PluginRunStart {
         val runId = "run-${nextId++}"
         store.save(PluginRunRecordCodec.encode(_runs.value), nextId)
-        val request = runtime.pluginRequest(environment, profile, kind, values)
+        val request = runtime.pluginRequest(environment, profile, kind, values, terminal, session)
         return try {
             when (mode) {
                 PluginRunMode.Background -> startBackground(runId, plugin, environment, profile, kind, script, request, title, contributionId)
@@ -112,10 +119,11 @@ internal class PluginRuns(
         script: String,
         request: PluginRequest,
         requestFile: String? = null,
+        extraEnv: Map<String, String> = emptyMap(),
     ) = withContext(Dispatchers.IO) {
         runtime.scriptSpec(
             plugin, environment, profile, script,
-            PluginScriptProtocol.environmentVariables(request), requestFile,
+            PluginScriptProtocol.environmentVariables(request) + extraEnv, requestFile,
         )
     }
 
@@ -161,11 +169,32 @@ internal class PluginRuns(
         title: LocalizedText?,
         contributionId: String,
     ): PluginRunStart {
-        val spec = specFor(plugin, environment, profile, script, request)
-            ?: return PluginRunStart.Unsupported
+        val requestJson = PluginScriptProtocol.encodeRequest(request)
+        val runCall = runtime.runRecords?.begin(plugin.id, kind, contributionId, environment.id, requestJson)
+        var channel: PluginHostChannel? = null
+        val spec = try {
+            val (opened, hostEnv) = withContext(Dispatchers.IO) {
+                runtime.openHostChannel(plugin, environment)
+            }
+            channel = opened
+            specFor(plugin, environment, profile, script, request, extraEnv = hostEnv)
+        } catch (e: IOException) {
+            channel?.close()
+            runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
+            return PluginRunStart.Failed(kind = null, message = null)
+        } catch (e: RuntimeException) {
+            channel?.close()
+            runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
+            return PluginRunStart.Failed(kind = null, message = null)
+        }
+        if (spec == null) {
+            channel.close()
+            runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Failed, error = "unsupported") }
+            return PluginRunStart.Unsupported
+        }
         return try {
             val call = PluginScriptRunner.startBackground(
-                spec, PluginScriptProtocol.encodeRequest(request),
+                spec, requestJson,
             ) { event ->
                 onEvent(runId, event)
             }
@@ -178,49 +207,82 @@ internal class PluginRuns(
             )
             synchronized(this) { calls[runId] = call }
             scope.launch {
-                when (val result = call.await()) {
-                    is BackgroundScriptResult.Responded -> {
-                        // `ok: false` is still a response; it maps to a refusal, not a transport failure.
-                        val response = result.response
-                        val runResult = if (response.ok) {
-                            PluginRunResult.Succeeded(
-                                response.message, response.open, response.apply, response.environment,
-                                values = response.values, page = response.page, close = response.close,
-                            )
-                        } else {
-                            PluginRunResult.Failed(kind = null, message = response.error, open = response.open)
+                try {
+                    when (val result = call.await()) {
+                        is BackgroundScriptResult.Responded -> {
+                            // `ok: false` is still a response; it maps to a refusal, not a transport failure.
+                            val response = result.response
+                            runCall?.let {
+                                runtime.runRecords?.end(
+                                    it,
+                                    if (response.ok) PluginRunOutcome.Succeeded else PluginRunOutcome.Failed,
+                                    exitCode = if (response.ok) 0 else null,
+                                    error = if (response.ok) null else response.error,
+                                    response = PluginScriptProtocol.encodeResponse(response),
+                                )
+                            }
+                            val runResult = if (response.ok) {
+                                PluginRunResult.Succeeded(
+                                    response.message, response.open, response.apply, response.environment,
+                                    values = response.values, page = response.page, close = response.close,
+                                )
+                            } else {
+                                PluginRunResult.Failed(kind = null, message = response.error, open = response.open)
+                            }
+                            finish(runId) {
+                                it.copy(
+                                    state = PluginRunState.Finished(runResult),
+                                    finishedAt = System.currentTimeMillis(),
+                                )
+                            }
                         }
-                        finish(runId) {
-                            it.copy(
-                                state = PluginRunState.Finished(runResult),
-                                finishedAt = System.currentTimeMillis(),
-                            )
+                        is BackgroundScriptResult.Failed -> {
+                            runCall?.let {
+                                runtime.runRecords?.end(
+                                    it,
+                                    PluginRunOutcome.Failed,
+                                    failureKind = result.failure.kind,
+                                    exitCode = result.failure.exitCode,
+                                    error = result.failure.response?.error ?: result.failure.detail,
+                                    stderrTail = result.failure.stderrTail,
+                                    response = result.failure.response?.let(PluginScriptProtocol::encodeResponse),
+                                )
+                            }
+                            finish(runId) {
+                                it.copy(
+                                    state = PluginRunState.Finished(
+                                        PluginRunResult.Failed(
+                                            kind = result.failure.kind,
+                                            message = result.failure.response?.error ?: result.failure.detail,
+                                            open = result.failure.response?.open,
+                                        ),
+                                    ),
+                                    finishedAt = System.currentTimeMillis(),
+                                )
+                            }
+                        }
+                        BackgroundScriptResult.Cancelled -> {
+                            runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Cancelled) }
+                            finish(runId) {
+                                it.copy(
+                                    state = PluginRunState.Finished(PluginRunResult.Cancelled),
+                                    finishedAt = System.currentTimeMillis(),
+                                )
+                            }
                         }
                     }
-                    is BackgroundScriptResult.Failed -> finish(runId) {
-                        it.copy(
-                            state = PluginRunState.Finished(
-                                PluginRunResult.Failed(
-                                    kind = result.failure.kind,
-                                    message = result.failure.response?.error ?: result.failure.detail,
-                                    open = result.failure.response?.open,
-                                ),
-                            ),
-                            finishedAt = System.currentTimeMillis(),
-                        )
-                    }
-                    BackgroundScriptResult.Cancelled -> finish(runId) {
-                        it.copy(
-                            state = PluginRunState.Finished(PluginRunResult.Cancelled),
-                            finishedAt = System.currentTimeMillis(),
-                        )
-                    }
+                } finally {
+                    channel.close()
                 }
             }
             PluginRunStart.Started(runId)
         } catch (e: IOException) {
+            channel.close()
+            runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             PluginRunStart.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
+            channel.close()
+            runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             PluginRunStart.Failed(kind = null, message = null)
         }
     }
@@ -262,20 +324,43 @@ internal class PluginRuns(
         } catch (e: IOException) {
             return PluginRunStart.Failed(kind = null, message = null)
         }
-        val spec = specFor(plugin, environment, profile, script, request, requestFile = requestFile.name)
-            ?: run {
-                requestFile.delete()
-                return PluginRunStart.Unsupported
+        var channel: PluginHostChannel? = null
+        val spec = try {
+            val (opened, hostEnv) = withContext(Dispatchers.IO) {
+                runtime.openHostChannel(plugin, environment)
             }
+            channel = opened
+            specFor(
+                plugin, environment, profile, script, request,
+                requestFile = requestFile.name, extraEnv = hostEnv,
+            )
+        } catch (e: IOException) {
+            channel?.close()
+            requestFile.delete()
+            return PluginRunStart.Failed(kind = null, message = null)
+        } catch (e: RuntimeException) {
+            channel?.close()
+            requestFile.delete()
+            return PluginRunStart.Failed(kind = null, message = null)
+        }
+        if (spec == null) {
+            channel.close()
+            requestFile.delete()
+            return PluginRunStart.Unsupported
+        }
         val sessionTitle = title?.let { resolveTitle(it) }
         val sessionId = backend.newSession(environment.id, sessionTitle)
             ?: run {
+                channel.close()
                 requestFile.delete()
                 return PluginRunStart.Failed(kind = null, message = null)
             }
         sessions.setOverride(
             sessionId,
-            SessionOverride(spec) { requestFile.delete() },
+            SessionOverride(spec) {
+                channel.close()
+                requestFile.delete()
+            },
         )
         val record = backend.snapshot.value.terminals.find { it.id == sessionId }
         if (record != null) {
@@ -306,15 +391,36 @@ internal class PluginRuns(
                 val record = backend.snapshot.value.terminals.find { it.id == sessionId }
                 val done = lastCode != null || record == null
                 if (done) {
-                    finish(runId) {
+                    val now = System.currentTimeMillis()
+                    finish(runId) { run ->
+                        val exitCode = lastCode ?: record?.exitCode
                         val result = if (runId in cancelled) {
                             PluginRunResult.Cancelled
                         } else {
-                            PluginRunResult.SessionEnded(lastCode ?: record?.exitCode)
+                            PluginRunResult.SessionEnded(exitCode)
                         }
-                        it.copy(
+                        val outcome = when (result) {
+                            PluginRunResult.Cancelled -> PluginRunOutcome.Cancelled
+                            is PluginRunResult.SessionEnded ->
+                                if (result.exitCode == 0) PluginRunOutcome.Succeeded else PluginRunOutcome.Failed
+                            else -> PluginRunOutcome.Failed
+                        }
+                        runtime.runRecords?.append(
+                            PluginRunRecord(
+                                pluginId = run.pluginId,
+                                kind = run.kind,
+                                contributionId = run.contributionId,
+                                environmentId = run.environmentId,
+                                startedAt = run.startedAt,
+                                durationMs = (now - run.startedAt).coerceAtLeast(0L),
+                                outcome = outcome,
+                                failureKind = if (outcome == PluginRunOutcome.Failed) ScriptFailureKind.ExitCode else null,
+                                exitCode = exitCode,
+                            ),
+                        )
+                        run.copy(
                             state = PluginRunState.Finished(result),
-                            finishedAt = System.currentTimeMillis(),
+                            finishedAt = now,
                         )
                     }
                     return@launch
@@ -356,7 +462,24 @@ internal class PluginRuns(
 
     /** Loads the saved records; anything still Running died with the last process. */
     private fun restore() {
-        _runs.value = PluginRunRecordCodec.decode(store.loadRuns())
+        val decoded = PluginRunRecordCodec.decode(store.loadRuns())
+        _runs.value = decoded
+        decoded.values.forEach { run ->
+            val finished = run.state as? PluginRunState.Finished
+            if (finished?.result == PluginRunResult.Interrupted) {
+                runtime.runRecords?.append(
+                    PluginRunRecord(
+                        pluginId = run.pluginId,
+                        kind = run.kind,
+                        contributionId = run.contributionId,
+                        environmentId = run.environmentId,
+                        startedAt = run.startedAt,
+                        durationMs = ((run.finishedAt ?: System.currentTimeMillis()) - run.startedAt).coerceAtLeast(0L),
+                        outcome = PluginRunOutcome.Interrupted,
+                    ),
+                )
+            }
+        }
         persist()
     }
 

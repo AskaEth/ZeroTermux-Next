@@ -6,6 +6,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -279,6 +280,28 @@ internal object PluginScriptRunner {
     }
 
     /**
+     * Starts a resident script that emits JSON lines (such as `terminalStatus` updates)
+     * without waiting for an `ok` handshake line. Returns a [PersistentScriptCall] whose
+     * [PersistentScriptCall.close] ends the process tree; spawns on [Dispatchers.IO].
+     */
+    suspend fun startResident(
+        spec: LaunchSpec,
+        requestJson: String,
+        maxOutput: Int = PluginScriptProtocol.DEFAULT_MAX_OUTPUT,
+        onLine: (String) -> Unit,
+    ): PersistentScriptCall = withContext(Dispatchers.IO) {
+        require(maxOutput > 0) { "maxOutput must be positive" }
+        val spawned = spawn(spec)
+        writeRequestAsync(spawned.process, requestJson)
+        openPipes(spawned, maxOutput, onLine)
+        PersistentScriptCall(
+            spawned = spawned,
+            events = MutableSharedFlow(),
+            uiEvents = MutableSharedFlow(),
+        )
+    }
+
+    /**
      * Spawns [spec] for a run with no time limit — a user-triggered background operation.
      * The request goes to standard input as usual and standard output decodes as JSON
      * Lines exactly like [run]; the difference is that nothing here ever times out.
@@ -457,11 +480,28 @@ internal object PluginScriptRunner {
     ) {
         val alive: Boolean get() = spawned.process.isAlive
 
+        private val onCloseHooks = CopyOnWriteArrayList<() -> Unit>()
+        private val closedHooksRan = AtomicBoolean(false)
+
+        /** Registers a cleanup callback run once when the process finishes or [close] runs. */
+        internal fun addOnClose(hook: () -> Unit) {
+            onCloseHooks.add(hook)
+        }
+
+        private fun runCloseHooks() {
+            if (!closedHooksRan.compareAndSet(false, true)) return
+            onCloseHooks.forEach { it() }
+        }
+
         /**
          * Suspends until the process exits and returns its exit code; cancellation
          * interrupts the blocking wait.
          */
-        suspend fun awaitExit(): Int = runInterruptible { spawned.process.waitFor() }
+        suspend fun awaitExit(): Int = try {
+            runInterruptible { spawned.process.waitFor() }
+        } finally {
+            runCloseHooks()
+        }
 
         /**
          * Ends the whole process tree the way a timed-out call does; idempotent and
@@ -470,16 +510,20 @@ internal object PluginScriptRunner {
          * survived, and the caller reports it rather than dropping it.
          */
         suspend fun close(): IOException? {
-            killTree(spawned, force = false)
-            val exited = runInterruptible {
-                spawned.process.waitFor(PluginScriptProtocol.KILL_GRACE_MS, TimeUnit.MILLISECONDS)
+            return try {
+                killTree(spawned, force = false)
+                val exited = runInterruptible {
+                    spawned.process.waitFor(PluginScriptProtocol.KILL_GRACE_MS, TimeUnit.MILLISECONDS)
+                }
+                // The engine may be gone while session members it orphaned are not.
+                if (!exited || spawned.mayHaveSurvivors) killTree(spawned, force = true)
+                awaitExit(spawned.process, KILL_WAIT_MS)
+                closeQuietly(spawned.process.inputStream)
+                closeQuietly(spawned.process.errorStream)
+                spawned.killError
+            } finally {
+                runCloseHooks()
             }
-            // The engine may be gone while session members it orphaned are not.
-            if (!exited || spawned.mayHaveSurvivors) killTree(spawned, force = true)
-            awaitExit(spawned.process, KILL_WAIT_MS)
-            closeQuietly(spawned.process.inputStream)
-            closeQuietly(spawned.process.errorStream)
-            return spawned.killError
         }
     }
 
