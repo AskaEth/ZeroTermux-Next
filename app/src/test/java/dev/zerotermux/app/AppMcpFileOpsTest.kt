@@ -8,6 +8,7 @@ import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.defaultProfileId
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpFileContent
+import dev.zerotermux.mcp.McpFileWrite
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpToolError
 import java.io.File
@@ -215,6 +216,146 @@ class AppMcpFileOpsTest {
 
         assertReason(failed(ops().read(1, "dir", 10)), McpFailReason.InvalidArgument)
         assertTrue(failed(ops().read(1, "missing", 10)) is McpToolError.NotFound)
+    }
+
+    @Test
+    fun `write creates the file and its missing parents`() = runBlocking {
+        home()
+
+        ok(ops().write(1, "dir/sub/note.txt", McpFileWrite.Text("hello")))
+
+        val file = File(folder.root, "environments/1/rootfs/root/dir/sub/note.txt")
+        assertEquals("hello", file.readText())
+    }
+
+    @Test
+    fun `write replaces existing content`() = runBlocking {
+        val home = home()
+        File(home, "f.txt").writeText("old")
+
+        ok(ops().write(1, "f.txt", McpFileWrite.Text("new content")))
+        assertEquals("new content", File(home, "f.txt").readText())
+    }
+
+    @Test
+    fun `write base64 round-trips arbitrary bytes`() = runBlocking {
+        val home = home()
+        val bytes = byteArrayOf(0x00, 0xFF.toByte(), 0x10, 0x7F)
+
+        ok(ops().write(1, "bin.dat", McpFileWrite.Base64(Base64.getEncoder().encodeToString(bytes))))
+
+        assertArrayEquals(bytes, File(home, "bin.dat").readBytes())
+    }
+
+    @Test
+    fun `write rejects invalid base64 and directory targets`() = runBlocking {
+        val home = home()
+        File(home, "dir").mkdir()
+
+        assertReason(
+            failed(ops().write(1, "f.txt", McpFileWrite.Base64("!!not base64!!"))),
+            McpFailReason.InvalidArgument,
+        )
+        assertReason(
+            failed(ops().write(1, "dir", McpFileWrite.Text("x"))),
+            McpFailReason.InvalidArgument,
+        )
+        assertReason(
+            failed(ops().write(1, "", McpFileWrite.Text("x"))),
+            McpFailReason.InvalidArgument,
+        )
+    }
+
+    @Test
+    fun `write under a file parent is invalid`() = runBlocking {
+        val home = home()
+        File(home, "blocker").writeText("x")
+
+        assertReason(
+            failed(ops().write(1, "blocker/child.txt", McpFileWrite.Text("x"))),
+            McpFailReason.InvalidArgument,
+        )
+    }
+
+    @Test
+    fun `write through a symlink escape is not found`() = runBlocking {
+        val home = home()
+        val outside = folder.newFolder("outside")
+        symlink(File(home, "link"), outside)
+
+        assertTrue(
+            failed(ops().write(1, "link/evil.txt", McpFileWrite.Text("x"))) is McpToolError.NotFound,
+        )
+        assertFalse(File(outside, "evil.txt").exists())
+    }
+
+    @Test
+    fun `delete removes a file and an empty directory`() = runBlocking {
+        val home = home()
+        File(home, "f.txt").writeText("x")
+        File(home, "empty").mkdir()
+
+        ok(ops().delete(1, "f.txt", recursive = false))
+        ok(ops().delete(1, "empty", recursive = false))
+
+        assertFalse(File(home, "f.txt").exists())
+        assertFalse(File(home, "empty").exists())
+    }
+
+    @Test
+    fun `delete refuses a non-empty directory without recursive`() = runBlocking {
+        val home = home()
+        File(home, "dir/inner").mkdirs()
+
+        assertReason(
+            failed(ops().delete(1, "dir", recursive = false)),
+            McpFailReason.InvalidArgument,
+        )
+        assertTrue(File(home, "dir/inner").isDirectory)
+
+        ok(ops().delete(1, "dir", recursive = true))
+        assertFalse(File(home, "dir").exists())
+    }
+
+    @Test
+    fun `delete never removes the environment home`() = runBlocking {
+        home()
+        listOf("", ".").forEach {
+            assertReason(failed(ops().delete(1, it, recursive = true)), McpFailReason.InvalidArgument, it)
+        }
+        assertTrue(home().isDirectory)
+    }
+
+    @Test
+    fun `delete of a missing path is not found`() = runBlocking {
+        home()
+        assertTrue(failed(ops().delete(1, "missing", recursive = false)) is McpToolError.NotFound)
+    }
+
+    @Test
+    fun `delete removes a symlink itself, never its target`() = runBlocking {
+        val home = home()
+        File(home, "target.txt").writeText("keep")
+        symlink(File(home, "link"), File(home, "target.txt"))
+
+        // The link's canonical target stays inside the home, so the path resolves;
+        // deleteTree removes the link itself and the target keeps its content.
+        ok(ops().delete(1, "link", recursive = false))
+
+        assertFalse(File(home, "link").exists())
+        assertEquals("keep", File(home, "target.txt").readText())
+    }
+
+    @Test
+    fun `delete of a symlink leaving the home is not found`() = runBlocking {
+        val home = home()
+        val outside = folder.newFolder("outside")
+        symlink(File(home, "link"), outside)
+
+        // Like every other op, the canonical target decides: outside the home is not a path.
+        assertTrue(failed(ops().delete(1, "link", recursive = false)) is McpToolError.NotFound)
+        assertTrue(File(home, "link").exists())
+        assertTrue(outside.isDirectory)
     }
 
     private fun symlink(link: File, target: File) {

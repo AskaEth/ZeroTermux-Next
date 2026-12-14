@@ -7,9 +7,6 @@ import dev.zerotermux.mcp.McpEnvironmentEdit
 import dev.zerotermux.mcp.McpEnvironmentExport
 import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
-import dev.zerotermux.mcp.McpFileContent
-import dev.zerotermux.mcp.McpFileEntry
-import dev.zerotermux.mcp.McpFileWrite
 import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpPlugin
@@ -31,7 +28,6 @@ import dev.zerotermux.mcp.McpCommandSource
 import dev.zerotermux.mcp.McpKeyStroke
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.data.McpEnvironmentOps
-import dev.zerotermux.mcp.data.McpFileOps
 import dev.zerotermux.mcp.data.McpPluginOps
 import dev.zerotermux.mcp.data.McpPluginToolProvider
 import dev.zerotermux.mcp.data.McpProfileOps
@@ -85,17 +81,6 @@ internal object AppMcpUnsupportedOps {
             source: McpCommandSource,
             progress: McpProgressSink?,
         ) = unsupported<McpCommandResult>()
-    }
-
-    val files = object : McpFileOps {
-        override suspend fun list(environmentId: Long, path: String) =
-            unsupported<List<McpFileEntry>>()
-        override suspend fun read(environmentId: Long, path: String, maxBytes: Int) =
-            unsupported<McpFileContent>()
-        override suspend fun write(environmentId: Long, path: String, content: McpFileWrite) =
-            unsupported<Unit>()
-        override suspend fun delete(environmentId: Long, path: String, recursive: Boolean) =
-            unsupported<Unit>()
     }
 
     val ssh = object : McpSshOps {

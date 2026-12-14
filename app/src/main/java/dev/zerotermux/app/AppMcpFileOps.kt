@@ -1,7 +1,9 @@
 package dev.zerotermux.app
 
 import android.content.Context
+import dev.zerotermux.common.deleteTree
 import dev.zerotermux.common.listDirEntries
+import dev.zerotermux.common.writeFileAtomic
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.data.EnvironmentListing
@@ -26,6 +28,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,10 +79,20 @@ internal class AppMcpFileOps(
         }
 
     override suspend fun write(environmentId: Long, path: String, content: McpFileWrite): McpOpResult<Unit> =
-        unsupported()
+        withContext(Dispatchers.IO) {
+            when (val target = resolve(environmentId, path)) {
+                is McpOpResult.Failed -> target
+                is McpOpResult.Ok -> writeFile(target.value, content)
+            }
+        }
 
     override suspend fun delete(environmentId: Long, path: String, recursive: Boolean): McpOpResult<Unit> =
-        unsupported()
+        withContext(Dispatchers.IO) {
+            when (val target = resolve(environmentId, path)) {
+                is McpOpResult.Failed -> target
+                is McpOpResult.Ok -> deleteFile(target.value, recursive)
+            }
+        }
 
     private fun listEntries(target: Target): McpOpResult<List<McpFileEntry>> {
         val dir = target.file
@@ -196,11 +209,76 @@ internal class AppMcpFileOps(
         }
     }
 
+    private fun writeFile(target: Target, content: McpFileWrite): McpOpResult<Unit> {
+        val file = target.file
+        if (file.isDirectory) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.InvalidArgument, "the path is a directory"),
+            )
+        }
+        val bytes = when (content) {
+            is McpFileWrite.Text -> content.text.toByteArray(Charsets.UTF_8)
+            is McpFileWrite.Base64 -> try {
+                Base64.getDecoder().decode(content.data)
+            } catch (e: IllegalArgumentException) {
+                return McpOpResult.Failed(
+                    McpToolError.Failed(
+                        McpFailReason.InvalidArgument,
+                        "the base64 content is not valid",
+                    ),
+                )
+            }
+        }
+        val parent = file.parentFile
+        if (parent != null && parent.isFile) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(
+                    McpFailReason.InvalidArgument,
+                    "the parent path is not a directory",
+                ),
+            )
+        }
+        return try {
+            writeFileAtomic(file, bytes)
+            McpOpResult.Ok(Unit)
+        } catch (e: IOException) {
+            McpOpResult.Failed(McpToolError.Failed(McpFailReason.Io))
+        } catch (e: SecurityException) {
+            McpOpResult.Failed(McpToolError.Failed(McpFailReason.Io))
+        }
+    }
+
+    private fun deleteFile(target: Target, recursive: Boolean): McpOpResult<Unit> {
+        if (target.isHome) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(
+                    McpFailReason.InvalidArgument,
+                    "the environment home cannot be deleted",
+                ),
+            )
+        }
+        val file = target.file
+        // NOFOLLOW existence: a dangling symlink is still an entry worth deleting.
+        if (!Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            return McpOpResult.Failed(McpToolError.NotFound("path ${target.requestPath}"))
+        }
+        val directory = Files.isDirectory(file.toPath(), LinkOption.NOFOLLOW_LINKS)
+        if (directory && !recursive && listDirEntries(file.toPath()).isNotEmpty()) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.InvalidArgument, "the directory is not empty"),
+            )
+        }
+        return if (deleteTree(file.toPath())) {
+            McpOpResult.Ok(Unit)
+        } else {
+            McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Io, "some entries could not be deleted"),
+            )
+        }
+    }
+
     private fun childPath(parentPath: String, name: String): String =
         if (parentPath.isEmpty()) name else "$parentPath/$name"
-
-    private fun <T> unsupported(): McpOpResult<T> =
-        McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
 
     companion object {
         /** The ops instance [AppMcpBackend] serves; the stores are read fresh per call. */
