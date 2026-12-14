@@ -1,18 +1,28 @@
 package dev.zerotermux.app
 
 import android.content.Context
-import dev.zerotermux.catalog.CatalogState
+import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogOrigin
+import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.RootfsItem
 import dev.zerotermux.catalog.data.CatalogRepositories
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
+import dev.zerotermux.environment.ROOTFS_RUNTIMES
 import dev.zerotermux.environment.RootfsInstall
+import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.environment.allows
 import dev.zerotermux.environment.data.EnvironmentBackend
 import dev.zerotermux.environment.data.EnvironmentListing
+import dev.zerotermux.environment.data.RuntimeProbes
+import dev.zerotermux.environment.defaultRuntime
+import dev.zerotermux.environment.distributionOfId
 import dev.zerotermux.environment.label
 import dev.zerotermux.mcp.McpCatalogEntry
 import dev.zerotermux.mcp.McpEnvironment
@@ -23,9 +33,14 @@ import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpRuntime
+import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpSessionRef
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.data.McpEnvironmentOps
+import dev.zerotermux.plugins.PluginRuntimeContribution
+import dev.zerotermux.plugins.data.PluginHosts
+import dev.zerotermux.plugins.runtimeContributions
 
 /**
  * The environment operations MCP exposes, read from and applied to the same
@@ -37,6 +52,8 @@ internal class AppMcpEnvironmentOps(
     private val distributionName: (Distribution) -> String,
     private val catalogState: () -> CatalogState,
     private val localeTag: String,
+    private val runtimeChecks: suspend () -> RuntimeChecks,
+    private val pluginRuntimeContributions: () -> List<PluginRuntimeContribution>,
 ) : McpEnvironmentOps {
 
     override suspend fun list(): McpOpResult<List<McpEnvironment>> {
@@ -81,27 +98,31 @@ internal class AppMcpEnvironmentOps(
     override suspend fun catalog(): McpOpResult<List<McpCatalogEntry>> {
         val ready = catalogState() as? CatalogState.Ready
             ?: return McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unavailable))
-        return McpOpResult.Ok(
-            ready.catalog.items
-                .filterIsInstance<RootfsItem>()
-                .filter { DEVICE_ARCH in it.arch }
-                .map { item ->
-                    McpCatalogEntry(
-                        id = item.id,
-                        name = item.name.resolve(localeTag),
-                        summary = item.summary.resolve(localeTag),
-                        distribution = item.distribution,
-                        release = item.release,
-                        sizeBytes = item.size,
-                        installedSizeBytes = item.installedSize,
-                        recommended = item.recommended,
-                        origin = when (item.origin) {
-                            CatalogOrigin.Official -> "official"
-                            CatalogOrigin.Community -> "community"
-                        },
-                    )
-                },
-        )
+        return McpOpResult.Ok(ready.catalog.rootfsItems().map { it.toMcp() })
+    }
+
+    override suspend fun runtimes(): McpOpResult<List<McpRuntimeOption>> {
+        val checks = runtimeChecks()
+        val builtIns = ROOTFS_RUNTIMES.map { runtime ->
+            val support = checks.of(runtime)
+            if (support == RuntimeSupport.EnvironmentUnsupported) {
+                error("environment-specific runtime support cannot appear in the creation choices")
+            }
+            McpRuntimeOption(
+                runtime = runtime.wireName,
+                support = support.wireName,
+                managerName = (support as? RuntimeSupport.RootManagerGrantRequired)?.managerName,
+            )
+        }
+        val plugins = pluginRuntimeContributions().map { contribution ->
+            McpRuntimeOption(
+                runtime = "plugin",
+                ref = contribution.ref.wireName,
+                name = contribution.name.resolve(localeTag),
+                pluginName = contribution.pluginName.resolve(localeTag),
+            )
+        }
+        return McpOpResult.Ok(builtIns + plugins)
     }
 
     override suspend fun start(id: Long): McpOpResult<Unit> {
@@ -119,14 +140,95 @@ internal class AppMcpEnvironmentOps(
     override suspend fun repair(id: Long): McpOpResult<Unit> =
         AppMcpUnsupportedOps.environments.repair(id)
 
-    override suspend fun create(spec: McpEnvironmentSpec): McpOpResult<Long> =
-        AppMcpUnsupportedOps.environments.create(spec)
+    override suspend fun create(spec: McpEnvironmentSpec): McpOpResult<Long> {
+        val distribution = distributionOfId(spec.distribution)
+            ?: return invalid("unknown distribution")
+        val pluginRef = spec.pluginRuntime?.let { ref ->
+            val parts = ref.split('/', limit = 2)
+            if (parts.size != 2 || parts.any { it.isBlank() }) {
+                return invalid("pluginRuntime must be <plugin id>/<runtime id>")
+            }
+            PluginRuntimeRef(parts[0], parts[1])
+        }
+        if (pluginRef != null && spec.runtime != McpRuntime.Plugin) {
+            return invalid("runtime must be plugin when pluginRuntime is passed")
+        }
+        if (spec.runtime == McpRuntime.Plugin && pluginRef == null) {
+            return invalid("pluginRuntime is required for the plugin runtime")
+        }
+        if (pluginRef != null && pluginRuntimeContributions().none { it.ref == pluginRef }) {
+            return invalid("unknown plugin runtime")
+        }
 
-    override suspend fun install(id: Long): McpOpResult<Unit> =
-        AppMcpUnsupportedOps.environments.install(id)
+        val nativeTermux = distribution == Distribution.Termux
+        var declaredRuntimes: Set<RuntimeKind>? = null
+        var source: RootfsSource? = null
+        if (nativeTermux) {
+            if (spec.rootfsItemId != null) return invalid("termux does not take a rootfsItemId")
+        } else {
+            val ready = catalogState() as? CatalogState.Ready
+                ?: return McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unavailable))
+            val items = ready.catalog.rootfsItems()
+            val item = if (spec.rootfsItemId != null) {
+                items.firstOrNull { it.id == spec.rootfsItemId }
+                    ?: return invalid("unknown rootfsItemId")
+            } else {
+                val forDistribution = items.filter {
+                    (distributionOfId(it.distribution) ?: Distribution.Other) == distribution
+                }
+                forDistribution.firstOrNull { it.recommended }
+                    ?: forDistribution.firstOrNull { it.origin == CatalogOrigin.Official }
+                    ?: forDistribution.firstOrNull()
+                    ?: return McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unavailable))
+            }
+            declaredRuntimes = item.runtimes
+            source = item.toSource()
+        }
 
-    override suspend fun cancelInstall(id: Long): McpOpResult<Unit> =
-        AppMcpUnsupportedOps.environments.cancelInstall(id)
+        val runtime = when {
+            nativeTermux -> {
+                if (spec.runtime != null && spec.runtime != McpRuntime.Termux) {
+                    return invalid("termux environments only run on the termux runtime")
+                }
+                RuntimeKind.Termux
+            }
+            pluginRef != null -> RuntimeKind.Plugin
+            spec.runtime != null -> when (spec.runtime) {
+                McpRuntime.Avf -> return McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
+                McpRuntime.PRoot -> RuntimeKind.PRoot
+                McpRuntime.ChrootNg -> RuntimeKind.ChrootNg
+                McpRuntime.Chroot -> RuntimeKind.Chroot
+                McpRuntime.Termux -> return invalid("the termux runtime only runs termux environments")
+                McpRuntime.Plugin -> RuntimeKind.Plugin
+            }
+            else -> defaultRuntime(runtimeChecks(), declaredRuntimes)
+        }
+        if (runtime.rootfs && !declaredRuntimes.allows(runtime)) {
+            return invalid("the selected runtime is not declared by this rootfs")
+        }
+        val id = backend.createEnvironment(
+            distribution = distribution,
+            name = spec.name ?: distributionName(distribution),
+            runtime = runtime,
+            declaredRuntimes = declaredRuntimes,
+            profileId = spec.profileId,
+            rootfs = source,
+            pluginRuntime = pluginRef,
+        )
+        return McpOpResult.Ok(id)
+    }
+
+    override suspend fun install(id: Long): McpOpResult<Unit> {
+        environment(id) ?: return notFound(id)
+        backend.install(id)
+        return McpOpResult.Ok(Unit)
+    }
+
+    override suspend fun cancelInstall(id: Long): McpOpResult<Unit> {
+        environment(id) ?: return notFound(id)
+        backend.cancelInstall(id)
+        return McpOpResult.Ok(Unit)
+    }
 
     override suspend fun edit(id: Long, edit: McpEnvironmentEdit): McpOpResult<Unit> =
         AppMcpUnsupportedOps.environments.edit(id, edit)
@@ -149,6 +251,24 @@ internal class AppMcpEnvironmentOps(
     private fun environment(id: Long): LinuxEnvironment? =
         backend.snapshot.value.environments.firstOrNull { it.id == id }
 
+    private fun Catalog.rootfsItems(): List<RootfsItem> =
+        items.filterIsInstance<RootfsItem>().filter { DEVICE_ARCH in it.arch }
+
+    private fun RootfsItem.toMcp(): McpCatalogEntry = McpCatalogEntry(
+        id = id,
+        name = name.resolve(localeTag),
+        summary = summary.resolve(localeTag),
+        distribution = distribution,
+        release = release,
+        sizeBytes = size,
+        installedSizeBytes = installedSize,
+        recommended = recommended,
+        origin = when (origin) {
+            CatalogOrigin.Official -> "official"
+            CatalogOrigin.Community -> "community"
+        },
+    )
+
     private fun LinuxEnvironment.toMcp(sessionCount: Int): McpEnvironment = McpEnvironment(
         id = id,
         name = customName ?: distributionName(distribution),
@@ -164,6 +284,9 @@ internal class AppMcpEnvironmentOps(
         sessionCount = sessionCount,
     )
 
+    private fun <T> invalid(detail: String): McpOpResult<T> =
+        McpOpResult.Failed(McpToolError.Failed(McpFailReason.InvalidArgument, detail))
+
     private fun <T> notFound(id: Long): McpOpResult<T> =
         McpOpResult.Failed(McpToolError.NotFound("environment $id"))
 
@@ -176,12 +299,14 @@ internal class AppMcpEnvironmentOps(
                 distributionName = { distribution -> app.getString(distribution.label) },
                 catalogState = { CatalogRepositories.repository(app).state.value },
                 localeTag = app.resources.configuration.locales[0]?.toLanguageTag() ?: "en",
+                runtimeChecks = { RuntimeProbes.probe(app).checksNow() },
+                pluginRuntimeContributions = {
+                    PluginHosts.store(app).plugins.value.runtimeContributions(enabledOnly = true)
+                },
             )
         }
     }
 }
-
-private const val DEVICE_ARCH = "arm64"
 
 private val RuntimeKind.wireName: String
     get() = when (this) {
@@ -208,6 +333,22 @@ private val RootfsInstall.wireName: String?
         is RootfsInstall.Installing -> "installing"
         is RootfsInstall.Interrupted -> "interrupted"
         is RootfsInstall.Failed -> "failed"
+    }
+
+private val PluginRuntimeRef.wireName: String get() = "$pluginId/$runtimeId"
+
+private val RuntimeSupport.wireName: String
+    get() = when (this) {
+        RuntimeSupport.Supported -> "supported"
+        RuntimeSupport.Checking -> "checking"
+        RuntimeSupport.Unasked -> "unasked"
+        RuntimeSupport.RootRefused -> "root_refused"
+        RuntimeSupport.RootFailed -> "root_failed"
+        is RuntimeSupport.RootManagerGrantRequired -> "grant_required"
+        RuntimeSupport.NotRooted -> "not_rooted"
+        RuntimeSupport.DeviceUnsupported -> "device_unsupported"
+        RuntimeSupport.EnvironmentUnsupported ->
+            error("environment-specific runtime support cannot appear in the creation choices")
     }
 
 private val EnvironmentFailure.wireName: String

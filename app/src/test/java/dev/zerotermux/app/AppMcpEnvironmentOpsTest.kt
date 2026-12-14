@@ -13,13 +13,18 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.EnvironmentBackend
+import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpRuntime
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.PluginRuntimeContribution
 import dev.zerotermux.plugins.PluginServices
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -105,7 +110,24 @@ class AppMcpEnvironmentOpsTest {
         Catalog(schema = 1, generatedAt = 1, items = listOf(rootfsItem), skipped = emptyList()),
         cachedAt = null,
     )
-    private val ops = AppMcpEnvironmentOps(backend, { it.name }, { catalogState }, "zh-CN")
+    private val pluginContribution = PluginRuntimeContribution(
+        ref = PluginRuntimeRef(pluginId = "demo", runtimeId = "run"),
+        name = LocalizedText(mapOf("en" to "Run", "zh" to "运行")),
+        pluginName = LocalizedText(mapOf("en" to "Demo", "zh" to "演示")),
+    )
+    private val ops = AppMcpEnvironmentOps(
+        backend = backend,
+        distributionName = { it.name },
+        catalogState = { catalogState },
+        localeTag = "zh-CN",
+        runtimeChecks = {
+            RuntimeChecks(
+                chrootNg = RuntimeSupport.DeviceUnsupported,
+                chroot = RuntimeSupport.RootManagerGrantRequired("Magisk"),
+            )
+        },
+        pluginRuntimeContributions = { listOf(pluginContribution) },
+    )
 
     @Test
     fun listMapsTheSharedEnvironmentSnapshot() = runBlocking {
@@ -178,6 +200,100 @@ class AppMcpEnvironmentOpsTest {
     }
 
     @Test
+    fun runtimesUseTheDeviceChecksAndEnabledPluginContributions() = runBlocking {
+        val runtimes = (ops.runtimes() as McpOpResult.Ok).value
+        assertEquals(listOf("proot", "chroot-ng", "chroot", "plugin"), runtimes.map { it.runtime })
+        assertEquals("supported", runtimes[0].support)
+        assertEquals("device_unsupported", runtimes[1].support)
+        assertEquals("grant_required", runtimes[2].support)
+        assertEquals("Magisk", runtimes[2].managerName)
+        assertEquals("demo/run", runtimes[3].ref)
+        assertEquals("运行", runtimes[3].name)
+        assertEquals("演示", runtimes[3].pluginName)
+    }
+
+    @Test
+    fun createPassesTheCatalogSourceAndChosenRuntimeToTheBackend() = runBlocking {
+        val result = ops.create(
+            McpEnvironmentSpec(
+                distribution = "debian",
+                name = "mine",
+                runtime = McpRuntime.ChrootNg,
+                profileId = "dev",
+                rootfsItemId = "debian-trixie",
+            ),
+        )
+        assertEquals(8L, (result as McpOpResult.Ok).value)
+        assertEquals(
+            listOf("create:Debian:mine:ChrootNg::dev:debian-trixie:"),
+            backend.calls,
+        )
+    }
+
+    @Test
+    fun createDefaultsToTheFirstRunnableRuntimeAndAcceptsPluginRuntime() = runBlocking {
+        val created = ops.create(
+            McpEnvironmentSpec(
+                distribution = "debian",
+                name = null,
+                runtime = null,
+                profileId = null,
+                rootfsItemId = null,
+            ),
+        )
+        assertEquals(8L, (created as McpOpResult.Ok).value)
+        val plugin = ops.create(
+            McpEnvironmentSpec(
+                distribution = "debian",
+                name = "plugin-env",
+                runtime = McpRuntime.Plugin,
+                profileId = null,
+                rootfsItemId = "debian-trixie",
+                pluginRuntime = "demo/run",
+            ),
+        )
+        assertEquals(8L, (plugin as McpOpResult.Ok).value)
+        assertEquals(
+            listOf(
+                "create:Debian:Debian:PRoot:::debian-trixie:",
+                "create:Debian:plugin-env:Plugin:::debian-trixie:demo/run",
+            ),
+            backend.calls,
+        )
+    }
+
+    @Test
+    fun createRejectsAnUnknownPluginRuntime() = runBlocking {
+        val result = ops.create(
+            McpEnvironmentSpec(
+                distribution = "debian",
+                name = null,
+                runtime = McpRuntime.Plugin,
+                profileId = null,
+                rootfsItemId = null,
+                pluginRuntime = "demo/missing",
+            ),
+        )
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.InvalidArgument, error.reason)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
+    fun installAndCancelInstallUseTheSharedBackend() = runBlocking {
+        assertTrue(ops.install(7) is McpOpResult.Ok)
+        assertTrue(ops.cancelInstall(7) is McpOpResult.Ok)
+        assertEquals(listOf("install:7", "cancelInstall:7"), backend.calls)
+    }
+
+    @Test
+    fun installUnknownEnvironmentIsNotFound() = runBlocking {
+        val result = ops.install(99)
+        assertEquals(McpToolError.NotFound("environment 99"), (result as McpOpResult.Failed).error)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
     fun notYetImplementedOperationsKeepTheUnsupportedAnswer() = runBlocking {
         val result = ops.repair(7)
         val error = (result as McpOpResult.Failed).error
@@ -211,7 +327,13 @@ class AppMcpEnvironmentOpsTest {
             profileId: String?,
             rootfs: RootfsSource?,
             pluginRuntime: PluginRuntimeRef?,
-        ): Long = 0
+        ): Long {
+            calls += "create:${distribution.name}:$name:$runtime:" +
+                "${declaredRuntimes?.joinToString(",") { it.name }.orEmpty()}:" +
+                "${profileId.orEmpty()}:${rootfs?.itemId.orEmpty()}:" +
+                pluginRuntime?.let { "${it.pluginId}/${it.runtimeId}" }.orEmpty()
+            return 8
+        }
         override fun addTermuxEnvironment(): Long = 0
         override fun cloneEnvironment(source: LinuxEnvironment, name: String): Long? = null
         override fun rename(id: Long, name: String) = Unit
@@ -220,8 +342,12 @@ class AppMcpEnvironmentOpsTest {
         override fun forgetProfile(profileId: String) = Unit
         override suspend fun delete(id: Long): Boolean = false
         override suspend fun deleteAll(ids: Set<Long>): Boolean = false
-        override suspend fun cancelInstall(id: Long) = Unit
-        override fun install(id: Long) = Unit
+        override suspend fun cancelInstall(id: Long) {
+            calls += "cancelInstall:$id"
+        }
+        override fun install(id: Long) {
+            calls += "install:$id"
+        }
         override fun resumeInstalls() = Unit
         override suspend fun availableShells(id: Long): List<String>? = listOf("/bin/sh", "/bin/bash")
         override suspend fun loginShell(id: Long): String? = "/bin/sh"

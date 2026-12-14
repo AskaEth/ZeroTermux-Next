@@ -8,6 +8,7 @@ import dev.zerotermux.mcp.McpEnvironmentExport
 import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpRuntimeOption
 
 /**
  * The environment-side operations the `environments/` tools call. Implemented in
@@ -31,6 +32,9 @@ internal interface McpEnvironmentOps {
 
     /** Downloadable rootfs entries, mapped from the app's catalog repository. */
     suspend fun catalog(): McpOpResult<List<McpCatalogEntry>>
+
+    /** Runtime choices the creation flow can offer on this device, built-in and plugin-provided. */
+    suspend fun runtimes(): McpOpResult<List<McpRuntimeOption>>
 
     suspend fun start(id: Long): McpOpResult<Unit>
     suspend fun stop(id: Long): McpOpResult<Unit>

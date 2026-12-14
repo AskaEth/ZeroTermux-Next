@@ -19,6 +19,7 @@ import dev.zerotermux.mcp.McpPluginCatalogState
 import dev.zerotermux.mcp.McpPluginInstallResult
 import dev.zerotermux.mcp.McpPluginRunOutcome
 import dev.zerotermux.mcp.McpRuntime
+import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpRuntimeProfile
 import dev.zerotermux.mcp.McpSession
 import dev.zerotermux.mcp.McpSessionRef
@@ -69,6 +70,14 @@ internal fun McpEnvironmentDetails.toJson(): JSONObject = JSONObject()
     .put("exportable", exportable)
     .put("sessions", JSONArray().also { array -> sessions.forEach { array.put(it.toJson()) } })
     .put("startedAt", startedAt)
+
+internal fun McpRuntimeOption.toJson(): JSONObject = JSONObject()
+    .put("runtime", runtime)
+    .put("support", support)
+    .put("managerName", managerName)
+    .put("ref", ref)
+    .put("name", name)
+    .put("pluginName", pluginName)
 
 internal fun McpCatalogEntry.toJson(): JSONObject = JSONObject()
     .put("id", id)
@@ -343,6 +352,7 @@ internal fun parseEnvironmentSpec(args: JSONObject): McpEnvironmentSpec? = try {
         runtime = runtime,
         profileId = optString(args, "profileId"),
         rootfsItemId = optString(args, "rootfsItemId"),
+        pluginRuntime = optString(args, "pluginRuntime"),
     )
 } catch (e: ParseFailed) {
     null

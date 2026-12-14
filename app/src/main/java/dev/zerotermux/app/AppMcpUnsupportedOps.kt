@@ -17,6 +17,7 @@ import dev.zerotermux.mcp.McpPluginCatalogState
 import dev.zerotermux.mcp.McpPluginInstallResult
 import dev.zerotermux.mcp.McpPluginRunOutcome
 import dev.zerotermux.mcp.McpPluginTool
+import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpRuntimeProfile
 import dev.zerotermux.mcp.McpSession
 import dev.zerotermux.mcp.McpSettingsPatch
@@ -57,6 +58,7 @@ internal object AppMcpUnsupportedOps {
         override suspend fun list() = unsupported<List<McpEnvironment>>()
         override suspend fun details(id: Long) = unsupported<McpEnvironmentDetails>()
         override suspend fun catalog() = unsupported<List<McpCatalogEntry>>()
+        override suspend fun runtimes() = unsupported<List<McpRuntimeOption>>()
         override suspend fun start(id: Long) = unsupported<Unit>()
         override suspend fun stop(id: Long) = unsupported<Unit>()
         override suspend fun repair(id: Long) = unsupported<Unit>()

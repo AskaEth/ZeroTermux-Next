@@ -241,6 +241,23 @@ internal object McpToolCatalog {
             },
         ),
         McpTool(
+            name = "environments/runtimes",
+            title = "Runtime choices",
+            description = "Lists the built-in and plugin-provided runtime choices environment creation offers on this device.",
+            zone = AccessZone.Environments,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(emptyList()),
+            annotations = READ,
+            call = { ctx ->
+                ctx.backend.environments.runtimes().toResult(
+                    text = { list -> "${list.size} runtime choices" },
+                    structured = { list ->
+                        JSONObject().put("runtimes", JSONArray().also { a -> list.forEach { a.put(it.toJson()) } })
+                    },
+                )
+            },
+        ),
+        McpTool(
             name = "environments/create",
             title = "Create environment",
             description = "Creates an environment record for a distribution. Installing its rootfs is a separate step.",
@@ -253,6 +270,7 @@ internal object McpToolCatalog {
                 "runtime" to prop("string", "Runtime to run under.", "enum" to JSONArray(listOf("avf", "proot", "chroot-ng", "chroot", "termux", "plugin"))),
                 "profileId" to prop("string", "Runtime profile id; defaults to the runtime's built-in profile."),
                 "rootfsItemId" to prop("string", "Catalog entry to install from; omit for the default source."),
+                "pluginRuntime" to prop("string", "Plugin runtime reference from environments/runtimes, as <plugin id>/<runtime id>."),
             ),
             annotations = ann(idempotent = false, openWorld = true),
             call = { ctx ->
