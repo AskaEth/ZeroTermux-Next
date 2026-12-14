@@ -166,6 +166,7 @@ class PluginHostChannelTest {
             pickGate?.invoke()
             return pickResult
         }
+        override suspend fun saveFile(file: File, suggestedName: String?, mimeType: String?): Boolean = true
     }
 
     private fun newChannel(

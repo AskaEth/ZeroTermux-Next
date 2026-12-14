@@ -4,8 +4,10 @@ import java.net.URI
 import org.json.JSONArray
 import org.json.JSONObject
 import dev.zerotermux.plugins.BackgroundTaskContribution
+import dev.zerotermux.plugins.CONTRIBUTION_ID
 import dev.zerotermux.plugins.ColorSchemeContribution
 import dev.zerotermux.plugins.EnvironmentActionContribution
+import dev.zerotermux.plugins.ExportedOperation
 import dev.zerotermux.plugins.ExtraKeyAdditionContribution
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.ExtraKeysContribution
@@ -15,10 +17,12 @@ import dev.zerotermux.plugins.ManifestProblem
 import dev.zerotermux.plugins.ManifestProblem.Kind
 import dev.zerotermux.plugins.McpToolContribution
 import dev.zerotermux.plugins.McpToolPermission
+import dev.zerotermux.plugins.OnBootContribution
 import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginContributions
+import dev.zerotermux.plugins.PluginHookEvent
 import dev.zerotermux.plugins.PluginIcon
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PACKAGE_MANAGER_KEYS
@@ -26,9 +30,14 @@ import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.RequiredCommand
 import dev.zerotermux.plugins.RuntimeContribution
+import dev.zerotermux.plugins.SecretContribution
 import dev.zerotermux.plugins.ServiceContribution
+import dev.zerotermux.plugins.ShortcutContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalActionKind
+import dev.zerotermux.plugins.TerminalStatusContribution
+import dev.zerotermux.plugins.deps.PluginDependency
+import dev.zerotermux.plugins.host.HostCapability
 import dev.zerotermux.plugins.isPluginId
 import dev.zerotermux.plugins.isSemanticVersion
 
@@ -122,7 +131,7 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
     if (settings != null && settings !in uiTargetIds) {
         problems += ManifestProblem(Kind.UnknownPanel, "settings")
     }
-    val (capabilities, modifyEnvironment) = readCapabilities(document, problems)
+    val (capabilities, modifyEnvironment, hostCapabilities) = readCapabilities(document, problems)
 
     return PluginManifest(
         id = id.orEmpty(),
@@ -138,6 +147,9 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
         environments = readEnvironments(document, problems),
         capabilities = capabilities,
         modifyEnvironment = modifyEnvironment,
+        hostCapabilities = hostCapabilities,
+        dependencies = readDependencies(document, id, problems),
+        exports = readExports(document, problems),
         requires = readRequires(document, problems),
         contributions = contributions,
         settings = settings,
@@ -314,30 +326,99 @@ private fun readRequiredCommands(
  * The declared capabilities plus the `modify-environment` flag: that value gates a protocol
  * request kind rather than a reach, so it is tracked separately from [PluginCapability].
  */
+private data class ParsedCapabilities(
+    val capabilities: Set<PluginCapability>,
+    val modifyEnvironment: Boolean,
+    val hostCapabilities: Set<HostCapability>,
+)
+
 private fun readCapabilities(
     document: JSONObject,
     problems: MutableList<ManifestProblem>,
-): Pair<Set<PluginCapability>, Boolean> {
-    if (!isPresent(document, "capabilities")) return emptySet<PluginCapability>() to false
+): ParsedCapabilities {
+    if (!isPresent(document, "capabilities")) {
+        return ParsedCapabilities(emptySet(), false, emptySet())
+    }
     val value = document.opt("capabilities")
     if (value !is JSONArray) {
         problems += ManifestProblem(Kind.WrongType, "capabilities")
-        return emptySet<PluginCapability>() to false
+        return ParsedCapabilities(emptySet(), false, emptySet())
     }
     val capabilities = mutableSetOf<PluginCapability>()
     var modifyEnvironment = false
+    val hostCapabilities = mutableSetOf<HostCapability>()
     for (i in 0 until value.length()) {
         val path = "capabilities[$i]"
         when (val item = value.opt(i)) {
             is String -> when {
                 item == "modify-environment" -> modifyEnvironment = true
                 CAPABILITIES[item] != null -> capabilities += CAPABILITIES.getValue(item)
+                HOST_CAPABILITIES[item] != null -> hostCapabilities += HOST_CAPABILITIES.getValue(item)
                 else -> problems += ManifestProblem(Kind.UnknownValue, path)
             }
             else -> problems += ManifestProblem(Kind.WrongType, path)
         }
     }
-    return capabilities to modifyEnvironment
+    return ParsedCapabilities(capabilities, modifyEnvironment, hostCapabilities)
+}
+
+private fun readDependencies(
+    document: JSONObject,
+    selfId: String?,
+    problems: MutableList<ManifestProblem>,
+): List<PluginDependency> {
+    if (!isPresent(document, "dependencies")) return emptyList()
+    val array = document.opt("dependencies")
+    if (array !is JSONArray) {
+        problems += ManifestProblem(Kind.WrongType, "dependencies")
+        return emptyList()
+    }
+    val seen = mutableSetOf<String>()
+    val result = mutableListOf<PluginDependency>()
+    for (i in 0 until array.length()) {
+        val path = "dependencies[$i]"
+        val item = itemAt(array, i, path, problems) ?: continue
+        val depId = readString(item, "id", "$path.id", problems)
+        if (depId != null) {
+            if (!isPluginId(depId) || depId == selfId) {
+                problems += ManifestProblem(Kind.InvalidId, "$path.id")
+            } else if (!seen.add(depId)) {
+                problems += ManifestProblem(Kind.DuplicateId, "$path.id")
+            }
+        }
+        val minVersion = readString(item, "minVersion", "$path.minVersion", problems)
+        if (minVersion != null && !isSemanticVersion(minVersion)) {
+            problems += ManifestProblem(Kind.InvalidVersion, "$path.minVersion")
+        }
+        if (depId != null && minVersion != null) {
+            result += PluginDependency(pluginId = depId, minVersion = minVersion)
+        }
+    }
+    return result
+}
+
+private fun readExports(
+    document: JSONObject,
+    problems: MutableList<ManifestProblem>,
+): List<ExportedOperation> {
+    if (!isPresent(document, "exports")) return emptyList()
+    val array = document.opt("exports")
+    if (array !is JSONArray) {
+        problems += ManifestProblem(Kind.WrongType, "exports")
+        return emptyList()
+    }
+    val seen = mutableSetOf<String>()
+    val result = mutableListOf<ExportedOperation>()
+    for (i in 0 until array.length()) {
+        val path = "exports[$i]"
+        val item = itemAt(array, i, path, problems) ?: continue
+        val id = readContributionId(item, path, seen, problems)
+        val script = readPath(item, "script", "$path.script", problems)
+        if (id.isNotEmpty() && script.isNotEmpty()) {
+            result += ExportedOperation(id = id, script = script)
+        }
+    }
+    return result
 }
 
 private fun readContributions(document: JSONObject, problems: MutableList<ManifestProblem>): PluginContributions {
@@ -353,12 +434,17 @@ private fun readContributions(document: JSONObject, problems: MutableList<Manife
     // `panel`, `page`, `settings` and action-key references all resolve against the same
     // namespace: pages and panels together, with page ids kept disjoint from panel ids.
     val uiTargetIds = panelIds + pages.map { it.id }.filter { it.isNotEmpty() }
+    val terminalActions = readTerminalActions(value, uiTargetIds, problems)
+    val environmentActions = readEnvironmentActions(value, uiTargetIds, problems)
+    val shortcutTargets = uiTargetIds +
+        terminalActions.map { it.id }.filter { it.isNotEmpty() } +
+        environmentActions.map { it.id }.filter { it.isNotEmpty() }
     return PluginContributions(
         colorSchemes = readColorSchemes(value, problems),
         extraKeys = readExtraKeys(value, problems),
         extraKeyAdditions = readExtraKeyAdditions(value, uiTargetIds, problems),
-        terminalActions = readTerminalActions(value, uiTargetIds, problems),
-        environmentActions = readEnvironmentActions(value, uiTargetIds, problems),
+        terminalActions = terminalActions,
+        environmentActions = environmentActions,
         panels = panels,
         pages = pages,
         infoRows = readInfoRows(value, problems),
@@ -366,6 +452,11 @@ private fun readContributions(document: JSONObject, problems: MutableList<Manife
         backgroundTasks = readBackgroundTasks(value, problems),
         services = readServices(value, problems),
         mcpTools = readMcpTools(value, problems),
+        hooks = readHooks(value, problems),
+        shortcuts = readShortcuts(value, shortcutTargets, problems),
+        onBoot = readOnBoot(value, problems),
+        secrets = readSecrets(value, problems),
+        terminalStatus = readTerminalStatus(value, problems),
     )
 }
 
@@ -836,6 +927,104 @@ private fun readServices(contributes: JSONObject, problems: MutableList<Manifest
     }
 }
 
+private fun readHooks(
+    contributes: JSONObject,
+    problems: MutableList<ManifestProblem>,
+): Map<PluginHookEvent, String> {
+    if (!isPresent(contributes, "hooks")) return emptyMap()
+    val obj = contributes.opt("hooks")
+    if (obj !is JSONObject) {
+        problems += ManifestProblem(Kind.WrongType, "contributes.hooks")
+        return emptyMap()
+    }
+    val result = linkedMapOf<PluginHookEvent, String>()
+    obj.keys().forEach { key ->
+        val path = "contributes.hooks.$key"
+        val event = PluginHookEvent.parse(key)
+        if (event == null) {
+            problems += ManifestProblem(Kind.UnknownValue, path)
+        } else {
+            val script = readPath(obj, key, path, problems)
+            if (script.isNotEmpty()) result[event] = script
+        }
+    }
+    return result
+}
+
+private fun readShortcuts(
+    contributes: JSONObject,
+    targetIds: Set<String>,
+    problems: MutableList<ManifestProblem>,
+): List<ShortcutContribution> {
+    val array = readContributionArray(contributes, "shortcuts", problems) ?: return emptyList()
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).mapNotNull { i ->
+        val path = "contributes.shortcuts[$i]"
+        val item = itemAt(array, i, path, problems) ?: return@mapNotNull null
+        val id = readContributionId(item, path, seen, problems)
+        val title = readText(item, "title", "$path.title", problems)
+        val target = readString(item, "target", "$path.target", problems)
+        if (target != null && target !in targetIds) {
+            problems += ManifestProblem(Kind.UnknownPanel, "$path.target")
+        }
+        val icon = readOptionalIcon(item, "$path.icon", problems)
+        ShortcutContribution(id = id, title = title, target = target.orEmpty(), icon = icon)
+    }
+}
+
+private fun readOnBoot(
+    contributes: JSONObject,
+    problems: MutableList<ManifestProblem>,
+): List<OnBootContribution> {
+    val array = readContributionArray(contributes, "onBoot", problems) ?: return emptyList()
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).mapNotNull { i ->
+        val path = "contributes.onBoot[$i]"
+        val item = itemAt(array, i, path, problems) ?: return@mapNotNull null
+        val id = readContributionId(item, path, seen, problems)
+        val title = if (isPresent(item, "title")) readText(item, "title", "$path.title", problems) else null
+        val script = readPath(item, "script", "$path.script", problems)
+        OnBootContribution(id = id, title = title, script = script)
+    }
+}
+
+private fun readSecrets(
+    contributes: JSONObject,
+    problems: MutableList<ManifestProblem>,
+): List<SecretContribution> {
+    val array = readContributionArray(contributes, "secrets", problems) ?: return emptyList()
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).mapNotNull { i ->
+        val path = "contributes.secrets[$i]"
+        val item = itemAt(array, i, path, problems) ?: return@mapNotNull null
+        val namePath = "$path.name"
+        val name = readString(item, "name", namePath, problems) ?: ""
+        if (name.isNotEmpty()) {
+            if (!CONTRIBUTION_ID.matches(name)) {
+                problems += ManifestProblem(Kind.InvalidId, namePath)
+            } else if (!seen.add(name)) {
+                problems += ManifestProblem(Kind.DuplicateId, namePath)
+            }
+        }
+        val description = readText(item, "description", "$path.description", problems)
+        SecretContribution(name = name, description = description)
+    }
+}
+
+private fun readTerminalStatus(
+    contributes: JSONObject,
+    problems: MutableList<ManifestProblem>,
+): TerminalStatusContribution? {
+    if (!isPresent(contributes, "terminalStatus")) return null
+    val obj = contributes.opt("terminalStatus")
+    if (obj !is JSONObject) {
+        problems += ManifestProblem(Kind.WrongType, "contributes.terminalStatus")
+        return null
+    }
+    val script = readPath(obj, "script", "contributes.terminalStatus.script", problems)
+    return if (script.isNotEmpty()) TerminalStatusContribution(script = script) else null
+}
+
 private fun readString(
     parent: JSONObject,
     key: String,
@@ -1046,7 +1235,6 @@ private fun isHttpsUrl(value: String): Boolean = try {
     false
 }
 
-private val CONTRIBUTION_ID = Regex("[a-z0-9_-]{1,100}")
 private val TOOL_NAME = Regex("[A-Za-z0-9_-]{1,64}")
 private const val MIN_BACKGROUND_MINUTES = 15
 private const val SUPPORTED_SCHEMA = 2
@@ -1059,3 +1247,5 @@ private val CAPABILITIES = mapOf(
     "modify-files" to PluginCapability.ModifyFiles,
     "background" to PluginCapability.Background,
 )
+
+private val HOST_CAPABILITIES = HostCapability.entries.associateBy { it.wireName }

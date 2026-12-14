@@ -7,9 +7,9 @@ import org.json.JSONObject
 
 /**
  * What a plugin entry point refers to (doc/runtime.md, Plugins; the `shortcuts` and
- * `onBoot` manifest fields the wiring task adds resolve to these): a terminal or
- * environment action, a panel, or — for boot targets only — a package script, all bound
- * to one environment. Every stored form (pinned shortcut, boot toggle, home entry) and
+ * `onBoot` manifest fields resolve to these): a terminal or environment action, a
+ * panel, or — for boot targets only — an `onBoot` contribution, all bound to one
+ * environment. Every stored form (pinned shortcut, boot toggle, home entry) and
  * every intent extra carries the same canonical [key] string, so one codec covers
  * storage, intents and shortcut ids.
  */
@@ -39,13 +39,13 @@ internal sealed interface PluginEntryTarget {
     ) : PluginEntryTarget
 
     /**
-     * A `onBoot` script run inside [environmentId] when the device boots; [script] is
-     * the package-relative path the manifest entry names.
+     * An `onBoot` contribution run inside [environmentId] when the device boots;
+     * [contributionId] is the manifest entry's `id`, which resolves to its script.
      */
     data class Boot(
         override val pluginId: String,
         override val environmentId: Long,
-        val script: String,
+        val contributionId: String,
     ) : PluginEntryTarget
 
     /**
@@ -125,7 +125,7 @@ internal object PluginEntryCodec {
             is PluginEntryTarget.TerminalAction -> target.actionId
             is PluginEntryTarget.EnvironmentAction -> target.actionId
             is PluginEntryTarget.Panel -> target.panelId
-            is PluginEntryTarget.Boot -> target.script
+            is PluginEntryTarget.Boot -> target.contributionId
         }
         return """{"k":"$kind","p":"${escape(target.pluginId)}","e":${target.environmentId},"r":"${escape(ref)}"}"""
     }

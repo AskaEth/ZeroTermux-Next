@@ -1,5 +1,7 @@
 package dev.zerotermux.plugins
 
+import dev.zerotermux.plugins.deps.PluginDependencyResolution
+
 /**
  * What importing a `.ztplugin` file produced, phrased for the interface: the data layer maps
  * its package-check failures onto [PluginRejectReason] so pages never see package internals.
@@ -25,7 +27,11 @@ internal sealed interface PluginImportResult {
  * install attempt.
  */
 internal sealed interface PluginInspection {
-    data class Ready(val manifest: PluginManifest, val existing: InstalledPlugin?) : PluginInspection
+    data class Ready(
+        val manifest: PluginManifest,
+        val existing: InstalledPlugin?,
+        val dependencyResolution: PluginDependencyResolution? = null,
+    ) : PluginInspection
 
     data class Rejected(
         val reason: PluginRejectReason,

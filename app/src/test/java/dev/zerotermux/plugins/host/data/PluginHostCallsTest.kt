@@ -72,10 +72,12 @@ class PluginHostCallsTest {
     private class FakeUi(
         override val foreground: Boolean = true,
         var pickResult: PickedFile? = PickedFile("picked.txt", "picked.txt", "text/plain", 12),
+        var saveResult: Boolean = true,
         var openResult: Boolean = true,
     ) : PluginHostUi {
         val sharedText = mutableListOf<Pair<String, String?>>()
         val sharedFiles = mutableListOf<Pair<File, String?>>()
+        val savedFiles = mutableListOf<Triple<File, String?, String?>>()
         val opened = mutableListOf<String>()
         var pickCalls = 0
         override suspend fun shareText(text: String, title: String?) {
@@ -91,6 +93,10 @@ class PluginHostCallsTest {
         override suspend fun pickFile(destDir: File): PickedFile? {
             pickCalls++
             return pickResult
+        }
+        override suspend fun saveFile(file: File, suggestedName: String?, mimeType: String?): Boolean {
+            savedFiles += Triple(file, suggestedName, mimeType)
+            return saveResult
         }
     }
 
@@ -435,5 +441,40 @@ class PluginHostCallsTest {
         // args.args absent reads as an empty object.
         val result = calls.handle(call(HostCalls.CALL, mapOf("plugin" to "p", "operation" to "o")))
         assertNull(result)
+    }
+
+    @Test
+    fun saveFileWritesAndHandlesCancelAndGuards() = runBlocking {
+        val src = File(dataDir, "export.zip").apply { writeText("zip-bytes") }
+        val ui = FakeUi(saveResult = true)
+        val calls = PluginHostCalls(config(ui = ui))
+
+        val saved = calls.handle(
+            call(
+                HostCalls.SAVE_FILE,
+                mapOf("path" to "/guest/data/export.zip", "name" to "termux-config.zip", "mimeType" to "application/zip"),
+            ),
+        )
+        assertEquals(mapOf("saved" to true), saved)
+        assertEquals(1, ui.savedFiles.size)
+        assertEquals(src.canonicalPath, ui.savedFiles[0].first.canonicalPath)
+        assertEquals("termux-config.zip", ui.savedFiles[0].second)
+        assertEquals("application/zip", ui.savedFiles[0].third)
+
+        ui.saveResult = false
+        val cancelled = calls.handle(call(HostCalls.SAVE_FILE, mapOf("path" to "/guest/data/export.zip")))
+        assertEquals(mapOf("saved" to false, "cancelled" to true), cancelled)
+
+        assertEquals("capability not allowed", expectError {
+            PluginHostCalls(config(allowed = setOf(HostCapability.PickFile), ui = ui))
+                .handle(call(HostCalls.SAVE_FILE, mapOf("path" to "/guest/data/export.zip")))
+        })
+        assertEquals("file not found", expectError {
+            calls.handle(call(HostCalls.SAVE_FILE, mapOf("path" to "/etc/passwd")))
+        })
+        assertEquals("the app is not in the foreground", expectError {
+            PluginHostCalls(config(ui = FakeUi(foreground = false)))
+                .handle(call(HostCalls.SAVE_FILE, mapOf("path" to "/guest/data/export.zip")))
+        })
     }
 }

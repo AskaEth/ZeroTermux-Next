@@ -1,5 +1,8 @@
 package dev.zerotermux.plugins
 
+import dev.zerotermux.plugins.deps.PluginDependency
+import dev.zerotermux.plugins.host.HostCapability
+
 /**
  * A plugin as its plugin.json describes it (doc/runtime.md, Plugins). Plugins carry no Android code: every
  * behaviour is a script run inside an environment, and the app shows a plugin only through these
@@ -35,6 +38,15 @@ internal data class PluginManifest(
      * changes" shows it through [dev.zerotermux.plugins.PluginExecChange.ModifyEnvironment].
      */
     val modifyEnvironment: Boolean = false,
+    /**
+     * Phone capabilities the plugin's scripts may request over the host-call channel
+     * (`notify`, `clipboard`, `share`, `open`, `pick-file`, `save-file`, `vibrate`).
+     */
+    val hostCapabilities: Set<HostCapability> = emptySet(),
+    /** Other plugins this plugin requires, each with a minimum semantic version. */
+    val dependencies: List<PluginDependency> = emptyList(),
+    /** Public operations other plugins declaring a dependency on this one may invoke via `call`. */
+    val exports: List<ExportedOperation> = emptyList(),
     /** What the plugin's scripts need before they may run; empty means no requirements. */
     val requires: PluginRequires,
     val contributions: PluginContributions,
@@ -104,6 +116,12 @@ internal val PLUGIN_ID = Regex("[a-z0-9][a-z0-9._-]{2,99}")
  */
 internal fun isPluginId(id: String): Boolean = PLUGIN_ID.matches(id) && '.' in id
 
+/**
+ * Contribution id and secret name rule: 1 to 100 characters of lowercase letters, digits,
+ * `-` and `_`. Shared by the manifest parser and per-plugin secret storage.
+ */
+internal val CONTRIBUTION_ID = Regex("[a-z0-9_-]{1,100}")
+
 /** What a plugin's scripts may do beyond reading; shown to people before install and on updates. */
 internal enum class PluginCapability { Network, ModifyFiles, Background }
 
@@ -132,6 +150,11 @@ internal data class PluginContributions(
     val backgroundTasks: List<BackgroundTaskContribution> = emptyList(),
     val services: List<ServiceContribution> = emptyList(),
     val mcpTools: List<McpToolContribution> = emptyList(),
+    val hooks: Map<PluginHookEvent, String> = emptyMap(),
+    val shortcuts: List<ShortcutContribution> = emptyList(),
+    val onBoot: List<OnBootContribution> = emptyList(),
+    val secrets: List<SecretContribution> = emptyList(),
+    val terminalStatus: TerminalStatusContribution? = null,
 )
 
 // Every path below is relative to the package root and stays inside it.
@@ -299,3 +322,49 @@ internal data class BackgroundTaskContribution(
  * environment starts and `service.stop` before the environment's process tree is killed.
  */
 internal data class ServiceContribution(val id: String, val name: LocalizedText, val script: String)
+
+/** Environment and session lifecycle events a plugin may hook a script onto. */
+internal enum class PluginHookEvent(val wireName: String) {
+    EnvironmentCreated("environment.created"),
+    EnvironmentBeforeStart("environment.beforeStart"),
+    EnvironmentStarted("environment.started"),
+    EnvironmentBeforeStop("environment.beforeStop"),
+    SessionOpened("session.opened"),
+    ;
+
+    companion object {
+        fun parse(value: String): PluginHookEvent? = entries.firstOrNull { it.wireName == value }
+    }
+}
+
+/** A desktop shortcut contribution pointing to an existing action, panel or page id of the same plugin. */
+internal data class ShortcutContribution(
+    val id: String,
+    val title: LocalizedText,
+    val target: String,
+    val icon: PluginIcon? = null,
+)
+
+/** A script contributed to run on device boot when the user enables it and the plugin declares `background`. */
+internal data class OnBootContribution(
+    val id: String,
+    val title: LocalizedText?,
+    val script: String,
+)
+
+/** A named secret a plugin asks the user to store for `secret.get` host calls. */
+internal data class SecretContribution(
+    val name: String,
+    val description: LocalizedText,
+)
+
+/** A persistent script that emits `{"status", "action"}` lines while a terminal session is open. */
+internal data class TerminalStatusContribution(
+    val script: String,
+)
+
+/** A public operation exported by the plugin for inter-plugin `call` requests. */
+internal data class ExportedOperation(
+    val id: String,
+    val script: String,
+)

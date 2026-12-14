@@ -13,7 +13,13 @@
   "source": "https://github.com/ixcmstudio/ZeroTermux-Plugin",
   "feedback": "https://github.com/ixcmstudio/ZeroTermux-Plugin/issues",
   "environments": ["debian", "ubuntu"],
-  "capabilities": ["network", "modify-files", "modify-environment"],
+  "capabilities": ["network", "modify-files", "modify-environment", "notify", "clipboard", "share", "open", "pick-file", "save-file", "vibrate"],
+  "dependencies": [
+    { "id": "dev.zerotermux.common-lib", "minVersion": "1.0.0" }
+  ],
+  "exports": [
+    { "id": "check-mirror", "script": "scripts/export_check.sh" }
+  ],
   "requires": {
     "commands": [
       { "name": "curl", "packages": { "apt": "curl", "apk": "curl" } }
@@ -100,7 +106,35 @@
         "script": "scripts/mcp.sh",
         "permission": "read"
       }
-    ]
+    ],
+    "hooks": {
+      "environment.started": "scripts/hook_started.sh",
+      "session.opened": "scripts/hook_session.sh"
+    },
+    "shortcuts": [
+      {
+        "id": "measure-shortcut",
+        "title": { "en": "Measure mirrors" },
+        "target": "measure",
+        "icon": "speed"
+      }
+    ],
+    "onBoot": [
+      {
+        "id": "boot-warm",
+        "title": { "en": "Warm mirror cache" },
+        "script": "scripts/boot.sh"
+      }
+    ],
+    "secrets": [
+      {
+        "name": "mirror_token",
+        "description": { "en": "Optional mirror token", "zh": "可选镜像令牌" }
+      }
+    ],
+    "terminalStatus": {
+      "script": "scripts/status.sh"
+    }
   },
   "settings": "dashboard"
 }

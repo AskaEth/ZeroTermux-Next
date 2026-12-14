@@ -9,12 +9,15 @@ import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.plugins.EnvironmentActionContribution
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.OnBootContribution
+import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginRunMode
+import dev.zerotermux.plugins.ShortcutContribution
 import dev.zerotermux.plugins.TerminalActionContribution
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,6 +47,16 @@ class PluginEntryPlanTest {
         id = id, title = text(id), schema = "schema/$id.json", script = "scripts/$id.sh",
     )
 
+    private fun page(id: String) = PageContribution(
+        id = id, title = text(id), file = "pages/$id.json", script = "scripts/$id.sh",
+    )
+
+    private fun shortcut(id: String, target: String, title: String = id) =
+        ShortcutContribution(id = id, title = text(title), target = target)
+
+    private fun bootContribution(id: String, script: String = "scripts/$id.sh", title: String? = null) =
+        OnBootContribution(id = id, title = title?.let(::text), script = script)
+
     private fun plugin(
         id: String = "a.dev.one",
         enabled: Boolean = true,
@@ -54,6 +67,9 @@ class PluginEntryPlanTest {
         terminalActions: List<TerminalActionContribution> = emptyList(),
         environmentActions: List<EnvironmentActionContribution> = emptyList(),
         panels: List<PanelContribution> = emptyList(),
+        pages: List<PageContribution> = emptyList(),
+        shortcuts: List<ShortcutContribution> = emptyList(),
+        onBoot: List<OnBootContribution> = emptyList(),
     ) = InstalledPlugin(
         manifest = PluginManifest(
             id = id,
@@ -72,6 +88,9 @@ class PluginEntryPlanTest {
                 terminalActions = terminalActions,
                 environmentActions = environmentActions,
                 panels = panels,
+                pages = pages,
+                shortcuts = shortcuts,
+                onBoot = onBoot,
             ),
         ),
         previousVersion = null,
@@ -288,31 +307,51 @@ class PluginEntryPlanTest {
     }
 
     @Test
-    fun `boot target resolves without needing the background capability`() {
-        val target = PluginEntryTarget.Boot("a.dev.one", 10L, "scripts/boot.sh")
-        val p = plugin() // no Background capability
+    fun `boot target resolves its onBoot contribution without needing background`() {
+        val target = PluginEntryTarget.Boot("a.dev.one", 10L, "daily-sync")
+        val p = plugin(onBoot = listOf(bootContribution("daily-sync", script = "scripts/boot.sh")))
         val launch = (resolve(target, listOf(p), listOf(env()))
             as PluginEntryResolution.Ready).launch as PluginEntryLaunch.Boot
         assertEquals("scripts/boot.sh", launch.script)
+        assertEquals("a.dev.one", launch.title.resolve("en")) // no contribution title: plugin name
     }
 
     @Test
-    fun `blank boot script is TargetMissing`() {
-        val target = PluginEntryTarget.Boot("a.dev.one", 10L, "  ")
-        assertEquals(
-            PluginEntryInvalidReason.TargetMissing,
-            reasonOf(target, listOf(plugin()), listOf(env())),
+    fun `boot target uses the contribution title when it has one`() {
+        val target = PluginEntryTarget.Boot("a.dev.one", 10L, "daily-sync")
+        val p = plugin(
+            onBoot = listOf(bootContribution("daily-sync", title = "Daily sync")),
         )
+        val launch = (resolve(target, listOf(p), listOf(env()))
+            as PluginEntryResolution.Ready).launch as PluginEntryLaunch.Boot
+        assertEquals("Daily sync", launch.title.resolve("en"))
+    }
+
+    @Test
+    fun `boot target naming no declared contribution is TargetMissing`() {
+        val p = plugin(onBoot = listOf(bootContribution("daily-sync")))
+        listOf("ghost", "  ", "scripts/boot.sh").forEach { id ->
+            val target = PluginEntryTarget.Boot("a.dev.one", 10L, id)
+            assertEquals(
+                PluginEntryInvalidReason.TargetMissing,
+                reasonOf(target, listOf(p), listOf(env())),
+            )
+        }
     }
 
     // -- offered ---------------------------------------------------------------
 
     @Test
-    fun `offered lists every runnable contribution per environment`() {
+    fun `offered lists every shortcut-declared runnable contribution per environment`() {
         val p = plugin(
             terminalActions = listOf(terminalAction("refresh")),
             environmentActions = listOf(environmentAction("clean")),
             panels = listOf(panel("dash")),
+            shortcuts = listOf(
+                shortcut("s-refresh", "refresh"),
+                shortcut("s-clean", "clean"),
+                shortcut("s-dash", "dash"),
+            ),
         )
         val offers = PluginEntryPlan.offered(listOf(p), listOf(env(10), env(11)), canHost, noProfile)
         assertEquals(6, offers.size)
@@ -326,15 +365,50 @@ class PluginEntryPlanTest {
             }.toSet(),
             offers.map { it.target }.toSet(),
         )
+        val refresh = offers.first { it.target is PluginEntryTarget.TerminalAction }
+        assertEquals("refresh", refresh.shortcut?.target)
+        assertEquals("s-refresh", refresh.shortcut?.id)
+    }
+
+    @Test
+    fun `offered needs a shortcuts declaration — contributions alone are not offers`() {
+        val p = plugin(
+            terminalActions = listOf(terminalAction("refresh")),
+            panels = listOf(panel("dash")),
+        )
+        val offers = PluginEntryPlan.offered(listOf(p), listOf(env()), canHost, noProfile)
+        assertTrue(offers.isEmpty())
+    }
+
+    @Test
+    fun `offered skips page targets, unknown ids and duplicate targets`() {
+        val p = plugin(
+            terminalActions = listOf(terminalAction("refresh")),
+            pages = listOf(page("pg")),
+            shortcuts = listOf(
+                shortcut("s-page", "pg"),       // pages have no entry target kind
+                shortcut("s-ghost", "ghost"),   // names no contribution
+                shortcut("s-a", "refresh"),
+                shortcut("s-b", "refresh"),     // same target as s-a
+            ),
+        )
+        val offers = PluginEntryPlan.offered(listOf(p), listOf(env()), canHost, noProfile)
+        assertEquals(1, offers.size)
+        assertEquals("s-a", offers.single().shortcut?.id) // first declaration wins
     }
 
     @Test
     fun `offered skips disabled plugins and unresolvable pairs`() {
-        val off = plugin(enabled = false, terminalActions = listOf(terminalAction("refresh")))
+        val off = plugin(
+            enabled = false,
+            terminalActions = listOf(terminalAction("refresh")),
+            shortcuts = listOf(shortcut("s", "refresh")),
+        )
         val scoped = plugin(
             id = "b.dev.two",
             environments = setOf(99L),
             terminalActions = listOf(terminalAction("refresh")),
+            shortcuts = listOf(shortcut("s", "refresh")),
         )
         val offers = PluginEntryPlan.offered(
             listOf(off, scoped), listOf(env()), canHost, noProfile,
@@ -349,29 +423,54 @@ class PluginEntryPlanTest {
         capabilities: Set<PluginCapability> = setOf(PluginCapability.Background),
         enabled: Boolean = true,
         environments: Set<Long>? = null,
+        onBoot: List<OnBootContribution> = listOf(bootContribution("boot")),
     ) = plugin(
         id = id,
         enabled = enabled,
         environments = environments,
         capabilities = capabilities,
+        onBoot = onBoot,
     )
 
-    private fun bootKey(pluginId: String, envId: Long, script: String = "scripts/boot.sh") =
-        PluginEntryTarget.Boot(pluginId, envId, script).key
+    private fun bootKey(
+        pluginId: String,
+        envId: Long,
+        contributionId: String = "boot",
+    ) = PluginEntryTarget.Boot(pluginId, envId, contributionId).key
 
     @Test
     fun `bootDue runs enabled boot targets in key order`() {
+        val p = bootPlugin(
+            onBoot = listOf(
+                bootContribution("boot-b", script = "scripts/b.sh"),
+                bootContribution("boot-a", script = "scripts/a.sh"),
+            ),
+        )
         val keys = setOf(
-            bootKey("a.dev.one", 10L, "scripts/b.sh"),
-            bootKey("a.dev.one", 10L, "scripts/a.sh"),
+            PluginEntryTarget.Boot("a.dev.one", 10L, "boot-b").key,
+            PluginEntryTarget.Boot("a.dev.one", 10L, "boot-a").key,
         )
         val due = PluginEntryPlan.bootDue(
-            keys, listOf(bootPlugin()), listOf(env()), repairMode = false, canHost, noProfile,
+            keys, listOf(p), listOf(env()), repairMode = false, canHost, noProfile,
         )
         assertEquals(
             listOf("scripts/a.sh", "scripts/b.sh"),
             due.map { it.launch.script },
         )
+    }
+
+    @Test
+    fun `bootDue drops keys whose contribution is gone`() {
+        val p = bootPlugin() // declares only "boot"
+        val keys = setOf(
+            bootKey("a.dev.one", 10L, "boot"),
+            bootKey("a.dev.one", 10L, "removed"),
+        )
+        val due = PluginEntryPlan.bootDue(
+            keys, listOf(p), listOf(env()), repairMode = false, canHost, noProfile,
+        )
+        assertEquals(1, due.size)
+        assertEquals("boot", due.single().target.contributionId)
     }
 
     @Test

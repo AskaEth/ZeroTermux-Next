@@ -15,6 +15,7 @@ internal enum class HostCapability(val wireName: String) {
     Share("share"),
     Open("open"),
     PickFile("pick-file"),
+    SaveFile("save-file"),
     Vibrate("vibrate"),
 }
 
@@ -26,6 +27,7 @@ internal object HostCalls {
     const val SHARE = "share"
     const val OPEN = "open"
     const val PICK_FILE = "pick-file"
+    const val SAVE_FILE = "save-file"
     const val VIBRATE = "vibrate"
 
     /** Plugin-to-plugin call, forwarded to [PluginCallForwarder]; not a phone capability. */
@@ -45,6 +47,7 @@ internal fun hostCapabilityFor(call: String): HostCapability? = when (call) {
     HostCalls.SHARE -> HostCapability.Share
     HostCalls.OPEN -> HostCapability.Open
     HostCalls.PICK_FILE -> HostCapability.PickFile
+    HostCalls.SAVE_FILE -> HostCapability.SaveFile
     HostCalls.VIBRATE -> HostCapability.Vibrate
     else -> null
 }

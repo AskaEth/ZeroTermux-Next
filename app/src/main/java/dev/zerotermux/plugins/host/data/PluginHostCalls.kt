@@ -26,6 +26,7 @@ import dev.zerotermux.plugins.openablePluginUri
  *   through the run's file resolver.
  * - `open`: `{uri}` → `{opened}`; the URI passes `openablePluginUri` first.
  * - `pick-file`: `{}` → `{path, name}` or `{cancelled: true}`.
+ * - `save-file`: `{path, name?, mimeType?}` → `{saved: true}` or `{saved: false, cancelled: true}`.
  * - `vibrate`: `{ms}` → null; 1 to [MAX_VIBRATE_MS].
  * - `call`: `{plugin, operation, args?}` → the forwarder's result.
  * - `secret.get`: `{name}` → the secret string.
@@ -48,6 +49,7 @@ internal class PluginHostCalls(private val config: PluginHostChannelConfig) {
             HostCalls.SHARE -> share(request.args)
             HostCalls.OPEN -> open(request.args)
             HostCalls.PICK_FILE -> pickFile()
+            HostCalls.SAVE_FILE -> saveFile(request.args)
             HostCalls.VIBRATE -> vibrate(request.args)
             else -> throw HostCallException("unknown call")
         }
@@ -117,6 +119,23 @@ internal class PluginHostCalls(private val config: PluginHostChannelConfig) {
             "path" to "${config.guestDataDir.trimEnd('/')}/${picked.storedName}",
             "name" to (picked.displayName ?: picked.storedName),
         )
+    }
+
+    private suspend fun saveFile(args: Map<String, Any?>): Any? {
+        val ui = config.ui ?: throw HostCallException("not available")
+        requireForeground(ui)
+        val path = args.reqString("path")
+        val file = resolveGuestFile(path)
+            ?: throw HostCallException("file not found")
+        if (!file.isFile) throw HostCallException("file not found")
+        val suggestedName = args.optString("name")?.takeIf { it.isNotBlank() } ?: file.name
+        val mimeType = args.optString("mimeType")?.takeIf { it.isNotBlank() }
+        val saved = ui.saveFile(file, suggestedName, mimeType)
+        return if (saved) {
+            mapOf("saved" to true)
+        } else {
+            mapOf("saved" to false, "cancelled" to true)
+        }
     }
 
     private fun vibrate(args: Map<String, Any?>): Any? {

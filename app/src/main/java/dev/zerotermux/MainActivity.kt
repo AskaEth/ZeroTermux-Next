@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
         // Must precede the view model: it builds the backends that read the flag.
         val request = consumeShortcut(intent)
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
+        model.pluginHostUi.attach(this)
         request?.let { model.shortcutRequest.value = it }
         PluginFileOpen.from(intent)?.let { model.pluginOpenRequest.value = it }
         consumePluginEntry(intent)
@@ -163,5 +164,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.foreground = true
+    }
+
+    override fun onPause() {
+        ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.foreground = false
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.detach()
+        super.onDestroy()
     }
 }

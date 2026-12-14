@@ -558,6 +558,10 @@ internal object PluginPackages {
             contributions.backgroundTasks.forEach { add(it.script) }
             contributions.services.forEach { add(it.script) }
             contributions.mcpTools.forEach { add(it.script) }
+            contributions.hooks.values.forEach { add(it) }
+            contributions.onBoot.forEach { add(it.script) }
+            contributions.terminalStatus?.let { add(it.script) }
+            manifest.exports.forEach { add(it.script) }
         }
     }
 

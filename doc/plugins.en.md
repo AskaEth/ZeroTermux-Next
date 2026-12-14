@@ -255,6 +255,70 @@ A tool the plugin exposes to MCP clients. `name` is the tool name clients see (l
 ]
 ```
 
+### Lifecycle hooks `hooks`
+
+Runs a script at key environment or session lifecycle points. Each hook has a 10-second timeout; failures and timeouts never block the environment or session and are recorded in the plugin's run records. Hooks do not run in repair mode. Supported events: `environment.created`, `environment.beforeStart`, `environment.started`, `environment.beforeStop`, and `session.opened`.
+
+```json
+"hooks": {
+  "environment.started": "scripts/on_started.sh",
+  "session.opened": "scripts/on_session.sh"
+}
+```
+
+### Desktop shortcuts `shortcuts`
+
+Declares entries that can be pinned to the launcher. `target` names an `id` declared in the same plugin's `terminalActions`, `environmentActions`, `panels`, or `pages`; `icon` is optional.
+
+```json
+"shortcuts": [
+  {"id": "quick-switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "target": "switch", "icon": "speed"}
+]
+```
+
+### Boot scripts `onBoot`
+
+Scripts run sequentially in applicable environments after the device boots, when enabled by the user on the plugin page and the plugin declares the `background` capability. Skipped in repair mode; results go to run records.
+
+```json
+"onBoot": [
+  {"id": "warm-cache", "title": {"en": "Warm cache", "zh": "预热缓存"}, "script": "scripts/boot.sh"}
+]
+```
+
+### Secrets `secrets`
+
+Declares named secrets (API keys, passwords) the plugin asks the user to enter. Values are sealed in the Android Keystore, isolated per plugin, and deleted on uninstall; scripts read them only via the host channel's `secret.get` (`zt_secret`), never via environment variables or logs.
+
+```json
+"secrets": [
+  {"name": "api_key", "description": {"en": "API key for remote mirror", "zh": "远程镜像服务的 API 密钥"}}
+]
+```
+
+### Terminal status `terminalStatus`
+
+A resident script run while a terminal session is open: it emits `{"status": "<text>", "action": "<optional contribution id>"}` JSON lines to show a live status entry below the terminal top bar, and is stopped when the session closes.
+
+```json
+"terminalStatus": {
+  "script": "scripts/status.sh"
+}
+```
+
+### Dependencies and exported operations `dependencies` / `exports`
+
+`dependencies` and `exports` are top-level fields in `plugin.json`. A plugin can declare other plugins it requires with a minimum semantic version (`minVersion`); plugins with unmet dependencies are treated as disabled. A dependency plugin can declare public operations in `exports` (`id` and `script`), which dependents may invoke over the host channel (`call` / `zt_call`).
+
+```json
+"dependencies": [
+  {"id": "dev.example.base", "minVersion": "1.0.0"}
+],
+"exports": [
+  {"id": "ping", "script": "scripts/ping.sh"}
+]
+```
+
 ### What you cannot do
 
 - No Android code, no changes to the app's interface itself; the terminal top bar is not open to plugins.
@@ -311,9 +375,11 @@ The manifest is a JSON object holding exactly one value: nothing may follow it, 
 | `feedback` | string | Optional. Issue tracker or feedback page URL, must be a full https link; the details page shows a feedback row only when present |
 | `settings` | string | Optional. Id of an interface declared in the plugin's `pages` or `panels`; the plugin page shows a settings entry that opens it in the environment the plugin applies to and was used most recently in — the entry stays hidden when no environment qualifies |
 | `environments` | string array | Optional. Systems the plugin applies to: each word is matched against the environment's `/etc/os-release` `ID` and `ID_LIKE` words (e.g. `debian`, `ubuntu`, `fedora`, `arch`, `alpine`, `kali`, `rocky`, `opensuse`, `void`, `openeuler`); the literal `termux` matches the native Termux environment. Words are not limited to the list and matching ignores case; omitted means all environments |
-| `capabilities` | string array | Optional. Execution capabilities the scripts need: `network` (reach the network), `modify-files` (change files in the environment), `background` (keep running after the app closes), `modify-environment` (scripts may request changes to the environment itself — name, run configuration, login shell — each change confirmed by the user first; see "Script protocol"); omitted means none declared |
+| `capabilities` | string array | Optional. Execution capabilities the scripts need: `network`, `modify-files`, `background`, `modify-environment` (ask to modify the environment itself, confirmed by the user), and phone host capabilities `notify`, `clipboard`, `share`, `open`, `pick-file`, `save-file`, `vibrate`; omitted means none declared |
+| `dependencies` | object array | Optional. Other plugins this plugin requires, each with `id` and `minVersion`; cannot name itself or repeat an id |
+| `exports` | object array | Optional. Public operations other plugins declaring a dependency on this one may invoke via `call`, each with `id` and `script` |
 | `requires` | object | Optional. Prerequisites for running scripts: `root` (boolean; the scripts need root — PRoot's fake root, chroot and plugin runtimes count, chroot-ng and Termux do not) and `commands` (array of entries with a `name` command and a `packages` object keyed by package manager `apt`, `apk`, `pkg`, `pacman`, `dnf`, `zypper`, `xbps`, each value the package providing the command). An environment that fails these shows none of the plugin's script contributions |
-| `contributes` | object | Optional. Extension point contributions, keyed by the names of the sections under "What you can build", each an array of entries |
+| `contributes` | object | Optional. Extension point contributions, keyed by the names of the sections under "What you can build" |
 
 A text object maps BCP 47 language tags (such as `en`, `zh`, `zh-Hant`, `fr-CA`) to strings: `en` is required and non-empty, other tags optional; the app picks by the user's language — full tag first, then the language part, then English. `name`, `summary`, `description` and every contribution's `name`, `title`, or `label` are text objects.
 
@@ -548,11 +614,11 @@ Standard input is one JSON object, which the app closes after writing; a `sessio
 ```
 
 - `protocol`: protocol version, currently `2`.
-- `kind`: the call kind: `action`, `panel.load`, `panel.submit`, `info`, `runtime.create`, `runtime.start`, `runtime.stop`, `runtime.status`, `task.run`, `service.start`, `service.stop`, `ui.load`, `ui.event`, `data.load`, or `mcp.call`.
+- `kind`: the call kind: `action`, `panel.load`, `panel.submit`, `info`, `runtime.create`, `runtime.start`, `runtime.stop`, `runtime.status`, `task.run`, `service.start`, `service.stop`, `ui.load`, `ui.event`, `data.load`, `mcp.call`, `hook.environment.created`, `hook.environment.beforeStart`, `hook.environment.started`, `hook.environment.beforeStop`, `hook.session.opened`, `terminalStatus`, or `call`.
 - `locale`: the app's current UI language as a BCP 47 tag (e.g. `zh-CN`, `en`, `fr`). Text the script produces itself (`error`, `message`, `text`, an event's `status`, a dynamic option's `label`) is a plain string; the script picks the language by `locale`.
 - `environment`: where the script runs. `id` is the app's record number for the environment; `os` is the environment's `/etc/os-release` identity — `id` is `ID` (lowercase, empty when unreadable), `idLike` the `ID_LIKE` words, `versionId` the `VERSION_ID` (null when absent); a Termux environment reports `os.id` as `termux`. `runtime` is the runtime the script was launched through: `proot`, `chroot`, `chroot-ng`, `termux` or `plugin`; `root` tells whether the script runs as root (true for PRoot's fake root, chroot and plugin runtimes; false for chroot-ng and Termux).
-- `values`: the call's argument object: the form values on panel submit, parameters for terminal actions, input for background tasks; `ui.*` and `mcp.call` are described below; an empty object when unused. Values may be strings, numbers, booleans, null, objects, and arrays.
-- `terminal`: the terminal settings in effect when the call was triggered; null for calls with no terminal context (environment pages, plugin details, background tasks). `colorScheme` is the full color scheme data in the `colorSchemes` data-file format (colors as `#RRGGBB` or `#AARRGGBB`); `extraKeys` is the extra-keys layout in the `extraKeys` data-file row format; `fontSize` is the font size in sp. Terminal actions use it to export the `~/.termux` configuration or to build on it.
+- `values`: the call's argument object: the form values on panel submit, parameters for terminal actions, input for background tasks; `ui.*`, `mcp.call` and `call` are described below; an empty object when unused. Values may be strings, numbers, booleans, null, objects, and arrays.
+- `terminal`: the terminal settings in effect when the call was triggered; null for calls with no terminal context (environment pages, plugin details, background tasks). `colorScheme` is the full color scheme data in the `colorSchemes` data-file format (colors as `#RRGGBB` or `#AARRGGBB`); `extraKeys` is the extra-keys layout in the `extraKeys` data-file row format; `fontSize` is the font size in sp; `cursorBlink` (boolean), `scrollbackLines` (integer) and `bellVibrate` (boolean) are included when available. Terminal actions use it to export the `~/.termux` configuration or to build on it.
 - `session`: the terminal session that triggered the call; null for calls with no session (environment actions, plugin pages). `title` is the session's title (null when it has none) and `environmentId` the record number of the environment it belongs to.
 
 Branch on `kind`; the same script may receive several kinds (a panel's `script` answers both `panel.load` and `panel.submit`).
@@ -758,7 +824,15 @@ A Termux environment changes no root directory, so `ZT_PLUGIN_DIR` is just an or
 | `zt_ok [message]` | Prints the final `{"ok":true}` response, with `"message"` when given |
 | `zt_fail <error>` | Prints the final `{"ok":false,"error":"<error>"}` response |
 | `zt_text <text>` | Prints the info response `{"ok":true,"text":"<text>"}` |
-| `zt_open <uri>` | Prints an `{"open":"<uri>"}` open event line, asking the app to open the address |
+| `zt_open <uri>` | Opens `<uri>` via the host channel (requires `open`) when active, or prints an `{"open":"<uri>"}` event line otherwise |
+| `zt_notify <title> <body> [id]` | Posts a notification on the "Plugins" channel via the host channel (requires `notify`); same `id` replaces |
+| `zt_clipboard_get` / `zt_clipboard_set <text>` | Reads or writes plain-text clipboard via the host channel (requires `clipboard`) |
+| `zt_share <text\|path> [title]` | Shares text or a file under `$ZT_PLUGIN_DATA` via the host channel (requires `share`) |
+| `zt_pick_file` | Opens the system file picker, copies the file into `$ZT_PLUGIN_DATA`, and prints its guest path (requires `pick-file`) |
+| `zt_save_file <path> [name] [mime]` | Opens the system "save as" picker to write a file under `$ZT_PLUGIN_DATA` (requires `save-file`) |
+| `zt_vibrate <ms>` | Vibrates the device for 1–60000 ms via the host channel (requires `vibrate`) |
+| `zt_secret <name>` | Reads a stored secret for this plugin via the host channel and prints it to stdout |
+| `zt_call <plugin> <operation> [args_json]` | Invokes a public operation exported by a declared dependency plugin via the host channel |
 | `zt_pick <locale=text>…` | Prints the text of the first matching locale argument following `ZT_LOCALE`: the full tag, then its language part, then `en`; returns 1 when none matches |
 | `zt_apply <key=value>…` | Prints an `apply` object: `colorScheme=`/`extraKeys=` take data-file JSON text, `fontSize=` an integer from 8 to 28; only the parts given appear |
 | `zt_environment <key=value>…` | Prints an `environment` object: `name=`/`profile=`/`loginShell=` take plain text, `newProfile=` profile JSON; only the parts given appear |

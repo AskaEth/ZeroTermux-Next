@@ -33,6 +33,24 @@ import dev.zerotermux.plugins.SCRIPT_HOST_RUNTIMES
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.canModifyEnvironment
+import dev.zerotermux.plugins.deps.PluginCallDenyReason
+import dev.zerotermux.plugins.deps.PluginCallVerdict
+import dev.zerotermux.plugins.deps.PluginDepNode
+import dev.zerotermux.plugins.deps.pluginCallPermitted
+import dev.zerotermux.plugins.host.HostCallException
+import dev.zerotermux.plugins.host.HostClipboard
+import dev.zerotermux.plugins.host.HostNotifier
+import dev.zerotermux.plugins.host.HostVibrator
+import dev.zerotermux.plugins.host.PluginCallForwarder
+import dev.zerotermux.plugins.host.PluginHostChannelConfig
+import dev.zerotermux.plugins.host.PluginHostUi
+import dev.zerotermux.plugins.host.PluginSecretProvider
+import dev.zerotermux.plugins.host.data.PluginHostChannel
+import dev.zerotermux.plugins.host.data.PluginHostClipboard
+import dev.zerotermux.plugins.host.data.PluginHostFifo
+import dev.zerotermux.plugins.host.data.PluginHostNotifier
+import dev.zerotermux.plugins.host.data.PluginHostVibrator
+import dev.zerotermux.plugins.runs.PluginRunOutcome
 import dev.zerotermux.plugins.panelItems
 import dev.zerotermux.plugins.panelSchemaWithOptions
 import dev.zerotermux.plugins.scriptRunsAsRoot
@@ -58,6 +76,138 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
     private val pluginsRoot = File(appContext.filesDir, PluginDirs.ROOT)
     private val dataRoot = File(appContext.filesDir, PluginDirs.DATA)
     private val pluginDataCache = PluginDataCache()
+
+    @Volatile
+    var runRecords: PluginRunRecords? = PluginHosts.runRecords(appContext)
+
+    @Volatile
+    var hostUi: PluginHostUi? = null
+        get() = field ?: PluginHosts.hostUi
+
+    @Volatile
+    var secrets: PluginSecrets? = null
+        get() = field ?: PluginHosts.secrets
+
+    @Volatile
+    var callForwarder: PluginCallForwarder? = null
+
+    @Volatile
+    var installedPluginsProvider: () -> List<InstalledPlugin> = {
+        PluginHosts.store(appContext).plugins.value
+    }
+
+    @Volatile
+    var profileProvider: (LinuxEnvironment) -> RuntimeProfile? = { env ->
+        PluginHosts.profileProvider(env)
+    }
+
+    @Volatile
+    var hostNotifier: HostNotifier = PluginHostNotifier(appContext, "Plugins")
+
+    @Volatile
+    var hostClipboard: HostClipboard = PluginHostClipboard(appContext)
+
+    @Volatile
+    var hostVibrator: HostVibrator = PluginHostVibrator(appContext)
+
+    /**
+     * Starts a per-run FIFO host-call channel for [plugin] inside [environment], returning
+     * the channel and the `ZT_HOST_REQ`/`ZT_HOST_RES` environment pairs for the launch spec.
+     * Throws [IOException] if the FIFOs cannot be created.
+     */
+    internal fun openHostChannel(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+    ): Pair<PluginHostChannel, Map<String, String>> {
+        val dataDir = File(dataRoot, plugin.id).apply { mkdirs() }
+        val guestDataDir = PluginScriptLaunch.guestDataDir(environment.runtime, plugin.id)
+        val fifos = PluginHostFifo.create(dataDir, guestDataDir)
+        val secretProvider = secrets?.let { store ->
+            PluginSecretProvider { name ->
+                try {
+                    store.read(plugin.id, name)
+                } catch (e: PluginSecretUnreadable) {
+                    throw HostCallException("secret '$name' cannot be opened; enter it again")
+                } catch (e: IllegalArgumentException) {
+                    throw HostCallException("invalid secret name")
+                }
+            }
+        }
+        val config = PluginHostChannelConfig(
+            pluginId = plugin.id,
+            allowed = plugin.manifest.hostCapabilities,
+            guestDataDir = guestDataDir,
+            dataDir = dataDir,
+            notify = hostNotifier,
+            clipboard = hostClipboard,
+            vibrator = hostVibrator,
+            ui = hostUi,
+            forwarder = callForwarder ?: interPluginForwarder(plugin, environment),
+            secrets = secretProvider,
+        )
+        val channel = try {
+            // The FIFOs own their directory; the channel only sees the transport, so
+            // directory removal rides the channel's close through onClosed.
+            PluginHostChannel(config, fifos.transport, onClosed = fifos::close)
+        } catch (t: Throwable) {
+            fifos.close()
+            throw t
+        }
+        return channel to fifos.env
+    }
+
+    private fun interPluginForwarder(
+        caller: InstalledPlugin,
+        environment: LinuxEnvironment,
+    ): PluginCallForwarder = PluginCallForwarder { targetId, operationId, args ->
+        val installed = installedPluginsProvider()
+        val callee = installed.firstOrNull { it.id == targetId }
+        val verdict = pluginCallPermitted(
+            callerId = caller.id,
+            callerDependencies = caller.manifest.dependencies,
+            callee = callee?.let { PluginDepNode(it.id, it.manifest.version, it.manifest.dependencies) },
+            calleeOperations = callee?.manifest?.exports?.mapTo(HashSet()) { it.id }.orEmpty(),
+            operation = operationId,
+        )
+        when (verdict) {
+            is PluginCallVerdict.Denied -> throw HostCallException(
+                when (verdict.reason) {
+                    PluginCallDenyReason.UnknownPlugin -> "unknown plugin: $targetId"
+                    PluginCallDenyReason.NotDeclared -> "dependency not declared: $targetId"
+                    PluginCallDenyReason.VersionTooLow -> "dependency version too low: $targetId"
+                    PluginCallDenyReason.NotExported -> "operation not exported: $operationId"
+                },
+            )
+            PluginCallVerdict.Allowed -> Unit
+        }
+        val activeCallee = callee!!
+        if (!activeCallee.enabled) {
+            throw HostCallException("target plugin is disabled: $targetId")
+        }
+        val operation = activeCallee.manifest.exports.first { it.id == operationId }
+        when (
+            val result = call(
+                plugin = activeCallee,
+                environment = environment,
+                profile = profileProvider(environment),
+                kind = PluginKind.Call,
+                script = operation.script,
+                values = args,
+                timeoutMs = INTER_PLUGIN_CALL_TIMEOUT_MS,
+                contributionId = operationId,
+            )
+        ) {
+            is PluginCallResult.Responded -> {
+                val response = result.response
+                if (!response.ok) {
+                    throw HostCallException(response.error ?: "operation failed")
+                }
+                response.content ?: response.values ?: response.text
+            }
+            is PluginCallResult.Failed -> throw HostCallException(result.message ?: "operation failed")
+            PluginCallResult.Unsupported -> throw HostCallException("environment does not support plugins")
+        }
+    }
 
     /** Whether [environment] can host plugin scripts: real files on a runtime with a script launch. */
     override fun supportsScripts(environment: LinuxEnvironment): Boolean =
@@ -86,33 +236,50 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         terminal: PluginTerminalContext? = null,
         session: PluginSessionContext? = null,
         onUi: (PluginUiUpdate) -> Unit = {},
+        contributionId: String? = null,
     ): PluginCallResult {
         val request = pluginRequest(environment, profile, kind, values, terminal, session)
+        val requestJson = PluginScriptProtocol.encodeRequest(request)
+        val runCall = runRecords?.begin(plugin.id, kind, contributionId, environment.id, requestJson)
+        var channel: PluginHostChannel? = null
         // Building the spec touches the filesystem (rootfs checks, resolv.conf, the data
         // directory), so it runs on the IO dispatcher like the process spawn itself. The
         // request's ZT_* variables ride the same spec as environment pairs.
         val spec = try {
             withContext(Dispatchers.IO) {
+                val (opened, hostEnv) = openHostChannel(plugin, environment)
+                channel = opened
                 scriptSpec(
                     plugin, environment, profile, script,
-                    PluginScriptProtocol.environmentVariables(request),
+                    PluginScriptProtocol.environmentVariables(request) + hostEnv,
                 )
             }
         } catch (e: CancellationException) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Cancelled) }
             throw e
         } catch (e: IOException) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             // Launch errors are internal; the interface words the failure itself.
             return PluginCallResult.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             return PluginCallResult.Failed(kind = null, message = null)
-        } ?: return PluginCallResult.Unsupported
+        }
+        if (spec == null) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = "unsupported") }
+            return PluginCallResult.Unsupported
+        }
         return try {
             val timeout = timeoutMs
                 ?: PluginScriptProtocol.defaultTimeoutMs(kind)
                 ?: error("plugin call $kind has no timeout")
             when (
                 val result = PluginScriptRunner.run(
-                    spec, PluginScriptProtocol.encodeRequest(request), timeout,
+                    spec, requestJson, timeout,
                     onEvent = onEvent, onUi = onUi,
                 )
             ) {
@@ -127,28 +294,60 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
                             TAG,
                             "plugin=${plugin.id} kind=${kind.wireName} environment change refused: $refusal",
                         )
+                        runCall?.let {
+                            runRecords?.end(
+                                it,
+                                PluginRunOutcome.Failed,
+                                failureKind = ScriptFailureKind.InvalidJson,
+                                error = refusal,
+                                response = PluginScriptProtocol.encodeResponse(response),
+                            )
+                        }
                         PluginCallResult.Failed(ScriptFailureKind.InvalidJson, null)
                     } else {
+                        runCall?.let {
+                            runRecords?.end(
+                                it,
+                                if (response.ok) PluginRunOutcome.Succeeded else PluginRunOutcome.Failed,
+                                exitCode = if (response.ok) 0 else null,
+                                error = if (response.ok) null else response.error,
+                                response = PluginScriptProtocol.encodeResponse(response),
+                            )
+                        }
                         PluginCallResult.Responded(response)
                     }
                 }
                 is PluginScriptResult.Failed -> {
                     logScriptFailure(plugin, kind, result.failure)
+                    val scriptError = result.failure.response?.error?.takeIf { it.isNotBlank() }
+                    runCall?.let {
+                        runRecords?.end(
+                            it,
+                            PluginRunOutcome.Failed,
+                            failureKind = result.failure.kind,
+                            exitCode = result.failure.exitCode,
+                            error = scriptError ?: result.failure.detail,
+                            stderrTail = result.failure.stderrTail,
+                            response = result.failure.response?.let(PluginScriptProtocol::encodeResponse),
+                        )
+                    }
                     // The interface words failures itself per ScriptFailureKind; the
                     // message carries only the script's declared error, never raw
                     // engine stderr — that stays in the log.
-                    PluginCallResult.Failed(
-                        result.failure.kind,
-                        result.failure.response?.error?.takeIf { it.isNotBlank() },
-                    )
+                    PluginCallResult.Failed(result.failure.kind, scriptError)
                 }
             }
         } catch (e: CancellationException) {
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Cancelled) }
             throw e
         } catch (e: IOException) {
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             PluginCallResult.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             PluginCallResult.Failed(kind = null, message = null)
+        } finally {
+            channel?.close()
         }
     }
 
@@ -165,6 +364,7 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             val result = call(
                 plugin, environment, profile, PluginKind.PanelLoad, panel.script,
                 onEvent = onEvent,
+                contributionId = panel.id,
             )
         ) {
             PluginCallResult.Unsupported -> PluginPanelResult.Unsupported
@@ -222,6 +422,7 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         val result = call(
             plugin, environment, profile, PluginKind.DataLoad, script, values,
             terminal = terminal, session = session,
+            contributionId = contributionId,
         )
         if (result is PluginCallResult.Responded &&
             result.response.ok && result.response.data != null
@@ -388,26 +589,43 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         session: PluginSessionContext? = null,
         onEvent: (PluginScriptEvent) -> Unit = {},
         onUi: (PluginUiUpdate) -> Unit = {},
+        contributionId: String? = null,
     ): PluginRuntimeCall {
         val request = pluginRequest(environment, profile, kind, values, terminal, session)
+        val requestJson = PluginScriptProtocol.encodeRequest(request)
+        val runCall = runRecords?.begin(plugin.id, kind, contributionId, environment.id, requestJson)
+        var channel: PluginHostChannel? = null
         val spec = try {
             withContext(Dispatchers.IO) {
+                val (opened, hostEnv) = openHostChannel(plugin, environment)
+                channel = opened
                 scriptSpec(
                     plugin, environment, profile, script,
-                    PluginScriptProtocol.environmentVariables(request),
+                    PluginScriptProtocol.environmentVariables(request) + hostEnv,
                 )
             }
         } catch (e: CancellationException) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Cancelled) }
             throw e
         } catch (e: IOException) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             return PluginRuntimeCall.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             return PluginRuntimeCall.Failed(kind = null, message = null)
-        } ?: return PluginRuntimeCall.Unsupported
+        }
+        if (spec == null) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = "unsupported") }
+            return PluginRuntimeCall.Unsupported
+        }
         return try {
             when (
                 val result = PluginScriptRunner.runPersistent(
-                    spec, PluginScriptProtocol.encodeRequest(request), responseTimeoutMs,
+                    spec, requestJson, responseTimeoutMs,
                     onEvent = onEvent, onUi = onUi,
                 )
             ) {
@@ -419,30 +637,121 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
                             TAG,
                             "plugin=${plugin.id} kind=${kind.wireName} environment change refused: $refusal",
                         )
+                        channel?.close()
                         result.call.close()?.let {
                             Log.w(TAG, "plugin=${plugin.id} refused-call cleanup: $it")
                         }
+                        runCall?.let {
+                            runRecords?.end(
+                                it,
+                                PluginRunOutcome.Failed,
+                                failureKind = ScriptFailureKind.InvalidJson,
+                                error = refusal,
+                                response = PluginScriptProtocol.encodeResponse(result.response),
+                            )
+                        }
                         PluginRuntimeCall.Failed(ScriptFailureKind.InvalidJson, null)
                     } else {
+                        channel?.let { opened -> result.call.addOnClose { opened.close() } }
+                        runCall?.let {
+                            runRecords?.end(
+                                it,
+                                PluginRunOutcome.Succeeded,
+                                exitCode = 0,
+                                response = PluginScriptProtocol.encodeResponse(result.response),
+                            )
+                        }
                         PluginOpens.emit(result.response.open)
                         PluginRuntimeCall.Ready(result.response, result.call)
                     }
                 }
                 is PluginScriptRunner.PersistentScriptResult.Failed -> {
+                    channel?.close()
                     logScriptFailure(plugin, kind, result.failure)
-                    PluginRuntimeCall.Failed(
-                        result.failure.kind,
-                        result.failure.response?.error?.takeIf { it.isNotBlank() }
-                            ?: result.failure.response?.message?.takeIf { it.isNotBlank() },
-                    )
+                    val msg = result.failure.response?.error?.takeIf { it.isNotBlank() }
+                        ?: result.failure.response?.message?.takeIf { it.isNotBlank() }
+                    runCall?.let {
+                        runRecords?.end(
+                            it,
+                            PluginRunOutcome.Failed,
+                            failureKind = result.failure.kind,
+                            exitCode = result.failure.exitCode,
+                            error = msg ?: result.failure.detail,
+                            stderrTail = result.failure.stderrTail,
+                            response = result.failure.response?.let(PluginScriptProtocol::encodeResponse),
+                        )
+                    }
+                    PluginRuntimeCall.Failed(result.failure.kind, msg)
                 }
             }
         } catch (e: CancellationException) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Cancelled) }
             throw e
         } catch (e: IOException) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             PluginRuntimeCall.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
+            channel?.close()
+            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             PluginRuntimeCall.Failed(kind = null, message = null)
+        }
+    }
+
+    /**
+     * Starts a resident line-streaming script (such as `terminalStatus`) with a host-call
+     * channel bound for its lifetime; null when [environment] cannot host scripts.
+     */
+    suspend fun startResident(
+        plugin: InstalledPlugin,
+        environment: LinuxEnvironment,
+        profile: RuntimeProfile?,
+        kind: PluginKind,
+        script: String,
+        session: PluginSessionContext? = null,
+        terminal: PluginTerminalContext? = null,
+        onLine: (String) -> Unit,
+    ): PluginScriptRunner.PersistentScriptCall? {
+        val request = pluginRequest(environment, profile, kind, emptyMap(), terminal, session)
+        val requestJson = PluginScriptProtocol.encodeRequest(request)
+        var channel: PluginHostChannel? = null
+        val spec = try {
+            withContext(Dispatchers.IO) {
+                val (opened, hostEnv) = openHostChannel(plugin, environment)
+                channel = opened
+                scriptSpec(
+                    plugin, environment, profile, script,
+                    PluginScriptProtocol.environmentVariables(request) + hostEnv,
+                )
+            }
+        } catch (e: CancellationException) {
+            channel?.close()
+            throw e
+        } catch (e: IOException) {
+            channel?.close()
+            return null
+        } catch (e: RuntimeException) {
+            channel?.close()
+            return null
+        }
+        if (spec == null) {
+            channel?.close()
+            return null
+        }
+        return try {
+            val call = PluginScriptRunner.startResident(spec, requestJson, onLine = onLine)
+            channel?.let { opened -> call.addOnClose { opened.close() } }
+            call
+        } catch (e: CancellationException) {
+            channel?.close()
+            throw e
+        } catch (e: IOException) {
+            channel?.close()
+            null
+        } catch (e: RuntimeException) {
+            channel?.close()
+            null
         }
     }
 
@@ -462,6 +771,7 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         responseTimeoutMs = SERVICE_START_RESPONSE_TIMEOUT_MS,
         profile = profile,
         onEvent = onEvent,
+        contributionId = service.id,
     )
 
     /**
@@ -477,12 +787,19 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         call(
             plugin, environment, profile, PluginKind.ServiceStop, service.script,
             timeoutMs = SERVICE_STOP_TIMEOUT_MS,
+            contributionId = service.id,
         )
     }
 
     private companion object {
         const val TAG = "PluginRuntime"
         const val LOGGED_STDERR_CHARS = 3_000
+        /**
+         * Bound for one inter-plugin `call`: the caller's script blocks on the host
+         * channel while it runs, so the operation gets a task-scale budget rather than
+         * an interactive one — [PluginKind.Call] deliberately has no protocol default.
+         */
+        const val INTER_PLUGIN_CALL_TIMEOUT_MS = 60_000L
     }
 }
 

@@ -7,6 +7,7 @@ import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginRunMode
+import dev.zerotermux.plugins.ShortcutContribution
 import dev.zerotermux.plugins.scriptsApplyTo
 
 /**
@@ -42,7 +43,7 @@ internal enum class PluginEntryMenu { Terminal, Environment }
  * A resolved target: what a launch would actually run, with the plugin and environment
  * objects already looked up. [title] is the contribution's own text — the interface
  * resolves [LocalizedText] for its locale; [PluginEntryLaunch.Boot] falls back to the
- * plugin name because a boot script has no title of its own.
+ * plugin name when its `onBoot` entry declares no title.
  */
 internal sealed interface PluginEntryLaunch {
     val plugin: InstalledPlugin
@@ -74,14 +75,13 @@ internal sealed interface PluginEntryLaunch {
         override val title: LocalizedText get() = panel.title
     }
 
-    /** An `onBoot` script to run in [environment]. */
+    /** An `onBoot` script to run in [environment]; [title] is the contribution's own or the plugin name's. */
     data class Boot(
         override val plugin: InstalledPlugin,
         override val environment: LinuxEnvironment,
+        override val title: LocalizedText,
         val script: String,
-    ) : PluginEntryLaunch {
-        override val title: LocalizedText get() = plugin.manifest.name
-    }
+    ) : PluginEntryLaunch
 }
 
 /** The outcome of resolving one [PluginEntryTarget] against current state. */
@@ -91,7 +91,16 @@ internal sealed interface PluginEntryResolution {
 }
 
 /** One entry the pin or home pickers may offer: the target plus what it resolves to. */
-internal data class PluginEntryOffer(val target: PluginEntryTarget, val launch: PluginEntryLaunch)
+internal data class PluginEntryOffer(
+    val target: PluginEntryTarget,
+    val launch: PluginEntryLaunch,
+    /**
+     * The `contributes.shortcuts` entry this offer came from — its own title and icon
+     * are what a pinned launcher shortcut should show; null only for offers that did
+     * not come through a shortcut declaration.
+     */
+    val shortcut: ShortcutContribution? = null,
+)
 
 /** A home-page row: the stored target and its current resolution (invalid rows stay visible). */
 internal data class PluginHomeEntry(val target: PluginEntryTarget, val resolution: PluginEntryResolution)
@@ -136,7 +145,7 @@ internal object PluginEntryPlan {
             is PluginEntryTarget.Panel ->
                 resolvePanel(plugin, environment, target.panelId)
             is PluginEntryTarget.Boot ->
-                resolveBoot(plugin, environment, target.script)
+                resolveBoot(plugin, environment, target.contributionId)
         } ?: return PluginEntryResolution.Invalid(PluginEntryInvalidReason.TargetMissing)
 
         // Scope, requires and script hosting are environment-side failures, told apart
@@ -148,9 +157,11 @@ internal object PluginEntryPlan {
     }
 
     /**
-     * Every currently runnable shortcut- or home-eligible target, one offer per
-     * (contribution, environment) pair of every enabled plugin. Boot scripts are not
-     * offered: they are enabled through their own toggle, not picked as entries.
+     * Every currently runnable entry target the plugins marked as pinnable: one offer
+     * per `contributes.shortcuts` declaration whose `target` resolves, per environment.
+     * Boot scripts are not offered: they are enabled through their own toggle, not
+     * picked as entries. A shortcut aimed at a `pages` contribution cannot become an
+     * entry target — plugin pages have no launch kind yet — so it is skipped.
      */
     fun offered(
         plugins: List<InstalledPlugin>,
@@ -160,9 +171,10 @@ internal object PluginEntryPlan {
     ): List<PluginEntryOffer> =
         plugins.asSequence().filter { it.enabled }.flatMap { plugin ->
             environments.asSequence().flatMap { environment ->
-                candidateTargets(plugin, environment).asSequence().mapNotNull { target ->
+                shortcutTargets(plugin, environment).asSequence().mapNotNull { (shortcut, target) ->
                     (resolve(target, plugins, environments, canHostScripts, profileFor)
-                        as? PluginEntryResolution.Ready)?.let { PluginEntryOffer(target, it.launch) }
+                        as? PluginEntryResolution.Ready)
+                        ?.let { PluginEntryOffer(target, it.launch, shortcut) }
                 }
             }
         }.toList()
@@ -270,10 +282,16 @@ internal object PluginEntryPlan {
     private fun resolveBoot(
         plugin: InstalledPlugin,
         environment: LinuxEnvironment,
-        script: String,
+        contributionId: String,
     ): PluginEntryLaunch.Boot? {
-        if (script.isBlank()) return null
-        return PluginEntryLaunch.Boot(plugin, environment, script)
+        val contribution = plugin.manifest.contributions.onBoot
+            .firstOrNull { it.id == contributionId } ?: return null
+        return PluginEntryLaunch.Boot(
+            plugin = plugin,
+            environment = environment,
+            title = contribution.title ?: plugin.manifest.name,
+            script = contribution.script,
+        )
     }
 
     private data class ActionParts(
@@ -283,22 +301,30 @@ internal object PluginEntryPlan {
         val run: PluginRunMode,
     )
 
-    /** The targets [plugin] could offer inside [environment], before resolution filters them. */
-    private fun candidateTargets(
+    /**
+     * The entry targets [plugin]'s `shortcuts` declarations point at inside
+     * [environment], in declaration order with duplicates dropped. [ShortcutContribution.target]
+     * names a contribution id; the first matching kind wins when ids collide across
+     * lists, mirroring how the manifest treats contribution ids as one namespace.
+     */
+    private fun shortcutTargets(
         plugin: InstalledPlugin,
         environment: LinuxEnvironment,
-    ): List<PluginEntryTarget> {
+    ): List<Pair<ShortcutContribution, PluginEntryTarget>> {
         val contributions = plugin.manifest.contributions
-        return buildList {
-            contributions.terminalActions.forEach {
-                add(PluginEntryTarget.TerminalAction(plugin.id, environment.id, it.id))
-            }
-            contributions.environmentActions.forEach {
-                add(PluginEntryTarget.EnvironmentAction(plugin.id, environment.id, it.id))
-            }
-            contributions.panels.forEach {
-                add(PluginEntryTarget.Panel(plugin.id, environment.id, it.id))
-            }
+        val seen = HashSet<String>()
+        return contributions.shortcuts.mapNotNull { shortcut ->
+            val target = when {
+                contributions.terminalActions.any { it.id == shortcut.target } ->
+                    PluginEntryTarget.TerminalAction(plugin.id, environment.id, shortcut.target)
+                contributions.environmentActions.any { it.id == shortcut.target } ->
+                    PluginEntryTarget.EnvironmentAction(plugin.id, environment.id, shortcut.target)
+                contributions.panels.any { it.id == shortcut.target } ->
+                    PluginEntryTarget.Panel(plugin.id, environment.id, shortcut.target)
+                else -> null
+            } ?: return@mapNotNull null
+            if (!seen.add(target.key)) return@mapNotNull null
+            shortcut to target
         }
     }
 }

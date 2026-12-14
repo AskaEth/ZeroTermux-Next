@@ -89,6 +89,7 @@ import dev.zerotermux.environment.ui.EnvironmentDetails
 import dev.zerotermux.environment.ui.EnvironmentHome
 import dev.zerotermux.environment.ui.EditEnvironmentDialog
 import dev.zerotermux.environment.ui.RuntimeDialog
+import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginCatalogState
 import dev.zerotermux.plugins.PluginDownloadState
@@ -105,6 +106,8 @@ import dev.zerotermux.plugins.runtimeContributions
 import dev.zerotermux.plugins.environmentActionsFor
 import dev.zerotermux.plugins.terminalActionsFor
 import dev.zerotermux.plugins.uiTarget
+import dev.zerotermux.plugins.data.PluginEntryRequests
+import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
 import dev.zerotermux.plugins.ui.PluginDetail
 import dev.zerotermux.plugins.ui.PluginImportConfirm
 import dev.zerotermux.plugins.ui.PluginImportErrorDialog
@@ -323,7 +326,7 @@ internal fun ZeroTermuxApp(
         pluginInspection = if (path == null) {
             null
         } else {
-            runCatching { model.plugins.inspectPackage(File(path)) }
+            runCatching { model.inspectPluginPackage(path) }
                 .getOrNull() ?: PluginInspection.Rejected(PluginRejectReason.IoError)
         }
     }
@@ -627,6 +630,69 @@ internal fun ZeroTermuxApp(
         if (pluginsRepairing) return@LaunchedEffect
         model.pluginOpenRequest.value = null
         model.importPlugin(uri)
+    }
+
+    // A pinned shortcut, home row or boot toggle arrives as a pending entry target; the
+    // view model resolves it fresh and hands back what still needs the interface. Repair
+    // mode holds it like the plugin-open request does — the store is dormant then.
+    val pluginEntryPending by PluginEntryRequests.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pluginEntryPending, pluginsRepairing) {
+        val target = pluginEntryPending ?: return@LaunchedEffect
+        if (pluginsRepairing) return@LaunchedEffect
+        PluginEntryRequests.consume()
+        model.dispatchPluginEntry(target)
+    }
+
+    // The dispatch's presentation: a panel sheet, a session to navigate to, a failure
+    // dialog, or the destination a stale target routes to.
+    val pluginEntryPresentation by model.pluginEntryPresentation.collectAsStateWithLifecycle()
+    LaunchedEffect(pluginEntryPresentation) {
+        when (val presentation = pluginEntryPresentation) {
+            null -> Unit
+            is PluginEntryPresentation.Panel -> {
+                model.pluginEntryPresentation.value = null
+                val launch = presentation.launch
+                pluginHost.open = PluginActionRequest(
+                    plugin = launch.plugin,
+                    environment = launch.environment,
+                    actionId = launch.panel.id,
+                    title = launch.panel.title,
+                    script = null,
+                    run = launch.panel.run,
+                    target = PluginUiTarget.Panel(launch.panel),
+                )
+            }
+            is PluginEntryPresentation.Session -> {
+                model.pluginEntryPresentation.value = null
+                showTerminal(presentation.environmentId, presentation.sessionId)
+            }
+            is PluginEntryPresentation.Failed -> {
+                model.pluginEntryPresentation.value = null
+                pluginHost.last = if (presentation.plugin != null && presentation.environment != null) {
+                    PluginActionRequest(
+                        plugin = presentation.plugin,
+                        environment = presentation.environment,
+                        actionId = presentation.contributionId.orEmpty(),
+                        title = LocalizedText(emptyMap()),
+                        script = null,
+                        run = null,
+                        target = null,
+                    )
+                } else {
+                    null
+                }
+                pluginHost.result = presentation.result
+            }
+            is PluginEntryPresentation.Invalid -> {
+                model.pluginEntryPresentation.value = null
+                nav.resetToTop()
+                nav.destination = when (presentation.reason) {
+                    PluginEntryInvalidReason.EnvironmentMissing,
+                    PluginEntryInvalidReason.EnvironmentUnsupported -> Destination.Environments
+                    else -> Destination.Plugins
+                }
+            }
+        }
     }
 
     // A picked or externally opened .ztplugin arrives as a copied file; the confirm page

@@ -1,7 +1,11 @@
 package dev.zerotermux.plugins.data
 
 import android.content.Context
+import dev.zerotermux.BuildConfig
 import dev.zerotermux.common.RepairMode
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.plugins.host.PluginHostUi
 
 /**
  * The process-wide [PluginStore] the parts of the app outside the view model share: the
@@ -14,11 +18,33 @@ internal object PluginHosts {
     @Volatile
     private var store: PluginStore? = null
 
+    @Volatile
+    private var records: PluginRunRecords? = null
+
+    /** App-wired secret storage shared by all [PluginRuntime] instances and [PluginStore]. */
+    @Volatile
+    var secrets: PluginSecrets? = null
+
+    /** App-wired host UI bridge shared by all [PluginRuntime] instances. */
+    @Volatile
+    var hostUi: PluginHostUi? = null
+
+    /** App-wired profile lookup shared by [PluginRuntime] inter-plugin call forwarders. */
+    @Volatile
+    var profileProvider: (LinuxEnvironment) -> RuntimeProfile? = { null }
+
     fun store(context: Context): PluginStore = store ?: synchronized(this) {
         store ?: PluginStore(
             context.applicationContext,
             showExamples = false,
             repairMode = RepairMode.requested,
         ).also { store = it }
+    }
+
+    fun runRecords(context: Context): PluginRunRecords = records ?: synchronized(this) {
+        records ?: PluginRunRecords(
+            context.applicationContext,
+            recordBodies = BuildConfig.SAMPLE_TOOLS,
+        ).also { records = it }
     }
 }
