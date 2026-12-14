@@ -49,6 +49,12 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     // appears only for authorized uids and that answer can change while the app runs.
     private fun suPaths(): RuntimePaths = paths.copy(suPath = findSuPath())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Volatile
+    var onSessionOpened: ((sessionId: Long, environmentId: Long) -> Unit)? = null
+
+    @Volatile
+    var onSessionClosed: ((sessionId: Long) -> Unit)? = null
     private val sessions = mutableMapOf<Long, TerminalTransport>()
     /** Sessions whose process is still alive; an exited one keeps its tab but not the service. */
     private val live = mutableMapOf<Long, PtyProcess>()
@@ -190,6 +196,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
                 if (live[sessionId] === process) markStopped(sessionId)
             }
         }
+        onSessionOpened?.invoke(sessionId, environmentId)
     }
 
     /** Ends the shell and keeps its transport so opening the old tab cannot spawn a shell. */
@@ -203,6 +210,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     @Synchronized
     fun close(sessionId: Long) {
         detach(sessionId)?.close()
+        onSessionClosed?.invoke(sessionId)
     }
 
     /**
