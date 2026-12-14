@@ -35,10 +35,15 @@ class SocketListenerTest {
         route: suspend (HttpRequestHead, HttpBodyReader) -> HttpReply =
             { _, _ -> HttpReply.Fixed(200, body = OK_BODY) },
         onConnectionError: (Throwable) -> Unit = {},
+        requestTimeoutMs: Long = 30_000,
     ): Int {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also(scopes::add)
-        val listener = SocketListener(scope, route, onConnectionError = onConnectionError)
-            .also(listeners::add)
+        val listener = SocketListener(
+            scope,
+            route,
+            onConnectionError = onConnectionError,
+            requestTimeoutMs = requestTimeoutMs,
+        ).also(listeners::add)
         val port = ServerSocket(0).use { it.localPort }
         val bound = listener.bind(listOf(InetAddress.getByName("127.0.0.1")), port, null)
         assertEquals(1, bound)
@@ -162,6 +167,84 @@ class SocketListenerTest {
         )
         assertTrue("expected 200, got: ${reply.take(80)}", reply.startsWith("HTTP/1.1 200"))
         assertTrue(reply.contains("Content-Length: $size"))
+    }
+
+    @Test
+    fun requestDeadlineKillsStalledBody() {
+        val port = newListener(requestTimeoutMs = 400)
+        // Announces a body it never sends; the shared head+body deadline closes the
+        // connection instead of letting it idle on the per-read timeout.
+        val reply = exchange(
+            port,
+            "POST /x HTTP/1.1\r\nHost: t\r\nContent-Length: 64\r\n\r\n",
+        )
+        assertTrue("expected the server to close without a reply, got: ${reply.take(80)}", reply.isEmpty())
+
+        val ok = exchange(port, "GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+        assertTrue("listener did not survive: ${ok.take(80)}", ok.startsWith("HTTP/1.1 200"))
+    }
+
+    @Test
+    fun requestDeadlineKillsTrickledHead() {
+        val port = newListener(requestTimeoutMs = 500)
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+            socket.soTimeout = 5_000
+            val out = socket.getOutputStream()
+            out.write("POST /x HTTP/1.1\r\n".toByteArray(Charsets.ISO_8859_1))
+            out.flush()
+            try {
+                // One byte every 120 ms: every read succeeds, yet the shared deadline
+                // still kills the request partway through the headers.
+                "Host: t\r\n\r\n".forEach { c ->
+                    out.write(byteArrayOf(c.code.toByte()))
+                    out.flush()
+                    Thread.sleep(120)
+                }
+            } catch (e: java.net.SocketException) {
+                // The deadline closed the connection mid-drip — the expected outcome.
+            }
+            val reply = StringBuilder()
+            val buffer = ByteArray(1024)
+            try {
+                while (true) {
+                    val read = socket.getInputStream().read(buffer)
+                    if (read < 0) break
+                    reply.append(String(buffer, 0, read, Charsets.ISO_8859_1))
+                }
+            } catch (e: SocketTimeoutException) {
+                fail("server kept a trickled request open past its deadline")
+            }
+            assertTrue("expected no reply, got: ${reply.take(80)}", reply.isEmpty())
+        }
+
+        val ok = exchange(port, "GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+        assertTrue("listener did not survive: ${ok.take(80)}", ok.startsWith("HTTP/1.1 200"))
+    }
+
+    @Test
+    fun perSourceAddressCapClosesConnectionsPastTheLimit() {
+        val port = newListener()
+        val held = (1..8).map {
+            Socket().apply {
+                connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+            }
+        }
+        try {
+            // The ninth connection from the same source address is accepted then closed.
+            Socket().use { extra ->
+                extra.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+                extra.soTimeout = 5_000
+                val closed = try {
+                    extra.getInputStream().read() < 0
+                } catch (e: java.net.SocketException) {
+                    true
+                }
+                assertTrue("expected the over-cap connection to be closed", closed)
+            }
+        } finally {
+            held.forEach { runCatching { it.close() } }
+        }
     }
 
     private companion object {

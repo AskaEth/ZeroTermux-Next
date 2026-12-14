@@ -41,9 +41,11 @@ internal data class ListenerRuntime(
  * changes when the network itself does, and a half-dead socket set is worse than a
  * clean reconnect.
  *
- * Connections are capped at [MAX_CLIENTS]; past it new sockets are accepted and closed
- * immediately so a scanner cannot grow memory without bound. The HTTP phase gets
- * [HTTP_READ_TIMEOUT_MS] per read; an upgraded WebSocket clears it for its own life.
+ * Connections are capped at [MAX_CLIENTS] globally and [MAX_CLIENTS_PER_ADDRESS] per
+ * source address; past either cap new sockets are accepted and closed immediately so
+ * a scanner cannot grow memory without bound. Each request's head and body share a
+ * [requestTimeoutMs] deadline enforced on every read; an upgraded WebSocket clears
+ * the timeout for its own life.
  */
 internal class SocketListener(
     private val scope: CoroutineScope,
@@ -58,11 +60,15 @@ internal class SocketListener(
         // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
         runCatching { Log.e(TAG, "connection failed", error) }
     },
+    /** Head+body budget per request; tests shrink it to watch stalled reads die. */
+    private val requestTimeoutMs: Long = REQUEST_TIMEOUT_MS,
 ) {
     private val lock = Any()
     private var servers = emptyList<ServerSocket>()
     private var acceptJobs = emptyList<Job>()
     private var clients = ConcurrentHashMap.newKeySet<Socket>()
+    /** Live clients per remote address; guarded by [lock] like [clients]. */
+    private val clientsPerAddress = HashMap<InetAddress, Int>()
     private var boundPort = -1
     private var boundTls: SSLContext? = null
     private var bound = false
@@ -136,6 +142,7 @@ internal class SocketListener(
         servers = emptyList()
         clients.forEach { runCatching { it.close() } }
         clients.clear()
+        clientsPerAddress.clear()
         bound = false
         boundPort = -1
         boundTls = null
@@ -170,13 +177,20 @@ internal class SocketListener(
                 return@launch
             }
             synchronized(lock) {
-                if (clients.size >= MAX_CLIENTS) {
-                    // Over the cap: accept-then-close keeps the backlog honest without
+                val address = client.inetAddress
+                val perAddress = if (address == null) {
+                    0
+                } else {
+                    clientsPerAddress[address] ?: 0
+                }
+                if (clients.size >= MAX_CLIENTS || perAddress >= MAX_CLIENTS_PER_ADDRESS) {
+                    // Over a cap: accept-then-close keeps the backlog honest without
                     // letting a scanner pin memory.
                     runCatching { client.close() }
                     return@synchronized
                 }
                 clients += client
+                if (address != null) clientsPerAddress[address] = perAddress + 1
             }
             _runtime.update {
                 it.copy(
@@ -186,8 +200,8 @@ internal class SocketListener(
             }
             scope.launch(Dispatchers.IO) {
                 try {
-                    client.soTimeout = HTTP_READ_TIMEOUT_MS
-                    HttpConnection(client, route).serve()
+                    client.soTimeout = HTTP_READ_TIMEOUT_MS.toInt()
+                    HttpConnection(client, route, requestTimeoutMs).serve()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -195,7 +209,20 @@ internal class SocketListener(
                     // record it and let finally close this one connection.
                     onConnectionError(e)
                 } finally {
-                    val removed = synchronized(lock) { clients.remove(client) }
+                    val removed = synchronized(lock) {
+                        val wasClient = clients.remove(client)
+                        if (wasClient) {
+                            client.inetAddress?.let { address ->
+                                val left = (clientsPerAddress[address] ?: 1) - 1
+                                if (left <= 0) {
+                                    clientsPerAddress.remove(address)
+                                } else {
+                                    clientsPerAddress[address] = left
+                                }
+                            }
+                        }
+                        wasClient
+                    }
                     if (removed) {
                         _runtime.update { it.copy(connectedClients = it.connectedClients - 1) }
                     }
@@ -209,6 +236,7 @@ internal class SocketListener(
         const val TAG = "SocketListener"
         const val BACKLOG = 32
         const val MAX_CLIENTS = 64
-        const val HTTP_READ_TIMEOUT_MS = 120_000
+        const val MAX_CLIENTS_PER_ADDRESS = 8
+        const val REQUEST_TIMEOUT_MS = 30_000L
     }
 }

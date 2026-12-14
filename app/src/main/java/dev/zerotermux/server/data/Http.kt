@@ -9,6 +9,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 
@@ -131,6 +132,9 @@ internal object HttpLimits {
     const val UNAUTHENTICATED_BODY_BYTES = 64L * 1024
 }
 
+/** Per-read ceiling while a request is in flight; the request deadline usually arms lower. */
+internal const val HTTP_READ_TIMEOUT_MS = 120_000L
+
 /**
  * Pulls the body [HttpRequestHead] announced, on demand. The route authenticates from
  * the head first, then picks the budget: [read] answers at most [maxBytes] and throws
@@ -149,15 +153,23 @@ internal fun interface HttpBodyReader {
 internal class HttpConnection(
     private val socket: Socket,
     private val route: suspend (HttpRequestHead, HttpBodyReader) -> HttpReply,
+    private val requestTimeoutMs: Long,
 ) {
+    /** End of the in-flight request's head+body budget, in System.nanoTime() units. */
+    private var requestDeadlineNanos = 0L
+
     suspend fun serve() {
         // One buffered stream shared by parser and WebSocket: anything the parser
         // over-read stays available to the upgrade instead of being dropped.
         val input = socket.getInputStream().buffered(INPUT_BUFFER_BYTES)
         val output = socket.getOutputStream()
-        val parser = HttpParser(input)
+        val parser = HttpParser(input, ::armReadTimeout)
         try {
             while (true) {
+                // Head and body share one budget: a client trickling bytes must not
+                // stretch a single request past it.
+                requestDeadlineNanos = System.nanoTime() +
+                    TimeUnit.MILLISECONDS.toNanos(requestTimeoutMs)
                 val head = parser.readHead() ?: return
                 if (head.expectContinue) writeInterim100(output)
                 var bodyRead = false
@@ -250,6 +262,18 @@ internal class HttpConnection(
         } catch (_: IOException) {
             // The client hung up or the TLS handshake failed; both end the connection.
         }
+    }
+
+    /**
+     * Re-arms the socket timeout to what the request budget has left before every
+     * parser read. A per-read cap alone cannot stop a client sending one byte per
+     * interval; shrinking soTimeout to the remaining budget can.
+     */
+    private fun armReadTimeout() {
+        val remaining = requestDeadlineNanos - System.nanoTime()
+        if (remaining <= 0) throw SocketTimeoutException("request deadline exceeded")
+        val remainingMs = TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1)
+        socket.soTimeout = minOf(remainingMs, HTTP_READ_TIMEOUT_MS).toInt()
     }
 
     private fun writeInterim100(output: OutputStream) {
@@ -390,7 +414,11 @@ internal class HttpConnection(
  * head — and after the `100 Continue` interim when the client asked for it — so a body
  * the client has not sent yet cannot stall the head parse.
  */
-internal class HttpParser(private val input: InputStream) {
+internal class HttpParser(
+    private val input: InputStream,
+    /** Runs before every blocking read; [HttpConnection] uses it to enforce the request deadline. */
+    private val beforeRead: () -> Unit = {},
+) {
 
     /** The request head, or null when the peer closed before sending anything. */
     suspend fun readHead(): HttpRequestHead? {
@@ -489,6 +517,7 @@ internal class HttpParser(private val input: InputStream) {
         var remaining = length
         while (remaining > 0) {
             val want = minOf(remaining, buffer.size.toLong()).toInt()
+            beforeRead()
             val read = try {
                 input.read(buffer, 0, want)
             } catch (e: SocketTimeoutException) {
@@ -506,6 +535,7 @@ internal class HttpParser(private val input: InputStream) {
     private fun readFully(out: ByteArray) {
         var offset = 0
         while (offset < out.size) {
+            beforeRead()
             val read = try {
                 input.read(out, offset, out.size - offset)
             } catch (e: SocketTimeoutException) {
@@ -558,6 +588,7 @@ internal class HttpParser(private val input: InputStream) {
     private fun readLine(maxBytes: Int, eofAllowed: Boolean, tooLongStatus: Int = 431): String? {
         val out = java.io.ByteArrayOutputStream()
         while (true) {
+            beforeRead()
             val b = try {
                 input.read()
             } catch (e: SocketTimeoutException) {
