@@ -248,6 +248,14 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         sites = DownloadSite.all(application),
         networkState = pluginDownloadMonitor.state,
     )
+    /** Downloads and installs a confirmed package's declared dependencies ahead of the package itself. */
+    private val pluginDependencyInstaller = PluginDependencyInstaller(
+        store = plugins,
+        downloads = pluginDownloads,
+        catalogItems = { catalogPluginItems() },
+    )
+    /** The dependency pass's live state for the confirm page; null while idle or finished. */
+    val pluginDepsProgress = pluginDependencyInstaller.progress
     val pluginRuntime = PluginRuntime(application)
     private val pluginSealer = AndroidKeyStoreSealer(AndroidPluginSecrets.SECRETS_ALIAS)
     val pluginSecrets: PluginSecrets = AndroidPluginSecrets(
@@ -638,10 +646,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * or null for every applicable one.
      */
     fun installCatalogPlugin(pluginId: String, installScope: Set<Long>?) {
-        val item = (catalogRepository.state.value as? CatalogState.Ready)
-            ?.catalog?.items?.filterIsInstance<PluginItem>()
-            ?.firstOrNull { it.id == pluginId }
-            ?: return
+        val item = catalogPluginItems().firstOrNull { it.id == pluginId } ?: return
         pluginDownloads.start(item.toPackageRequest(installScope))
     }
 
@@ -651,9 +656,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * while an example plugin installs directly.
      */
     fun installPlugin(entry: PluginEntry, environments: Set<Long>?) {
-        val catalogEntry = (catalogRepository.state.value as? CatalogState.Ready)
-            ?.catalog?.items?.filterIsInstance<PluginItem>()
-            ?.any { it.id == entry.id } == true
+        val catalogEntry = catalogPluginItems().any { it.id == entry.id }
         if (catalogEntry) {
             val applicable = entry.applicableEnvironmentIds(backend.snapshot.value.environments)
             installCatalogPlugin(entry.id, environments?.takeIf { it != applicable })
@@ -684,39 +687,52 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         }
     }
 
+    /** The download manifest's plugin entries; empty while the catalog is not ready. */
+    private fun catalogPluginItems(): List<PluginItem> =
+        (catalogRepository.state.value as? CatalogState.Ready)
+            ?.catalog?.items?.filterIsInstance<PluginItem>().orEmpty()
+
     /**
      * Inspects a picked `.ztplugin` for the confirm page. The download manifest's plugin
      * versions go in as the dependency catalog, so the inspection can say which declared
      * dependencies the market could supply alongside the package.
      */
     suspend fun inspectPluginPackage(path: String): PluginInspection {
-        val catalog = (catalogRepository.state.value as? CatalogState.Ready)
-            ?.catalog?.items?.filterIsInstance<PluginItem>().orEmpty()
+        val catalog = catalogPluginItems()
             .map { PluginDepNode(it.id, it.version, it.manifest.dependencies) }
         return plugins.inspectPackage(File(path), catalog)
     }
 
     /**
-     * Installs the package at [path] — the staged copy a pick or download produced.
-     * The copy is single-use and deleted here however the install ends; [installScope]
-     * applies the environment set picked on the catalog page once the plugin lands. The
-     * outcome publishes through [pluginImportResult] so a rotation cannot cancel it.
+     * Installs the package at [path] — the staged copy a pick or download produced —
+     * together with the dependencies its manifest declares: each catalog-supplied
+     * dependency downloads, verifies and installs in dependency order first, and any
+     * failure stops the pass with the picked package uninstalled while dependencies
+     * already installed stay. [pluginDepsProgress] reports which dependency is
+     * downloading or installing and where a failure stopped; the copy is single-use
+     * and deleted here however the install ends, and [installScope] applies the
+     * environment set picked on the catalog page once the plugin lands. The outcome
+     * publishes through [pluginImportResult] so a rotation cannot cancel it.
      */
     fun confirmPluginImport(path: String, installScope: Set<Long>?) {
         pluginImportBusyState.value = true
         viewModelScope.launch {
             val file = File(path)
             val result = try {
-                plugins.importPackage(file)
+                pluginDependencyInstaller.install(file)
             } finally {
                 // The staged copy is single-use; the sweep in copyPluginPackage covers crashes.
                 file.delete()
             }
             pluginImportBusyState.value = false
-            if (result is PluginImportResult.Installed) {
-                installScope?.let { plugins.setScope(result.pluginId, it) }
+            // A null result means a dependency install failed first; pluginDepsProgress
+            // carries which one and why, and the confirm page stays on it.
+            if (result != null) {
+                if (result is PluginImportResult.Installed) {
+                    installScope?.let { plugins.setScope(result.pluginId, it) }
+                }
+                pluginImportResult.value = result
             }
-            pluginImportResult.value = result
         }
     }
 
