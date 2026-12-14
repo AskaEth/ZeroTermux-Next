@@ -36,9 +36,6 @@ internal class SshKeyStore(
     /** Sealed private key material per key id, kept out of [SshKey] so pages never see it. */
     private val sealedKeys = ConcurrentHashMap<String, ByteArray>()
 
-    /** Signing identities unlocked by [identity], dropped together with their keys. */
-    private val unlocked = ConcurrentHashMap<String, SshIdentity>()
-
     private val unreadableFlag = MutableStateFlow(false)
     private val state = MutableStateFlow(readKeys())
     val keys = state.asStateFlow()
@@ -288,6 +285,14 @@ internal class SshKeyStore(
 
     companion object {
         private const val PREFS_KEY = "keys"
+
+        /**
+         * Signing identities unlocked by [SshKeyStore.identity], shared by every store over
+         * the same keys file: the app layer may hold a second store for one-shot reads, and
+         * a passphrase the person entered on the device must serve it too. Entries drop
+         * with their keys, as before.
+         */
+        private val unlocked = ConcurrentHashMap<String, SshIdentity>()
     }
 }
 

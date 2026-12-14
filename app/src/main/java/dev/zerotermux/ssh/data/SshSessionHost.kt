@@ -20,6 +20,7 @@ import dev.zerotermux.terminal.TerminalSize
 import dev.zerotermux.terminal.TerminalTransport
 import dev.zerotermux.terminal.data.TerminalSessionService
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +77,8 @@ internal class SshSessionHost(
     private val entries = linkedMapOf<String, Entry>()
     /** Last session number issued per host; survives entries so numbers never repeat. */
     private val issuedNumbers = mutableMapOf<String, Int>()
+    /** hostId -> the password its last sign-in supplied, for silent connects; memory only. */
+    private val rememberedPasswords = ConcurrentHashMap<String, String>()
     private val _records = MutableStateFlow<List<SshPreviewSession>>(emptyList())
 
     /** The session records the UI lists; connection state included. */
@@ -117,15 +120,35 @@ internal class SshSessionHost(
      * key sign-in — and registers the session. Returns its id, or null when the connection
      * itself failed, so the caller can fall back to the interactive sign-in.
      */
-    suspend fun open(host: SshHost, password: String?, keyStore: SshKeyStore): String? {
-        val client = try {
-            connect(host, silentCallbacks(host, password, keyStore))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return null
-        }
+    suspend fun open(host: SshHost, password: String?, keyStore: SshKeyStore): String? = try {
+        openOrThrow(host, password, keyStore)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * [open] that reports the failure instead of folding it into null: the
+     * [SshConnectException] kinds tell a sign-in wall from an unreachable host, for callers
+     * that answer in their own vocabulary — the MCP server's NeedsAuth among them.
+     */
+    suspend fun openOrThrow(host: SshHost, password: String?, keyStore: SshKeyStore): String {
+        val client = connect(host, silentCallbacks(host, password, keyStore))
         return adopt(host, client, password, keyStore)
+    }
+
+    /** The password [hostId]'s last sign-in used, for a silent connect; null when none was kept. */
+    fun rememberedPassword(hostId: String): String? = rememberedPasswords[hostId]
+
+    /** Remembers [password] as [hostId]'s sign-in secret for silent connects. */
+    fun rememberPassword(hostId: String, password: String) {
+        rememberedPasswords[hostId] = password
+    }
+
+    /** Drops [hostId]'s remembered password, e.g. when its endpoint changed or it was deleted. */
+    fun forgetPassword(hostId: String) {
+        rememberedPasswords.remove(hostId)
     }
 
     /** Registers an already-authenticated connection, as the sign-in flow just produced it. */

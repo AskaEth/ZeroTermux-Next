@@ -21,8 +21,6 @@ import dev.zerotermux.mcp.McpAppSettings
 import dev.zerotermux.mcp.McpSyncStatus
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.McpToolResult
-import dev.zerotermux.mcp.McpSshHost
-import dev.zerotermux.mcp.McpSshSession
 import dev.zerotermux.mcp.McpCommandResult
 import dev.zerotermux.mcp.McpCommandSource
 import dev.zerotermux.mcp.McpKeyStroke
@@ -33,7 +31,6 @@ import dev.zerotermux.mcp.data.McpPluginToolProvider
 import dev.zerotermux.mcp.data.McpProfileOps
 import dev.zerotermux.mcp.data.McpSessionOps
 import dev.zerotermux.mcp.data.McpSettingsOps
-import dev.zerotermux.mcp.data.McpSshOps
 import dev.zerotermux.mcp.data.McpSyncOps
 import org.json.JSONObject
 
@@ -81,11 +78,6 @@ internal object AppMcpUnsupportedOps {
             source: McpCommandSource,
             progress: McpProgressSink?,
         ) = unsupported<McpCommandResult>()
-    }
-
-    val ssh = object : McpSshOps {
-        override suspend fun listHosts() = unsupported<List<McpSshHost>>()
-        override suspend fun connect(hostId: String) = unsupported<McpSshSession>()
     }
 
     val plugins = object : McpPluginOps {
