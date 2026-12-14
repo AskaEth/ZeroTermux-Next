@@ -22,6 +22,12 @@ internal class RemoteHttpRoute(
     suspend fun route(head: HttpRequestHead, body: HttpBodyReader): HttpReply {
         val upgrade = WebSocket.upgradeHeaders(head)
         if (upgrade != null && isTerminalPath(head.path)) {
+            // Browsers always send Origin on the handshake; pinning it to the
+            // page's own origin keeps a foreign site from attaching through the
+            // victim's paired cookie.
+            if (!originMatchesHost(head)) {
+                return errorReply(403, RemoteErrorKind.PERMISSION_DENIED)
+            }
             // attachTerminal only attaches a parseable id, so this is set here.
             val sessionId = terminalSessionId(head.path)
                 ?: return errorReply(404, RemoteErrorKind.NOT_FOUND)
@@ -57,6 +63,16 @@ internal class RemoteHttpRoute(
     /** The session id inside a terminal path; null for a non-numeric tail. */
     private fun terminalSessionId(path: String): Long? =
         path.split('/').filter(String::isNotEmpty).getOrNull(2)?.toLongOrNull()
+
+    /**
+     * `Origin` must be exactly `https://{Host}` — the origin the paired page runs
+     * on, port included. A missing or foreign value fails the upgrade before
+     * authentication runs.
+     */
+    private fun originMatchesHost(head: HttpRequestHead): Boolean {
+        val host = head.header("Host") ?: return false
+        return head.header("Origin") == "https://$host"
+    }
 
     private fun remoteRequest(head: HttpRequestHead, body: ByteArray): RemoteRequest = RemoteRequest(
         method = head.method,
