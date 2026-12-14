@@ -96,6 +96,13 @@ class RemoteCertificatesTest {
                 null,
             ),
         )
+        // Conscrypt passes null issuers when the client sends no CA list; the
+        // alias must still resolve — a non-null parameter crashes the handshake.
+        assertNotNull(manager.chooseServerAlias("RSA", null, null))
+        // An algorithm the RSA key cannot serve declines instead of being picked.
+        assertNull(manager.chooseServerAlias("EC", null, null))
+        assertTrue(manager.getServerAliases("RSA", null).isNotEmpty())
+        assertTrue(manager.getServerAliases("EC", null).isEmpty())
         assertNotNull(manager.getCertificateChain("remote"))
         assertNotNull(manager.getPrivateKey("remote"))
         assertNotNull(RemoteTls.sslContext(store, keyPairs))

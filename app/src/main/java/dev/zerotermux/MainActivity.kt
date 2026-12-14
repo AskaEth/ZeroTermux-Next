@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.zerotermux.common.PAGE_TRANSITION_MS
+import dev.zerotermux.app.AccessServers
 import dev.zerotermux.app.Onboarding
 import dev.zerotermux.app.PluginFileOpen
 import dev.zerotermux.app.entryInvalidReasonRes
@@ -123,6 +124,9 @@ class MainActivity : ComponentActivity() {
         PluginEntryShortcuts.disableReasonText = { applicationContext.getString(entryInvalidReasonRes(it)) }
         PluginEntryShortcuts.ensureStarted(applicationContext)
         PluginEntryHome.ensureStarted(applicationContext)
+        // The access servers (MCP endpoint, remote web access) must also come back after
+        // the process died while one of them was enabled.
+        AccessServers.ensureStarted(applicationContext)
         val isDebugBuild = BuildConfig.DEBUG_TOOLS
         setContent {
             val snapshot by model.backend.snapshot.collectAsStateWithLifecycle()

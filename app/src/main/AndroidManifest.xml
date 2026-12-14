@@ -127,6 +127,14 @@
                 android:value="Running terminal sessions the person started in local Linux environments and SSH sessions the person opened" />
         </service>
         <service
+            android:name=".app.AccessServerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Serving the MCP endpoint and remote web access the person enabled on the local network" />
+        </service>
+        <service
             android:name=".environment.data.RootfsInstallService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

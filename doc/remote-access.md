@@ -60,7 +60,7 @@
 {"error": {"kind": "<错误类别>", ...}}
 ```
 
-`error.kind` 取值：`auth.required`（401）、`permission.denied`（403）、`not_found`（404）、`method.not_allowed`（405）、`request.malformed`（400，请求体不是接口要求的 JSON 形状）、`pairing.*`（见上表）、`environment.not_running`（409，环境不能开会话：未运行或文件未装完）、`session.unavailable`（409，会话或其环境在附加前消失）、`internal_error`（500，服务器内部或静态资源读取失败）。路径参数不是数字按 `not_found` 处理。
+`error.kind` 取值：`auth.required`（401）、`permission.denied`（403）、`not_found`（404）、`method.not_allowed`（405）、`request.malformed`（400，请求体不是接口要求的 JSON 形状）、`pairing.*`（见上表）、`environment.not_running`（409，环境不能开会话：未运行或文件未装完）、`session.unavailable`（503，会话或其环境在附加前消失）、`internal_error`（500，服务器内部或静态资源读取失败）。路径参数不是数字按 `not_found` 处理。
 
 ### `GET /api/environments`
 
@@ -118,7 +118,7 @@
 
 ### `WS /api/terminal/{sessionId}`
 
-WebSocket 升级打开终端。握手前完成认证与权限判定：未认证 `401`、无权限 `403`、会话不存在 `404`、后端不能附加 `503 session.unavailable`。升级成功后进入下节的消息协议。
+WebSocket 升级打开终端。握手要求 `Origin` 等于 `https://{Host}`（与页面同源，含端口），不符返回 `403`；随后完成认证与权限判定：未认证 `401`、无权限 `403`、会话不存在 `404`、后端不能附加 `503 session.unavailable`。升级成功后进入下节的消息协议。
 
 ## WebSocket 终端协议
 
@@ -135,6 +135,16 @@ WebSocket 升级打开终端。握手前完成认证与权限判定：未认证 
 - **客户端 → 服务端，关闭帧**：断开观察者；缓冲输出排空后服务端发 `end`/`detached` 语义的结束。
 
 所有写入经会话唯一的有序写入路径，与应用界面、AI 的输入互不交错。
+
+## 传输限制
+
+MCP 与远程访问两个监听共用同一套 HTTP 收发，限制一致：
+
+- 认证在请求体读取之前依据请求头完成；未认证请求的请求体上限 64 KiB（配对请求足够），已认证请求 8 MiB，超出返回 `413`。
+- 请求头与请求体共享 30 秒截止：拖延发送或逐字节发送都会在预算耗尽时断开连接。
+- 每个来源地址最多同时 8 条连接，全局 64 条；超出在接受时直接关闭。
+
+MCP 端点走明文 HTTP：同一 Wi-Fi 上能抓包的人可以读到访问令牌，而令牌就是该服务的全部权限。远程访问只走 HTTPS，不受此限。
 
 ## 证书与信任
 

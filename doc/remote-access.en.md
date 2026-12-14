@@ -60,7 +60,7 @@ All responses are `application/json; charset=utf-8`. Errors share one envelope:
 {"error": {"kind": "<kind>", ...}}
 ```
 
-`error.kind` values: `auth.required` (401), `permission.denied` (403), `not_found` (404), `method.not_allowed` (405), `request.malformed` (400, body is not the JSON shape the endpoint takes), `pairing.*` (see the table above), `environment.not_running` (409, the environment cannot host a session: not running or files unfinished), `session.unavailable` (409, the session or its environment vanished before attach), `internal_error` (500, unexpected server or static asset read failure). Non-numeric path parameters count as `not_found`.
+`error.kind` values: `auth.required` (401), `permission.denied` (403), `not_found` (404), `method.not_allowed` (405), `request.malformed` (400, body is not the JSON shape the endpoint takes), `pairing.*` (see the table above), `environment.not_running` (409, the environment cannot host a session: not running or files unfinished), `session.unavailable` (503, the session or its environment vanished before attach), `internal_error` (500, unexpected server or static asset read failure). Non-numeric path parameters count as `not_found`.
 
 ### `GET /api/environments`
 
@@ -118,7 +118,7 @@ One session, same fields; `404` when missing.
 
 ### `WS /api/terminal/{sessionId}`
 
-WebSocket upgrade that attaches a terminal. Authentication and permission run before the handshake: `401` unauthenticated, `403` no permission, `404` session missing, `503 session.unavailable` when the backend cannot attach. After a successful upgrade the message protocol below applies.
+WebSocket upgrade that attaches a terminal. The handshake requires `Origin` to equal `https://{Host}` — the page's own origin, port included — and answers `403` otherwise; authentication and permission then run before the handshake: `401` unauthenticated, `403` no permission, `404` session missing, `503 session.unavailable` when the backend cannot attach. After a successful upgrade the message protocol below applies.
 
 ## WebSocket terminal protocol
 
@@ -135,6 +135,16 @@ Once `/api/terminal/{sessionId}` upgrades to WebSocket:
 - **Client → server, close frame**: detaches the observer; the server emits its end semantics once buffered output drains.
 
 All writes go through the session's single ordered write path, interleaving safely with input from the app UI and AI.
+
+## Transport limits
+
+The MCP and remote-access listeners share the same HTTP implementation and limits:
+
+- Authentication completes from the request headers before the body is read; an unauthenticated request body is capped at 64 KiB (pairing fits), an authenticated one at 8 MiB, and `413` past either.
+- The request head and body share a 30-second deadline: stalling or trickling bytes gets the connection closed when the budget runs out.
+- At most 8 concurrent connections per source address, 64 in total; excess connections are closed on accept.
+
+The MCP endpoint speaks plaintext HTTP: anyone who can sniff packets on the same Wi-Fi can read the access token, and the token is the service's whole permission. Remote access only speaks HTTPS and is not affected by this.
 
 ## Certificates and trust
 
