@@ -54,7 +54,7 @@ python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备�
 2. `update` 会改登记文件并重新生成该上游的产物。需要指定版本时用 `--version`：`termux-package` 填版本号，`release-asset` 填 release 标签，`git-source` 填分支、标签或提交。`update` 下载文件并计算 sha256：Termux 包的 `Packages` 索引先验 `dists/stable/InRelease` 的仓库签名（`gpgv` 加 `tools/keys/termux-autobuilds.gpg` 里固定的公钥，出自 termux-packages 仓库的 `packages/termux-keyring/termux-autobuilds.gpg`，签名者 "Termux Releases (Termux automatic builds)"，指纹 CC72CF8BA7DBFA0182877D045A897D96E57CF20C），再按签名覆盖的 SHA256 核对索引本身，然后与 GitHub release 资产一样和官方公布的校验值交叉核对，不一致就中止；没有官方校验值的（git-source）以下载值为准，同一提交重复执行时与登记值核对。
 3. 构建与测试全部通过才算同步完成；lint 不能新增错误。
 4. `verify` 运行登记文件里能在本机运行的验证；其余条目对照下方实测清单逐条执行。
-5. 涉及运行核心的上游（`proot`、`libtalloc`、`libandroid-shmem`、`termux-bootstrap`、`chroot-ng`、`ruri`）必须在设备上执行完实测清单对应条目，不能只看模拟数据。
+5. 涉及运行核心的上游（`proot`、`libtalloc`、`libandroid-shmem`、`termux-bootstrap`、`chroot-ng`、`ruri`）必须在设备上执行完实测清单对应条目。
 6. 提交：每个上游一个提交，只提交该上游的改动，标题格式 `Sync <名称> to <版本>`（英文），例如 `Sync proot to 5.1.108.1`。
 
 `update` 在写登记文件之前先获取校验值：Termux `Packages` 索引条目缺 SHA256、release 资产缺 sha256 digest、InRelease 验签失败或索引哈希与签名不符时直接报错退出，写明是哪个上游的哪个文件，不写入半成品登记；git-source 的新提交上游不公布校验值，下载所得哈希直接成为新登记值，同一提交重复执行时与登记值核对。
@@ -64,7 +64,7 @@ python3 tools/upstream.py verify <名称>      # 运行登记的验证，设备�
 `gradle/verification-metadata.xml` 固定了 Gradle 解析到的每个依赖产物的 sha256（只做哈希校验，不做 PGP 签名校验）。改动 `app/build.gradle.kts` 的依赖、`build.gradle.kts` 的插件版本或 `settings.gradle.kts` 的插件声明后重新生成：
 
 ```bash
-./gradlew --write-verification-metadata sha256 :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment :app:assembleRelease :app:assembleDemo :app:checkMinifiedMapping
+./gradlew --write-verification-metadata sha256 :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment :app:assembleRelease :app:checkMinifiedMapping
 ```
 
 任务列表要与 CI（`.github/workflows/android.yml`）一致，否则 CI 解析到而本地未运行过的产物会缺校验值。aapt2 按宿主系统分发（`-linux.jar`、`-osx.jar`、`-windows.jar`）：在 Linux 与 macOS 上各运行一次上面的命令，两边的条目会合并进同一文件；Windows 那份从 maven.google.com 下载对应版本的 `aapt2-<版本>-windows.jar`，算出 sha256 后按同文件里 `-linux.jar` 条目的格式补进 `aapt2` 组件。Android Studio 打开项目就是 Windows 构建，Windows 的条目不能省。

@@ -15,7 +15,7 @@ LICENSE              GPL-3.0
 doc/
   ARCHITECTURE.md    本文
   design.md          界面规则与各页面设计
-  development.md     构建、示例数据、验证方法
+  development.md     构建、验证方法
   runtime.md         运行核心、备份格式、下载清单、插件
   plugins.md         插件开发：包结构、plugin.json、脚本协议、发布
   upstreams.md       上游的登记与同步流程
@@ -25,7 +25,7 @@ tools/upstream.py    上游的检查、更新、验证与构建产物生成
 tools/i18n.py        界面译文表与生成资源的导入导出
 translations/        界面文案的译表（法语、印尼语、日语、韩语，以英文为源）
 app/                 Android 应用（目前唯一的模块）
-  build.gradle.kts   构建类型（debug、demo、release）与 checkArchitecture 任务
+  build.gradle.kts   构建类型（debug、release）与 checkArchitecture 任务
   src/main/
     AndroidManifest.xml
     java/dev/zerotermux/   Kotlin 源码，按功能分包，见下一节
@@ -41,7 +41,7 @@ gradle/, gradlew     Gradle Wrapper
 源码根包是 `dev.zerotermux`，其中只有 `MainActivity`。其余代码按功能分包，每个功能包内分三层：
 
 - **包根目录**：纯数据类型，例如 `LinuxEnvironment`、`SshKey`。界面和数据层都可以用。
-- **`data/`**：存储、后端和读写文件的代码，例如 `SshKeyStore`、`SwitchingEnvironmentBackend`（真实与模拟环境后端的总开关）。
+- **`data/`**：存储、后端和读写文件的代码，例如 `SshKeyStore`、`RealEnvironmentBackend`。
 - **`ui/`**：Composable 页面和组件。只接收数据和回调，不引用 `data/`。
 
 `app` 是组合根，不套用这三层。`terminal` 与 `repair` 是例外：它们的页面（终端页、修复页）在包根，没有 `ui/` 子包。
@@ -50,14 +50,14 @@ gradle/, gradlew     Gradle Wrapper
 | --- | --- |
 | `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（界面状态与各后端、存储的装配）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts`、`ShortcutActivity` 与 `PluginEntryActivity`（快捷方式入口，后者接固定在桌面的插件入口）、清单与插件的界面接线（`CatalogPackages`、`PluginFiles`、`PluginInfoRows`） |
 | `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量、文件树工具（`FileTree`） |
-| `environment` | 环境与会话的模型、备份检查结果与导出任务类型；`data/` 后端接口与真实/模拟实现（`SwitchingEnvironmentBackend` 总开关）、运行方式探测、环境记录、Termux 与 rootfs 安装器、备份探测/导入/导出、会话启动描述、系统文件提供器（DocumentsProvider）；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
-| `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是实现 `TerminalTransport` 的模拟 shell、本地伪终端 `PtyProcess`（JNI `libztpty.so`）、进程级会话宿主 `SessionHost`/`RealSessions` 与前台服务 `TerminalSessionService` |
-| `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、API 密钥封存、真实后端（`RealAi`/`AiApi`/`AiHttp`）与模拟的 AI、连接测试；`ui/` 设置页、终端里布置任务的面板 |
+| `environment` | 环境与会话的模型、备份检查结果与导出任务类型；`data/` 后端接口与真实实现（`RealEnvironmentBackend`）、运行方式探测、环境记录、Termux 与 rootfs 安装器、备份探测/导入/导出、会话启动描述、系统文件提供器（DocumentsProvider）；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
+| `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是本地伪终端 `PtyProcess`（JNI `libztpty.so`）、进程级会话宿主 `SessionHost`/`RealSessions` 与前台服务 `TerminalSessionService` |
+| `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、API 密钥封存、真实后端（`RealAi`/`AiApi`/`AiHttp`）、连接测试；`ui/` 设置页、终端里布置任务的面板 |
 | `access` | 外部访问（MCP 服务与远程访问）的权限模型：功能区与档位、作用范围、权限模板（内置三个与用户模板）、服务权限（引用模板或修改副本）；`data/` 模板、MCP 服务与令牌、远程访问配置与已配对浏览器的存储，密钥材料经 Android Keystore 封存。尚无 `ui/`，全部配置只存本机、不参与同步 |
 | `remote` | 远程网页访问的传输无关核心：浏览器配对（六位配对码与一次性凭据）、证书（Keystore 自签名生成、PEM/PKCS#12 导入与校验）、TLS 材料与 REST/WebSocket 接口的请求处理器；`data/` 存配对管理、证书编解码与导入、自签名证书构建、TLS 密钥材料与请求处理。HTTP/HTTPS 服务与 WebSocket 收发由独立任务实现，接口规格见 [remote-access.md](remote-access.md) |
 | `mcp` | MCP 服务的协议层与工具目录：JSON-RPC 2.0 与 Streamable HTTP 的请求/应答模型（2026-07-28 版：无会话、`server/discover`、`Mcp-Method`/`Mcp-Name` 头校验、进度走 SSE）、39 个内置工具的定义、按权限过滤与 `tools/call` 的目标解析、命令确认门；`data/` 是各功能区的操作接口（环境、会话、文件、SSH、插件、同步、运行配置、设置）与请求处理器，供 `app` 层接真实后端。尚无 HTTP 服务与界面 |
-| `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 示例主机的模拟后端、真实主机的后端与会话托管（cbssh 连接、事件驱动的认证流、断线重连）、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
-| `plugins` | 插件模型、清单与脚本协议的类型；`entry/` 插件入口点的目标类型、解析与判定（固定快捷方式、首页条目、开机目标共用）；`data/` 插件目录与安装状态、`plugin.json` 解析、`.ztplugin` 安装包的校验与安装、清单插件包下载、脚本调用、入口点存储与固定快捷方式的失效处理、开机目标的调度与运行记录；`ui/` 市场与详情。目录里的示例插件（`Plugin`）与 `.ztplugin` 装出的真实插件（`InstalledPlugin`）是两条数据，由 `PluginEntry` 在界面层合并展示 |
+| `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 真实主机的后端与会话托管（cbssh 连接、事件驱动的认证流、断线重连）、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
+| `plugins` | 插件模型、清单与脚本协议的类型；`entry/` 插件入口点的目标类型、解析与判定（固定快捷方式、首页条目、开机目标共用）；`data/` 插件目录与安装状态、`plugin.json` 解析、`.ztplugin` 安装包的校验与安装、清单插件包下载、脚本调用、入口点存储与固定快捷方式的失效处理、开机目标的调度与运行记录；`ui/` 市场与详情。市场列表由清单条目（`catalog` 的 `PluginItem`）与已安装插件（`InstalledPlugin`）在 `app` 层合并为 `PluginEntry` 展示 |
 | `catalog` | 下载清单 `catalog.json` 的条目类型（插件、rootfs 与 Termux 初始包共用）；`data/` 验签、解析、跳过原因、本机缓存读写 |
 | `download` | 分段下载：断点续传、分段池、块校验、站点选择与网络监测；被环境安装、Termux 初始包与清单条目下载共用 |
 | `sync` | 同步方式与配置；`data/` 本地保存、配置与私钥加密、同步引擎与 WebDAV、Workers、SFTP 三种传输；`ui/` 设置页 |
@@ -97,7 +97,7 @@ flowchart TD
 
 **连接**：`ZeroTermuxApp` 和 `SettingsRoute` 从 ViewModel 取状态，交给页面；页面的操作通过回调回到这里，再调用后端或存储。需要读写文件的操作（备份导入导出、读取密钥文件名）也在这一层接到 `data/` 的函数上。
 
-**后端**：`EnvironmentBackend` 有真实与模拟两个实现，由 `SwitchingEnvironmentBackend` 按调试工具的「模拟数据」开关（默认关）统一转发；两者共用同一份环境记录。SSH 主机的真实连接已接入（示例主机仍走模拟），AI 助手由 `AiBackends` 按同一开关在真实与模拟后端间选择，同步由 `sync/data/SyncService` 提供真实实现（WebDAV、Workers、SFTP 三种传输）。
+**后端**：`EnvironmentBackend` 只有真实实现 `RealEnvironmentBackend`（进程级单例 `EnvironmentListing`），SSH 主机经 cbssh 真实连接（`ssh/data/RealSshBackend` 与 `SshSessionHost`），AI 助手由 `ai/data/RealAi` 发送真实请求，同步由 `sync/data/SyncService` 提供真实实现（WebDAV、Workers、SFTP 三种传输）。
 
 与进程同寿命、生命周期长于 ViewModel 的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本地会话 `RealSessions`、SSH 会话 `SshSessions`、插件宿主 `PluginHosts` 与任务调度 `PluginTasks`、插件入口点的存储与快捷方式对账 `PluginEntryStore`/`PluginEntryShortcuts`/`PluginEntryHome`、开机目标 `PluginBoot` 等。`PrototypeViewModel` 按 `Context` 各取一次并持有引用；`ZeroTermuxApp` 与页面只从 ViewModel 读状态、调函数，不直接访问这些单例。
 
@@ -131,24 +131,22 @@ flowchart TD
 5. 界面文字只通过 `common/TextWrapping.kt` 的 `stringResource` 和 `pluralStringResource` 取得，Compose 自带的同名函数只在该文件中出现。
 6. `SharedPreferences` 只出现在各 `data/` 包和 `PrototypeViewModel.kt`。
 7. 不用 JDK 的进程查询 API（`ProcessHandle`、`Process.toHandle()`）：这些类不在 Android SDK 中，Kotlin 能编译只是因为本机 JDK 提供了它们，低版本设备上第一次调用就会 `NoClassDefFoundError`；进程树清理走进程表加 kill 命令（参考 `plugins/data/PluginScriptRunner.kt`）。
-8. 示例数据以 `example-` 前缀或固定 ID 区分，只在调试工具的「模拟数据」总开关打开时出现，永远不写入保存的数据，关掉后不留痕迹；该开关默认关闭，发布版无法打开。
-9. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
-10. 终端配色在深浅两种主题下都保持深色。
-11. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（装完 Termux 基础包的 Termux 环境、已安装的 rootfs 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境没有可启动的进程：真实后端里它们保持停止并在启动时报环境不支持，示例数据打开时才接模拟 shell。
-12. SSH 会话由 `ssh/data/SshSessionHost` 托管：每个会话一个 `SshClientSession` 和一个 `SshSessionTransport`，后者在重连时换入新通道、对界面保持同一个 `TerminalTransport`，屏幕内容不丢；前台服务的存活计数把本地 pty 与 SSH 会话相加。
+8. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
+9. 终端配色在深浅两种主题下都保持深色。
+10. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（装完 Termux 基础包的 Termux 环境、已安装的 rootfs 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境没有可启动的进程，后端保持它停止并在启动时报环境不支持。
+11. SSH 会话由 `ssh/data/SshSessionHost` 托管：每个会话一个 `SshClientSession` 和一个 `SshSessionTransport`，后者在重连时换入新通道、对界面保持同一个 `TerminalTransport`，屏幕内容不丢；前台服务的存活计数把本地 pty 与 SSH 会话相加。
 
 ## 跨功能的部分
 
 - **本地化**：文案在 `res/values` 与 `res/values-zh`，法、印尼、日、韩由 `translations/` 译表经 `tools/i18n.py` 生成到 `res/values-*`；语言设置见 `settings` 与 `app/LanguageTransition`。中文断行依赖 `common/TextWrapping` 的分词和词表。
 - **主题与动效**：配色由所选色相生成（`common/Theme`），所有颜色角色带过渡；页面过渡在 `app/Navigation`。
-- **示例数据**：由调试工具中的「模拟数据」总开关统一控制，默认关闭；`PrototypeViewModel.setExamples` 同时作用于全部后端与存储，故障开关只在它打开时显示。
 - **快捷方式**：动态快捷方式随状态发布（`app/AppShortcuts`），修复模式是静态快捷方式（`res/xml/shortcuts.xml`）。
 
 ## 将要变化的部分
 
 目前只有一个 Gradle 模块，按包划分，界限由 `checkArchitecture` 保障。是否拆成多个模块待讨论，结论开 issue 定；在那之前 `ui/` 与 `data/` 的分层规则不变。
 
-- 现状：主源码约 3.7 万行（`git ls-files` 统计 `app/src/main`），测试另有约 1.7 万行。运行核心各部分（PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、问题报告）都已有真实实现；模拟实现只在「模拟数据」开关打开时出现。
+- 现状：主源码约 3.7 万行（`git ls-files` 统计 `app/src/main`），测试另有约 1.7 万行。运行核心各部分（PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、问题报告）都只有真实实现。
 - Kotlin 的 `internal` 只在模块之间起作用，分包后跨包仍可见，所以界限靠检查保障。检查是测试源码集里的 `dev.zerotermux.verify.ArchitectureCheck`（`checkArchitecture` 任务在单元测试的类路径上运行它，自身也有单元测试），仍是文本规则，不需要新增依赖。
 - 已知要在拆模块时处理的：约束 4 表中带 † 的边是现状的循环依赖，要按依赖方向整理；插件目录的数据里存的是资源 ID，要先拆资源或改模型。
 - 不采用：只拆文件仍然一个包（约束没有东西保障）；用 detekt 或 Konsist 写架构规则（要新增依赖和测试源集，而规则只有几条）。

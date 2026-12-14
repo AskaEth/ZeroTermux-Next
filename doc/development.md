@@ -21,42 +21,58 @@ adb shell am start -n dev.zerotermux/.MainActivity
 
 | 构建类型 | 用途 |
 | --- | --- |
-| `debug` | 日常开发，设置中有「调试工具」 |
-| `demo` | 演示与性能测量：与 release 相同的 R8 优化、不可调试，保留调试工具，用调试密钥签名 |
+| `debug` | 日常开发与界面验证，设置中有「调试工具」 |
 | `release` | 正式发布：R8 压缩混淆并裁剪资源，不含调试工具；没有签名配置，`assembleRelease` 产出未签名包 |
 
-`demo` 通过 `initWith(release)` 继承 R8 配置（`isMinifyEnabled`、`isShrinkResources` 与 `proguard-rules.pro`），与 release 的差别只有调试密钥签名和 `SAMPLE_TOOLS`。`demo` 和 `debug` 使用同一个应用 ID 与签名，可以互相覆盖安装。Compose 的基线配置由 `profileinstaller` 安装，测量滑动性能时使用 `demo`。
-
-`checkMinifiedMapping` 在 release 与 demo 的 R8 mapping 上核对不能改名的条目：JNI 入口（`PtyProcess` 的 native 方法、termlib 的 `TerminalNative`）和 JCA 按名字实例化的 Ed25519 类，混淆后应用无法启动或验签失败，它随 `check` 一并运行，CI 也单独执行。CI（`.github/workflows/android.yml`）在上面的检查之外构建 `assembleRelease`（未签名）与 `assembleDemo` 做冒烟，产物不上传。
+`checkMinifiedMapping` 在 release 的 R8 mapping 上核对不能改名的条目：JNI 入口（`PtyProcess` 的 native 方法、termlib 的 `TerminalNative`）和 JCA 按名字实例化的 Ed25519 类，混淆后应用无法启动或验签失败，它随 `check` 一并运行，CI 也单独执行。CI（`.github/workflows/android.yml`）在上面的检查之外构建 `assembleRelease`（未签名）做冒烟，产物不上传。
 
 ## 代码结构
 
 源码按功能分包，每个包放什么、各部分如何配合、不能破坏的约束，见[架构文档](ARCHITECTURE.md)。
 
-## 模拟数据与验证
+## 验证方法
 
-- 首次打开显示首次使用卡片。环境、终端、SSH、插件、运行配置和 AI 助手默认全部使用真实数据：环境列表来自本机记录，「启动」驱动真实的会话进程，运行中状态、内存与 CPU 从 /proc 采样，存储空间是环境目录的实际大小，删除会移除其文件：chroot 环境先经 `ruri -U` 卸载，/proc/mounts 里还有挂载点就拒绝删除。
-- 设置 →「调试工具」里的「模拟数据」是唯一的示例数据开关，默认关闭并跨启动记住；打开后才出现下面这些示例，覆盖各种状态：
-  - 环境：Debian 13（运行中，2 个会话，其中一个在运行 htop）、Ubuntu 26.04（已停止，使用示例运行配置“dev”）、alpine-ci（启动失败、改过名、运行方式为 chroot-ng）、Termux 原生环境。
-  - SSH 主机：NAS（SSH 密钥）、pi.local、build.example.com（安全密钥，需要 PIN）、从未连接过的 router。
-  - SSH 密钥：普通密钥、有口令的 RSA 密钥、需要 PIN 的安全密钥。
-  - 插件：已安装、可更新、已停用等状态。
-  - 运行配置：PRoot 的“dev”与 chroot 的“server”两个示例方案。
-  - 示例数据都以 `example-` 或固定 ID 区分，不写入保存的数据；用户自己创建的环境记录在两种模式间共用，不受开关影响。
-- 「打开终端」建立新会话，「继续」回到最近的会话。终端可以输入，回车后命令留在屏幕上但不执行；`clear`、Ctrl+L 和「重置终端」清屏。关闭仍在运行程序的会话前会确认。
-- 添加的 SSH 主机是真实连接：经 cbssh 完成握手与登录，先由人确认主机指纹（与已保存的比对，不一致要明示），再按所选方式登录：密码直接输入，密钥经 `SshKeyStore` 解锁后签名，连接成功后读一次 `/etc/os-release` 供主机图标识别发行版。认证对话框由 `ssh/data/SshConnectFlow` 的事件驱动：每一步（主机指纹、密码、口令、键盘交互问答、失败原因）由后端上报，界面只负责回答。会话由 `ssh/data/SshSessionHost` 托管，断线后按递增间隔自动重连（用上次登录的凭据静默完成），重连时 `SshSessionTransport` 换入新通道、屏幕保留；重试用完或手动停止后停在“已断开”，由人决定重连或关闭。示例主机（`example-` 前缀）仍走 `MockSshBackend` 与 `MockSshAuthenticator`：按地址给出系统信息（含 `pi` 识别为 Raspberry Pi OS，含 `nas` 识别为 Debian，其余在 Ubuntu、Alpine、Fedora 中固定选一个），模拟会话没有网络连接；口令和 PIN（至少 4 位）校验 0.6 秒后通过，等待插入和触碰安全密钥的步骤在 1.5 秒和 2 秒后自动通过，等待超过 30 秒判定超时，主机指纹按地址固定生成。
-- 模拟的故障都由「调试工具」里「模拟数据」之下的开关触发，不硬编码在某个示例上；开关放在对应的模拟对象里，只在进程内有效，且只在模拟数据打开时显示：
-  - SSH（`ssh/data/MockSshAuthenticator`、`MockSshBackend`）：安全密钥无响应、口令和 PIN 校验失败、主机指纹改变、主机要求验证码、网络断开。
-  - 运行方式（`environment/data/MockRuntimeProbe`）：设备或环境不支持 chroot-ng、设备已 root（默认关闭，chroot 需要它）、设备或环境不支持 chroot、启动时运行核心无响应、下载中断。运行方式在创建、编辑和启动时都会检查，不通过时选项变灰或启动失败，原因的说法相同。
-- 真实模式下运行方式的检查在 `environment/data/RuntimeProbe`：chroot 先执行 `su -c id` 确认获取 root 权限，chroot-ng 运行打包的 `libchrootng.so --probe`（要求内核、seccomp 过滤器可用且允许 execmem），结果在进程内缓存；rootfs 环境还会核对目标环境架构：chroot-ng 仅支持 AArch64，chroot 运行本机架构，不符时报“环境不支持”。
-- 环境的后端由 `environment/data/SwitchingEnvironmentBackend` 统一转发：模拟数据开关决定调用 `MockEnvironmentBackend` 还是 `RealEnvironmentBackend`；两者共用同一份环境记录（`environment/data/EnvironmentRecords.kt`）和 Termux 开关，所以创建的环境跨模式保留。
-- SSH 密钥的公钥来自真实的 ECDSA P-384、Ed25519 与 RSA-4096 密钥对，私钥经 Android Keystore 加密存储；生成默认 ECDSA P-384（secp384r1，SHA384withECDSA，签名转 SSH 的 mpint 格式），与 OpenSSH 新版 ssh-keygen 的默认一致，P-256、P-521 等其他曲线的 ECDSA 密钥导入时按不支持的曲线单独拒绝。「生成」与「导入」都产出真实密钥，导入解码 OpenSSH 或 PEM 私钥（PKCS#1、SEC1、PKCS#8，含加密文件，加密文件会重问口令），不支持的类型与无法读取的文件会说明原因。示例密钥的公钥仍是占位随机字节。指纹按公钥计算。「注册安全密钥」与安全密钥认证方式没有真实实现：注册入口只在「模拟数据」打开时出现，产出 `example-` 密钥；真实主机会话与 SFTP 同步的认证方式里不提供安全密钥。
+- 首次打开显示首次使用卡片。环境、终端、SSH、插件、运行配置和 AI 助手全部使用真实数据：环境列表来自本机记录，「启动」驱动真实的会话进程，运行中状态、内存与 CPU 从 /proc 采样，存储空间是环境目录的实际大小，删除会移除其文件：chroot 环境先经 `ruri -U` 卸载，/proc/mounts 里还有挂载点就拒绝删除。
+- 「打开终端」建立新会话，「继续」回到最近的会话。终端是真实的 pty：命令真实执行，`clear`、Ctrl+L 和「重置终端」清屏。关闭仍在运行程序的会话前会确认。
+- 添加的 SSH 主机是真实连接：经 cbssh 完成握手与登录，先由人确认主机指纹（与已保存的比对，不一致要明示），再按所选方式登录：密码直接输入，密钥经 `SshKeyStore` 解锁后签名，连接成功后读一次 `/etc/os-release` 供主机图标识别发行版。认证对话框由 `ssh/data/SshConnectFlow` 的事件驱动：每一步（主机指纹、密码、口令、键盘交互问答、失败原因）由后端上报，界面只负责回答。会话由 `ssh/data/SshSessionHost` 托管，断线后按递增间隔自动重连（用上次登录的凭据静默完成），重连时 `SshSessionTransport` 换入新通道、屏幕保留；重试用完或手动停止后停在“已断开”，由人决定重连或关闭。
+- 运行方式的检查在 `environment/data/RuntimeProbe`：chroot 先执行 `su -c id` 确认获取 root 权限，chroot-ng 运行打包的 `libchrootng.so --probe`（要求内核、seccomp 过滤器可用且允许 execmem），结果在进程内缓存；rootfs 环境还会核对目标环境架构：chroot-ng 仅支持 AArch64，chroot 运行本机架构，不符时报“环境不支持”。
+- 环境的后端只有真实实现 `environment/data/RealEnvironmentBackend`（进程级单例 `EnvironmentListing`）。
+- SSH 密钥的公钥来自真实的 ECDSA P-384、Ed25519 与 RSA-4096 密钥对，私钥经 Android Keystore 加密存储；生成默认 ECDSA P-384（secp384r1，SHA384withECDSA，签名转 SSH 的 mpint 格式），与 OpenSSH 新版 ssh-keygen 的默认一致，P-256、P-521 等其他曲线的 ECDSA 密钥导入时按不支持的曲线单独拒绝。「生成」与「导入」都产出真实密钥，导入解码 OpenSSH 或 PEM 私钥（PKCS#1、SEC1、PKCS#8，含加密文件，加密文件会重问口令），不支持的类型与无法读取的文件会说明原因。指纹按公钥计算。
 - 同步已接入真实实现：`sync/data/SyncService` 驱动同步引擎，应用配置写 `config.json`，SSH 私钥加密写 `keys.ztenc`，WebDAV、Workers、SFTP 三种传输与冲突规则见 runtime.md「应用同步」。Workers 的 API 令牌与 WebDAV 密码经 Android Keystore 封存，界面只显示是否已设置。
-- 环境的导入导出是真实实现，没有模拟版本：导出由 `environment/data/EnvironmentExporter` 在运行引擎里执行环境自带的 `tar` 完成，本地导入由 `environment/data/BackupProbe` 一遍扫描识别来源、`BackupImports` 与 `RootfsInstaller` 分别完成 Termux 备份与发行版包的导入；格式与取舍见 runtime.md「备份的导入与导出」。早期的 `.ztpreview` 模拟清单已随真实导入接入移除。
+- 环境的导入导出是真实实现：导出由 `environment/data/EnvironmentExporter` 在运行引擎里执行环境自带的 `tar` 完成，本地导入由 `environment/data/BackupProbe` 一遍扫描识别来源、`BackupImports` 与 `RootfsInstaller` 分别完成 Termux 备份与发行版包的导入；格式与取舍见 runtime.md「备份的导入与导出」。
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。
-- AI 助手现在发出真实请求。`ai/data/RealAi` 是正式后端：`ai/data/AiHttp` 只负责 HTTP 传输（JDK HttpURLConnection，无第三方网络库），`ai/data/AiApi` 组装 OpenAI Chat Completions 与 Anthropic Messages 两种格式的请求并解析应答、把 HTTP 状态和服务商错误体映射为 `AiFailure` 种类，`RealAi` 组装系统提示词和用户消息（任务、可选的环境信息、每步命令与输出，含截断规则，见 design.md）。API 密钥由 `ai/data/AiKeyStore` 用 Android Keystore 封存。连接测试和模型列表走同一套请求。`ai/data/MockAiAgent` 与 `MockAiAssistant` 保留为模拟后端；`ai/data/AiBackends` 按「模拟数据」开关在两者间选择：关着走真实请求，打开时由模拟应答，接入点在 `ZeroTermuxApp` 的 `aiNext` 与 `SettingsRoute` 的 check/loadModels。单元测试在 `app/src/test/.../ai/data/`：`AiApiTest` 测请求组装与应答解析，`RealAiTest` 用本机 HttpServer 假服务端走 check/models/next 全流程，`AiKeyStoreTest` 用内存存储与伪封装器测密钥读写。
+- AI 助手发出真实请求。`ai/data/RealAi` 是正式后端：`ai/data/AiHttp` 只负责 HTTP 传输（JDK HttpURLConnection，无第三方网络库），`ai/data/AiApi` 组装 OpenAI Chat Completions 与 Anthropic Messages 两种格式的请求并解析应答、把 HTTP 状态和服务商错误体映射为 `AiFailure` 种类，`RealAi` 组装系统提示词和用户消息（任务、可选的环境信息、每步命令与输出，含截断规则，见 design.md）。API 密钥由 `ai/data/AiKeyStore` 用 Android Keystore 封存。连接测试和模型列表走同一套请求。单元测试在 `app/src/test/.../ai/data/`：`AiApiTest` 测请求组装与应答解析，`RealAiTest` 用本机 HttpServer 假服务端走 check/models/next 全流程，`AiKeyStoreTest` 用内存存储与伪封装器测密钥读写。
 - 长按图标的入口可以用 adb 直接触发，例如 `adb shell am start -a dev.zerotermux.action.REPAIR -n dev.zerotermux/.MainActivity`，其余动作是 `CONTINUE`、`NEW_SESSION`、`SSH`、`PLUGINS`。
 - 测试与 CI 都有超时兜底：`Test` 任务设整体超时，测试里启动子进程的辅助函数统一带超时（等待有上限，超时销毁进程并让测试失败），CI job 也设 `timeout-minutes`。挂住的检查按超时失败，不会无限等待：2026-12-14 一个单元测试等子进程结束等了 3 个多小时，期间所有排队的 CI 都被堵住。
+
+界面上每种状态都能在模拟器或真机上真实复现，不依赖任何模拟数据。下表按状态列出复现方法；标“需要特定设备”的状态在不满足条件的机器上天然出现，无法在一台满足全部条件的设备上人为触发。
+
+| 状态 | 复现方法 |
+| --- | --- |
+| 创建/编辑环境时 chroot-ng 置灰“设备不支持”，启动时报同一原因 | 需要不满足条件的设备：应用只给 arm64 打包 `libchrootng.so`，32 位设备没有它；arm64 设备上 `libchrootng.so --probe` 因内核、seccomp 或 execmem 不满足而失败时同样出现。在满足条件的设备上无法人为触发。 |
+| chroot-ng 置灰“环境不支持” | 让环境 rootfs 的架构读不出或不是 AArch64：装好 PRoot/chroot-ng 环境后删掉 `environments/<id>/rootfs` 下全部候选二进制（`bin/sh`、`usr/bin/env` 等），或换入一个 32 位发行版的文件。 |
+| chroot 各 root 状态（需要 root、在管理器中授权、被拒绝、请求失败） | 由设备真实状态决定：无 root 设备显示需要 root；装了 Magisk/KernelSU 但没授权显示“在 XX 中授权”；授权后在弹窗里拒绝显示被拒绝。在有 Magisk 的模拟器上撤销或授予本应用授权即可逐个看到。 |
+| chroot 置灰“设备不支持” | 需要不满足条件的设备：应用只给 arm64 打包 `libruri.so`。 |
+| chroot 置灰“环境不支持” | 同 chroot-ng 的环境不支持：rootfs 架构不是 AArch64 或读不出。 |
+| 环境启动失败（含“运行核心未响应”） | 破坏环境文件后启动：删掉 rootfs 的 `bin/sh`，或 Termux 环境在基础包装完前启动。失败原因按实际失败分类显示；没有分类信息时显示“运行核心未响应”。 |
+| 下载中断 | 下载进行中断网：`adb shell svc wifi disable` 加 `svc data disable`（或开飞行模式），下载失败并可重试；恢复网络后重新下载。 |
+| 同步页显示上次运行失败并给出报告入口 | 把同步目标指向不可达地址或错误凭据（如 SFTP 指向 `10.255.255.1` 或故意写错口令）跑一次同步。 |
+| 环境列表显示“记录无法读取” | debug 包可用 `run-as dev.zerotermux` 把 `shared_prefs/environments.xml` 写坏（截断或非法 XML）后重启应用。 |
+| 保存默认 shell 失败 | chroot 环境属主还原后 rootfs 归 root：在访客里经 `su` 给 `etc/passwd` 加不可变位（`chattr +i`）或改只读，再在设置里保存默认 shell。 |
+| AI 回答无法读取、AI 不报告上下文上限 | 用本地假服务端（参考 `tools/` 下 AI 联调用的假 OpenAI 服务端写法）返回畸形应答或缺少 usage/context 字段的应答，把 AI 连接地址指向它。 |
+| SSH 主机指纹改变警告 | 连过一次后让 sshd 换主机密钥：删掉 sshd 的 `ssh_host_*` 密钥并重启 sshd，再连接同一主机。 |
+| SSH 键盘交互问答 | sshd 配置开 `KbdInteractiveAuthentication yes` 后连接，认证走问答步骤。 |
+| SSH 连接断开与自动重连 | 建立连接后 `svc wifi disable` 断网：终端显示断开并按递增间隔重连；恢复网络后自动回来，也可手动重连或关闭。 |
+| 密码或密钥口令错误 | 连接时故意输错密码，或用带口令密钥时输错口令：输入框下说明原因并清空，可重输；不给出口令则跳过这把密钥试下一把。 |
+| 插件已安装、已停用 | 从市场安装插件或导入 `.ztplugin`；在插件详情里停用。 |
+| 插件“有更新” | 需要清单里某插件的版本高于本机已装版本：装旧版 `.ztplugin` 后等市场上架新版，或手里有旧版安装包先装。单机无法稳定复现。 |
+| 环境运行中、多个会话、已停止、改过名 | 创建环境并启动，开多个终端会话；停止环境、重命名都是普通操作。 |
+| SSH 主机从未连接、已断开 | 新建主机不连接即是“从未连接”；连接后停掉 sshd 或断网即是“已断开”。 |
+| SSH 密钥带口令 | 生成或导入密钥时设置口令。 |
+| 运行配置 | 创建环境页真实创建并在编辑里保存。 |
+| 空状态（无环境、无主机、无插件、无密钥） | 全新安装或清空数据后各列表天然为空。 |
+
+以下状态随模拟数据整体删除，不再有对应界面：示例环境与会话、示例 SSH 主机与示例密钥、示例插件安装状态、示例运行配置、示例权限模板与 MCP 服务、示例 AI 应答，以及安全密钥的全部界面（注册、PIN、触碰等待）。`access` 与 `remote` 的外部访问功能尚无界面，模板与服务的示例没有界面状态可言，接入界面时再按真实数据补验证。
 
 ## 本地化
 
