@@ -15,6 +15,7 @@ import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpKeyStroke
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpSessionKind
+import dev.zerotermux.mcp.McpSpecialKey
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.plugins.PluginServices
 import dev.zerotermux.ssh.SshConnection
@@ -32,11 +33,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The app-side MCP session mapping: list merges the backend and SSH records, screen reads the transport's observer. */
+/** The app-side MCP session operations: list merges backend and SSH records, screen reads the transport's observer, writes and commands go through the same fan-out. */
 class AppMcpSessionOpsTest {
 
     private val environment = LinuxEnvironment(
@@ -84,7 +86,6 @@ class AppMcpSessionOpsTest {
     private val transports = mutableMapOf<Long, FakeTransport>()
     private val sshTransports = mutableMapOf<String, FakeTransport>()
     private var sshRecords = listOf<SshPreviewSession>()
-    private val closedSessions = mutableListOf<Long>()
     private val closedSsh = mutableListOf<String>()
 
     private val ops = AppMcpSessionOps(
@@ -95,6 +96,7 @@ class AppMcpSessionOpsTest {
         closeSshSession = { id -> closedSsh += id },
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         screenSettleMs = 0,
+        endMarkerFactory = { "TESTMARK" },
     )
 
     @Test
@@ -188,43 +190,162 @@ class AppMcpSessionOpsTest {
     }
 
     @Test
-    fun writeOperationsKeepTheUnsupportedAnswer() = runBlocking {
-        val open = ops.open(7, "title")
-        assertEquals(
-            McpFailReason.Unsupported,
-            ((open as McpOpResult.Failed).error as McpToolError.Failed).reason,
+    fun openCreatesASessionThroughTheBackend() = runBlocking {
+        val result = ops.open(7, "task")
+        val session = (result as McpOpResult.Ok).value
+        assertEquals("44", session.id)
+        assertEquals(McpSessionKind.Environment, session.kind)
+        assertEquals(7L, session.environmentId)
+        assertEquals("task", session.title)
+        assertEquals(listOf("newSession:7:task"), backend.calls)
+    }
+
+    @Test
+    fun openUnknownEnvironmentIsNotFound() = runBlocking {
+        val result = ops.open(99, null)
+        assertEquals(McpToolError.NotFound("environment 99"), (result as McpOpResult.Failed).error)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
+    fun openWhenTheBackendRefusesIsUnavailable() = runBlocking {
+        backend.refuseSession = true
+        val result = ops.open(7, null)
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Unavailable, error.reason)
+    }
+
+    @Test
+    fun closeEndsLocalAndSshSessions() = runBlocking {
+        sshRecords = listOf(
+            SshPreviewSession("ssh-1", "host-1", 1, openedAt = 555L, connection = SshConnection.Connected),
         )
-        val close = ops.close("42")
-        assertEquals(
-            McpFailReason.Unsupported,
-            ((close as McpOpResult.Failed).error as McpToolError.Failed).reason,
+        assertTrue(ops.close("42") is McpOpResult.Ok)
+        assertTrue(ops.close("ssh-1") is McpOpResult.Ok)
+        assertEquals(listOf("closeSession:42"), backend.calls)
+        assertEquals(listOf("ssh-1"), closedSsh)
+    }
+
+    @Test
+    fun closeUnknownSessionIsNotFound() = runBlocking {
+        val result = ops.close("99")
+        assertEquals(McpToolError.NotFound("session 99"), (result as McpOpResult.Failed).error)
+    }
+
+    @Test
+    fun sendKeysWritesTheStrokeBytes() = runBlocking {
+        val transport = FakeTransport()
+        transports[42] = transport
+        val result = ops.sendKeys(
+            "42",
+            listOf(
+                McpKeyStroke.Text("ls"),
+                McpKeyStroke.Key(McpSpecialKey.Enter),
+                McpKeyStroke.Key(McpSpecialKey.Up),
+                McpKeyStroke.Key(McpSpecialKey.CtrlC),
+            ),
         )
-        val keys = ops.sendKeys("42", listOf(McpKeyStroke.Text("x")))
-        assertEquals(
-            McpFailReason.Unsupported,
-            ((keys as McpOpResult.Failed).error as McpToolError.Failed).reason,
+        assertTrue(result is McpOpResult.Ok)
+        val expected = "ls".toByteArray() + byteArrayOf(0x0D) +
+            "\u001B[A".toByteArray() + byteArrayOf(0x03)
+        assertEquals(1, transport.written.size)
+        assertTrue(transport.written.single().contentEquals(expected))
+    }
+
+    @Test
+    fun sendKeysToAnEndedSessionIsUnavailable() = runBlocking {
+        val transport = FakeTransport()
+        transports[42] = transport
+        transport.exitStatus.value = 0
+        val result = ops.sendKeys("42", listOf(McpKeyStroke.Text("x")))
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Unavailable, error.reason)
+        assertTrue(transport.written.isEmpty())
+    }
+
+    @Test
+    fun sendKeysToADisconnectedSshSessionIsUnavailable() = runBlocking {
+        sshRecords = listOf(
+            SshPreviewSession("ssh-1", "host-1", 1, openedAt = 555L, connection = SshConnection.Disconnected),
         )
-        val command = ops.runCommand(
+        sshTransports["ssh-1"] = FakeTransport()
+        val result = ops.sendKeys("ssh-1", listOf(McpKeyStroke.Text("x")))
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Unavailable, error.reason)
+    }
+
+    @Test
+    fun runCommandReturnsTheExitCodeAndOutput() = runBlocking {
+        val transport = FakeTransport()
+        transports[42] = transport
+        var enters = 0
+        transport.onWrite = { bytes ->
+            if (bytes.contentEquals(byteArrayOf(0x0D))) {
+                enters++
+                transport.emit("\r\n".toByteArray())
+                if (enters == 2) transport.emit("out1\r\nTESTMARK0\r\n".toByteArray())
+            } else {
+                transport.emit(bytes)
+            }
+        }
+
+        val result = ops.runCommand(
+            "42",
+            "ls",
+            10_000,
+            McpCommandSource(serviceId = "svc", serviceName = "Service"),
+            progress = null,
+        )
+        val command = (result as McpOpResult.Ok).value
+        assertEquals(0, command.exitCode)
+        assertFalse(command.timedOut)
+        assertTrue(command.output.contains("out1"))
+    }
+
+    @Test
+    fun runCommandTimesOutAndInterrupts() = runBlocking {
+        val transport = FakeTransport()
+        transports[42] = transport
+        val result = ops.runCommand(
+            "42",
+            "sleep 60",
+            300,
+            McpCommandSource(serviceId = "svc", serviceName = "Service"),
+            progress = null,
+        )
+        val command = (result as McpOpResult.Ok).value
+        assertNull(command.exitCode)
+        assertTrue(command.timedOut)
+        assertTrue(transport.written.any { it.contentEquals(byteArrayOf(0x03)) })
+    }
+
+    @Test
+    fun runCommandOnAnEndedSessionIsUnavailable() = runBlocking {
+        val transport = FakeTransport()
+        transports[42] = transport
+        transport.exitStatus.value = 0
+        val result = ops.runCommand(
             "42",
             "ls",
             1_000,
             McpCommandSource(serviceId = "svc", serviceName = "Service"),
             progress = null,
         )
-        assertEquals(
-            McpFailReason.Unsupported,
-            ((command as McpOpResult.Failed).error as McpToolError.Failed).reason,
-        )
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Unavailable, error.reason)
+        assertTrue(transport.written.isEmpty())
     }
 
     /** An [ObservableTransport] over a real [SessionFanout], so observers behave exactly like on a pty. */
     private class FakeTransport : ObservableTransport {
         private val fanout = SessionFanout(this)
         val written = mutableListOf<ByteArray>()
+        var onWrite: ((ByteArray) -> Unit)? = null
         override val output: Flow<ByteArray> = emptyFlow()
         override val exitStatus = MutableStateFlow<Int?>(null)
         override suspend fun write(bytes: ByteArray) {
             written += bytes
+            onWrite?.invoke(bytes)
         }
         override fun resize(size: TerminalSize) = Unit
         override fun close() = Unit
@@ -236,10 +357,12 @@ class AppMcpSessionOpsTest {
     }
 
     private class FakeBackend(
-        snapshot: EnvironmentSnapshot,
+        initial: EnvironmentSnapshot,
     ) : EnvironmentBackend {
         val calls = mutableListOf<String>()
-        override val snapshot: StateFlow<EnvironmentSnapshot> = MutableStateFlow(snapshot)
+        private val state = MutableStateFlow(initial)
+        override val snapshot: StateFlow<EnvironmentSnapshot> = state
+        var refuseSession = false
         override val pluginServices: PluginServices? get() = null
         override suspend fun start(id: Long) {
             calls += "start:$id"
@@ -251,7 +374,21 @@ class AppMcpSessionOpsTest {
             calls += "repair:$id"
         }
         override fun openSession(id: Long): Long? = null
-        override fun newSession(id: Long, title: String?): Long? = null
+        override fun newSession(id: Long, title: String?): Long? {
+            if (refuseSession) return null
+            calls += "newSession:$id:${title.orEmpty()}"
+            val session = TerminalSession(
+                id = 44,
+                environmentId = id,
+                number = 9,
+                directory = "~",
+                lastCommand = null,
+                lastActiveAt = 0L,
+                title = title,
+            )
+            state.value = state.value.copy(terminals = state.value.terminals + session)
+            return 44
+        }
         override fun closeSession(sessionId: Long) {
             calls += "closeSession:$sessionId"
         }
