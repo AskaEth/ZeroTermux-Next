@@ -70,4 +70,49 @@ class PluginEntryRecordsTest {
         assertTrue(decoded.bootEnabled.isEmpty())
         assertEquals(listOf(validKey), decoded.home)
     }
+
+    @Test
+    fun `dropping a plugin removes its pins boot toggles and home rows`() {
+        val otherPin = PluginEntryPin(
+            shortcutId = "plugin-entry-2",
+            target = PluginEntryTarget.Panel("b.dev.two", 11L, "dash"),
+            pinnedAt = 1_700_000_000_001L,
+        )
+        val otherBoot = PluginEntryTarget.Boot("b.dev.two", 11L, "sync").key
+        val otherHome = PluginEntryTarget.TerminalAction("b.dev.two", 11L, "go").key
+        val records = PluginEntryRecords.EMPTY
+            .withPin(pin)
+            .withPin(otherPin)
+            .withBoot(bootKey, enabled = true)
+            .withBoot(otherBoot, enabled = true)
+            .withHome(listOf(homeKey, otherHome))
+
+        val dropped = records.withoutPlugin("a.dev.one")
+        assertEquals(setOf("plugin-entry-2"), dropped.pins.keys)
+        assertEquals(setOf(otherBoot), dropped.bootEnabled)
+        assertEquals(listOf(otherHome), dropped.home)
+        // Untouched records survive a drop for a plugin that was never there.
+        assertEquals(records, records.withoutPlugin("nobody.home"))
+    }
+
+    @Test
+    fun `dropping an environment removes every target bound to it`() {
+        val samePluginOtherEnv = PluginEntryPin(
+            shortcutId = "plugin-entry-3",
+            target = PluginEntryTarget.Panel("a.dev.one", 11L, "dash"),
+            pinnedAt = 1_700_000_000_002L,
+        )
+        val otherEnvBoot = PluginEntryTarget.Boot("a.dev.one", 11L, "daily-sync").key
+        val records = PluginEntryRecords.EMPTY
+            .withPin(pin)                    // a.dev.one env 10
+            .withPin(samePluginOtherEnv)     // a.dev.one env 11
+            .withBoot(bootKey, enabled = true)
+            .withBoot(otherEnvBoot, enabled = true)
+            .withHome(listOf(homeKey, otherEnvBoot))
+
+        val dropped = records.withoutEnvironment(10L)
+        assertEquals(setOf("plugin-entry-3"), dropped.pins.keys)
+        assertEquals(setOf(otherEnvBoot), dropped.bootEnabled)
+        assertEquals(listOf(otherEnvBoot), dropped.home)
+    }
 }

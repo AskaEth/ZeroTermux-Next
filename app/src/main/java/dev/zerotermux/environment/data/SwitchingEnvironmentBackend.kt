@@ -10,6 +10,7 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.label
 import dev.zerotermux.plugins.PluginServices
+import dev.zerotermux.plugins.data.PluginEntryStore
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.runtime.data.runtimePaths
@@ -46,6 +47,12 @@ internal class SwitchingEnvironmentBackend(
         List<LinuxEnvironment>,
         Set<Long>,
     ) -> Unit,
+    /**
+     * Called with the environment ids a delete actually removed, once the backend's
+     * snapshot already reflects it — a partial delete reports only the ids really
+     * gone. The app layer drops their plugin entry records; tests leave it unset.
+     */
+    private val onEnvironmentsDeleted: (Set<Long>) -> Unit = {},
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : EnvironmentBackend {
 
@@ -143,8 +150,17 @@ internal class SwitchingEnvironmentBackend(
     override fun setRuntime(id: Long, runtime: RuntimeKind) = active().setRuntime(id, runtime)
     override fun setProfile(id: Long, profileId: String?) = active().setProfile(id, profileId)
     override fun forgetProfile(profileId: String) = active().forgetProfile(profileId)
-    override suspend fun delete(id: Long): Boolean = active().delete(id)
-    override suspend fun deleteAll(ids: Set<Long>): Boolean = active().deleteAll(ids)
+    override suspend fun delete(id: Long): Boolean = deleteAll(setOf(id))
+
+    override suspend fun deleteAll(ids: Set<Long>): Boolean {
+        val backend = active()
+        val before = backend.snapshot.value.environments.mapTo(HashSet()) { it.id }
+        val deleted = backend.deleteAll(ids)
+        val after = backend.snapshot.value.environments.mapTo(HashSet()) { it.id }
+        val gone = ids.filterTo(HashSet()) { it in before && it !in after }
+        if (gone.isNotEmpty()) onEnvironmentsDeleted(gone)
+        return deleted
+    }
     override suspend fun cancelInstall(id: Long) = active().cancelInstall(id)
     override fun install(id: Long) = active().install(id)
     override fun resumeInstalls() = active().resumeInstalls()
@@ -192,6 +208,9 @@ internal class SwitchingEnvironmentBackend(
             return SwitchingEnvironmentBackend(
                 mockData, mock, real,
                 reapSessions = sessions::retainForSessions,
+                onEnvironmentsDeleted = { gone ->
+                    gone.forEach { PluginEntryStore.dropEnvironment(app, it) }
+                },
             )
         }
     }

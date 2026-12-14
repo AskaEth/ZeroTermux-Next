@@ -83,6 +83,27 @@ internal object PluginEntryStore {
         }
     }
 
+    /** Appends [key] when absent; unparseable keys and duplicates are ignored. */
+    fun addHome(context: Context, key: String) {
+        if (PluginEntryTarget.parse(key) == null) return
+        update(context) { it.withHome(it.home + key) }
+    }
+
+    /** Removes [key] from the home list. */
+    fun removeHome(context: Context, key: String) {
+        update(context) { it.withHome(it.home - key) }
+    }
+
+    /** Drops every record naming [pluginId]: its pins, boot toggles and home rows. */
+    fun dropPlugin(context: Context, pluginId: String) {
+        update(context) { it.withoutPlugin(pluginId) }
+    }
+
+    /** Drops every record naming [environmentId]. */
+    fun dropEnvironment(context: Context, environmentId: Long) {
+        update(context) { it.withoutEnvironment(environmentId) }
+    }
+
     private fun update(context: Context, transform: (PluginEntryRecords) -> PluginEntryRecords) {
         init(context)
         synchronized(lock) {

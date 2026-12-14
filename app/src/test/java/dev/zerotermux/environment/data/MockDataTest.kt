@@ -66,7 +66,13 @@ private class StubBackend(val tag: String) : EnvironmentBackend {
     override fun setProfile(id: Long, profileId: String?) { calls += "profile:$id" }
     override fun forgetProfile(profileId: String) { calls += "forget:$profileId" }
     override suspend fun delete(id: Long): Boolean { calls += "delete:$id"; return true }
-    override suspend fun deleteAll(ids: Set<Long>): Boolean { calls += "deleteAll"; return true }
+    override suspend fun deleteAll(ids: Set<Long>): Boolean {
+        calls += "deleteAll:$ids"
+        snapshotFlow.value = snapshotFlow.value.copy(
+            environments = snapshotFlow.value.environments.filterNot { it.id in ids },
+        )
+        return true
+    }
     override suspend fun cancelInstall(id: Long) { calls += "cancel:$id" }
     override fun install(id: Long) { calls += "install:$id" }
     override fun resumeInstalls() { calls += "resume" }
@@ -109,7 +115,7 @@ class MockDataTest {
         val backend = SwitchingEnvironmentBackend(
             mockData, mock, real,
             reapSessions = { _, _, _ -> },
-            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )
 
         assertEquals(listOf(4L), backend.snapshot.value.environments.map { it.id })
@@ -144,7 +150,7 @@ class MockDataTest {
         val backend = SwitchingEnvironmentBackend(
             mockData, mock, real,
             reapSessions = { active, _, keep -> seen += active.mapTo(HashSet()) { it.id } + keep },
-            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )
 
         backend.resetExamples(true)
@@ -152,5 +158,32 @@ class MockDataTest {
 
         assertTrue(seen.size >= 3)
         seen.forEach { assertEquals(setOf(10L, 40L), it) }
+    }
+
+    @Test
+    fun `environment delete reports only the ids actually removed`() = runBlocking {
+        val mockData = MockDataSettings(MemoryFlags(), allowed = true)
+        val mock = StubBackend("mock")
+        val real = StubBackend("real")
+        val gone = mutableListOf<Set<Long>>()
+        val backend = SwitchingEnvironmentBackend(
+            mockData, mock, real,
+            reapSessions = { _, _, _ -> },
+            onEnvironmentsDeleted = { gone += it },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+
+        // Mock data off: the real side is active and owns environment 4.
+        assertTrue(backend.deleteAll(setOf(4L, 99L)))
+        assertEquals(listOf(setOf(4L)), gone)
+
+        // Nothing left to remove: the callback stays quiet.
+        assertTrue(backend.deleteAll(setOf(4L)))
+        assertEquals(1, gone.size)
+
+        // delete() routes through the same path.
+        real.snapshotFlow.value = EnvironmentSnapshot(listOf(stubEnvironment(4)), emptyList(), false)
+        assertTrue(backend.delete(4))
+        assertEquals(listOf(setOf(4L), setOf(4L)), gone)
     }
 }
