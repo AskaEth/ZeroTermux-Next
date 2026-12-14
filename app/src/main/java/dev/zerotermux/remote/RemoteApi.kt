@@ -1,6 +1,8 @@
 package dev.zerotermux.remote
 
+import dev.zerotermux.access.AccessPermission
 import dev.zerotermux.access.PairedBrowser
+import dev.zerotermux.access.ServicePermission
 
 /**
  * One parsed HTTP request handed to the remote request handler. The server single owns TLS,
@@ -56,6 +58,22 @@ internal data class RemoteResponse(
 internal sealed interface RemoteAuth {
     data object Anonymous : RemoteAuth
     data class Paired(val browser: PairedBrowser) : RemoteAuth
+}
+
+/**
+ * Who a `/api/tools/{list,call}` request runs as. [Anonymous] answers 401 like every other
+ * authenticated endpoint; [Paired] carries the remote access entry's permission —
+ * [servicePermission] as configured, which becomes the caller's service identity,
+ * and [permission] resolved against the current templates, null when the referenced
+ * template was deleted (the tools layer reads that as deny-everything).
+ */
+internal sealed interface RemoteToolsCaller {
+    data object Anonymous : RemoteToolsCaller
+
+    data class Paired(
+        val servicePermission: ServicePermission,
+        val permission: AccessPermission?,
+    ) : RemoteToolsCaller
 }
 
 /**

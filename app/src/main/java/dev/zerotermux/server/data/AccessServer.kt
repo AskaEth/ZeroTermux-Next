@@ -57,7 +57,7 @@ internal class AccessServer(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mcpRoute = McpHttpRoute(mcpStore, { templateStore.templates.value }, mcpHandler)
-    private val remoteRoute = RemoteHttpRoute(remoteHandler)
+    private val remoteRoute = RemoteHttpRoute(remoteHandler, mcpHandler)
     private val mcpListener = SocketListener(scope, mcpRoute::route, now)
     private val remoteListener = SocketListener(scope, remoteRoute::route, now)
 

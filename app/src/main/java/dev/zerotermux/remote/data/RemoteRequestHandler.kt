@@ -13,6 +13,7 @@ import dev.zerotermux.remote.RemoteErrorKind
 import dev.zerotermux.remote.RemoteRequest
 import dev.zerotermux.remote.RemoteResponse
 import dev.zerotermux.remote.RemoteTerminalAttach
+import dev.zerotermux.remote.RemoteToolsCaller
 import dev.zerotermux.access.data.RemoteAccessStore
 import org.json.JSONArray
 import org.json.JSONException
@@ -95,6 +96,19 @@ internal class RemoteRequestHandler(
     fun isPairedCredential(credential: String?): Boolean {
         val value = credential?.takeIf { it.isNotBlank() } ?: return false
         return store.pairedBrowserForCredential(value) != null
+    }
+
+    /**
+     * The caller for the MCP-shaped `/api/tools/{list,call}` endpoints: the same authentication
+     * [handle] runs — credential lookup plus the last-access stamp — and the remote
+     * access entry's permission resolved against the current templates in one snapshot.
+     * The route maps [RemoteToolsCaller.Anonymous] to 401 and hands
+     * [RemoteToolsCaller.Paired] to the MCP endpoint handler.
+     */
+    fun toolsCaller(request: RemoteRequest): RemoteToolsCaller {
+        if (authenticate(request) !is RemoteAuth.Paired) return RemoteToolsCaller.Anonymous
+        val servicePermission = store.config.value.permission
+        return RemoteToolsCaller.Paired(servicePermission, servicePermission.resolve(templates()))
     }
 
     // --- pairing ------------------------------------------------------------

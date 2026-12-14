@@ -1,22 +1,32 @@
 package dev.zerotermux.server.data
 
+import dev.zerotermux.access.McpService
 import dev.zerotermux.remote.RemoteErrorKind
 import dev.zerotermux.remote.RemoteRequest
 import dev.zerotermux.remote.RemoteResponse
 import dev.zerotermux.remote.RemoteTerminalAttach
+import dev.zerotermux.remote.RemoteToolsCaller
 import dev.zerotermux.remote.data.RemoteJson
 import dev.zerotermux.remote.data.RemoteRequestHandler
+import dev.zerotermux.server.MCP_HEADER_METHOD
+import dev.zerotermux.server.MCP_HEADER_NAME
+import dev.zerotermux.server.MCP_HEADER_PROTOCOL_VERSION
+import dev.zerotermux.server.McpEndpointCall
+import dev.zerotermux.server.McpEndpointHandler
 
 /**
  * The remote-access listener's routing: every request becomes a [RemoteRequest] for
  * [RemoteRequestHandler] — which owns routing, pairing, permissions and the JSON shape —
- * except a WebSocket upgrade on `/api/terminal/{id}`, which becomes
- * [RemoteRequestHandler.attachTerminal] plus [pumpTerminalSession]. The credential comes
- * from `Authorization: Bearer` first, then the `zt_remote` pair cookie; both are opaque
- * strings the handler resolves to a paired browser through the store's digest lookup.
+ * except `POST /api/tools/{list,call}`, which becomes an [McpEndpointCall] for the MCP
+ * endpoint handler running under the remote access entry's permission, and a WebSocket
+ * upgrade on `/api/terminal/{id}`, which becomes [RemoteRequestHandler.attachTerminal]
+ * plus [pumpTerminalSession]. The credential comes from `Authorization: Bearer` first,
+ * then the `zt_remote` pair cookie; both are opaque strings the handler resolves to a
+ * paired browser through the store's digest lookup.
  */
 internal class RemoteHttpRoute(
     private val handler: RemoteRequestHandler,
+    private val mcpHandler: McpEndpointHandler,
 ) {
 
     suspend fun route(head: HttpRequestHead, body: HttpBodyReader): HttpReply {
@@ -50,8 +60,48 @@ internal class RemoteHttpRoute(
         } else {
             HttpLimits.UNAUTHENTICATED_BODY_BYTES
         }
-        val response = handler.handle(remoteRequest(head, body.read(limit)))
+        val request = remoteRequest(head, body.read(limit))
+        if (head.method == "POST" && isToolsEndpoint(head.path)) {
+            return toolsReply(head, request)
+        }
+        val response = handler.handle(request)
         return HttpReply.Fixed(response.status, responseHeaders(response), responseBody(response))
+    }
+
+    /**
+     * `POST /api/tools/{list,call}`: the paired browser runs the same MCP tool catalog
+     * an MCP service would, under the remote access entry's resolved permission — the
+     * protocol handler owns the JSON-RPC dialect and the per-tool permission checks, so
+     * the route only maps the caller and the reply.
+     */
+    private suspend fun toolsReply(head: HttpRequestHead, request: RemoteRequest): HttpReply {
+        val caller = handler.toolsCaller(request)
+        if (caller !is RemoteToolsCaller.Paired) {
+            return errorReply(401, RemoteErrorKind.AUTH_REQUIRED)
+        }
+        return mcpHandler.handle(
+            McpEndpointCall(
+                service = McpService(
+                    id = REMOTE_ACCESS_SERVICE_ID,
+                    name = REMOTE_ACCESS_SERVICE_NAME,
+                    pathSegment = REMOTE_ACCESS_SERVICE_ID,
+                    permission = caller.servicePermission,
+                ),
+                permission = caller.permission,
+                body = request.body.orEmpty(),
+                protocolVersionHeader = head.header(MCP_HEADER_PROTOCOL_VERSION),
+                methodHeader = head.header(MCP_HEADER_METHOD),
+                nameHeader = head.header(MCP_HEADER_NAME),
+            ),
+        ).toHttpReply()
+    }
+
+    /** `/api/tools/{list,call}` — the MCP-shaped tool endpoints the web page calls. */
+    private fun isToolsEndpoint(path: String): Boolean {
+        val segments = path.split('/').filter(String::isNotEmpty)
+        return segments.size == 3 &&
+            segments[0] == API_ROOT && segments[1] == "tools" &&
+            segments[2] in TOOLS_ENDPOINTS
     }
 
     /** `/api/terminal/{id}` — the only path the remote API upgrades to WebSocket on. */
@@ -124,5 +174,14 @@ internal class RemoteHttpRoute(
         const val API_ROOT = "api"
         const val BEARER_PREFIX = "Bearer "
         const val PAIR_COOKIE = "zt_remote"
+        val TOOLS_ENDPOINTS = setOf("list", "call")
+
+        /**
+         * The fixed caller identity the tools endpoints run as — the remote access
+         * entry itself, so confirmations and command markers name it instead of an
+         * MCP service. The name is a provisional literal like the notification's.
+         */
+        const val REMOTE_ACCESS_SERVICE_ID = "remote-access"
+        const val REMOTE_ACCESS_SERVICE_NAME = "Remote access"
     }
 }

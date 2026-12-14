@@ -62,3 +62,13 @@ internal sealed interface McpEndpointReply {
 internal fun interface McpEndpointHandler {
     suspend fun handle(call: McpEndpointCall): McpEndpointReply
 }
+
+// -- header names shared by both listeners' routes -------------------------------
+//
+// Mirrors `McpProtocol.HEADER_*` on the protocol side; `server` cannot import the
+// mcp package, so the wire names live here once for `McpHttpRoute` and the
+// remote-access tools endpoints alike.
+
+internal const val MCP_HEADER_PROTOCOL_VERSION = "MCP-Protocol-Version"
+internal const val MCP_HEADER_METHOD = "Mcp-Method"
+internal const val MCP_HEADER_NAME = "Mcp-Name"
