@@ -106,6 +106,40 @@ class PluginPageValuesTest {
     }
 
     @Test
+    fun `action row values carry trailing text or hide the row`() {
+        val entry = PluginActionRow(
+            "entry", text("Entry"),
+            action = PluginPageAction.OpenPage("other"),
+            value = text("static"),
+        )
+        val page = PluginPage(listOf(entry))
+        // The file's value is the fallback and stays out of the values map.
+        var values = initialPluginPageValues(page, emptyMap())
+        assertFalse(values.containsKey("entry"))
+        values = mergePluginPageValues(page, values, mapOf("entry" to "14"))
+        assertEquals("14", values["entry"])
+        values = mergePluginPageValues(page, values, mapOf("entry" to 3))
+        assertEquals("3", values["entry"])
+        // `false` hides the row; a later string shows it again.
+        values = mergePluginPageValues(page, values, mapOf("entry" to false))
+        assertEquals(false, values["entry"])
+        values = mergePluginPageValues(page, values, mapOf("entry" to "7"))
+        assertEquals("7", values["entry"])
+        // Shapes that are neither text nor `false` leave the row as it was.
+        values = mergePluginPageValues(page, values, mapOf("entry" to true))
+        assertEquals("7", values["entry"])
+    }
+
+    @Test
+    fun `page actions report whether they drill into another page`() {
+        assertTrue(PluginPageAction.OpenPage("p").opensPage())
+        assertTrue(PluginPageAction.Confirm(text("c"), PluginPageAction.OpenPage("p")).opensPage())
+        assertFalse(PluginPageAction.Confirm(text("c"), PluginPageAction.Submit).opensPage())
+        assertFalse(PluginPageAction.Submit.opensPage())
+        assertFalse(PluginPageAction.Back.opensPage())
+    }
+
+    @Test
     fun `page events carry the component, the event kind and the tapped row`() {
         val event = pluginPageEvent("list", mapOf("a" to 1), item = "row-2")
         assertEquals(mapOf("component" to "list", "event" to "submit", "values" to mapOf("a" to 1), "item" to "row-2"), event)

@@ -59,7 +59,7 @@ class PluginPagesTest {
             {"components":[
               {"type":"heading","id":"h","text":{"en":"Head","zh":"头"}},
               {"type":"info","id":"i","label":{"en":"Label"},"value":{"en":"Value"}},
-              {"type":"action","id":"a","title":{"en":"Go"},"icon":"play","action":{"type":"page","page":"other"}},
+              {"type":"action","id":"a","title":{"en":"Go"},"icon":"play","action":{"type":"page","page":"other"},"value":{"en":"3"}},
               {"type":"text","id":"t","label":{"en":"Text"},"multiline":true,"placeholder":{"en":"Hint"},"value":"v"},
               {"type":"number","id":"n","label":{"en":"Num"},"min":0,"max":9,"step":0.5,"value":1.5},
               {"type":"toggle","id":"g","label":{"en":"On"},"value":true},
@@ -82,6 +82,7 @@ class PluginPagesTest {
         val action = result.components[2] as PluginActionRow
         assertEquals(PluginIcon.Play, action.icon)
         assertEquals(PluginPageAction.OpenPage("other"), action.action)
+        assertEquals("3", action.value?.texts?.get("en"))
         val text = result.components[3] as PluginTextField
         assertTrue(text.multiline)
         assertEquals("v", text.value)

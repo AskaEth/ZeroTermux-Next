@@ -3,6 +3,8 @@ package dev.zerotermux.plugins.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -101,6 +103,7 @@ import dev.zerotermux.plugins.failureId
 import dev.zerotermux.plugins.initialPluginPageValues
 import dev.zerotermux.plugins.mergePluginPageValues
 import dev.zerotermux.plugins.numberText
+import dev.zerotermux.plugins.opensPage
 import dev.zerotermux.plugins.pluginNumberProblem
 import dev.zerotermux.plugins.pluginPageRowsAndOptions
 import dev.zerotermux.plugins.submittedPluginPageValues
@@ -592,12 +595,37 @@ private fun PageComponent(
             },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
-        is PluginActionRow -> AppActionRow(
-            label = component.title.resolve(),
-            icon = component.icon?.drawableRes,
-            onClick = { if (usable(component.action)) onAction(component.action, component.id, null) },
-            containerColor = Color.Transparent,
-        )
+        is PluginActionRow -> {
+            val supplied = values[component.id]
+            // The script's `false` hides a conditional row; a string is its trailing text.
+            // The row folds in and out rather than popping, like any list insert or removal.
+            AnimatedVisibility(
+                visible = supplied != false,
+                enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
+                exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
+            ) {
+                AppActionRow(
+                    label = component.title.resolve(),
+                    icon = component.icon?.drawableRes,
+                    value = (supplied as? String) ?: component.value?.resolve(),
+                    // A row that opens another page says so at its end, like every drill-in row.
+                    trailing = if (component.action.opensPage()) {
+                        {
+                            Icon(
+                                painterResource(R.drawable.ic_chevron),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = { if (usable(component.action)) onAction(component.action, component.id, null) },
+                    containerColor = Color.Transparent,
+                )
+            }
+        }
         is PluginTextField -> OutlinedTextField(
             value = values[component.id] as? String ?: "",
             onValueChange = { set(component.id, it) },

@@ -54,12 +54,17 @@ internal data class PluginInfo(
     val value: LocalizedText? = null,
 ) : PluginComponent
 
-/** `action`: a tappable row that performs [action]. */
+/**
+ * `action`: a tappable row that performs [action]. [value] is the static trailing text;
+ * a `ui.load`/`ui.event`/`{"ui": ...}` value keyed by [id] replaces it, and `false` hides
+ * the row entirely — the way a conditional entry ("N unreachable") comes and goes.
+ */
 internal data class PluginActionRow(
     override val id: String,
     val title: LocalizedText,
     val icon: PluginIcon? = null,
     val action: PluginPageAction,
+    val value: LocalizedText? = null,
 ) : PluginComponent
 
 /**
@@ -173,4 +178,11 @@ internal sealed interface PluginPageAction {
     data class OpenPage(val page: String) : PluginPageAction
     data object Back : PluginPageAction
     data class Confirm(val text: LocalizedText, val action: PluginPageAction) : PluginPageAction
+}
+
+/** Whether the action ends on another page, so the row can hint at the drill-in. */
+internal fun PluginPageAction.opensPage(): Boolean = when (this) {
+    is PluginPageAction.OpenPage -> true
+    is PluginPageAction.Confirm -> action.opensPage()
+    else -> false
 }

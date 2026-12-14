@@ -130,6 +130,7 @@ internal object PluginPages {
                     readText(obj, "title", "$location.title", required = true),
                     readIcon(obj, "icon", "$location.icon"),
                     readAction(obj, "action", "$location.action", required = true),
+                    readOptionalText(obj, "value", "$location.value"),
                 )
                 "text" -> readTextField(obj, id, location)
                 "number" -> PluginNumberField(
@@ -477,7 +478,7 @@ internal object PluginPages {
     private val COMPONENTS: Map<String, ComponentSpec> = mapOf(
         "heading" to ComponentSpec(setOf("type", "id", "text")),
         "info" to ComponentSpec(setOf("type", "id", "label", "value")),
-        "action" to ComponentSpec(setOf("type", "id", "title", "icon", "action")),
+        "action" to ComponentSpec(setOf("type", "id", "title", "icon", "action", "value")),
         "text" to ComponentSpec(setOf("type", "id", "label", "multiline", "password", "placeholder", "value")),
         "number" to ComponentSpec(setOf("type", "id", "label", "min", "max", "step", "value")),
         "toggle" to ComponentSpec(setOf("type", "id", "label", "value")),

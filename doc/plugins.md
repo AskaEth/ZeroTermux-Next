@@ -485,7 +485,7 @@ mirror.ztplugin
  "action": {"type": "submit"}}
 ```
 
-可点的一行；`title` 必填，`icon` 可选（图标名同“终端操作”一节），`action` 必填，取下面四种动作之一。
+可点的一行；`title` 必填，`icon` 可选（图标名同“终端操作”一节），`action` 必填，取下面四种动作之一。`value` 可选：行尾的取值文本（文本对象，静态值）；`ui.load`、`ui.event` 回应与 `{"ui": ...}` 更新的 `values` 可按 `id` 覆盖——字符串或数字成为行尾文本，`false` 隐藏整行（条件入口用，如“无法连接的镜像（N 个）”只在有内容时出现）。`action` 为 `page`，或 `confirm` 最终指向 `page` 时，行尾自动显示展开箭头。
 
 **`text` 文本框**
 

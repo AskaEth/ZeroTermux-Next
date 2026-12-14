@@ -163,7 +163,8 @@
         "id": { "$ref": "#/$defs/componentId" },
         "title": { "$ref": "#/$defs/text" },
         "icon": { "$ref": "#/$defs/icon" },
-        "action": { "$ref": "#/$defs/action" }
+        "action": { "$ref": "#/$defs/action" },
+        "value": { "$ref": "#/$defs/textOrNull" }
       }
     },
     "textField": {

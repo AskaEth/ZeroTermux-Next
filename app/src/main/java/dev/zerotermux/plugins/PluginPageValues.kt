@@ -58,7 +58,14 @@ internal fun mergePluginPageValues(
                 numberOf(raw)?.coerceIn(0.0, 1.0)
             }
             is PluginInfo -> raw?.toString()
-            is PluginHeading, is PluginActionRow, is PluginList, is PluginButtons, is PluginEmpty -> null
+            // An action row's value is its trailing text; `false` hides the row.
+            is PluginActionRow -> when (raw) {
+                false -> false
+                is String -> raw
+                is Number -> numberText(raw.toDouble())
+                else -> null
+            }
+            is PluginHeading, is PluginList, is PluginButtons, is PluginEmpty -> null
         }
         if (value != null) merged[component.id] = value
     }
