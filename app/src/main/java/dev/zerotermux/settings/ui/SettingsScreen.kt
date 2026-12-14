@@ -132,7 +132,7 @@ internal fun SettingsPage(
                     value = when {
                         !ai.enabled -> stringResource(R.string.ai_off)
                         ai.connection == null -> stringResource(R.string.ai_no_connection)
-                        else -> stringResource(ai.connection.format.label)
+                        else -> ai.connection.model
                     },
                     onClick = onAi,
                 )

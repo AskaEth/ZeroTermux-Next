@@ -8,18 +8,20 @@ import java.net.InetAddress
 import java.net.URI
 
 /**
- * The two request formats nearly every AI service accepts: OpenAI's Chat Completions (also offered
- * by many other providers and local servers) and Anthropic's Messages API.
+ * The two request formats nearly every AI service accepts: the Chat Completions shape OpenAI
+ * introduced (also offered by many other providers and local servers) and the Messages shape
+ * Anthropic introduced. The assistant is not tied to either company: no address or model is
+ * filled in for the person, the address field only shows the shape an address takes.
  */
 internal enum class AiFormat(
     val label: Int,
     /** Which services speak this format, shown under the choice so people can pick without knowing the term. */
     val description: Int,
-    val defaultAddress: String,
-    val modelExample: String,
+    /** The shape of an address for this format, shown greyed in the empty field. */
+    val addressHint: Int,
 ) {
-    OpenAi(R.string.ai_format_openai, R.string.ai_format_openai_body, "https://api.openai.com/v1", "gpt-4o-mini"),
-    Anthropic(R.string.ai_format_anthropic, R.string.ai_format_anthropic_body, "https://api.anthropic.com", "claude-sonnet-5-5"),
+    OpenAi(R.string.ai_format_openai, R.string.ai_format_openai_body, R.string.ai_address_hint_openai),
+    Anthropic(R.string.ai_format_anthropic, R.string.ai_format_anthropic_body, R.string.ai_address_hint_anthropic),
 }
 
 /**

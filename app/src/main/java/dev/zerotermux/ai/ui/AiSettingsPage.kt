@@ -295,7 +295,7 @@ private fun ConnectionForm(
     val scope = rememberCoroutineScope()
     var format by rememberSaveable { mutableStateOf(saved?.format ?: AiFormat.OpenAi) }
     val prior = saved?.takeIf { it.format == format }
-    var address by rememberSaveable(format) { mutableStateOf(prior?.address ?: format.defaultAddress) }
+    var address by rememberSaveable(format) { mutableStateOf(prior?.address.orEmpty()) }
     var model by rememberSaveable(format) { mutableStateOf(prior?.model.orEmpty()) }
     // The key must not end up in saved instance state, so it uses remember rather than rememberSaveable.
     var apiKey by remember(format) { mutableStateOf("") }
@@ -337,6 +337,7 @@ private fun ConnectionForm(
             onValueChange = { address = it.trim() },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.ai_address)) },
+            placeholder = { Text(stringResource(format.addressHint)) },
             isError = address.isNotEmpty() && !addressValid,
             supportingText = if (address.isNotEmpty() && !addressValid) {
                 { Text(stringResource(R.string.ai_address_invalid)) }
@@ -352,7 +353,7 @@ private fun ConnectionForm(
                 onValueChange = { model = it.trim() },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.ai_model)) },
-                placeholder = { Text(format.modelExample) },
+                placeholder = { Text(stringResource(R.string.ai_model_hint)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                 trailingIcon = {

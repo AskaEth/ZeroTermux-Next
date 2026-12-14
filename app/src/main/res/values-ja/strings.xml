@@ -681,8 +681,8 @@
     <string name="ai_no_connection">接続なし</string>
     <string name="ai_connection">接続</string>
     <string name="ai_format">API 形式</string>
-    <string name="ai_format_openai">OpenAI</string>
-    <string name="ai_format_anthropic">Anthropic</string>
+    <string name="ai_format_openai">OpenAI 互換形式</string>
+    <string name="ai_format_anthropic">Anthropic 互換形式</string>
     <string name="ai_address">ベース URL</string>
     <string name="ai_model">モデル</string>
     <string name="ai_api_key">API キー</string>
@@ -732,8 +732,8 @@
     <string name="ssh_continue">続行</string>
     <string name="ssh_key_register_touch_body">セキュリティキーの接点に触れて、登録を完了してください。</string>
     <string name="ssh_key_register_timed_out">タッチが検出されませんでした。セキュリティキーが接続されていることを確認して再試行してください。</string>
-    <string name="ai_format_openai_body">OpenAI と、同じ形式を使う他のサービスやローカルモデルサーバーに対応しています。</string>
-    <string name="ai_format_anthropic_body">Anthropic の Claude モデルと、同じ形式を使う他のサービスに対応しています。</string>
+    <string name="ai_format_openai_body">OpenAI 互換形式を使うサービス向け。ローカルのモデルサーバーも含みます。</string>
+    <string name="ai_format_anthropic_body">Anthropic 互換形式を使うサービス向け。</string>
     <string name="ai_address_invalid">https:// を使用してください。http:// は localhost またはローカルネットワーク内の IP アドレスのみ利用できます。</string>
     <string name="ai_key_saved">保存しました</string>
     <string name="ai_show_key">キーを表示</string>
@@ -962,6 +962,9 @@
     <string name="plugin_kind_mcp_tool">MCP ツール</string>
     <string name="plugin_exec_modify_environment">環境の名前、実行設定、ログインシェルを変更</string>
     <string name="plugin_page_info">このページについて</string>
+    <string name="ai_address_hint_openai">https://service.example/v1</string>
+    <string name="ai_address_hint_anthropic">https://service.example</string>
+    <string name="ai_model_hint">モデル名を入力するか、一覧から選択</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
