@@ -507,6 +507,10 @@
     <string name="plugin_disable_confirm">Turn off %1$s?</string>
     <string name="plugin_disable_affects">These plugins depend on it and will be turned off too: %1$s</string>
     <string name="plugin_disable">Turn off</string>
+    <string name="plugin_dep_downloading">Downloading %1$s version %2$s</string>
+    <string name="plugin_dep_installing">Installing %1$s version %2$s</string>
+    <string name="plugin_dep_install_failed">%1$s could not be installed: %2$s</string>
+    <string name="plugin_import_deps_unmet">Its dependencies can no longer be satisfied. Check the dependencies and try again.</string>
     <string name="plugin_termux_access">Termux environments</string>
     <string name="plugin_termux_access_body">In Termux environments the plugin runs without changing the root directory and has the same file access as the app itself: it can read and change all of the app\'s data, including other plugins, settings and the integrity records. In other environments the plugin\'s own files carry no write permission and are checked for changes; under PRoot\'s fake root a script can still rewrite them, and any change turns the plugin off at the next start.</string>
     <string name="plugin_changes">Impact</string>

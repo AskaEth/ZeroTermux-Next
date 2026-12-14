@@ -437,6 +437,10 @@
     <string name="plugin_disable_confirm">%1$s を無効にしますか？</string>
     <string name="plugin_disable_affects">次のプラグインがこれに依存しており、一緒に無効になります: %1$s</string>
     <string name="plugin_disable">無効にする</string>
+    <string name="plugin_dep_downloading">%1$s バージョン %2$s をダウンロード中</string>
+    <string name="plugin_dep_installing">%1$s バージョン %2$s をインストール中</string>
+    <string name="plugin_dep_install_failed">%1$s をインストールできませんでした: %2$s</string>
+    <string name="plugin_import_deps_unmet">依存関係を満たせなくなりました。依存関係を確認してもう一度お試しください。</string>
     <string name="plugin_termux_access">Termux 環境</string>
     <string name="plugin_termux_access_body">Termux 環境では、プラグインはルートディレクトリを変更せずに実行され、アプリ自体と同じファイルアクセス権を持ちます。他のプラグイン、設定、整合性チェックの記録を含むアプリのすべてのデータを読み書きできます。他の環境では、プラグイン自身のファイルは書き込み権限なしでインストールされ、変更がチェックされます。PRoot のフェイクルートはそれでも書き換えられ、変更があると次回起動時にプラグインは無効になります。</string>
     <string name="plugin_changes">影響範囲</string>
