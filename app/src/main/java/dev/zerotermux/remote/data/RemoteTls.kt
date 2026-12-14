@@ -82,6 +82,11 @@ internal object RemoteTls {
      * key-type list, `getCertificateChain` returns `X509Certificate[]`), so this manager is
      * for the on-device TLS stack; JVM unit tests call the methods directly rather than
      * handshaking.
+     *
+     * `issuers` is nullable: Conscrypt passes null when the client sends no CA list,
+     * and a non-null Kotlin parameter turns that into a handshake failure. `keyType`
+     * is honoured the way `X509KeyManager` intends — an alias that cannot serve the
+     * requested algorithm answers null instead of letting the handshake pick it anyway.
      */
     private class SingleKeyManager(
         private val alias: String,
@@ -90,15 +95,15 @@ internal object RemoteTls {
     ) : X509KeyManager {
         override fun chooseServerAlias(
             keyType: String,
-            issuers: Array<Principal>,
+            issuers: Array<Principal>?,
             socket: Socket?,
-        ): String? = alias
+        ): String? = alias.takeIf { supports(keyType) }
 
         // Android's interface is asymmetric here: the client alias takes the key-type
         // list, the server alias a single type — both differ from the JDK's uniform shape.
         override fun chooseClientAlias(
             keyTypes: Array<String>,
-            issuers: Array<Principal>,
+            issuers: Array<Principal>?,
             socket: Socket?,
         ): String? = null
 
@@ -108,10 +113,17 @@ internal object RemoteTls {
         override fun getPrivateKey(alias: String): PrivateKey? =
             if (alias == this.alias) privateKey else null
 
-        override fun getServerAliases(keyType: String, issuers: Array<Principal>): Array<String> =
-            arrayOf(alias)
+        override fun getServerAliases(keyType: String, issuers: Array<Principal>?): Array<String> =
+            if (supports(keyType)) arrayOf(alias) else emptyArray()
 
-        override fun getClientAliases(keyType: String, issuers: Array<Principal>): Array<String> =
+        override fun getClientAliases(keyType: String, issuers: Array<Principal>?): Array<String> =
             emptyArray()
+
+        /** Whether the private key can serve [keyType]; unknown algorithms match exactly. */
+        private fun supports(keyType: String): Boolean = when (privateKey.algorithm) {
+            "RSA" -> keyType == "RSA" || keyType == "EC_RSA"
+            "EC" -> keyType == "EC" || keyType == "EC_EC"
+            else -> keyType == privateKey.algorithm
+        }
     }
 }
