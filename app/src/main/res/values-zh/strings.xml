@@ -992,4 +992,47 @@
     <string name="plugin_entry_env_failed">环境未能启动，插件入口没有运行。</string>
     <string name="plugin_entry_env_exporting">环境正在导出，导出完成后再试。</string>
     <string name="plugin_entry_env_timeout">环境没有在限定时间内启动完成，插件入口没有运行。</string>
+    <!-- Remote access web page only. -->
+    <string name="ai_step_ran">已运行</string>
+    <string name="ai_step_skipped">已跳过</string>
+    <string name="choose_rootfs_file">选择 rootfs 文件</string>
+    <string name="default_shell_saved">默认 shell 已保存</string>
+    <string name="err_generic">请求未能完成，请重试。</string>
+    <string name="err_network">无法连接手机上的 ZeroTermux。请确认手机与这台电脑在同一网络。</string>
+    <string name="err_not_found">它已不存在，可能已在手机上删除。</string>
+    <string name="err_permission_denied">远程访问没有这项权限。请在手机上修改权限。</string>
+    <string name="err_server">手机上的 ZeroTermux 未能完成请求。</string>
+    <string name="err_unsupported">这项操作不能在网页上进行。</string>
+    <string name="paste_failed">浏览器不允许读取剪贴板。</string>
+    <string name="plugin_installed_toast">已安装 %1$s</string>
+    <string name="plugin_not_found">插件已不存在。</string>
+    <string name="process_exited">进程已退出，状态码 %1$s</string>
+    <string name="recommended">推荐</string>
+    <string name="ssh_answer">回答</string>
+    <string name="ssh_auth_questions_body">主机要求回答以下问题后才能登录。</string>
+    <string name="ssh_connected">已连接</string>
+    <string name="ssh_host_missing">主机已不存在。</string>
+    <string name="ssh_hostkey_algorithm">算法</string>
+    <string name="ssh_sign_in">登录</string>
+    <string name="ssh_submit_answers">提交回答</string>
+    <string name="ssh_timed_out">连接超时</string>
+    <string name="term_overflowed">终端输出过快，来不及发送，连接已断开。</string>
+    <string name="wake_lock_failed">浏览器不允许保持屏幕常亮。</string>
+    <string name="web_confirm">确定</string>
+    <string name="web_error_title">无法加载此页</string>
+    <string name="web_not_found_title">找不到此页</string>
+    <string name="web_pair_title">配对此浏览器</string>
+    <string name="web_pair_lead">在手机上打开“远程访问”，选择“配对浏览器”，输入显示的配对码。</string>
+    <string name="web_pair_code">配对码</string>
+    <string name="web_pair_hint">配对码在几分钟内有效，只能使用一次。</string>
+    <string name="web_pair_submit">配对</string>
+    <string name="web_pair_failed">配对未完成，请重试。</string>
+    <string name="web_pair_expired">配对码已过期，请在手机上重新获取。</string>
+    <string name="web_pair_unavailable">手机上没有开启配对。请先在“远程访问”中选择“配对浏览器”。</string>
+    <string name="web_pair_already_paired">此浏览器已经配对。</string>
+    <string name="web_pair_wrong_code_locked">错误次数过多，请在手机上重新获取配对码。</string>
+    <plurals name="web_pair_wrong_code">
+        <item quantity="other">配对码不正确，还可以尝试 %1$d 次。</item>
+    </plurals>
+    <string name="web_style_credit">网页的界面样式来自 PurevEP / PureLXC / PureVM 项目，按 MPL-2.0 许可使用。</string>
 </resources>

@@ -907,6 +907,45 @@
     <string name="plugin_entry_env_failed">L\'environnement n\'a pas pu démarrer ; l\'entrée n\'a pas été exécutée.</string>
     <string name="plugin_entry_env_exporting">L\'environnement est en cours d\'exportation. Réessayez une fois l\'exportation terminée.</string>
     <string name="plugin_entry_env_timeout">L\'environnement n\'a pas fini de démarrer à temps ; l\'entrée n\'a pas été exécutée.</string>
+    <string name="ai_step_ran">Exécutée</string>
+    <string name="ai_step_skipped">Ignorée</string>
+    <string name="choose_rootfs_file">Choisir le fichier rootfs</string>
+    <string name="default_shell_saved">Shell par défaut enregistré</string>
+    <string name="err_generic">La requête n\'a pas abouti. Réessayez.</string>
+    <string name="err_network">Impossible de joindre ZeroTermux sur le téléphone. Vérifiez que le téléphone et cet ordinateur sont sur le même réseau.</string>
+    <string name="err_not_found">Cet élément n\'existe plus. Il a peut-être été supprimé sur le téléphone.</string>
+    <string name="err_permission_denied">L\'accès à distance n\'a pas cette autorisation. Modifiez-la sur le téléphone.</string>
+    <string name="err_server">ZeroTermux sur le téléphone n\'a pas pu terminer la requête.</string>
+    <string name="err_unsupported">Cette action n\'est pas possible depuis la page web.</string>
+    <string name="paste_failed">Le navigateur n\'a pas autorisé la lecture du presse-papiers.</string>
+    <string name="plugin_installed_toast">%1$s installé</string>
+    <string name="plugin_not_found">Le plugin n\'existe plus.</string>
+    <string name="process_exited">Processus terminé avec le code %1$s</string>
+    <string name="recommended">Recommandé</string>
+    <string name="ssh_answer">Réponse</string>
+    <string name="ssh_auth_questions_body">L\'hôte pose ces questions avant la connexion.</string>
+    <string name="ssh_connected">Connecté</string>
+    <string name="ssh_host_missing">L\'hôte n\'existe plus.</string>
+    <string name="ssh_hostkey_algorithm">Algorithme</string>
+    <string name="ssh_sign_in">Se connecter</string>
+    <string name="ssh_submit_answers">Envoyer les réponses</string>
+    <string name="ssh_timed_out">Délai de connexion dépassé</string>
+    <string name="term_overflowed">Le terminal a produit des données plus vite qu\'elles ne pouvaient être envoyées ; la connexion a été fermée.</string>
+    <string name="wake_lock_failed">Le navigateur n\'a pas autorisé à garder l\'écran allumé.</string>
+    <string name="web_confirm">Confirmer</string>
+    <string name="web_error_title">Impossible de charger cette page</string>
+    <string name="web_not_found_title">Page introuvable</string>
+    <string name="web_pair_title">Associer ce navigateur</string>
+    <string name="web_pair_lead">Sur le téléphone, ouvrez Accès à distance et choisissez Associer un navigateur. Saisissez le code affiché.</string>
+    <string name="web_pair_code">Code d\'association</string>
+    <string name="web_pair_hint">Le code est valable quelques minutes et ne sert qu\'une fois.</string>
+    <string name="web_pair_submit">Associer</string>
+    <string name="web_pair_failed">L\'association n\'a pas abouti. Réessayez.</string>
+    <string name="web_pair_expired">Le code a expiré. Obtenez-en un nouveau sur le téléphone.</string>
+    <string name="web_pair_unavailable">L\'association n\'est pas ouverte sur le téléphone. Choisissez d\'abord Associer un navigateur dans Accès à distance.</string>
+    <string name="web_pair_already_paired">Ce navigateur est déjà associé.</string>
+    <string name="web_pair_wrong_code_locked">Trop de codes erronés. Obtenez un nouveau code sur le téléphone.</string>
+    <string name="web_style_credit">Les styles de la page web proviennent du projet PurevEP / PureLXC / PureVM et sont utilisés sous MPL-2.0.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
@@ -1051,5 +1090,10 @@
         <item quantity="one">Touches supplémentaires : disposition du plugin, %d ligne</item>
         <item quantity="many">Touches supplémentaires : disposition du plugin, %d de lignes</item>
         <item quantity="other">Touches supplémentaires : disposition du plugin, %d lignes</item>
+    </plurals>
+    <plurals name="web_pair_wrong_code">
+        <item quantity="one">Code erroné. %1$d essai restant.</item>
+        <item quantity="many">Code erroné. %1$d essais restants.</item>
+        <item quantity="other">Code erroné. %1$d essais restants.</item>
     </plurals>
 </resources>

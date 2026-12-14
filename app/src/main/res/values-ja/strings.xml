@@ -907,6 +907,45 @@
     <string name="plugin_entry_env_failed">環境を起動できなかったため、エントリーは実行されませんでした。</string>
     <string name="plugin_entry_env_exporting">環境をエクスポート中です。エクスポートが終わってからもう一度お試しください。</string>
     <string name="plugin_entry_env_timeout">環境の起動が時間内に完了しなかったため、エントリーは実行されませんでした。</string>
+    <string name="ai_step_ran">実行済み</string>
+    <string name="ai_step_skipped">スキップ</string>
+    <string name="choose_rootfs_file">rootfs ファイルを選択</string>
+    <string name="default_shell_saved">既定のシェルを保存しました</string>
+    <string name="err_generic">リクエストを完了できませんでした。もう一度お試しください。</string>
+    <string name="err_network">スマートフォンの ZeroTermux に接続できません。スマートフォンとこのコンピューターが同じネットワークにあるか確認してください。</string>
+    <string name="err_not_found">この項目はもうありません。スマートフォンで削除された可能性があります。</string>
+    <string name="err_permission_denied">リモートアクセスにはこの操作の権限がありません。スマートフォンで権限を変更してください。</string>
+    <string name="err_server">スマートフォンの ZeroTermux がリクエストを完了できませんでした。</string>
+    <string name="err_unsupported">この操作はウェブページからは行えません。</string>
+    <string name="paste_failed">ブラウザーがクリップボードの読み取りを許可しませんでした。</string>
+    <string name="plugin_installed_toast">%1$s をインストールしました</string>
+    <string name="plugin_not_found">プラグインはもうありません。</string>
+    <string name="process_exited">プロセスが終了しました（終了コード %1$s）</string>
+    <string name="recommended">おすすめ</string>
+    <string name="ssh_answer">回答</string>
+    <string name="ssh_auth_questions_body">ホストはサインイン前にこれらの質問への回答を求めています。</string>
+    <string name="ssh_connected">接続済み</string>
+    <string name="ssh_host_missing">ホストはもうありません。</string>
+    <string name="ssh_hostkey_algorithm">アルゴリズム</string>
+    <string name="ssh_sign_in">サインイン</string>
+    <string name="ssh_submit_answers">回答を送信</string>
+    <string name="ssh_timed_out">接続がタイムアウトしました</string>
+    <string name="term_overflowed">ターミナルの出力が送信より速かったため、接続を閉じました。</string>
+    <string name="wake_lock_failed">ブラウザーが画面のオン保持を許可しませんでした。</string>
+    <string name="web_confirm">確認</string>
+    <string name="web_error_title">このページを読み込めません</string>
+    <string name="web_not_found_title">ページが見つかりません</string>
+    <string name="web_pair_title">このブラウザーをペアリング</string>
+    <string name="web_pair_lead">スマートフォンで「リモートアクセス」を開き、「ブラウザーをペアリング」を選んで、表示されたコードを入力してください。</string>
+    <string name="web_pair_code">ペアリングコード</string>
+    <string name="web_pair_hint">コードは数分間有効で、1 回だけ使用できます。</string>
+    <string name="web_pair_submit">ペアリング</string>
+    <string name="web_pair_failed">ペアリングを完了できませんでした。もう一度お試しください。</string>
+    <string name="web_pair_expired">コードの有効期限が切れました。スマートフォンで新しいコードを取得してください。</string>
+    <string name="web_pair_unavailable">スマートフォンでペアリングが開始されていません。先に「リモートアクセス」で「ブラウザーをペアリング」を選んでください。</string>
+    <string name="web_pair_already_paired">このブラウザーはすでにペアリングされています。</string>
+    <string name="web_pair_wrong_code_locked">誤ったコードが多すぎます。スマートフォンで新しいコードを取得してください。</string>
+    <string name="web_style_credit">ウェブページのスタイルは PurevEP / PureLXC / PureVM プロジェクトのもので、MPL-2.0 に基づいて使用しています。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
@@ -993,5 +1032,8 @@
     </plurals>
     <plurals name="plugin_apply_keys">
         <item quantity="other">追加キー：プラグインの配置、%d 行</item>
+    </plurals>
+    <plurals name="web_pair_wrong_code">
+        <item quantity="other">コードが正しくありません。残り %1$d 回です。</item>
     </plurals>
 </resources>
