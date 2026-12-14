@@ -227,21 +227,6 @@ class RemoteAccessStoreTest {
     }
 
     @Test
-    fun examplesShowStatesTheRealConfigCannot() {
-        val store = newStore()
-        assertNull(store.exampleConfig.value)
-        store.setExamples(true)
-        val example = store.exampleConfig.value!!
-        // An expired uploaded certificate with several paired browsers.
-        assertEquals(CertificateExpiry.Expired, example.certificate!!.metadata.expiryState(System.currentTimeMillis()))
-        assertTrue(example.pairedBrowsers.size >= 3)
-        // The real config is untouched and nothing is persisted.
-        assertFalse(store.config.value.enabled)
-        store.setExamples(false)
-        assertNull(store.exampleConfig.value)
-    }
-
-    @Test
     fun certificateExpiryBoundaries() {
         val now = System.currentTimeMillis()
         assertEquals(

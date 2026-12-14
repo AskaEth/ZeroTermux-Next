@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.ProbedBackup
 import dev.zerotermux.environment.toSource
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
@@ -86,14 +85,12 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.label
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.installReportDraft
-import dev.zerotermux.report.interruptedDownloadDraft
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
 import java.util.Date
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
 
-private enum class CreationStage { Sources, CloudCatalog, LocalFile, Review, Transfer, Failed, Complete }
+private enum class CreationStage { Sources, CloudCatalog, LocalFile, Review, Transfer }
 private enum class CreationSource { Cloud, Local }
 private enum class CatalogFilter(val label: Int) {
     All(R.string.filter_all), Official(R.string.origin_official), Community(R.string.origin_community),
@@ -106,8 +103,8 @@ internal fun CreateEnvironmentScreen(
     /** Whether debug tools let chroot environments move back; passed to the runtime choice. */
     chrootCanLeave: Boolean,
     /** Distribution, name, runtime, the runtimes the package declared (null for all), the profile,
-     *  the catalog entry to download — null for local imports and example packages — and the
-     *  plugin runtime when [RuntimeKind.Plugin] was picked. */
+     *  the catalog entry or inspected backup to install — null only for Termux environments —
+     *  and the plugin runtime when [RuntimeKind.Plugin] was picked. */
     onCreate: (Distribution, String, RuntimeKind, Set<RuntimeKind>?, String?, RootfsSource?, PluginRuntimeRef?) -> Long,
     onAddTermux: () -> Unit,
     onStart: (Long) -> Unit,
@@ -124,8 +121,6 @@ internal fun CreateEnvironmentScreen(
     checks: RuntimeChecks,
     /** Asks for root when the chroot option is picked while unasked or refused. */
     onRequestRoot: () -> Unit = {},
-    /** Debug switch: downloads stop partway, so the failure and resume states can be seen. */
-    downloadInterrupted: Boolean,
     profiles: List<RuntimeProfile>,
     profileUsage: Map<String, Int>,
     profileActions: RuntimeProfileActions,
@@ -135,8 +130,6 @@ internal fun CreateEnvironmentScreen(
     catalogState: CatalogState,
     /** False when the build has no download sites: the cloud source is not offered at all. */
     catalogConfigured: Boolean,
-    /** False while the mock backend is on: a real backup import only makes sense on real files. */
-    localImport: Boolean,
     onRefreshCatalog: () -> Unit,
     /** Install progress per environment id, for packages that really download. */
     installStates: StateFlow<Map<Long, RootfsInstall>>,
@@ -202,12 +195,7 @@ internal fun CreateEnvironmentScreen(
     var alsoTermux by rememberSaveable { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var probeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var progress by rememberSaveable { mutableIntStateOf(0) }
     var createdId by rememberSaveable { mutableStateOf<Long?>(null) }
-    // Whether the picked package really downloads is decided once, at startTransfer, and kept
-    // across process death: a catalog that is still loading on restore must not turn a real
-    // install back into the simulated timer (which would create a second, fake environment).
-    var realInstall by rememberSaveable { mutableStateOf(false) }
     // Sizes are remembered for the same reason: chosenPackage can be null while the catalog
     // reloads after a restore.
     var packageSizeMb by rememberSaveable { mutableIntStateOf(initialPackage?.let { sizeMb(it.sizeBytes) } ?: 0) }
@@ -222,7 +210,6 @@ internal fun CreateEnvironmentScreen(
     }
     val selectedName = chosenPackage?.takeIf { source == CreationSource.Cloud }?.name
         ?: stringResource(distribution.label)
-    /** Packages with a [RootfsSource] download for real; the rest simulate the transfer. */
     /** The distribution id a report carries: the catalog's when there is one. */
     val reportDistribution = chosenPackage?.source?.distribution ?: distribution.name.lowercase()
 
@@ -312,95 +299,56 @@ internal fun CreateEnvironmentScreen(
 
     fun goBack() {
         when (stage) {
-            CreationStage.Sources, CreationStage.Complete -> onExit()
+            CreationStage.Sources, CreationStage.Transfer -> onExit()
             CreationStage.CloudCatalog, CreationStage.LocalFile -> stage = CreationStage.Sources
             CreationStage.Review -> stage = if (source == CreationSource.Cloud) CreationStage.CloudCatalog
                 else CreationStage.LocalFile
-            // A real install already created its environment; leaving means it keeps running.
-            CreationStage.Transfer, CreationStage.Failed ->
-                if (createdId != null && realInstall) onExit() else stage = CreationStage.Review
         }
     }
 
     fun cancelTransfer() {
-        if (realInstall) createdId?.let(onCancelInstall)
+        createdId?.let(onCancelInstall)
         goBack()
     }
 
     fun startTransfer() {
-        progress = 0
-        // A Termux backup goes straight to its restore; there is no environment to create.
-        probedTermux?.let {
-            onImportTermux(it, name)
-            onExit()
-            return
-        }
-        // A bootstrap archive likewise goes straight to its file install.
-        probedBootstrap?.let {
-            onInstallBootstrap(it, name)
-            onExit()
+        // The picked package can vanish while the catalog reloads; send the user back to
+        // pick again rather than creating an environment with nothing to install.
+        if (source == CreationSource.Cloud && chosenPackage == null) {
+            stage = CreationStage.CloudCatalog
             return
         }
         val inspection = (probedDistro?.inspection as? BackupInspection.Distro)
         val packageSource = chosenPackage?.takeIf { source == CreationSource.Cloud }?.source
             ?: inspection?.toSource(probedDistro!!.file)
-        realInstall = packageSource != null
-        // Plugin runtimes only exist where real files land: a catalog download or an imported package.
-        val pluginRuntime = pickedPluginRuntime.takeIf { packageSource != null }
-        val effectiveRuntime = if (pluginRuntime != null) RuntimeKind.Plugin else runtime
-        if (packageSource != null) {
-            // The environment exists before its install does; the progress below is the install's.
-            createdId = onCreate(
-                distribution, name, effectiveRuntime, declaredRuntimes, profileId, packageSource, pluginRuntime,
-            )
-            // The same archive still holds the Termux tree; its restore runs alongside the
-            // distro install and reports on the Termux environment's own card.
-            // That Termux environment has no name field of its own, so it takes the default.
-            if (alsoTermux) probedDistro?.let {
-                onImportTermux(it, uniqueName(localizedContext.getString(Distribution.Termux.label)))
-            }
+        if (packageSource == null) {
+            stage = CreationStage.Review
+            return
         }
-        stage = CreationStage.Transfer
-    }
-
-    /** Retrying keeps what was already downloaded and continues from the point of failure. */
-    fun resumeTransfer() {
+        // Plugin runtimes only exist where real files land: a catalog download or an imported package.
+        val pluginRuntime = pickedPluginRuntime
+        val effectiveRuntime = if (pluginRuntime != null) RuntimeKind.Plugin else runtime
+        // The environment exists before its install does; the progress below is the install's.
+        createdId = onCreate(
+            distribution, name, effectiveRuntime, declaredRuntimes, profileId, packageSource, pluginRuntime,
+        )
+        // The same archive still holds the Termux tree; its restore runs alongside the
+        // distro install and reports on the Termux environment's own card.
+        // That Termux environment has no name field of its own, so it takes the default.
+        if (alsoTermux) probedDistro?.let {
+            onImportTermux(it, uniqueName(localizedContext.getString(Distribution.Termux.label)))
+        }
         stage = CreationStage.Transfer
     }
 
     BackHandler(onBack = ::goBack)
-    // The local source exists only while the real backend is active; if the switch went on
-    // mid-flow, the saved stage would otherwise stay on a source that no longer exists.
-    LaunchedEffect(localImport) {
-        if (!localImport && source == CreationSource.Local) {
-            source = CreationSource.Cloud
-            stage = CreationStage.Sources
-        }
-    }
     // The probed file does not survive process death; a restored Review would otherwise
-    // fall into the simulated path and create an environment with no files behind it.
+    // fall through with no files behind it.
     LaunchedEffect(stage, source, probedDistro, probedTermux, probedBootstrap) {
         if (stage == CreationStage.Review && source == CreationSource.Local &&
             probedDistro == null && probedTermux == null && probedBootstrap == null
         ) {
             stage = CreationStage.LocalFile
-        }
-    }
-    LaunchedEffect(stage) {
-        if (stage == CreationStage.Transfer && !realInstall) {
-            // An interrupted download stops partway through the download phase, or at once when resumed past it.
-            val shouldFail = source == CreationSource.Cloud && downloadInterrupted && progress < DOWNLOAD_TICKS
-            val finalStep = if (shouldFail) maxOf(progress + 1, DOWNLOAD_TICKS * 2 / 5) else INSTALL_TICKS
-            while (progress < finalStep) {
-                delay(INSTALL_TICK_MS)
-                progress++
-            }
-            if (shouldFail) {
-                stage = CreationStage.Failed
-            } else {
-                createdId = onCreate(distribution, name, runtime, declaredRuntimes, profileId, null, null)
-                stage = CreationStage.Complete
-            }
         }
     }
 
@@ -411,17 +359,11 @@ internal fun CreateEnvironmentScreen(
         CreationStage.CloudCatalog -> R.string.from_cloud
         CreationStage.LocalFile -> R.string.from_local
         CreationStage.Review -> R.string.confirm_environment
-        CreationStage.Transfer -> when {
-            realInstall -> when (install) {
-                RootfsInstall.Installed -> R.string.environment_created
-                is RootfsInstall.Failed -> R.string.install_failed_title
-                else -> R.string.install_environment
-            }
-            source == CreationSource.Cloud -> R.string.cloud_transfer
-            else -> R.string.local_transfer
+        CreationStage.Transfer -> when (install) {
+            RootfsInstall.Installed -> R.string.environment_created
+            is RootfsInstall.Failed -> R.string.install_failed_title
+            else -> R.string.install_environment
         }
-        CreationStage.Failed -> R.string.transfer_failed
-        CreationStage.Complete -> R.string.environment_created
     }
 
     Scaffold(
@@ -438,8 +380,6 @@ internal fun CreateEnvironmentScreen(
     ) { padding ->
         AnimatedContent(
             targetState = stage,
-            // Transfer and its failure are one screen; only the phase states change there.
-            contentKey = { if (it == CreationStage.Failed || it == CreationStage.Complete) CreationStage.Transfer else it },
             // Steps move like pages: each one is a level deeper than the last.
             transitionSpec = { if (targetState.ordinal >= initialState.ordinal) pageForward() else pageBackward() },
             label = "creation step",
@@ -461,19 +401,17 @@ internal fun CreateEnvironmentScreen(
                             supporting = stringResource(R.string.from_cloud_body),
                         )
                     }
-                    if (localImport) {
-                        AppActionRow(
-                            stringResource(R.string.from_local),
-                            onClick = {
-                                source = CreationSource.Local
-                                fileError = false
-                                bootstrapMismatch = false
-                                stage = CreationStage.LocalFile
-                            },
-                            icon = R.drawable.ic_file_import,
-                            supporting = stringResource(R.string.from_local_body),
-                        )
-                    }
+                    AppActionRow(
+                        stringResource(R.string.from_local),
+                        onClick = {
+                            source = CreationSource.Local
+                            fileError = false
+                            bootstrapMismatch = false
+                            stage = CreationStage.LocalFile
+                        },
+                        icon = R.drawable.ic_file_import,
+                        supporting = stringResource(R.string.from_local_body),
+                    )
                     // Adding it downloads the bootstrap, which needs the download catalog; without
                     // one a bootstrap file is still importable above.
                     if (catalogConfigured) {
@@ -615,7 +553,7 @@ internal fun CreateEnvironmentScreen(
                                 // Plugin runtimes need the environment's real files, so they only
                                 // appear for a catalog package that really downloads.
                                 val pluginOptions = pluginRuntimes.takeIf {
-                                    source == CreationSource.Cloud && chosenPackage?.source != null
+                                    source == CreationSource.Cloud && chosenPackage != null
                                 }.orEmpty()
                                 val selectedPlugin = pickedPluginRuntime
                                     ?.takeIf { ref -> pluginOptions.any { it.ref == ref } }
@@ -710,57 +648,26 @@ internal fun CreateEnvironmentScreen(
                         }
                     }
                 }
-                CreationStage.Transfer, CreationStage.Failed, CreationStage.Complete -> item {
-                    if (realInstall) {
-                        val failure = install as? RootfsInstall.Failed
-                        InstallProgress(
-                            name = name,
-                            distribution = distribution,
-                            sizeText = installSizeText(installedSizeMb),
-                            phases = rootfsInstallPhases(install, fromCloud = source == CreationSource.Cloud),
-                            finished = install == RootfsInstall.Installed,
-                            failureText = failure?.let { stringResource(it.reason.failureLabel) },
-                            // Only a download can continue where it stopped; a later step starts over.
-                            retryLabel = if (failure?.phase == RootfsInstall.Phase.Download) R.string.install_resume
-                            else R.string.retry,
-                            onRetry = { createdId?.let(onResumeInstall) },
-                            onCancel = ::cancelTransfer,
-                            onStart = createdId?.let { id -> { onStart(id) } },
-                            onDone = onExit,
-                            onReport = onSendReport?.let { send ->
-                                failure?.let { f -> { send(installReportDraft(f.reason, f.phase, runtime, reportDistribution)) } }
-                            },
-                        )
-                    } else {
-                        val failed = stage == CreationStage.Failed
-                        val downloadedMb =
-                            (packageSizeMb * progress.coerceAtMost(DOWNLOAD_TICKS) / DOWNLOAD_TICKS.toFloat())
-                                .roundToInt()
-                        InstallProgress(
-                            name = name,
-                            distribution = distribution,
-                            sizeText = installSizeText(packageSizeMb),
-                            phases = simulatedInstallPhases(
-                                progress,
-                                fromCloud = source == CreationSource.Cloud,
-                                totalMb = packageSizeMb,
-                            ),
-                            finished = progress >= INSTALL_TICKS,
-                            failureText = if (failed) {
-                                stringResource(R.string.install_failed_network, "$downloadedMb MB")
-                            } else {
-                                null
-                            },
-                            retryLabel = R.string.install_resume,
-                            onRetry = ::resumeTransfer,
-                            onCancel = ::goBack,
-                            onStart = createdId?.let { id -> { onStart(id) } },
-                            onDone = onExit,
-                            onReport = onSendReport?.let { send ->
-                                { send(interruptedDownloadDraft(runtime, reportDistribution)) }
-                            },
-                        )
-                    }
+                CreationStage.Transfer -> item {
+                    val failure = install as? RootfsInstall.Failed
+                    InstallProgress(
+                        name = name,
+                        distribution = distribution,
+                        sizeText = installSizeText(installedSizeMb),
+                        phases = rootfsInstallPhases(install, fromCloud = source == CreationSource.Cloud),
+                        finished = install == RootfsInstall.Installed,
+                        failureText = failure?.let { stringResource(it.reason.failureLabel) },
+                        // Only a download can continue where it stopped; a later step starts over.
+                        retryLabel = if (failure?.phase == RootfsInstall.Phase.Download) R.string.install_resume
+                        else R.string.retry,
+                        onRetry = { createdId?.let(onResumeInstall) },
+                        onCancel = ::cancelTransfer,
+                        onStart = createdId?.let { id -> { onStart(id) } },
+                        onDone = onExit,
+                        onReport = onSendReport?.let { send ->
+                            failure?.let { f -> { send(installReportDraft(f.reason, f.phase, runtime, reportDistribution)) } }
+                        },
+                    )
                 }
             }
         }

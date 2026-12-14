@@ -154,7 +154,7 @@ class SyncFileCodecTest {
             .toString()
             .toByteArray()
 
-        // A blank id, an unknown or security-key type and an undecodable material all fail.
+        // A blank id, an unknown type and an undecodable material all fail.
         assertFormatFailure {
             SyncFileCodec.decodeKeys(payload(JSONObject().put("id", "")))
         }
@@ -228,7 +228,6 @@ class SyncFileCodecTest {
             type = type,
             origin = SshKeyOrigin.Imported,
             passphrase = false,
-            pin = false,
             createdAt = 1234L,
             blob = "AAAAC3NzaC1lZDI1NTE5AAAAIFakeBlobForCodecTestOnly0000",
         ),

@@ -37,7 +37,7 @@ import org.junit.Test
 class SshConnectFlowTest {
 
     private val scope = CoroutineScope(Dispatchers.Default)
-    private val keyStore = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
+    private val keyStore = SshKeyStore(MemoryStorage(), MemorySealer())
 
     private class MemoryStorage : KeyValueStorage {
         private val values = mutableMapOf<String, String>()
@@ -346,13 +346,10 @@ class SshConnectFlowTest {
 
     @Test(timeout = 60_000)
     fun `fallback keys are offered configured first, then P-384 Ed25519 RSA`() = runBlocking {
-        val store = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
+        val store = SshKeyStore(MemoryStorage(), MemorySealer())
         val p384 = runBlocking { store.generateKey("p384", SshKeyType.EcdsaP384, null) }
         val ed25519 = runBlocking { store.generateKey("ed25519", SshKeyType.Ed25519, null) }
         val rsa = runBlocking { store.generateKey("rsa", SshKeyType.Rsa, null) }
-        // Example and security keys exist in the store but must never be offered.
-        store.setExamples(true)
-        store.registerSecurityKey("token", pin = false)
         val offered = mutableListOf<List<String>>()
         val flow = newFlow(
             host(SshAuthMethod.Key, ed25519.id),
@@ -367,7 +364,7 @@ class SshConnectFlowTest {
             awaitStep(flow, AuthStep.HostKeyNew).let { flow.trustHostKey() }
             assertTrue(withTimeout(10_000) { flow.state.first { it.succeeded } }.succeeded)
             // The configured key leads even though it is not the preferred type; the rest
-            // follow the OpenSSH order, and neither example nor security keys appear.
+            // follow the OpenSSH order.
             assertEquals(listOf(ed25519.id, p384.id, rsa.id), offered.single())
         } finally {
             flow.cancel()
@@ -376,7 +373,7 @@ class SshConnectFlowTest {
 
     @Test(timeout = 60_000)
     fun `skipping a passphrase declines that key and the next candidate signs`() = runBlocking {
-        val store = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
+        val store = SshKeyStore(MemoryStorage(), MemorySealer())
         val protectedKey = runBlocking { store.generateKey("protected", SshKeyType.Ed25519, "s3cret") }
         val plainKey = runBlocking { store.generateKey("plain", SshKeyType.Rsa, null) }
         val tried = mutableListOf<String>()
@@ -415,7 +412,7 @@ class SshConnectFlowTest {
      */
     @Test(timeout = 60_000)
     fun `skipping one passphrase stops prompts for the remaining locked keys`() = runBlocking {
-        val store = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
+        val store = SshKeyStore(MemoryStorage(), MemorySealer())
         val lockedOne = runBlocking { store.generateKey("one", SshKeyType.Ed25519, "pw1") }
         val lockedTwo = runBlocking { store.generateKey("two", SshKeyType.Ed25519, "pw2") }
         val prompts = CopyOnWriteArrayList<String?>()

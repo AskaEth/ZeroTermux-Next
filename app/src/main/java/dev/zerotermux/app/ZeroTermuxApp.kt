@@ -59,7 +59,6 @@ import dev.zerotermux.environment.ui.StopEnvironmentDialog
 import dev.zerotermux.environment.ui.displayName
 import dev.zerotermux.settings.Destination
 import dev.zerotermux.environment.data.RuntimeProfileStore
-import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.ssh.ui.SshAuthenticationDialog
 import java.io.File
 import java.io.IOException
@@ -117,7 +116,6 @@ import dev.zerotermux.plugins.ui.PluginMarket
 import dev.zerotermux.plugins.ui.PluginPageSheet
 import dev.zerotermux.plugins.ui.pluginResultText
 import dev.zerotermux.plugins.ui.resolve
-import dev.zerotermux.plugins.ui.toEntry
 import dev.zerotermux.repair.RepairPage
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.environmentReportDraft
@@ -150,7 +148,6 @@ import dev.zerotermux.report.environmentRecordsReportDraft
 import dev.zerotermux.report.sshHostsReportDraft
 import dev.zerotermux.report.loginShellReportDraft
 import dev.zerotermux.report.aiReportDraft
-import dev.zerotermux.environment.EnvironmentRecordsFailure
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -179,11 +176,9 @@ internal fun ZeroTermuxApp(
     val catalogState by model.catalogRepository.state.collectAsStateWithLifecycle()
     val rootfsInstallStates by model.rootfsInstalls.states.collectAsStateWithLifecycle()
     val runtimeChecks by model.runtimeChecks.collectAsStateWithLifecycle()
-    // The package list both the first-run card and the creation page read; examples only while mock data is on.
-    val catalogItems = environmentCatalog(catalogState, snapshot.showExamples)
+    // The package list both the first-run card and the creation page read.
+    val catalogItems = environmentCatalog(catalogState)
     val recommendedPackage = firstRunRecommendation(catalogItems)
-    // The download-interrupt fault switch only exists while mock data is on.
-    val downloadInterrupted by model.downloadInterrupted.collectAsStateWithLifecycle()
     var showAdd by rememberSaveable { mutableStateOf(false) }
     // Unreadable SSH stores take no writes, so the entries that would add to them are not offered.
     val sshHostsUnreadable by model.ssh.storedHostsUnreadable.collectAsStateWithLifecycle()
@@ -229,8 +224,8 @@ internal fun ZeroTermuxApp(
     var handledReauthSeq by rememberSaveable { mutableStateOf(-1L) }
     /** The host whose silent connect is in flight; its row shows it and swallows repeat taps. */
     val sshConnectingId by model.sshConnectingId.collectAsStateWithLifecycle()
-    val authFlow by model.ssh.authFlow.collectAsStateWithLifecycle()
-    val reauthRequest by model.ssh.reauthRequest.collectAsStateWithLifecycle()
+    val authFlow by model.sshAuthFlow.collectAsStateWithLifecycle()
+    val reauthRequest by model.sshReauthRequest.collectAsStateWithLifecycle()
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     // Environments and SSH hosts share one selection: delete covers both, export only environments.
@@ -285,8 +280,7 @@ internal fun ZeroTermuxApp(
     }
     val canBatchStart = selectedHosts.isEmpty() && batchStartable.isNotEmpty() && !batchExportRunning
     val canBatchStop = selectedHosts.isEmpty() && batchStoppable.isNotEmpty() && !batchExportRunning
-    // The market lists catalog plugins first, then installed plugins the catalog does not
-    // list, then the mock examples while the master switch is on.
+    // The market lists catalog plugins first, then installed plugins the catalog does not list.
     val catalogPluginItems = (catalogState as? CatalogState.Ready)
         ?.catalog?.items?.filterIsInstance<PluginItem>().orEmpty()
     // Dependency rows name plugins by what the person sees: installed ones by their own
@@ -295,11 +289,7 @@ internal fun ZeroTermuxApp(
         catalogPluginItems.associate { it.id to it.manifest.name } +
             realPlugins.associate { it.id to it.manifest.name }
     }
-    val pluginEntries = pluginMarketEntries(
-        catalogPluginItems,
-        realPlugins,
-        if (snapshot.showExamples) model.pluginCatalog.map { it.toEntry() } else emptyList(),
-    )
+    val pluginEntries = pluginMarketEntries(catalogPluginItems, realPlugins)
     // Enabled plugins offer their runtimes in the creation flow; every installed plugin's
     // runtime names resolve wherever a plugin environment is shown, so a disabled plugin's
     // environments still read by name.
@@ -322,7 +312,6 @@ internal fun ZeroTermuxApp(
     val terminalBellVibrate by model.bellVibrate.collectAsStateWithLifecycle()
     val terminalKeyVibrate by model.keyVibrate.collectAsStateWithLifecycle()
     val terminalGestureMode by model.gestureMode.collectAsStateWithLifecycle()
-    val recordsExample by ReportExamples.recordsUnreadable.collectAsStateWithLifecycle()
     val barDark by model.plugins.barDark.collectAsStateWithLifecycle()
     val extraKeyRows = keyLayouts.firstOrNull { it.key == keySelection }?.rows ?: ExtraKeyRows
     var pluginImportError by remember { mutableStateOf<PluginImportResult?>(null) }
@@ -520,7 +509,7 @@ internal fun ZeroTermuxApp(
     fun clearAuthentication() {
         authHostId = null
         reauthSessionId = null
-        model.ssh.clearAuth()
+        model.clearSshAuth()
     }
 
     /** The sign-in dialog for [hostId]; shared by first connect, retry and re-auth. */
@@ -532,7 +521,7 @@ internal fun ZeroTermuxApp(
             return
         }
         authHostId = hostId
-        model.ssh.beginAuth(host, sshKeys.find { it.id == host.authentication.keyId })
+        model.beginSshAuth(host)
     }
 
     fun connectToSshHost(hostId: String) {
@@ -551,7 +540,7 @@ internal fun ZeroTermuxApp(
         reauthSessionId = request.sessionId
         authHostId = request.hostId
         // Only one sign-in can run at a time; a stale attempt for something else is abandoned.
-        model.ssh.beginReauth(host, sshKeys.find { it.id == host.authentication.keyId }, request.sessionId)
+        model.beginSshReauth(host, request.sessionId)
     }
 
     // One builder for the shown page and the one back would reveal, so the predictive back
@@ -877,8 +866,7 @@ internal fun ZeroTermuxApp(
     }
     LaunchedEffect(nav.page, nav.pluginId, realPlugins, catalogPluginItems) {
         if (nav.page == Page.PluginDetail &&
-            catalogPluginItems.none { it.id == nav.pluginId } &&
-            model.pluginCatalog.none { it.id == nav.pluginId } && realPlugins.none { it.id == nav.pluginId }
+            catalogPluginItems.none { it.id == nav.pluginId } && realPlugins.none { it.id == nav.pluginId }
         ) {
             closePage()
         }
@@ -1076,10 +1064,10 @@ internal fun ZeroTermuxApp(
             } else if (key.page == Page.SshTerminal && sshSession != null && sshHost != null) {
                 val hostSessions = ssh.sessions.filter { it.hostId == sshHost.id }
                 // A real session's transport is the session host's wrapper, which survives
-                // reconnects; example sessions keep the mock shell.
+                // reconnects.
                 LaunchedEffect(hostSessions) {
                     hostSessions.forEach { session ->
-                        model.attachSshTerminal(session.id, sshHost)
+                        model.attachSshTerminal(session.id)
                     }
                 }
                 TerminalPageTheme(barDark, appearance.color) {
@@ -1149,16 +1137,12 @@ internal fun ZeroTermuxApp(
                     onCreate = model.backend::createEnvironment,
                     checks = runtimeChecks,
                     onRequestRoot = model::requestRoot,
-                    downloadInterrupted = downloadInterrupted,
-                    // A new environment is always user-created; example profiles stay out of its picker.
-                    profiles = profiles.filterNot { it.id.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX) },
+                    profiles = profiles,
                     profileUsage = profileUsage(snapshot.environments),
                     profileActions = model.profileActions,
                     catalog = catalogItems,
                     catalogState = catalogState,
                     catalogConfigured = model.catalogRepository.configured,
-                    // Backup import writes real files; it is only offered while the real backend is active.
-                    localImport = !snapshot.showExamples,
                     onRefreshCatalog = model.catalogRepository::refresh,
                     installStates = model.rootfsInstalls.states,
                     pluginRuntimes = pluginRuntimeOptions,
@@ -1226,7 +1210,7 @@ internal fun ZeroTermuxApp(
                                     Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
                                 }
                             } else if (key.page == Page.SshKeys) {
-                                if (!sshKeysUnreadable) SshKeyAddButton(keyActions, showExamples = snapshot.showExamples, onCreated = {})
+                                if (!sshKeysUnreadable) SshKeyAddButton(keyActions, onCreated = {})
                             } else if (key.page == null) {
                                 if (nav.destination == Destination.Environments &&
                                     (snapshot.environments.isNotEmpty() || ssh.hosts.isNotEmpty())
@@ -1275,11 +1259,10 @@ internal fun ZeroTermuxApp(
                         EnvironmentBatchBar(
                             canStart = canBatchStart,
                             canStop = canBatchStop,
-                            // Example environments have no files to pack; export is a real-backend feature.
-                            canExport = !snapshot.showExamples && canBatchExport &&
+                            canExport = canBatchExport &&
                                 !batchExportRunning && exportRequestedIds.isEmpty(),
                             // Clone packs the same way export does, so it is offered where export is.
-                            canClone = !snapshot.showExamples && canBatchExport &&
+                            canClone = canBatchExport &&
                                 !batchExportRunning && !batchCloneRunning,
                             canDelete = canBatchDelete && !batchExportRunning && !batchCloneRunning,
                             onStart = {
@@ -1322,7 +1305,6 @@ internal fun ZeroTermuxApp(
                         navigation = navigation,
                         sync = sync,
                         isDebugBuild = isDebugBuild,
-                        showExamples = snapshot.showExamples,
                         profiles = profiles,
                         profileUsage = profileUsage(snapshot.environments),
                         sshKeys = sshKeys,
@@ -1387,14 +1369,10 @@ internal fun ZeroTermuxApp(
                             onChangeRuntime = { runtimeTarget = environment.id },
                             onDelete = { deleteTarget = environment.id },
                             deleting = environment.id in deletingIds,
-                            // Example profiles pair only with the example environments that use them.
-                            profiles = profiles.filterNot {
-                                environment.isUserCreated && it.id.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX)
-                            },
+                            profiles = profiles,
                             profileUsage = profileUsage(snapshot.environments),
                             profileActions = model.profileActions,
                             onProfile = { model.backend.setProfile(environment.id, it) },
-                            showExamples = snapshot.showExamples,
                             exportJobs = model.exportJobs,
                             onCancelExport = model::cancelExport,
                             onExport = { uri, name ->
@@ -1497,11 +1475,7 @@ internal fun ZeroTermuxApp(
                         label = "destination",
                     ) { shown -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { when (shown) {
                         Destination.Environments -> EnvironmentHome(
-                            snapshot = if (snapshot.showExamples && recordsExample) {
-                                snapshot.copy(recordsFailure = EnvironmentRecordsFailure.Unreadable)
-                            } else {
-                                snapshot
-                            },
+                            snapshot = snapshot,
                             sshHosts = ssh.hosts,
                             sshConnectingId = sshConnectingId,
                             display = navigation.home,
@@ -1628,19 +1602,11 @@ internal fun ZeroTermuxApp(
 
     if (showAddSsh || editSshId != null) {
         val editingHost = ssh.hosts.find { it.id == editSshId }
-        // Example keys pair only with example hosts; a real host's picker never lists them.
-        val pickerKeys = if (editingHost?.id?.startsWith(SshKeyStore.EXAMPLE_PREFIX) == true) {
-            sshKeys
-        } else {
-            sshKeys.filterNot { it.id.startsWith(SshKeyStore.EXAMPLE_PREFIX) }
-        }
         SshHostDialog(
             host = editingHost,
             hosts = ssh.hosts,
-            keys = pickerKeys,
+            keys = sshKeys,
             keyActions = keyActions,
-            // Only the mock's example hosts can run security-key sign-in; new and real hosts cannot.
-            securityKeyAuth = editSshId?.let { model.ssh.isExampleHost(it) } == true,
             onDismiss = {
                 showAddSsh = false
                 editSshId = null

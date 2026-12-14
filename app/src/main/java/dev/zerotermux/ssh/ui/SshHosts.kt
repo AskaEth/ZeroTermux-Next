@@ -99,8 +99,6 @@ internal fun SshHostDialog(
     hosts: List<SshHost>,
     keys: List<SshKey>,
     keyActions: SshKeyActions,
-    /** Whether this host's backend can run security-key sign-in; only example hosts can. */
-    securityKeyAuth: Boolean,
     onDismiss: () -> Unit,
     onSave: (SshHostDraft) -> Unit,
     /** Deletes the host being edited; null while adding a new one, which has nothing to delete. */
@@ -158,7 +156,7 @@ internal fun SshHostDialog(
                 OutlinedTextField(name, { name = it }, modifier = field,
                     label = { Text(stringResource(R.string.ssh_host_name)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next))
-                SshAuthenticationFields(authentication, keys, keyActions, securityKeyAuth) { selection ->
+                SshAuthenticationFields(authentication, keys, keyActions) { selection ->
                     method = selection.method
                     keyId = selection.keyId
                 }

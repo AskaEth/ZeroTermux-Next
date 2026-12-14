@@ -83,14 +83,13 @@ internal sealed interface AgentText {
 }
 
 /**
- * One command the AI runs through the `run_command` tool, what it is for, and (until the
- * runtime core runs it for real) its canned output for scripted transports. [toolCallId] ties
- * the command back to the [AiToolCall] it answers so the next request can send its result.
+ * One command the AI runs through the `run_command` tool and what it is for.
+ * [toolCallId] ties the command back to the [AiToolCall] it answers so the next request can
+ * send its result.
  */
 internal data class AgentStep(
     val command: String,
     val purpose: AgentText,
-    val output: List<String> = emptyList(),
     val toolCallId: String? = null,
 )
 

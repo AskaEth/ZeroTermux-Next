@@ -63,10 +63,10 @@ private val DEFAULT_DOCUMENT_PROJECTION = arrayOf(
  */
 internal object EnvironmentListing {
     @Volatile
-    private var instance: SwitchingEnvironmentBackend? = null
+    private var instance: RealEnvironmentBackend? = null
 
-    fun backend(context: Context): SwitchingEnvironmentBackend = instance ?: synchronized(this) {
-        instance ?: SwitchingEnvironmentBackend.create(context).also { instance = it }
+    fun backend(context: Context): RealEnvironmentBackend = instance ?: synchronized(this) {
+        instance ?: RealEnvironmentBackend.create(context).also { instance = it }
     }
 }
 
@@ -256,7 +256,7 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
      * nothing is created for environments that cannot host documents anyway.
      */
     private fun environmentHome(environment: LinuxEnvironment): File? {
-        val fakeRoot = RuntimeProfiles.store(appContext, showExamples = false).profiles.value
+        val fakeRoot = RuntimeProfiles.store(appContext).profiles.value
             .profileFor(environment)?.fakeRoot != false
         return environmentHomeDir(appContext.filesDir, environment, fakeRoot)
     }

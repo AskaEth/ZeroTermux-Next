@@ -432,7 +432,6 @@ internal class SshSessionHost(
             override suspend fun publicKeys(): List<SshKey> {
                 if (host.authentication.method == SshAuthMethod.Password) return emptyList()
                 return listOfNotNull(keyStore.find(host.authentication.keyId))
-                    .filter { !it.type.securityKey }
             }
 
             override suspend fun identity(key: SshKey): SshIdentity? {

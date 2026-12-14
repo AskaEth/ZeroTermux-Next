@@ -49,19 +49,16 @@ internal fun PluginItem.toEntry(installed: InstalledPlugin?): PluginEntry {
 
 /**
  * The market list: catalog plugins first (a catalog entry and its installed copy merge into
- * one row), then installed plugins the catalog does not list, then the mock examples the
- * caller built while the master switch is on.
+ * one row), then installed plugins the catalog does not list.
  */
 internal fun pluginMarketEntries(
     catalogItems: List<PluginItem>,
     installedPlugins: List<InstalledPlugin>,
-    examples: List<PluginEntry>,
 ): List<PluginEntry> {
     val installedById = installedPlugins.associateBy { it.id }
     val catalogIds = catalogItems.mapTo(HashSet()) { it.id }
     return catalogItems.map { it.toEntry(installedById[it.id]) } +
-        installedPlugins.filter { it.id !in catalogIds }.map { it.toEntry() } +
-        examples
+        installedPlugins.filter { it.id !in catalogIds }.map { it.toEntry() }
 }
 
 /** The download request an install or update of this item starts; [installScope] rides to the confirm page. */
@@ -75,7 +72,7 @@ internal fun PluginItem.toPackageRequest(installScope: Set<Long>?): PluginPackag
         installScope = installScope,
     )
 
-/** Install counts read like the examples' "18k"/"9.6k": one decimal under 100 units, whole above. */
+/** Install counts read like "18k"/"9.6k": one decimal under 100 units, whole above. */
 internal fun formatPluginInstalls(count: Long): String {
     val (divisor, suffix) = when {
         count >= 1_000_000 -> 1_000_000L to "M"

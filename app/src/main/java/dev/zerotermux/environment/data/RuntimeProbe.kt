@@ -80,7 +80,7 @@ internal class RootAccessController(
 }
 
 /**
- * The real runtime checks, replacing [MockRuntimeProbe] while mock data is off.
+ * The device's runtime checks.
  *
  * - chroot-ng: the packaged `libchrootng.so --probe` reports kernel, seccomp-filter and execmem
  *   support; it only exists for arm64, so its absence already means DeviceUnsupported. This probe

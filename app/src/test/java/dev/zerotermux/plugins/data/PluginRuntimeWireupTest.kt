@@ -74,7 +74,7 @@ class PluginRuntimeWireupTest {
                 override fun readToggle(key: String): Boolean? = null
                 override fun writeToggle(key: String, value: Boolean?) = Unit
             }
-            val store = PluginStore(pluginsRoot, dataRoot, stateStore, showExamples = false)
+            val store = PluginStore(pluginsRoot, dataRoot, stateStore)
             val appPkg = buildPackage(
                 pkgs,
                 "dev.example.consumer",

@@ -12,8 +12,8 @@ import org.json.JSONException
  * atomic step — callers on the main thread, connector callbacks and Default must not lose
  * each other's edits to a read-modify-write race.
  *
- * Hosts the prototype's mock backend saved under its own storage migrate here once, on the
- * first read; afterwards the mock keeps only its in-memory example hosts.
+ * Hosts the retired prototype backend saved under its own storage migrate here once, on the
+ * first read.
  */
 internal class SshHostStore(
     private val storage: KeyValueStorage,
@@ -78,15 +78,15 @@ internal class SshHostStore(
     }
 
     private fun migrateLegacyHosts(): List<SshHost> {
-        // The mock's file is disposable: unreadable content migrates as no hosts.
+        // The legacy file is disposable: unreadable content migrates as no hosts.
         val hosts = try {
             SshHostJson.decode(legacyStorage.getString(KEY_HOSTS))
         } catch (e: JSONException) {
             emptyList()
         }
             .filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
-            // The mock's host keys were fabricated for the prototype; carrying them over would
-            // make the first real connection report a changed key instead of first trust.
+            // The prototype's host keys were fabricated; carrying them over would make the
+            // first real connection report a changed key instead of first trust.
             .map { it.copy(hostKey = null) }
         if (hosts.isEmpty()) return emptyList()
         storage.putString(KEY_HOSTS, SshHostJson.encode(hosts))
@@ -97,7 +97,7 @@ internal class SshHostStore(
         /** The preferences file the host list persists to. */
         const val PREFERENCES_NAME = "ssh_hosts"
 
-        /** The prototype mock's own preferences file, read once for migration. */
+        /** The retired prototype backend's preferences file, read once for migration. */
         const val LEGACY_PREFERENCES = "mock_ssh"
 
         private const val KEY_HOSTS = "hosts"

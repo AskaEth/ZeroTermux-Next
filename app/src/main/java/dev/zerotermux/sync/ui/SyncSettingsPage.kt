@@ -274,8 +274,7 @@ internal fun SyncSettingsPage(
                         }
                     }
                     if (method == SyncMethod.Sftp) {
-                        // SFTP sync always connects for real; only the mock's hosts can do security keys.
-                        SshAuthenticationFields(authentication, keys, keyActions, securityKeyAuth = false) { selection ->
+                        SshAuthenticationFields(authentication, keys, keyActions) { selection ->
                             authMethod = selection.method
                             keyId = selection.keyId
                         }

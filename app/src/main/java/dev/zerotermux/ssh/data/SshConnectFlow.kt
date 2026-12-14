@@ -123,9 +123,9 @@ internal class SshConnectFlow(
     }
 
     /**
-     * The keys public-key sign-in may try: the configured one first, then every other software
-     * key the store holds, ordered ECDSA P-384 → Ed25519 → RSA like OpenSSH's client. Example
-     * and security keys never sign; a key the server already rejected is not offered twice.
+     * The keys public-key sign-in may try: the configured one first, then every other key the
+     * store holds, ordered ECDSA P-384 → Ed25519 → RSA like OpenSSH's client, and a key the
+     * server already rejected is not offered twice.
      */
     private fun signInKeys(): List<SshKey> {
         val current = currentHost()
@@ -133,17 +133,12 @@ internal class SshConnectFlow(
         val configured = keyStore.find(current.authentication.keyId)
         val others = if (current.authentication.method == SshAuthMethod.Key) {
             keyStore.keys.value
-                .filter {
-                    it.id != configured?.id &&
-                        !it.id.startsWith(SshKeyStore.EXAMPLE_PREFIX) &&
-                        !it.type.securityKey
-                }
+                .filter { it.id != configured?.id }
                 .sortedBy { SIGN_IN_ORDER.indexOf(it.type) }
         } else {
             emptyList()
         }
         return (listOfNotNull(configured) + others)
-            .filter { !it.type.securityKey }
             .distinctBy { it.blob }
     }
 
@@ -181,9 +176,6 @@ internal class SshConnectFlow(
             override suspend fun publicKeys(): List<SshKey> = signInKeys()
 
             override suspend fun identity(key: SshKey): SshIdentity? {
-                // Security keys cannot produce an SshIdentity yet; the key store would answer
-                // Unsupported for them anyway, so skip the round trip.
-                if (key.type.securityKey) return null
                 // A key the store already unlocked signs without asking; only a locked
                 // passphrase key prompts, and only its WrongPassphrase reaches the loop.
                 when (val cached = keyStore.identity(key.id, null)) {
@@ -269,9 +261,7 @@ internal class SshConnectFlow(
 
     override fun cancel() {
         val current = _state.value
-        if (current.succeeded || current.step == AuthStep.Canceled || current.step == AuthStep.TimedOut ||
-            current.step == AuthStep.Failed
-        ) {
+        if (current.succeeded || current.step == AuthStep.Canceled || current.step == AuthStep.Failed) {
             return
         }
         canceled = true
@@ -284,7 +274,7 @@ internal class SshConnectFlow(
     override fun retry() {
         val step = _state.value.step
         if (_state.value.succeeded ||
-            (step != AuthStep.Canceled && step != AuthStep.TimedOut && step != AuthStep.Failed)
+            (step != AuthStep.Canceled && step != AuthStep.Failed)
         ) {
             return
         }

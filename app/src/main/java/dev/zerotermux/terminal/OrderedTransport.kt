@@ -154,22 +154,3 @@ internal open class OrderedTransport(
         const val MAX_QUEUED_INPUT_BYTES = 256 * 1024
     }
 }
-
-/**
- * Wraps [transport] in an [OrderedTransport]; a scripted transport keeps its script hooks
- * through the subclass so the agent's `as? ScriptedTransport` check still finds them.
- */
-internal fun orderedTransport(transport: TerminalTransport, scope: CoroutineScope): OrderedTransport =
-    if (transport is ScriptedTransport) {
-        OrderedScriptedTransport(transport, scope)
-    } else {
-        OrderedTransport(transport, scope)
-    }
-
-private class OrderedScriptedTransport(
-    private val scripted: ScriptedTransport,
-    scope: CoroutineScope,
-) : OrderedTransport(scripted, scope), ScriptedTransport {
-    override fun markAiInput() = scripted.markAiInput()
-    override fun programOutput(text: String) = scripted.programOutput(text)
-}

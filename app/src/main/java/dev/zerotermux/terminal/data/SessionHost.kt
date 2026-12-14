@@ -39,7 +39,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A session gets its process on first [transport] call and keeps it until [close] or
  * [retain] drops it; the process's own exit only marks the transport ended, the record
  * stays so the tab can show it. Environments without real files return null and the caller
- * attaches the mock shell instead — the boundary is the files on disk, not a flag.
+ * attaches an already-ended transport — the boundary is the files on disk, not a flag.
  */
 internal class SessionHost(context: Context) : ImportSessionGuard {
 
@@ -267,15 +267,12 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
 
     /**
      * Reconciles the live processes with the session lists the app shows: a session in
-     * [sessions] keeps its process only while its environment's files are on the device,
-     * and every id in [keepIds] is retained unconditionally — the inactive backend's
-     * dormant sessions, whose processes must survive a mock-data switch.
+     * [sessions] keeps its process only while its environment's files are on the device.
      */
     fun retainForSessions(
         sessions: List<TerminalSession>,
         environments: List<LinuxEnvironment>,
-        keepIds: Set<Long>,
-    ) = retain(realSessionIds(sessions, environments, appContext.filesDir, keepIds))
+    ) = retain(realSessionIds(sessions, environments, appContext.filesDir))
 
     /** Drops every process — the service calls this only if it is being torn down. */
     @Synchronized
@@ -320,22 +317,19 @@ private object FailedTransport : TerminalTransport {
 
 /**
  * The session ids that must keep a live process: every session in [sessions] whose
- * environment is in [environments] and really has its files on the device under [filesDir],
- * plus [keepIds] unconditionally. A session whose environment is missing from the list —
- * deleted, or belonging to the inactive backend — is not in [keepIds] and ends its process.
+ * environment is in [environments] and really has its files on the device under [filesDir].
+ * A session whose environment is missing from the list ends its process.
  */
 internal fun realSessionIds(
     sessions: List<TerminalSession>,
     environments: List<LinuxEnvironment>,
     filesDir: File,
-    keepIds: Set<Long>,
 ): Set<Long> {
-    val realIds = sessions.mapNotNull { session ->
+    return sessions.mapNotNull { session ->
         environments.find { it.id == session.environmentId }
             ?.takeIf { environmentFilesPresent(filesDir, it) }
             ?.let { session.id }
-    }
-    return realIds.toSet() + keepIds
+    }.toSet()
 }
 
 /**
@@ -351,7 +345,7 @@ internal object RealSessions {
         instance ?: SessionHost(context.applicationContext).also { instance = it }
     }
 
-    /** A transport that reports the session ended at once, for envs that cannot run for real. */
+    /** A transport that reports the session ended at once, for environments that cannot run. */
     fun endedTransport(): TerminalTransport = FailedTransport
 }
 

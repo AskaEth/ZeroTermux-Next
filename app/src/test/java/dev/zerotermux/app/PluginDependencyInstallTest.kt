@@ -119,7 +119,7 @@ class PluginDependencyInstallTest {
         pluginsRoot = File(temporaryFolder.root, "plugins")
         dataRoot = File(temporaryFolder.root, "plugin-data")
         downloadDir = File(temporaryFolder.root, "plugin-downloads")
-        store = PluginStore(pluginsRoot, dataRoot, MemoryStateStore(), showExamples = false)
+        store = PluginStore(pluginsRoot, dataRoot, MemoryStateStore())
         val downloads = PluginPackageDownloads(
             downloadDir = downloadDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),

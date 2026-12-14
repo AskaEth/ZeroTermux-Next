@@ -7,9 +7,8 @@ import dev.zerotermux.environment.allows
 
 /**
  * One plugin as the market and detail pages show it, built from a catalog entry
- * ([PluginItem] mapped in the app layer), a catalog example ([Plugin]) or an installed
- * plugin's manifest ([InstalledPlugin]). Fields the source cannot provide are null and the
- * page hides them.
+ * ([PluginItem] mapped in the app layer) or an installed plugin's manifest
+ * ([InstalledPlugin]). Fields the source cannot provide are null and the page hides them.
  */
 internal data class PluginEntry(
     val id: String,

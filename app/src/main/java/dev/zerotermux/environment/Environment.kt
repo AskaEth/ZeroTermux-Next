@@ -2,7 +2,7 @@ package dev.zerotermux.environment
 
 import dev.zerotermux.R
 
-/** IDs below this belong to the built-in examples and Termux; people's own environments start here. */
+/** IDs below this belonged to the prototype's built-in examples; people's own environments start here. */
 internal const val FIRST_USER_ENVIRONMENT_ID = 4L
 
 internal enum class RuntimeKind {
@@ -235,7 +235,7 @@ internal data class LinuxEnvironment(
     val declaredRuntimes: Set<RuntimeKind>? = null,
     /** The runtime profile it refers to; null uses its runtime's default profile. */
     val profileId: String? = null,
-    /** The catalog entry this environment downloads and unpacks; null for imported and example ones. */
+    /** The catalog entry this environment downloads and unpacks; null for imported and Termux ones. */
     val rootfs: RootfsSource? = null,
     /** For [RuntimeKind.Plugin] environments, the plugin runtime they run on; null otherwise. */
     val pluginRuntime: PluginRuntimeRef? = null,
@@ -251,7 +251,7 @@ internal data class LinuxEnvironment(
     /**
      * For an environment with a file install — a catalog rootfs or the Termux bootstrap —
      * where that install stands, including a failure or interruption the last process
-     * recorded on disk. Null for environments without one (examples): [status] and
+     * recorded on disk. Null for environments without one: [status] and
      * [failure] already carry everything the card needs for those. Derived by the
      * backend, never persisted.
      */
@@ -289,14 +289,13 @@ internal data class TerminalSession(
     val runningProgram: String? = null,
     /** A label the session was opened with — a plugin run's contribution title; null for plain sessions. */
     val title: String? = null,
-    /** The exit status the session's process reported; null while it runs or for mock sessions. */
+    /** The exit status the session's process reported; null while it runs. */
     val exitCode: Int? = null,
 )
 
 internal data class EnvironmentSnapshot(
     val environments: List<LinuxEnvironment>,
     val terminals: List<TerminalSession> = emptyList(),
-    val showExamples: Boolean = false,
     /**
      * Set when the saved environment records could not be read; writes are frozen and the
      * page says so instead of showing an empty list. Null while records load fine.

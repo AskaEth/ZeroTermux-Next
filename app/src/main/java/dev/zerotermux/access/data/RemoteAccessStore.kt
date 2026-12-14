@@ -31,10 +31,6 @@ import org.json.JSONObject
  * [AccessStorageState.Damaged] the stored bytes are kept untouched — every write throws
  * [AccessStorageDamagedException] instead of overwriting them — until [clearDamagedConfig]
  * drops them and the configuration starts over.
- *
- * [exampleConfig] is the debug tools' mock-data slot: example states the real config cannot
- * show at once (an expired certificate, several paired browsers) live there and are never
- * persisted. Pages read `exampleConfig.value ?: config.value`.
  */
 internal class RemoteAccessStore(
     private val storage: KeyValueStorage,
@@ -50,14 +46,10 @@ internal class RemoteAccessStore(
 
     private val _storedConfig = MutableStateFlow(readConfig())
     private val state = MutableStateFlow(loadedConfig(_storedConfig.value))
-    private val exampleState = MutableStateFlow<RemoteAccessConfig?>(null)
     private val lock = Any()
 
     /** The saved remote access configuration. */
     val config: StateFlow<RemoteAccessConfig> = state.asStateFlow()
-
-    /** The mock-data example configuration; non-null only while the switch is on. */
-    val exampleConfig: StateFlow<RemoteAccessConfig?> = exampleState.asStateFlow()
 
     /**
      * What the saved configuration decoded to: [AccessStorageState.Loaded] with the stored
@@ -185,8 +177,7 @@ internal class RemoteAccessStore(
 
     /**
      * The "clear and set up again" action for a damaged store: drops the unreadable stored
-     * configuration so writes work again. Does nothing while the stored config reads fine;
-     * the example configuration is unaffected.
+     * configuration so writes work again. Does nothing while the stored config reads fine.
      */
     fun clearDamagedConfig() {
         synchronized(lock) {
@@ -196,11 +187,6 @@ internal class RemoteAccessStore(
             _storedConfig.value = AccessStorageState.Loaded(RemoteAccessConfig())
             state.value = RemoteAccessConfig()
         }
-    }
-
-    /** The debug tools' mock-data switch: swaps in an example configuration, never persisted. */
-    fun setExamples(show: Boolean) {
-        exampleState.value = if (show) AccessExamples.remoteAccess() else null
     }
 
     private fun requireWritable() {

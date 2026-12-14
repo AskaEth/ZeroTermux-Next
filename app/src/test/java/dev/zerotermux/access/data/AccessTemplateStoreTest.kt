@@ -110,29 +110,6 @@ class AccessTemplateStoreTest {
     }
 
     @Test
-    fun examplesAppearOnlyWhileTheSwitchIsOnAndNeverPersist() {
-        val storage = MemoryStorage()
-        val store = newStore(storage)
-        store.save(userTemplate())
-        store.setExamples(true)
-        val withExamples = store.templates.value.filterIsInstance<UserAccessTemplate>()
-        assertTrue(withExamples.any { it.id.startsWith(AccessTemplateStore.EXAMPLE_PREFIX) })
-        assertEquals(2, withExamples.size)
-
-        store.setExamples(false)
-        assertEquals(listOf("t1"), store.templates.value.filterIsInstance<UserAccessTemplate>().map { it.id })
-        // A restarted store on the same storage never sees the examples.
-        assertTrue(newStore(storage).templates.value.none {
-            it.id.startsWith(AccessTemplateStore.EXAMPLE_PREFIX)
-        })
-        // Even saving while examples are on does not write them.
-        store.setExamples(true)
-        store.save(userTemplate(id = "t2"))
-        store.setExamples(false)
-        assertTrue(storage.values.values.none { it.contains(AccessTemplateStore.EXAMPLE_PREFIX) })
-    }
-
-    @Test
     fun missingKeyReadsAsLoadedEmpty() {
         val store = newStore()
         assertEquals(

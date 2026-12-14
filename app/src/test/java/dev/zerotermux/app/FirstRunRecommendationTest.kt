@@ -3,6 +3,7 @@ package dev.zerotermux.app
 import dev.zerotermux.environment.CatalogRootfs
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.PackageOrigin
+import dev.zerotermux.environment.RootfsSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -21,6 +22,19 @@ class FirstRunRecommendationTest {
         arch = setOf("arm64"),
         distribution = Distribution.Debian,
         recommended = recommended,
+        source = RootfsSource(
+            itemId = id,
+            url = "https://example.com/$id.tar.zst",
+            sha256 = "",
+            size = 1024,
+            chunkSize = null,
+            chunkSha256 = emptyList(),
+            format = "rootfs-tar",
+            compression = "zst",
+            distribution = "debian",
+            release = "trixie",
+            installedSize = 2048,
+        ),
     )
 
     @Test

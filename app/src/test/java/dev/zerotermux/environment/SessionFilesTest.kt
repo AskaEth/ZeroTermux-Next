@@ -14,7 +14,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * The mock/real boundary of terminal sessions: an environment counts as installed only
+ * Which environments count as installed for terminal sessions: an environment counts only
  * when its files are really on disk, and the shell probe picks bash over sh.
  */
 class SessionFilesTest {

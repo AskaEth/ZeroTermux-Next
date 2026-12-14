@@ -196,19 +196,6 @@ class EnvironmentRecordsTest {
         assertEquals("[]", prefs.getString("environments", null))
     }
 
-    @Test
-    fun `example profile ids never come back from disk`() {
-        // An environment edited while examples were on can carry an example- profile id; once
-        // examples are off that reference is dead, so the record must not keep it.
-        val json = """
-            [{"id":5,"distribution":"Debian","name":"","runtime":"PRoot",
-              "declaredRuntimes":null,"profileId":"example-development","rootfs":null}]
-        """.trimIndent()
-        val envs = decode(saved = json)
-        assertEquals(1, envs.size)
-        assertNull(envs.single().profileId)
-    }
-
     // -- the legacy Termux environment --------------------------------------------
 
     @Test

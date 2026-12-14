@@ -80,13 +80,6 @@ internal class SyncService(
     /** The pre-overwrite backups the settings page lists, newest first. */
     val snapshots = MutableStateFlow<List<SyncSnapshot>>(emptyList())
 
-    /**
-     * Example conflict and snapshot rows for the debug tools' mock-data switch: they render the
-     * same dialogs and list as a real run but never touch stores or the network.
-     */
-    val exampleConflicts = MutableStateFlow<SyncConflictRequest?>(null)
-    val exampleSnapshots = MutableStateFlow<List<SyncSnapshot>>(emptyList())
-
     @Volatile private var passphraseDeferred: CompletableDeferred<String?>? = null
 
     init {
@@ -117,14 +110,11 @@ internal class SyncService(
 
     fun confirmPlan() = engine.confirmPlan()
     fun dismissPlan() = engine.dismissPlan()
-    // The example dialog stands in for a paused run, so answering it either way only closes it.
     fun resolveConflicts(choices: Map<String, SyncConflictChoice>) {
-        exampleConflicts.value = null
         engine.resolveConflicts(choices)
     }
 
     fun dismissConflicts() {
-        exampleConflicts.value = null
         engine.dismissConflicts()
     }
 
@@ -146,15 +136,6 @@ internal class SyncService(
         },
         sections = sections,
     )
-
-    /**
-     * The debug tools' mock-data switch: example conflicts and snapshots render the same
-     * dialogs and list as real ones. Choosing in an example dialog only dismisses it.
-     */
-    fun setExamples(show: Boolean) {
-        exampleConflicts.value = if (show) SyncExamples.conflictRequest() else null
-        exampleSnapshots.value = if (show) SyncExamples.snapshots() else emptyList()
-    }
 
     /**
      * Restores a pre-overwrite backup to this device — never uploads it. Sealed keys inside
@@ -214,7 +195,6 @@ internal class SyncService(
         // An unreadable key store reads as no keys; exporting that would sync a deletion.
         check(!keyStore.storedKeysUnreadable.value) { "the stored key list is unreadable" }
         return keyStore.keys.value
-            .filter { !it.type.securityKey }
             .mapNotNull { key -> keyStore.exportMaterial(key.id)?.let { SyncKeyMaterial(key, it) } }
     }
 
@@ -314,7 +294,7 @@ internal class SyncService(
                     AuthStep.Failed -> deferred.completeExceptionally(
                         SyncException(state.failure?.toSyncFailure() ?: SyncFailure.Auth, "ssh sign-in failed"),
                     )
-                    AuthStep.Canceled, AuthStep.TimedOut ->
+                    AuthStep.Canceled ->
                         deferred.completeExceptionally(CancellationException("ssh sign-in ended"))
                     else -> Unit
                 }
@@ -381,7 +361,7 @@ private class AutoSyncCallbacks(
     // Automatic sync cannot prompt for a passphrase, so only an already-unlocked key signs.
     override suspend fun publicKeys(): List<SshKey> {
         val id = keyId ?: return emptyList()
-        return listOfNotNull(keyStore.find(id)).filter { !it.type.securityKey }
+        return listOfNotNull(keyStore.find(id))
     }
 
     override suspend fun identity(key: SshKey): SshIdentity? {

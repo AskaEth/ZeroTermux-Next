@@ -86,11 +86,11 @@ class PluginStoreTest {
     private lateinit var states: MemoryPluginStateStore
     private var zipCounter = 0
 
-    private fun newStore(showExamples: Boolean = false): PluginStore {
+    private fun newStore(): PluginStore {
         pluginsRoot = File(temporaryFolder.root, "plugins")
         dataRoot = File(temporaryFolder.root, "plugin-data")
         states = MemoryPluginStateStore()
-        return PluginStore(pluginsRoot, dataRoot, states, showExamples)
+        return PluginStore(pluginsRoot, dataRoot, states)
     }
 
     private class MemoryPluginStateStore : PluginStateStore {
@@ -219,10 +219,8 @@ class PluginStoreTest {
 
     @Test
     fun enableDisableScopeAndRepairPersist() = runBlocking {
-        val store = newStore(showExamples = true)
+        val store = newStore()
         store.refresh()
-        // Example installs and real plugins share the installed map.
-        assertTrue("colors" in store.installed.value)
 
         store.importPackage(pluginZip("1.0.0"))
         store.setEnabled("dev.example.test", false)
@@ -236,7 +234,7 @@ class PluginStoreTest {
         store.setScope("dev.example.test", null)
         assertNull(store.plugins.value.single().environments)
 
-        // Repair mode disables real plugins and example installs alike.
+        // Repair mode disables every installed plugin.
         store.disableAll()
         assertTrue(store.plugins.value.none { it.enabled })
         assertTrue(store.installed.value.values.none { it.enabled })
@@ -544,7 +542,7 @@ class PluginStoreTest {
         installer.importPackage(pluginZip("1.0.0", styleContributes, styleFiles))
 
         // A store built in repair mode publishes nothing: no plugins, no styles.
-        val repairStore = PluginStore(pluginsRoot, dataRoot, states, showExamples = false, repairMode = true)
+        val repairStore = PluginStore(pluginsRoot, dataRoot, states, repairMode = true)
         repairStore.refresh()
         assertTrue(repairStore.plugins.value.isEmpty())
         assertTrue(repairStore.installed.value.isEmpty())
@@ -574,7 +572,7 @@ class PluginStoreTest {
 
         // A store built normally enters repair on a warm start: both the dormant
         // state and the process flag the backends gate on move together.
-        val store = PluginStore(pluginsRoot, dataRoot, states, showExamples = false)
+        val store = PluginStore(pluginsRoot, dataRoot, states)
         store.refresh()
         store.enterRepair()
         assertTrue(RepairMode.requested)
@@ -593,7 +591,7 @@ class PluginStoreTest {
         try {
             newStore()
             val repairStore = PluginStore(
-                pluginsRoot, dataRoot, states, showExamples = false, repairMode = true,
+                pluginsRoot, dataRoot, states, repairMode = true,
             )
             repairStore.refresh()
             withTimeout(5_000) { repairStore.exitRepair().join() }
@@ -886,7 +884,7 @@ class PluginStoreTest {
         assertEquals(encodeKeyLayout(rows), states.selections["terminal_config_key_layout"])
 
         // The stored layout survives a restart and a rescan, like custom colors do.
-        val restarted = PluginStore(pluginsRoot, dataRoot, states, showExamples = false)
+        val restarted = PluginStore(pluginsRoot, dataRoot, states)
         restarted.refresh()
         assertEquals(rows, restarted.keyLayouts.value.single().rows)
         assertEquals("builtin/termux-config", restarted.keySelection.value)

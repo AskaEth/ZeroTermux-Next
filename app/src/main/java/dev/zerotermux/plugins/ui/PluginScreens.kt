@@ -434,7 +434,7 @@ internal fun PluginDetail(
     // "installed in" would promise a choice that changes nothing.
     val scopeMatters = !entry.dataOnly
     val needsChoice = scopeMatters && (entry.environments != null || entry.runtimes != null)
-    val isReal = entry.installed != null
+    val isInstalled = entry.installed != null
     val tampered = entry.installed?.tampered == true
     fun requestInstall() {
         if (needsChoice) choosingTargets = true else onInstall(null)
@@ -552,8 +552,8 @@ internal fun PluginDetail(
                                         Text(stringResource(R.string.update_to, entry.version))
                                     }
                                 }
-                                // A real plugin can always be narrowed; a catalog example only once it has a scope.
-                                if (scopeMatters && (isReal || shown.environments != null)) {
+                                // An installed plugin can always be narrowed; a catalog listing only once it declares a scope.
+                                if (scopeMatters && (isInstalled || shown.environments != null)) {
                                     val chosen = shown.environments
                                     val names = if (chosen == null) {
                                         stringResource(R.string.all_environments)
@@ -764,7 +764,7 @@ internal fun PluginDetail(
                     onClick = {
                         choosingTargets = false
                         val scope = if (chosenIds.size == targetIds.size) null else chosenIds
-                        if (isReal) onScope(scope) else onInstall(chosenIds)
+                        if (isInstalled) onScope(scope) else onInstall(chosenIds)
                     },
                 ) { Text(stringResource(if (install == null) R.string.install else R.string.save)) }
             },

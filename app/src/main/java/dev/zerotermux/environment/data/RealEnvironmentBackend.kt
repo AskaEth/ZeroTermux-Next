@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.system.Os
 import android.util.Log
@@ -15,6 +16,7 @@ import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.FIRST_USER_ENVIRONMENT_ID
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.label
 import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RootfsInstall
@@ -38,6 +40,8 @@ import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginServices
 import dev.zerotermux.plugins.PluginSessionContext
 import dev.zerotermux.plugins.RuntimeContribution
+import dev.zerotermux.plugins.data.PluginEntryStore
+import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginLifecycleHooks
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.data.PluginRuntimeCall
@@ -50,7 +54,9 @@ import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.OutputBuffer
 import dev.zerotermux.runtime.data.ProcessOutputDrain
 import dev.zerotermux.runtime.data.findSuPath
+import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
+import dev.zerotermux.terminal.data.RealSessions
 import dev.zerotermux.terminal.data.SessionHost
 import java.io.File
 import java.nio.file.Files
@@ -71,8 +77,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * The real [EnvironmentBackend]: the same records the mock keeps, but every status, session,
- * run reading and byte count comes from what is actually on the device. An environment is
+ * The [EnvironmentBackend]: every status, session, run reading and byte count comes from
+ * what is actually on the device. An environment is
  * Running exactly while at least one of its session processes is alive; storage is the size of
  * its directory; memory and CPU are sampled from /proc; delete removes its files.
  *
@@ -97,6 +103,12 @@ internal class RealEnvironmentBackend(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     /** The debug switch letting chroot environments move back to PRoot or chroot-ng. */
     private val chrootCanLeave: StateFlow<Boolean> = MutableStateFlow(false),
+    /**
+     * Called with the environment ids a delete actually removed, once the backend's
+     * snapshot already reflects it — a partial delete reports only the ids really
+     * gone. The app layer drops their plugin entry records.
+     */
+    private val onEnvironmentsDeleted: (Set<Long>) -> Unit = {},
 ) : EnvironmentBackend {
 
     private val filesDir = File(paths.filesDir)
@@ -182,6 +194,11 @@ internal class RealEnvironmentBackend(
         scope.launch { rootfsInstaller.states.collect { fillMissingOsRelease(); fireCreatedHooks(); refresh() } }
         scope.launch { imports.states.collect { fillMissingOsRelease(); fireCreatedHooks(); refresh() } }
         scope.launch { sessions.changes.collect { refresh() } }
+        // Session processes live exactly as long as their session records do, for the whole
+        // process — not just while a page is composed.
+        scope.launch {
+            snapshot.collect { sessions.retainForSessions(it.terminals, it.environments) }
+        }
         scope.launch { plugins.collect { onPluginsChanged() } }
         sessions.onSessionOpened = { sessionId, envId ->
             currentEnvironment(envId)?.let { env ->
@@ -586,8 +603,6 @@ internal class RealEnvironmentBackend(
         return id
     }
 
-    override fun resetExamples(showExamples: Boolean) = Unit
-
     override fun rename(id: Long, name: String) {
         val normalized = normalizedName(name) ?: return
         updateRecord(id) { it.copy(customName = normalized) }
@@ -658,17 +673,26 @@ internal class RealEnvironmentBackend(
         return deleteMutex.withLock {
             synchronized(lock) { deletingIds += ids }
             sessions.blockEnvironments(ids)
+            var deleted = false
+            var gone = emptySet<Long>()
             try {
-                deleteEligible(eligible, ids)
+                val result = deleteEligible(eligible, ids)
+                deleted = result.first
+                gone = result.second
             } finally {
                 sessions.unblockEnvironments(ids)
                 synchronized(lock) { deletingIds -= ids }
                 refresh()
             }
+            if (gone.isNotEmpty()) onEnvironmentsDeleted(gone)
+            deleted
         }
     }
 
-    private suspend fun deleteEligible(eligible: List<LinuxEnvironment>, ids: Set<Long>): Boolean {
+    private suspend fun deleteEligible(
+        eligible: List<LinuxEnvironment>,
+        ids: Set<Long>,
+    ): Pair<Boolean, Set<Long>> {
         // Sessions end and their processes are reaped before any file is touched; a live
         // process could keep writing into the tree while it is removed. Any rootfs still
         // carrying ruri state needs its teardown verified clean before rm may run —
@@ -742,7 +766,7 @@ internal class RealEnvironmentBackend(
             gone.forEach(rootfsInstaller::reset)
             persist()
         }
-        return failures.isEmpty()
+        return failures.isEmpty() to gone
     }
 
     /**
@@ -1081,7 +1105,6 @@ internal class RealEnvironmentBackend(
         return EnvironmentSnapshot(
             buildEnvironments(now),
             sessionRecords,
-            showExamples = false,
             recordsFailure = recordsFailure,
         )
     }
@@ -1763,7 +1786,73 @@ internal class RealEnvironmentBackend(
             output = outcome?.output?.let(::suOutputHead),
         )
 
-    private companion object {
+    companion object {
+        /** Wires the backend over the app's shared stores; the installers are singletons. */
+        fun create(context: Context): RealEnvironmentBackend {
+            val app = context.applicationContext
+            migrateEnvironmentPreferences(app)
+            val preferences = app.getSharedPreferences("environments", Context.MODE_PRIVATE)
+            val chrootLeave = ChrootLeave.settings(app)
+            val termux = TermuxInstalls.installer(app)
+            val rootfs = RootfsInstalls.installer(app)
+            val sessions = RealSessions.host(app)
+            val imports = BackupImportJobs.imports(app)
+            // The quick-add row names each new Termux environment after the distribution
+            // label, numbered on duplicates like the creation screen's own rule.
+            val termuxBaseName = app.getString(Distribution.Termux.label)
+            val paths = runtimePaths(app)
+            val profiles = RuntimeProfiles.store(app)
+            return RealEnvironmentBackend(
+                preferences = preferences,
+                termux = termux,
+                rootfsInstaller = rootfs,
+                imports = imports,
+                paths = paths,
+                sessions = sessions,
+                profiles = profiles,
+                probe = RuntimeProbes.probe(app),
+                pluginRuntime = PluginRuntime(app),
+                plugins = PluginHosts.store(app).plugins,
+                totalMemoryBytes = deviceTotalMemory(app),
+                termuxBaseName = termuxBaseName,
+                chrootCanLeave = chrootLeave.enabled,
+                onEnvironmentsDeleted = { gone ->
+                    gone.forEach { PluginEntryStore.dropEnvironment(app, it) }
+                },
+            )
+        }
+
+        /**
+         * The records file was named for the prototype's example data; user environments
+         * saved under it move to the plainly named file once, then the old one is emptied.
+         */
+        private fun migrateEnvironmentPreferences(app: Context) {
+            val legacy = app.getSharedPreferences("mock_environments", Context.MODE_PRIVATE)
+            if (legacy.all.isEmpty()) return
+            val preferences = app.getSharedPreferences("environments", Context.MODE_PRIVATE)
+            legacy.all.forEach { (key, value) ->
+                when (value) {
+                    is String -> preferences.edit { putString(key, value) }
+                    is Int -> preferences.edit { putInt(key, value) }
+                    is Long -> preferences.edit { putLong(key, value) }
+                    is Float -> preferences.edit { putFloat(key, value) }
+                    is Boolean -> preferences.edit { putBoolean(key, value) }
+                    is Set<*> -> @Suppress("UNCHECKED_CAST") preferences.edit {
+                        putStringSet(key, value as Set<String>)
+                    }
+                }
+            }
+            legacy.edit { clear() }
+        }
+
+        /** Total RAM for the memory metric's denominator. */
+        private fun deviceTotalMemory(context: Context): Long {
+            val manager = context.getSystemService(android.app.ActivityManager::class.java) ?: return 0L
+            val info = android.app.ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(info)
+            return info.totalMem
+        }
+
         const val TAG = "RealEnvironmentBackend"
         const val FIRST_SESSION_ID = 1_000_000L
         const val STORAGE_SCAN_MS = 20_000L

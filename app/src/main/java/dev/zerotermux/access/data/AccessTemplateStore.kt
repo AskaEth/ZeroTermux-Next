@@ -105,15 +105,7 @@ internal class AccessTemplateStore(private val storage: KeyValueStorage) {
             if (_storedTemplates.value !is AccessStorageState.Damaged) return
             storage.remove(KEY_TEMPLATES)
             _storedTemplates.value = AccessStorageState.Loaded(emptyList())
-            setUsers(users.value.filter { it.id.startsWith(EXAMPLE_PREFIX) })
-        }
-    }
-
-    /** Example user templates, merged in only while the mock-data switch is on; never persisted. */
-    fun setExamples(show: Boolean) {
-        synchronized(lock) {
-            val own = users.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
-            setUsers(if (show) own + AccessExamples.templates() else own)
+            setUsers(emptyList())
         }
     }
 
@@ -134,8 +126,7 @@ internal class AccessTemplateStore(private val storage: KeyValueStorage) {
 
     private fun persist() {
         val data = JSONArray()
-        users.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
-            .forEach { data.put(AccessJson.encodeTemplate(it)) }
+        users.value.forEach { data.put(AccessJson.encodeTemplate(it)) }
         storage.putString(KEY_TEMPLATES, data.toString())
     }
 
@@ -168,7 +159,6 @@ internal class AccessTemplateStore(private val storage: KeyValueStorage) {
         /** The preferences file user templates persist to. */
         const val PREFERENCES_NAME = "access_templates"
 
-        const val EXAMPLE_PREFIX = "example-"
         private const val KEY_TEMPLATES = "templates"
     }
 }

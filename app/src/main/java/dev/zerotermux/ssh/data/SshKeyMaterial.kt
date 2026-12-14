@@ -108,7 +108,6 @@ internal object SshKeyMaterial {
                 publicBlob = SshSigning.encodePublicKey(pair).publicKeyBlob,
             )
         }
-        SshKeyType.Ed25519Sk -> throw IllegalArgumentException("a security key is registered on its token, not generated")
     }
 
     /**
@@ -119,7 +118,6 @@ internal object SshKeyMaterial {
         SshKeyType.EcdsaP384 -> requireNotNull(keyPair.private.encoded)
         SshKeyType.Ed25519 -> ed25519SeedFromPkcs8(requireNotNull(keyPair.private.encoded))
         SshKeyType.Rsa -> requireNotNull(keyPair.private.encoded)
-        SshKeyType.Ed25519Sk -> throw IllegalArgumentException("security keys are registered on their token, not imported")
     }
 
     /**

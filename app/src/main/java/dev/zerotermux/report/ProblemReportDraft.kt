@@ -124,16 +124,6 @@ internal fun installReportDraft(
     distribution = distribution,
 )
 
-/** The creation page's simulated download dropping out; same shape as a real download failure. */
-internal fun interruptedDownloadDraft(runtime: RuntimeKind, distribution: String?): ProblemReportDraft =
-    ProblemReportDraft(
-        kind = ProblemKind.Install,
-        code = "install.download",
-        phase = "download",
-        runtime = runtimeReportId(runtime),
-        distribution = distribution,
-    )
-
 /** An SSH sign-in that failed ([kind] null when a live session's reconnects gave up). */
 internal fun sshReportDraft(kind: SshConnectException.Kind?, system: RemoteSystem?): ProblemReportDraft =
     ProblemReportDraft(

@@ -179,27 +179,6 @@ class McpServiceStoreTest {
     }
 
     @Test
-    fun examplesProvideSeveralServicesAndNeverPersist() {
-        val storage = MemoryStorage()
-        val store = newStore(storage)
-        store.setExamples(true)
-        val examples = store.services.value.filter { it.id.startsWith(McpServiceStore.EXAMPLE_PREFIX) }
-        // Several services, including a disabled one, a template reference and a full-access copy.
-        assertTrue(examples.size >= 3)
-        assertTrue(examples.any { it.disabled })
-        assertTrue(examples.any { it.permission is ServicePermission.TemplateRef })
-        assertTrue(examples.any {
-            (it.permission as? ServicePermission.Custom)?.permission?.fullAccess == true
-        })
-        examples.forEach { assertEquals(AccessTokenStatus.Set, store.tokenStatus(it.id)) }
-
-        store.setExamples(false)
-        assertTrue(store.services.value.none { it.id.startsWith(McpServiceStore.EXAMPLE_PREFIX) })
-        examples.forEach { assertEquals(AccessTokenStatus.None, store.tokenStatus(it.id)) }
-        assertTrue(storage.values.values.none { it.contains(McpServiceStore.EXAMPLE_PREFIX) })
-    }
-
-    @Test
     fun keystoreSealFailureAddsNothing() {
         val store = newStore(sealer = FailingSealSealer())
         try {

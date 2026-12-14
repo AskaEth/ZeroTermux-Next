@@ -1,26 +1,22 @@
 package dev.zerotermux.app
 
-import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
-import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.CatalogOrigin
+import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.RootfsFormat
 import dev.zerotermux.catalog.RootfsItem
-import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.CatalogRootfs
 import dev.zerotermux.environment.Distribution
-import dev.zerotermux.environment.DistributionPackage
 import dev.zerotermux.environment.PackageOrigin
 import dev.zerotermux.environment.RootfsSource
-import dev.zerotermux.environment.data.distributionCatalog
 import dev.zerotermux.environment.distributionOfId
 import dev.zerotermux.plugins.LocalizedText
 
 /**
  * Maps download-site catalog entries onto what the creation page lists. The catalog's own
  * types stay in catalog/; the environment model gets plain [RootfsSource] and
- * [CatalogRootfs] values, and example packages keep their null source so they never download.
+ * [CatalogRootfs] values.
  */
 
 /**
@@ -86,25 +82,6 @@ internal fun RootfsItem.toCatalogRootfs(): CatalogRootfs? {
     )
 }
 
-/** An example package becomes a row with resolved text and no download source. */
-@Composable
-internal fun DistributionPackage.toCatalogRootfs(): CatalogRootfs = CatalogRootfs(
-    id = id,
-    origin = when (origin) {
-        PackageOrigin.Official -> PackageOrigin.Official
-        PackageOrigin.Community -> PackageOrigin.Community
-    },
-    name = stringResource(name),
-    summary = stringResource(summary),
-    sharedBy = sharedBy,
-    sizeBytes = sizeMb.toLong() * 1024 * 1024,
-    installedSizeBytes = sizeMb.toLong() * 1024 * 1024,
-    arch = abis,
-    runtimes = runtimes,
-    distribution = distribution,
-    recommended = recommended,
-)
-
 /**
  * The package the first-run card recommends: the first entry the catalog flags, already limited
  * to ones this device can run. Null when nothing is flagged — the card then offers no install
@@ -113,21 +90,10 @@ internal fun DistributionPackage.toCatalogRootfs(): CatalogRootfs = CatalogRootf
 internal fun firstRunRecommendation(catalog: List<CatalogRootfs>): CatalogRootfs? =
     catalog.firstOrNull { it.recommended }
 
-/**
- * The creation page's package list: real catalog rootfs items this device can run, plus the
- * prototype's example packages only while example data is on — the same boundary the example
- * environments follow, since examples never download.
- */
+/** The creation page's package list: real catalog rootfs items this device can run. */
 @Composable
-internal fun environmentCatalog(state: CatalogState, includeExamples: Boolean): List<CatalogRootfs> {
-    val real = (state as? CatalogState.Ready)?.catalog?.items
+internal fun environmentCatalog(state: CatalogState): List<CatalogRootfs> =
+    (state as? CatalogState.Ready)?.catalog?.items
         ?.filterIsInstance<RootfsItem>()
         ?.mapNotNull { it.toCatalogRootfs() }
         .orEmpty()
-    val examples = if (includeExamples) {
-        distributionCatalog(Build.SUPPORTED_ABIS.toList()).map { it.toCatalogRootfs() }
-    } else {
-        emptyList()
-    }
-    return real + examples
-}

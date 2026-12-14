@@ -182,7 +182,7 @@ class SshConnectorTest {
     fun `ecdsa p-384 public key sign-in uses the app identity`() = runBlocking {
         // The whole app path: the store generates and unlocks the key, the connector offers
         // its blob and verifies the SSH signature MINA checks against its own crypto.
-        val store = SshKeyStore(MemoryKeyValueStorage(), PassthroughSealer(), showExamples = false)
+        val store = SshKeyStore(MemoryKeyValueStorage(), PassthroughSealer())
         val key = store.generateKey("laptop", SshKeyType.EcdsaP384, null)
         val identity = (store.identity(key.id, null) as IdentityResult.Ready).identity
         val expected = ecdsaPublicKey(identity.publicKeyBlob)
@@ -203,7 +203,7 @@ class SshConnectorTest {
      */
     @Test(timeout = 60_000)
     fun `rsa sign-in signs under the negotiated algorithm`() = runBlocking {
-        val store = SshKeyStore(MemoryKeyValueStorage(), PassthroughSealer(), showExamples = false)
+        val store = SshKeyStore(MemoryKeyValueStorage(), PassthroughSealer())
         val key = store.generateKey("laptop", SshKeyType.Rsa, null)
         val identity = (store.identity(key.id, null) as IdentityResult.Ready).identity
         val requested = CopyOnWriteArrayList<String>()
@@ -628,7 +628,6 @@ class SshConnectorTest {
                 },
                 origin = SshKeyOrigin.Generated,
                 passphrase = false,
-                pin = false,
                 createdAt = 0,
                 blob = Base64.getEncoder().encodeToString(identity.publicKeyBlob),
             )

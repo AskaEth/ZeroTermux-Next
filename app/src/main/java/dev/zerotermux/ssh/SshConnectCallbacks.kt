@@ -36,8 +36,8 @@ internal interface SshConnectCallbacks {
     suspend fun publicKeys(): List<SshKey>
 
     /**
-     * The signing identity for [key], asking for a passphrase or waiting on a security key
-     * when it needs one; null declines this key and the next candidate is tried.
+     * The signing identity for [key], asking for a passphrase when it needs one;
+     * null declines this key and the next candidate is tried.
      */
     suspend fun identity(key: SshKey): SshIdentity?
 

@@ -284,7 +284,7 @@ internal class SessionModifierManager : ModifierManager {
     }
 }
 
-/** The 16 ANSI colors the mock prompt and dimmed output use, tuned to the dark terminal palette. */
+/** The 16 ANSI colors, tuned to the dark terminal palette. */
 internal val TerminalAnsiColors = intArrayOf(
     0xFF1D1F26.toInt(), // black
     0xFFCC6666.toInt(), // red

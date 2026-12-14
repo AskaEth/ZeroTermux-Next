@@ -25,11 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -68,29 +66,21 @@ import dev.zerotermux.common.stringResource
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.ssh.KeyImportResult
 import dev.zerotermux.ssh.KeyRequest
-import dev.zerotermux.ssh.SECURITY_KEY_TIMEOUT_MS
-import dev.zerotermux.ssh.SshAuthenticator
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshKeyActions
 import dev.zerotermux.ssh.SshKeyType
-import dev.zerotermux.ssh.offeredKeyRequests
 import dev.zerotermux.terminal.TerminalBackground
 import dev.zerotermux.terminal.TerminalForeground
 import dev.zerotermux.terminal.TerminalTextStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
-/** "Type · passphrase or PIN" for a key row or picker. */
+/** "Type · passphrase" for a key row or picker. */
 @Composable
 internal fun SshKey.summary(): String = facts(
     type.label,
-    when {
-        passphrase -> stringResource(R.string.ssh_key_has_passphrase)
-        pin -> stringResource(R.string.ssh_key_has_pin)
-        else -> null
-    },
+    passphrase.takeIf { it }?.let { stringResource(R.string.ssh_key_has_passphrase) },
 )
 
 @Composable
@@ -98,22 +88,22 @@ internal fun SshKeyIcon(key: SshKey, size: androidx.compose.ui.unit.Dp = 40.dp) 
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
         Box(Modifier.size(size), contentAlignment = Alignment.Center) {
             AppIcon(
-                if (key.type.securityKey) R.drawable.ic_security_key else R.drawable.ic_key,
+                R.drawable.ic_key,
                 modifier = Modifier.size(size * 0.5f),
             )
         }
     }
 }
 
-/** The "Add" menu of the keys page: generate, import a key file or register a security key. */
+/** The "Add" menu of the keys page: generate a key or import a key file. */
 @Composable
-internal fun SshKeyAddButton(keyActions: SshKeyActions, showExamples: Boolean, onCreated: (SshKey) -> Unit) {
+internal fun SshKeyAddButton(keyActions: SshKeyActions, onCreated: (SshKey) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf<KeyRequest?>(null) }
     Box {
         AddButton(onClick = { expanded = true })
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            offeredKeyRequests(showExamples).forEach { choice ->
+            KeyRequest.entries.forEach { choice ->
                 DropdownMenuItem(
                     text = { Text(stringResource(choice.label)) },
                     leadingIcon = { AppIcon(choice.icon) },
@@ -135,14 +125,12 @@ internal val KeyRequest.label: Int
     get() = when (this) {
         KeyRequest.Generate -> R.string.ssh_key_generate
         KeyRequest.Import -> R.string.ssh_key_import
-        KeyRequest.SecurityKey -> R.string.ssh_key_register
     }
 
 internal val KeyRequest.icon: Int
     get() = when (this) {
         KeyRequest.Generate -> R.drawable.ic_add
         KeyRequest.Import -> R.drawable.ic_file_import
-        KeyRequest.SecurityKey -> R.drawable.ic_security_key
     }
 
 /**
@@ -195,11 +183,6 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
                     }
                 }
             },
-        )
-        KeyRequest.SecurityKey -> RegisterSecurityKeyDialog(
-            authenticator = keyActions.authenticator,
-            onDismiss = { onFinished(null) },
-            onRegister = { name, pin -> onFinished(keyActions.registerSecurityKey(name, pin)) },
         )
         KeyRequest.Import, null -> Unit
     }
@@ -298,81 +281,6 @@ private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKey
     )
 }
 
-/** Registering asks for the name and PIN choice, then for a touch on the key, as ssh-keygen -t ed25519-sk does. */
-@Composable
-private fun RegisterSecurityKeyDialog(
-    authenticator: SshAuthenticator,
-    onDismiss: () -> Unit,
-    onRegister: (String, Boolean) -> Unit,
-) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var pin by rememberSaveable { mutableStateOf(true) }
-    var touching by rememberSaveable { mutableStateOf(false) }
-    var timedOut by rememberSaveable { mutableStateOf(false) }
-    if (touching) {
-        // Retrying clears timedOut, which relaunches the wait.
-        LaunchedEffect(timedOut) {
-            if (timedOut) return@LaunchedEffect
-            if (withTimeoutOrNull(SECURITY_KEY_TIMEOUT_MS) { authenticator.keyTouched() } == null) {
-                timedOut = true
-            } else {
-                onRegister(name.trim(), pin)
-            }
-        }
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(stringResource(if (timedOut) R.string.ssh_auth_timed_out else R.string.ssh_fido_touch)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        stringResource(
-                            if (timedOut) R.string.ssh_key_register_timed_out else R.string.ssh_key_register_touch_body,
-                        ),
-                    )
-                    if (!timedOut) LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            },
-            dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-            confirmButton = {
-                if (timedOut) {
-                    ActionTextButton(onClick = { timedOut = false }) { Text(stringResource(R.string.retry)) }
-                }
-            },
-        )
-        return
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.ssh_key_register)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.ssh_key_register_body))
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.ssh_key_name)) },
-                    placeholder = { Text("YubiKey") },
-                    singleLine = true,
-                )
-                Row(
-                    Modifier.fillMaxWidth().actionRow(onClick = { pin = !pin }),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = pin, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
-                    Text(stringResource(R.string.ssh_key_require_pin))
-                }
-            }
-        },
-        dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-        confirmButton = {
-            ActionTextButton(enabled = name.isNotBlank(), onClick = { touching = true }) {
-                Text(stringResource(R.string.ssh_key_register_action))
-            }
-        },
-    )
-}
-
 @Composable
 internal fun SshKeysPage(
     keys: List<SshKey>,
@@ -403,35 +311,32 @@ internal fun SshKeysPage(
                 )
             }
         }
-        listOf(false, true).forEach { securityKeys ->
-            val group = keys.filter { it.type.securityKey == securityKeys }
-            if (group.isNotEmpty()) item(key = "group-$securityKeys") {
-                Column(Modifier.animateItem()) {
-                    HomeGroupHeading(stringResource(if (securityKeys) R.string.ssh_security_keys else R.string.ssh_key_files))
-                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        Column {
-                            group.forEach { key ->
-                                val used = hosts.count { it.authentication.keyId == key.id }
-                                Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 72.dp).actionRow(onClick = { onOpen(key.id) })
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    SshKeyIcon(key)
-                                    Column(Modifier.weight(1f)) {
-                                        Text(key.name, style = MaterialTheme.typography.bodyLarge)
-                                        Text(
-                                            facts(
-                                                key.summary(),
-                                                if (used > 0) pluralStringResource(R.plurals.ssh_key_used_by, used, used) else null,
-                                            ),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    AppIcon(R.drawable.ic_chevron)
+        if (keys.isNotEmpty()) item(key = "keys") {
+            Column(Modifier.animateItem()) {
+                HomeGroupHeading(stringResource(R.string.ssh_key_files))
+                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column {
+                        keys.forEach { key ->
+                            val used = hosts.count { it.authentication.keyId == key.id }
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 72.dp).actionRow(onClick = { onOpen(key.id) })
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                SshKeyIcon(key)
+                                Column(Modifier.weight(1f)) {
+                                    Text(key.name, style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        facts(
+                                            key.summary(),
+                                            if (used > 0) pluralStringResource(R.plurals.ssh_key_used_by, used, used) else null,
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
+                                AppIcon(R.drawable.ic_chevron)
                             }
                         }
                     }

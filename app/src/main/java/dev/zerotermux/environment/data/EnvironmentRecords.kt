@@ -49,8 +49,7 @@ internal fun migrateTermuxEnvironment(preferences: SharedPreferences, filesDir: 
 }
 
 /**
- * The on-disk form of a person-created environment, shared by the mock and the real backend so
- * records survive switching the master "mock data" switch. Only fields a record needs are kept:
+ * The on-disk form of a person-created environment. Only fields a record needs are kept:
  * identity, name, runtime choice and the catalog entry an install resumes from.
  */
 
@@ -135,10 +134,8 @@ private fun decodeEnvironmentRecord(
         declaredRuntimes = record.optJSONArray("declaredRuntimes")?.let { list ->
             (0 until list.length()).mapNotNull { savedRuntime(list.optString(it)) }.toSet()
         },
-        // An example- profile id is a dead reference once examples are off.
         profileId = record.optString("profileId").takeUnless {
-            record.isNull("profileId") || it.isBlank() ||
-                it.startsWith(RuntimeProfileStore.EXAMPLE_PREFIX)
+            record.isNull("profileId") || it.isBlank()
         },
         lastUsedAt = if (record.isNull("lastUsedAt")) null else record.optLong("lastUsedAt"),
         rootfs = readRootfs(record),
