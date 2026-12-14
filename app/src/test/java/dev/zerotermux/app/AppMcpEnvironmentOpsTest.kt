@@ -1,5 +1,10 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.catalog.Catalog
+import dev.zerotermux.catalog.CatalogOrigin
+import dev.zerotermux.catalog.CatalogState
+import dev.zerotermux.catalog.RootfsFormat
+import dev.zerotermux.catalog.RootfsItem
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentSnapshot
@@ -14,6 +19,7 @@ import dev.zerotermux.environment.data.EnvironmentBackend
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpToolError
+import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginServices
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,7 +80,32 @@ class AppMcpEnvironmentOpsTest {
         ),
     )
 
-    private val ops = AppMcpEnvironmentOps(backend) { it.name }
+    private val rootfsItem = RootfsItem(
+        id = "debian-trixie",
+        origin = CatalogOrigin.Official,
+        version = "1",
+        url = "debian.tar.zst",
+        sha256 = "abc",
+        size = 100,
+        chunks = null,
+        sharedBy = null,
+        publishedAt = null,
+        runtimes = null,
+        name = LocalizedText(mapOf("en" to "Debian", "zh" to "Debian 中文")),
+        summary = LocalizedText(mapOf("en" to "Stable")),
+        distribution = "debian",
+        release = "trixie",
+        arch = listOf("arm64"),
+        format = RootfsFormat.RootfsTar,
+        compression = "zst",
+        installedSize = 200,
+        recommended = true,
+    )
+    private val catalogState = CatalogState.Ready(
+        Catalog(schema = 1, generatedAt = 1, items = listOf(rootfsItem), skipped = emptyList()),
+        cachedAt = null,
+    )
+    private val ops = AppMcpEnvironmentOps(backend, { it.name }, { catalogState }, "zh-CN")
 
     @Test
     fun listMapsTheSharedEnvironmentSnapshot() = runBlocking {
@@ -118,8 +149,37 @@ class AppMcpEnvironmentOpsTest {
     }
 
     @Test
-    fun notYetImplementedOperationsKeepTheUnsupportedAnswer() = runBlocking {
+    fun catalogMapsReadyRootfsEntriesInTheInterfaceLanguage() = runBlocking {
         val result = ops.catalog()
+        val entry = (result as McpOpResult.Ok).value.single()
+        assertEquals("debian-trixie", entry.id)
+        assertEquals("Debian 中文", entry.name)
+        assertEquals("Stable", entry.summary)
+        assertEquals("debian", entry.distribution)
+        assertEquals("trixie", entry.release)
+        assertEquals(100L, entry.sizeBytes)
+        assertEquals(200L, entry.installedSizeBytes)
+        assertTrue(entry.recommended)
+        assertEquals("official", entry.origin)
+    }
+
+    @Test
+    fun startAndStopUseTheSharedBackend() = runBlocking {
+        assertTrue(ops.start(7) is McpOpResult.Ok)
+        assertTrue(ops.stop(7) is McpOpResult.Ok)
+        assertEquals(listOf("start:7", "stop:7"), backend.calls)
+    }
+
+    @Test
+    fun startUnknownEnvironmentIsNotFound() = runBlocking {
+        val result = ops.start(99)
+        assertEquals(McpToolError.NotFound("environment 99"), (result as McpOpResult.Failed).error)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
+    fun notYetImplementedOperationsKeepTheUnsupportedAnswer() = runBlocking {
+        val result = ops.repair(7)
         val error = (result as McpOpResult.Failed).error
         assertTrue(error is McpToolError.Failed)
         assertEquals(McpFailReason.Unsupported, (error as McpToolError.Failed).reason)
@@ -128,10 +188,15 @@ class AppMcpEnvironmentOpsTest {
     private class FakeBackend(
         snapshot: EnvironmentSnapshot,
     ) : EnvironmentBackend {
+        val calls = mutableListOf<String>()
         override val snapshot: StateFlow<EnvironmentSnapshot> = MutableStateFlow(snapshot)
         override val pluginServices: PluginServices? get() = null
-        override suspend fun start(id: Long) = Unit
-        override fun stop(id: Long) = Unit
+        override suspend fun start(id: Long) {
+            calls += "start:$id"
+        }
+        override fun stop(id: Long) {
+            calls += "stop:$id"
+        }
         override fun repair(id: Long) = Unit
         override fun openSession(id: Long): Long? = null
         override fun newSession(id: Long, title: String?): Long? = null

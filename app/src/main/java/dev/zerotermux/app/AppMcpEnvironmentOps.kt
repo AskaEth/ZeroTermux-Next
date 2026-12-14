@@ -1,6 +1,10 @@
 package dev.zerotermux.app
 
 import android.content.Context
+import dev.zerotermux.catalog.CatalogState
+import dev.zerotermux.catalog.CatalogOrigin
+import dev.zerotermux.catalog.RootfsItem
+import dev.zerotermux.catalog.data.CatalogRepositories
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentStatus
@@ -16,6 +20,7 @@ import dev.zerotermux.mcp.McpEnvironmentDetails
 import dev.zerotermux.mcp.McpEnvironmentEdit
 import dev.zerotermux.mcp.McpEnvironmentExport
 import dev.zerotermux.mcp.McpEnvironmentSpec
+import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpSessionRef
@@ -30,6 +35,8 @@ import dev.zerotermux.mcp.data.McpEnvironmentOps
 internal class AppMcpEnvironmentOps(
     private val backend: EnvironmentBackend,
     private val distributionName: (Distribution) -> String,
+    private val catalogState: () -> CatalogState,
+    private val localeTag: String,
 ) : McpEnvironmentOps {
 
     override suspend fun list(): McpOpResult<List<McpEnvironment>> {
@@ -71,14 +78,43 @@ internal class AppMcpEnvironmentOps(
         )
     }
 
-    override suspend fun catalog(): McpOpResult<List<McpCatalogEntry>> =
-        AppMcpUnsupportedOps.environments.catalog()
+    override suspend fun catalog(): McpOpResult<List<McpCatalogEntry>> {
+        val ready = catalogState() as? CatalogState.Ready
+            ?: return McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unavailable))
+        return McpOpResult.Ok(
+            ready.catalog.items
+                .filterIsInstance<RootfsItem>()
+                .filter { DEVICE_ARCH in it.arch }
+                .map { item ->
+                    McpCatalogEntry(
+                        id = item.id,
+                        name = item.name.resolve(localeTag),
+                        summary = item.summary.resolve(localeTag),
+                        distribution = item.distribution,
+                        release = item.release,
+                        sizeBytes = item.size,
+                        installedSizeBytes = item.installedSize,
+                        recommended = item.recommended,
+                        origin = when (item.origin) {
+                            CatalogOrigin.Official -> "official"
+                            CatalogOrigin.Community -> "community"
+                        },
+                    )
+                },
+        )
+    }
 
-    override suspend fun start(id: Long): McpOpResult<Unit> =
-        AppMcpUnsupportedOps.environments.start(id)
+    override suspend fun start(id: Long): McpOpResult<Unit> {
+        environment(id) ?: return notFound(id)
+        backend.start(id)
+        return McpOpResult.Ok(Unit)
+    }
 
-    override suspend fun stop(id: Long): McpOpResult<Unit> =
-        AppMcpUnsupportedOps.environments.stop(id)
+    override suspend fun stop(id: Long): McpOpResult<Unit> {
+        environment(id) ?: return notFound(id)
+        backend.stop(id)
+        return McpOpResult.Ok(Unit)
+    }
 
     override suspend fun repair(id: Long): McpOpResult<Unit> =
         AppMcpUnsupportedOps.environments.repair(id)
@@ -110,6 +146,9 @@ internal class AppMcpEnvironmentOps(
     override suspend fun import(source: McpImportSource): McpOpResult<Long> =
         AppMcpUnsupportedOps.environments.import(source)
 
+    private fun environment(id: Long): LinuxEnvironment? =
+        backend.snapshot.value.environments.firstOrNull { it.id == id }
+
     private fun LinuxEnvironment.toMcp(sessionCount: Int): McpEnvironment = McpEnvironment(
         id = id,
         name = customName ?: distributionName(distribution),
@@ -135,10 +174,14 @@ internal class AppMcpEnvironmentOps(
             return AppMcpEnvironmentOps(
                 backend = EnvironmentListing.backend(app),
                 distributionName = { distribution -> app.getString(distribution.label) },
+                catalogState = { CatalogRepositories.repository(app).state.value },
+                localeTag = app.resources.configuration.locales[0]?.toLanguageTag() ?: "en",
             )
         }
     }
 }
+
+private const val DEVICE_ARCH = "arm64"
 
 private val RuntimeKind.wireName: String
     get() = when (this) {

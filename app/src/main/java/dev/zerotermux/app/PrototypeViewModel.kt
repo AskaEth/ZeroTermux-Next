@@ -13,7 +13,7 @@ import dev.zerotermux.ai.data.AiSettingsStore
 import dev.zerotermux.ai.data.RealAi
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.PluginItem
-import dev.zerotermux.catalog.data.CatalogRepository
+import dev.zerotermux.catalog.data.CatalogRepositories
 import dev.zerotermux.common.MotionScale
 import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.common.ThemeMode
@@ -197,11 +197,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         }
     }
     /** The download-site catalog for the creation page; empty-site builds report Unconfigured. */
-    val catalogRepository = CatalogRepository(
-        cacheDir = CatalogRepository.cacheDir(application),
-        scope = viewModelScope,
-        sites = DownloadSite.all(application),
-    )
+    val catalogRepository = CatalogRepositories.repository(application)
     /** Rootfs download/install progress per environment id, shared with the environment backend. */
     val rootfsInstalls = RootfsInstalls.installer(application)
     val sshKeys = SshKeyStore(

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -208,4 +209,18 @@ private const val TAG = "CatalogRepository"
 
 private fun logWarn(message: String, error: Throwable? = null) {
     if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error)
+}
+
+/** The one catalog repository of the process, shared by the creation page and access servers. */
+internal object CatalogRepositories {
+    @Volatile
+    private var instance: CatalogRepository? = null
+
+    fun repository(context: Context): CatalogRepository = instance ?: synchronized(this) {
+        instance ?: CatalogRepository(
+            cacheDir = CatalogRepository.cacheDir(context.applicationContext),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            sites = DownloadSite.all(context.applicationContext),
+        ).also { instance = it }
+    }
 }
