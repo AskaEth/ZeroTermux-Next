@@ -61,6 +61,7 @@ import dev.zerotermux.environment.data.deleteExportDocument
 import dev.zerotermux.environment.data.loginShellSaveFails
 import dev.zerotermux.environment.data.safUriInsideEnvironment
 import dev.zerotermux.environment.label
+import dev.zerotermux.environment.profileFor
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PageContribution
@@ -69,6 +70,7 @@ import dev.zerotermux.plugins.PanelItem
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginImportResult
+import dev.zerotermux.plugins.PluginInspection
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginPage
 import dev.zerotermux.plugins.PluginPageConnection
@@ -80,11 +82,28 @@ import dev.zerotermux.plugins.PluginRunProgress
 import dev.zerotermux.plugins.PluginRunResult
 import dev.zerotermux.plugins.PluginRunStart
 import dev.zerotermux.plugins.PluginScriptEvent
+import dev.zerotermux.plugins.PluginSessionContext
 import dev.zerotermux.plugins.PluginTerminalApply
 import dev.zerotermux.plugins.PluginTerminalColors
+import dev.zerotermux.plugins.PluginTerminalContext
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.PluginUiUpdate
+import dev.zerotermux.plugins.TerminalActionContribution
+import dev.zerotermux.plugins.TerminalPluginStatus
 import dev.zerotermux.plugins.components
+import dev.zerotermux.plugins.data.AndroidPluginSecrets
+import dev.zerotermux.plugins.data.PluginBoot
+import dev.zerotermux.plugins.data.PluginEntryRunner
+import dev.zerotermux.plugins.data.PluginEntrySupport
+import dev.zerotermux.plugins.data.PluginRunRecords
+import dev.zerotermux.plugins.data.PluginSecretSealer
+import dev.zerotermux.plugins.data.PluginSecrets
+import dev.zerotermux.plugins.data.PluginTerminalStatusManager
+import dev.zerotermux.plugins.deps.PluginDepNode
+import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
+import dev.zerotermux.plugins.entry.PluginEntryLaunch
+import dev.zerotermux.plugins.entry.PluginEntryResolution
+import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.data.PluginCatalog
 import dev.zerotermux.plugins.data.PluginDirs
 import dev.zerotermux.plugins.data.PluginHosts
@@ -117,6 +136,7 @@ import dev.zerotermux.settings.data.PermissionReminders
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshKeyActions
+import dev.zerotermux.ssh.data.AndroidKeyStoreSealer
 import dev.zerotermux.ssh.data.MockSshAuthenticator
 import dev.zerotermux.ssh.data.MockSshBackend
 import dev.zerotermux.ssh.data.RealSshBackend
@@ -218,6 +238,16 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         networkState = pluginDownloadMonitor.state,
     )
     val pluginRuntime = PluginRuntime(application)
+    private val pluginSealer = AndroidKeyStoreSealer(AndroidPluginSecrets.SECRETS_ALIAS)
+    val pluginSecrets: PluginSecrets = AndroidPluginSecrets(
+        application.getSharedPreferences(AndroidPluginSecrets.PREFERENCES, Context.MODE_PRIVATE),
+        object : PluginSecretSealer {
+            override fun seal(plain: ByteArray): ByteArray = pluginSealer.seal(plain)
+            override fun open(sealed: ByteArray): ByteArray = pluginSealer.open(sealed)
+        },
+    )
+    val pluginRunRecords: PluginRunRecords = PluginHosts.runRecords(application)
+    val pluginHostUi = PluginHostUiBridge()
     /** Plugin background-task states by plugin id, for the detail page's task section. */
     val pluginTasks = PluginTasks.states
     /** The built-in example plugins the market merges in while mock data is on. */
@@ -264,6 +294,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     /** The process-lived session host the environment backend and the service share. */
     private val sessions = RealSessions.host(application)
+    private val terminalStatusManager = PluginTerminalStatusManager(
+        runtime = pluginRuntime,
+        plugins = plugins.plugins,
+        environments = backend.snapshot,
+        profiles = profiles.profiles,
+        scope = viewModelScope,
+    )
+    /** Live `terminalStatus` plugin entries per open terminal session id. */
+    val terminalPluginStatuses = terminalStatusManager.statuses
     /**
      * User-triggered plugin runs (protocol 2 `run`): background processes and session
      * launches registered app-wide so closing the panel or page does not stop them.
@@ -310,6 +349,17 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         // The cursor-blink toggle reaches every live emulator at once; sessions opened
         // later pick the preference up when their runtime starts.
         viewModelScope.launch { plugins.cursorBlink.collect { workspace.applyCursorBlink() } }
+        plugins.secrets = pluginSecrets
+        plugins.runRecords = pluginRunRecords
+        PluginHosts.secrets = pluginSecrets
+        PluginHosts.hostUi = pluginHostUi
+        PluginHosts.profileProvider = { env -> profiles.profiles.value.profileFor(env) }
+        pluginRuntime.secrets = pluginSecrets
+        pluginRuntime.runRecords = pluginRunRecords
+        pluginRuntime.hostUi = pluginHostUi
+        pluginRuntime.installedPluginsProvider = { plugins.plugins.value }
+        pluginRuntime.profileProvider = { env -> profiles.profiles.value.profileFor(env) }
+        sessions.onSessionClosed = { sessionId -> terminalStatusManager.onSessionClosed(sessionId) }
     }
 
     private val reportSessionState = MutableStateFlow<ProblemReportSession?>(null)
@@ -619,6 +669,18 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 
     /**
+     * Inspects a picked `.ztplugin` for the confirm page. The download manifest's plugin
+     * versions go in as the dependency catalog, so the inspection can say which declared
+     * dependencies the market could supply alongside the package.
+     */
+    suspend fun inspectPluginPackage(path: String): PluginInspection {
+        val catalog = (catalogRepository.state.value as? CatalogState.Ready)
+            ?.catalog?.items?.filterIsInstance<PluginItem>().orEmpty()
+            .map { PluginDepNode(it.id, it.version, it.manifest.dependencies) }
+        return plugins.inspectPackage(File(path), catalog)
+    }
+
+    /**
      * Installs the package at [path] — the staged copy a pick or download produced.
      * The copy is single-use and deleted here however the install ends; [installScope]
      * applies the environment set picked on the catalog page once the plugin lands. The
@@ -663,12 +725,17 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         script: String,
         run: PluginRunMode?,
     ) {
+        val terminal = currentTerminalContext()
+        val session = backend.snapshot.value.terminals
+            .firstOrNull { it.environmentId == environment.id }
+            ?.let { PluginSessionContext(it.title, environment.id) }
         viewModelScope.launch {
             pluginActionResult.value = when (run ?: PluginRunMode.Background) {
                 PluginRunMode.Session -> when (
                     val started = pluginRuns.start(
                         plugin, environment, profile, PluginKind.Action, script,
                         mode = PluginRunMode.Session, title = title, contributionId = actionId,
+                        terminal = terminal, session = session,
                     )
                 ) {
                     // The session itself is the result the person watches; only a start
@@ -681,6 +748,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                     val started = pluginRuns.start(
                         plugin, environment, profile, PluginKind.Action, script,
                         mode = PluginRunMode.Background, title = title, contributionId = actionId,
+                        terminal = terminal, session = session,
                     )
                 ) {
                     is PluginRunStart.Started ->
@@ -882,6 +950,92 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         PluginRunResult.Cancelled, PluginRunResult.Interrupted, null ->
             PluginCallResult.Failed(kind = null, message = null)
         is PluginRunResult.SessionEnded -> PluginCallResult.Responded(PluginResponse(ok = true))
+    }
+
+    /**
+     * What a dispatched plugin entry still needs the interface to present; the app
+     * layer collects [pluginEntryPresentation], acts on it once and clears it.
+     */
+    val pluginEntryPresentation = MutableStateFlow<PluginEntryPresentation?>(null)
+
+    /**
+     * Runs the entry target a launcher shortcut, pinned shortcut or home row asked for
+     * ([PluginEntryRequests]). Resolution is fresh — the stored target may predate the
+     * last plugin or environment change — and a stale one reports
+     * [PluginEntryPresentation.Invalid] instead of dying silently. Script runs wait
+     * for their environment the way boot runs do ([PluginEntryRunner]); panels and
+     * session runs hand their presentation back through the flow.
+     */
+    fun dispatchPluginEntry(target: PluginEntryTarget) {
+        when (val resolution = PluginEntrySupport.resolve(getApplication(), target)) {
+            is PluginEntryResolution.Invalid ->
+                pluginEntryPresentation.value = PluginEntryPresentation.Invalid(resolution.reason)
+            is PluginEntryResolution.Ready -> when (val launch = resolution.launch) {
+                is PluginEntryLaunch.Action -> runPluginEntryAction(launch)
+                is PluginEntryLaunch.Panel ->
+                    pluginEntryPresentation.value = PluginEntryPresentation.Panel(launch)
+                is PluginEntryLaunch.Boot -> viewModelScope.launch {
+                    (target as? PluginEntryTarget.Boot)
+                        ?.let { PluginBoot.runEntry(getApplication(), it) }
+                }
+            }
+        }
+    }
+
+    /**
+     * One entry action end to end: a panel-only action opens the sheet the terminal's
+     * More menu uses; a script waits for its environment, then goes through the same
+     * run registry terminal actions use, so progress, records and cancellation behave
+     * identically. `session` runs report their new session for navigation; `background`
+     * runs surface through the registry alone.
+     */
+    private fun runPluginEntryAction(launch: PluginEntryLaunch.Action) {
+        val script = launch.script
+        val panel = launch.panel
+        when {
+            script == null && panel != null ->
+                pluginEntryPresentation.value = PluginEntryPresentation.Panel(
+                    PluginEntryLaunch.Panel(launch.plugin, launch.environment, panel),
+                )
+            script != null -> viewModelScope.launch {
+                fun failed(result: PluginCallResult) {
+                    pluginEntryPresentation.value = PluginEntryPresentation.Failed(
+                        result, launch.plugin, launch.actionId, launch.environment,
+                    )
+                }
+                val environment = PluginEntryRunner.awaitRunning(
+                    backend.snapshot, backend::start, launch.environment.id,
+                )
+                if (environment == null) {
+                    failed(PluginCallResult.Failed(kind = null, message = null))
+                    return@launch
+                }
+                val profile = profiles.profiles.value.profileFor(environment)
+                val session = backend.snapshot.value.terminals
+                    .firstOrNull { it.environmentId == environment.id }
+                    ?.let { PluginSessionContext(it.title, environment.id) }
+                when (
+                    val started = pluginRuns.start(
+                        launch.plugin, environment, profile, PluginKind.Action, script,
+                        mode = launch.run, title = launch.title, contributionId = launch.actionId,
+                        terminal = currentTerminalContext(), session = session,
+                    )
+                ) {
+                    is PluginRunStart.Started -> {
+                        if (launch.run == PluginRunMode.Session) {
+                            pluginRuns.run(started.runId)?.sessionId?.let { sessionId ->
+                                pluginEntryPresentation.value = PluginEntryPresentation.Session(
+                                    environment.id, sessionId,
+                                )
+                            }
+                        }
+                    }
+                    is PluginRunStart.Failed ->
+                        failed(PluginCallResult.Failed(started.kind, started.message))
+                    PluginRunStart.Unsupported -> failed(PluginCallResult.Unsupported)
+                }
+            }
+        }
     }
 
     /** The detail page's task switch; the scheduler reads the same process-wide store. */
@@ -1378,6 +1532,22 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         plugins.colorSelection.value, plugins.colorSchemes.value, plugins.customColors.value,
     )
 
+    private fun currentTerminalContext(): PluginTerminalContext {
+        val selection = plugins.keySelection.value
+        val layoutRows = plugins.keyLayouts.value
+            .firstOrNull { "${it.pluginId}/${it.contributionId}" == selection }
+            ?.rows
+            ?: emptyList()
+        return PluginTerminalContext(
+            colorScheme = terminalColors(),
+            extraKeys = layoutRows,
+            fontSize = plugins.fontSize.value,
+            cursorBlink = plugins.cursorBlink.value,
+            scrollbackLines = plugins.scrollbackLines.value,
+            bellVibrate = bellVibrate.value,
+        )
+    }
+
     /** Set from a launcher shortcut's intent; the app performs it once and clears it. */
     val shortcutRequest = MutableStateFlow<ShortcutRequest?>(null)
 
@@ -1460,6 +1630,30 @@ internal sealed interface EnvironmentDeleteResult {
 internal sealed interface PluginPickResult {
     data class Ready(val file: File) : PluginPickResult
     data object Failed : PluginPickResult
+}
+
+/**
+ * What a dispatched plugin entry still needs the interface to present: the panel
+ * sheet to show, the session to navigate to, the failure to explain, or the
+ * resolution that went stale. Single-slot like the request it answers.
+ */
+internal sealed interface PluginEntryPresentation {
+    /** Show [launch]'s panel sheet. */
+    data class Panel(val launch: PluginEntryLaunch.Panel) : PluginEntryPresentation
+
+    /** Navigate to the terminal session a `session`-mode run opened. */
+    data class Session(val environmentId: Long, val sessionId: Long) : PluginEntryPresentation
+
+    /** The run could not start or failed; [result] feeds the same dialog actions use. */
+    data class Failed(
+        val result: PluginCallResult,
+        val plugin: InstalledPlugin? = null,
+        val contributionId: String? = null,
+        val environment: LinuxEnvironment? = null,
+    ) : PluginEntryPresentation
+
+    /** The target no longer resolves; [reason] picks the destination to land on. */
+    data class Invalid(val reason: PluginEntryInvalidReason) : PluginEntryPresentation
 }
 
 /**
