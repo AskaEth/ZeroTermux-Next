@@ -2,13 +2,13 @@ package dev.zerotermux.remote.data
 
 import java.math.BigInteger
 import java.net.InetAddress
+import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.Signature
-import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
-import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.ECFieldFp
+import java.security.spec.X509EncodedKeySpec
 import java.util.Date
 
 /**
@@ -52,7 +52,15 @@ internal object SelfSignedCertificate {
         return Der.seq(tbs, key.algorithm, Der.bitString(signer.sign()))
     }
 
-    /** The algorithm-specific pieces of a certificate: signature OID, SPKI and keyUsage bits. */
+    /**
+     * The algorithm-specific pieces of a certificate: signature OID, SPKI and keyUsage bits.
+     * Dispatch is on the private key's algorithm string, not its interface: AndroidKeyStore
+     * hands out opaque `PrivateKey`/`PublicKey` handles that implement neither
+     * `RSAPrivateKey`/`RSAPublicKey` nor the EC counterparts, while `algorithm` and the
+     * X.509 `encoded` form stay portable — the public half is re-parsed through
+     * `KeyFactory` for its parameters. The private half never needs re-parsing:
+     * `Signature.initSign` accepts the keystore handle directly.
+     */
     private class KeyMaterial(
         val algorithm: ByteArray,
         val signatureAlgorithm: String,
@@ -60,9 +68,10 @@ internal object SelfSignedCertificate {
         val keyUsage: ByteArray,
     )
 
-    private fun keyMaterial(keyPair: KeyPair): KeyMaterial = when {
-        keyPair.private is RSAPrivateKey && keyPair.public is RSAPublicKey -> {
-            val publicKey = keyPair.public as RSAPublicKey
+    private fun keyMaterial(keyPair: KeyPair): KeyMaterial = when (keyPair.private?.algorithm) {
+        "RSA" -> {
+            val publicKey = KeyFactory.getInstance("RSA")
+                .generatePublic(X509EncodedKeySpec(keyPair.public.encoded)) as RSAPublicKey
             val rsaPublicKey = Der.seq(
                 Der.integer(publicKey.modulus),
                 Der.integer(publicKey.publicExponent),
@@ -78,8 +87,9 @@ internal object SelfSignedCertificate {
                 keyUsage = Der.tlv(Der.TAG_BIT_STRING, byteArrayOf(5, 0xA0.toByte())),
             )
         }
-        keyPair.private is ECPrivateKey && keyPair.public is ECPublicKey -> {
-            val publicKey = keyPair.public as ECPublicKey
+        "EC" -> {
+            val publicKey = KeyFactory.getInstance("EC")
+                .generatePublic(X509EncodedKeySpec(keyPair.public.encoded)) as ECPublicKey
             val curveOid = EcPublicKey.namedCurveOid(publicKey.params)
                 ?: throw IllegalArgumentException("EC certificate needs a named curve")
             KeyMaterial(
