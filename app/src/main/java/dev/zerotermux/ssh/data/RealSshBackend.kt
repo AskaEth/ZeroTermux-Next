@@ -27,7 +27,8 @@ import kotlinx.coroutines.launch
  *
  * Two things cross into [SshSessionHost]: a finished sign-in's [SshClientSession] waits in
  * [pendingConnections] until [open] claims it for the session record, and the password the
- * sign-in used is remembered per host so later sessions on the same host connect silently.
+ * sign-in used is remembered on the session host per host — shared with every other silent
+ * connect, the MCP server's among them — so later sessions on the same host connect silently.
  */
 internal class RealSshBackend(
     private val hostStore: SshHostStore,
@@ -40,20 +41,7 @@ internal class RealSshBackend(
     private val pendingClaimTimeoutMs: Long = PENDING_CLAIM_TIMEOUT_MS,
 ) {
     constructor(context: Context, keyStore: SshKeyStore, scope: CoroutineScope) : this(
-        SshHostStore(
-            PreferencesKeyValueStorage(
-                context.applicationContext.getSharedPreferences(
-                    SshHostStore.PREFERENCES_NAME,
-                    Context.MODE_PRIVATE,
-                ),
-            ),
-            PreferencesKeyValueStorage(
-                context.applicationContext.getSharedPreferences(
-                    SshHostStore.LEGACY_PREFERENCES,
-                    Context.MODE_PRIVATE,
-                ),
-            ),
-        ),
+        SshHostStore.create(context.applicationContext),
         keyStore,
         SshSessions.host(context.applicationContext),
         scope,
@@ -61,8 +49,6 @@ internal class RealSshBackend(
 
     private val hosts = hostStore.hosts
     private val pendingConnections = mutableMapOf<String, PendingConnection>()
-    /** hostId -> the password its last sign-in used; memory only, like the sessions. */
-    private val passwords = mutableMapOf<String, String?>()
 
     /** A reconnect that needs the person; the app turns it into the sign-in dialog. */
     var onReauthNeeded: (sessionId: String, hostId: String) -> Unit = { _, _ -> }
@@ -106,7 +92,7 @@ internal class RealSshBackend(
             scope = scope,
             onTrustHostKey = { trustHostKey(host.id, it) },
             onConnected = { session, password, key ->
-                password?.let { passwords[host.id] = it }
+                password?.let { sessions.rememberPassword(host.id, it) }
                 // A fallback key that signed in becomes the host's key for next time.
                 key?.let { hostStore.adoptKey(host.id, it.id) }
                 val target = reauthSessionId
@@ -154,7 +140,7 @@ internal class RealSshBackend(
         val sessionId = if (pending != null) {
             sessions.adopt(host, pending.session, pending.password, keyStore)
         } else {
-            sessions.open(host, passwords[hostId], keyStore) ?: return null
+            sessions.open(host, sessions.rememberedPassword(hostId), keyStore) ?: return null
         }
         // A delete can land while the connect above was in flight; the session it produced
         // belongs to a host that is gone, so it is dropped like a refused adoption.
@@ -313,7 +299,7 @@ internal class RealSshBackend(
 
     /** Drops any remembered password and unclaimed connection for [hostId] when its endpoint changes. */
     private fun clearCachedAuth(hostId: String) {
-        passwords.remove(hostId)
+        sessions.forgetPassword(hostId)
         dropPending(hostId)
     }
 

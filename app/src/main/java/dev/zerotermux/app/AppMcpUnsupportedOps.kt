@@ -7,9 +7,6 @@ import dev.zerotermux.mcp.McpEnvironmentEdit
 import dev.zerotermux.mcp.McpEnvironmentExport
 import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
-import dev.zerotermux.mcp.McpFileContent
-import dev.zerotermux.mcp.McpFileEntry
-import dev.zerotermux.mcp.McpFileWrite
 import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpPlugin
@@ -24,20 +21,16 @@ import dev.zerotermux.mcp.McpAppSettings
 import dev.zerotermux.mcp.McpSyncStatus
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.McpToolResult
-import dev.zerotermux.mcp.McpSshHost
-import dev.zerotermux.mcp.McpSshSession
 import dev.zerotermux.mcp.McpCommandResult
 import dev.zerotermux.mcp.McpCommandSource
 import dev.zerotermux.mcp.McpKeyStroke
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.data.McpEnvironmentOps
-import dev.zerotermux.mcp.data.McpFileOps
 import dev.zerotermux.mcp.data.McpPluginOps
 import dev.zerotermux.mcp.data.McpPluginToolProvider
 import dev.zerotermux.mcp.data.McpProfileOps
 import dev.zerotermux.mcp.data.McpSessionOps
 import dev.zerotermux.mcp.data.McpSettingsOps
-import dev.zerotermux.mcp.data.McpSshOps
 import dev.zerotermux.mcp.data.McpSyncOps
 import org.json.JSONObject
 
@@ -85,22 +78,6 @@ internal object AppMcpUnsupportedOps {
             source: McpCommandSource,
             progress: McpProgressSink?,
         ) = unsupported<McpCommandResult>()
-    }
-
-    val files = object : McpFileOps {
-        override suspend fun list(environmentId: Long, path: String) =
-            unsupported<List<McpFileEntry>>()
-        override suspend fun read(environmentId: Long, path: String, maxBytes: Int) =
-            unsupported<McpFileContent>()
-        override suspend fun write(environmentId: Long, path: String, content: McpFileWrite) =
-            unsupported<Unit>()
-        override suspend fun delete(environmentId: Long, path: String, recursive: Boolean) =
-            unsupported<Unit>()
-    }
-
-    val ssh = object : McpSshOps {
-        override suspend fun listHosts() = unsupported<List<McpSshHost>>()
-        override suspend fun connect(hostId: String) = unsupported<McpSshSession>()
     }
 
     val plugins = object : McpPluginOps {

@@ -24,16 +24,19 @@ internal object AppMcpBackend {
     val pendingConfirmations: StateFlow<List<McpPendingConfirmation>>
         get() = confirmations.pending
 
-    fun create(context: Context): McpBackend = McpBackend(
-        environments = AppMcpUnsupportedOps.environments,
-        sessions = AppMcpUnsupportedOps.sessions,
-        files = AppMcpUnsupportedOps.files,
-        ssh = AppMcpUnsupportedOps.ssh,
-        plugins = AppMcpUnsupportedOps.plugins,
-        sync = AppMcpUnsupportedOps.sync,
-        profiles = AppMcpUnsupportedOps.profiles,
-        settings = AppMcpUnsupportedOps.settings,
-        pluginTools = AppMcpUnsupportedOps.pluginTools,
-        confirmations = confirmations,
-    )
+    fun create(context: Context): McpBackend {
+        val app = context.applicationContext
+        return McpBackend(
+            environments = AppMcpUnsupportedOps.environments,
+            sessions = AppMcpUnsupportedOps.sessions,
+            files = AppMcpFileOps.create(app),
+            ssh = AppMcpSshOps.create(app),
+            plugins = AppMcpUnsupportedOps.plugins,
+            sync = AppMcpUnsupportedOps.sync,
+            profiles = AppMcpUnsupportedOps.profiles,
+            settings = AppMcpUnsupportedOps.settings,
+            pluginTools = AppMcpUnsupportedOps.pluginTools,
+            confirmations = confirmations,
+        )
+    }
 }

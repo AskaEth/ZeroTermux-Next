@@ -33,11 +33,13 @@ internal class SshKeyStore(
         AndroidKeyStoreSealer(),
     )
 
+    /** A store over the app's persisted keys file; building one per use re-reads it. */
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE),
+    )
+
     /** Sealed private key material per key id, kept out of [SshKey] so pages never see it. */
     private val sealedKeys = ConcurrentHashMap<String, ByteArray>()
-
-    /** Signing identities unlocked by [identity], dropped together with their keys. */
-    private val unlocked = ConcurrentHashMap<String, SshIdentity>()
 
     private val unreadableFlag = MutableStateFlow(false)
     private val state = MutableStateFlow(readKeys())
@@ -287,7 +289,18 @@ internal class SshKeyStore(
     }
 
     companion object {
+        /** The preferences file the key list persists to. */
+        const val PREFERENCES_NAME = "ssh_keys"
+
         private const val PREFS_KEY = "keys"
+
+        /**
+         * Signing identities unlocked by [SshKeyStore.identity], shared by every store over
+         * the same keys file: the app layer may hold a second store for one-shot reads, and
+         * a passphrase the person entered on the device must serve it too. Entries drop
+         * with their keys, as before.
+         */
+        private val unlocked = ConcurrentHashMap<String, SshIdentity>()
     }
 }
 

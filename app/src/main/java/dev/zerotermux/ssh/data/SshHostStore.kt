@@ -1,5 +1,6 @@
 package dev.zerotermux.ssh.data
 
+import android.content.Context
 import dev.zerotermux.ssh.SshHost
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -102,5 +103,19 @@ internal class SshHostStore(
 
         private const val KEY_HOSTS = "hosts"
         private const val EXAMPLE_PREFIX = "example-"
+
+        /**
+         * A store over the app's persisted preferences. Each call reads the file once at
+         * construction and never refreshes, so a caller wanting a current view builds one
+         * per read — what the MCP server's host listing does.
+         */
+        fun create(context: Context): SshHostStore = SshHostStore(
+            PreferencesKeyValueStorage(
+                context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE),
+            ),
+            PreferencesKeyValueStorage(
+                context.applicationContext.getSharedPreferences(LEGACY_PREFERENCES, Context.MODE_PRIVATE),
+            ),
+        )
     }
 }

@@ -22,7 +22,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -293,5 +295,46 @@ class SshSessionHostTest {
         first.drop()
         awaitTrue { seenPasswords.isNotEmpty() }
         assertEquals(listOf<String?>(null), seenPasswords)
+    }
+
+    /**
+     * [SshSessionHost.openOrThrow] is [open] without the null fold: the connect failure
+     * reaches the caller as the [SshConnectException] it was, while [open] keeps answering
+     * null for the same failure.
+     */
+    @Test(timeout = 30_000)
+    fun `openOrThrow reports the connect failure open folds into null`() = runBlocking {
+        val f = Fixture()
+        f.connectImpl = { _, _ ->
+            throw SshConnectException(SshConnectException.Kind.AuthFailed, "refused")
+        }
+
+        try {
+            f.host.openOrThrow(sshHost, null, keyStore)
+            fail("expected SshConnectException")
+        } catch (e: SshConnectException) {
+            assertEquals(SshConnectException.Kind.AuthFailed, e.kind)
+        }
+        assertNull(f.host.open(sshHost, null, keyStore))
+    }
+
+    /** The remembered-password slot feeds exactly what a silent connect's callback answers. */
+    @Test(timeout = 30_000)
+    fun `remembered passwords feed the silent handshake until forgotten`() = runBlocking {
+        val f = Fixture()
+        val seen = CopyOnWriteArrayList<String?>()
+        f.connectImpl = { _, callbacks ->
+            seen += callbacks.password()
+            FakeSession().also(f.made::add)
+        }
+
+        assertNull(f.host.rememberedPassword("h1"))
+        f.host.rememberPassword("h1", "s3cret")
+        val id = f.host.open(sshHost, f.host.rememberedPassword("h1"), keyStore)!!
+        awaitTrue { connectionOf(f.host, id) == SshConnection.Connected }
+        assertEquals(listOf<String?>("s3cret"), seen)
+
+        f.host.forgetPassword("h1")
+        assertNull(f.host.rememberedPassword("h1"))
     }
 }

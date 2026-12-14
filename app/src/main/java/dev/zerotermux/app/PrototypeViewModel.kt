@@ -208,7 +208,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** Rootfs download/install progress per environment id, shared with the environment backend. */
     val rootfsInstalls = RootfsInstalls.installer(application)
     val sshKeys = SshKeyStore(
-        application.getSharedPreferences("ssh_keys", Context.MODE_PRIVATE),
+        application.getSharedPreferences(SshKeyStore.PREFERENCES_NAME, Context.MODE_PRIVATE),
     )
     /**
      * Who may reach the app from outside (MCP services and remote access) and the templates
