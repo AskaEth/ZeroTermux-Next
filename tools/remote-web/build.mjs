@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile, cp } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +11,19 @@ const repoRoot = resolve(root, "../..");
 const outputRoot = resolve(repoRoot, "app/src/main/assets/remote");
 const assetsRoot = resolve(outputRoot, "assets");
 
+// The language packs and icon table are generated from the app's resources;
+// building always refreshes them so strings.xml/drawable edits can never ship
+// stale. Both scripts are plain python3 with no dependencies.
+for (const script of ["export_i18n.py", "export_icons.py"]) {
+  const run = spawnSync("python", [resolve(root, script)], { stdio: "inherit" });
+  if (run.error || run.status !== 0) {
+    const alt = spawnSync("python3", [resolve(root, script)], { stdio: "inherit" });
+    if (alt.error || alt.status !== 0) {
+      throw new Error(`${script} failed; install python3 or run the export scripts manually`);
+    }
+  }
+}
+
 await rm(outputRoot, { recursive: true, force: true });
 await mkdir(assetsRoot, { recursive: true });
 
@@ -18,7 +32,7 @@ const result = await build({
   bundle: true,
   chunkNames: "assets/chunks/[name]-[hash]",
   entryNames: "assets/[name]-[hash]",
-  entryPoints: { app: "app.js" },
+  entryPoints: { app: "src/main.js" },
   format: "esm",
   legalComments: "inline",
   metafile: true,
@@ -43,8 +57,7 @@ const rawCss = await readFile(rawCssAbsPath, "utf8");
 const purgeResults = await new PurgeCSS().purge({
   content: [
     resolve(root, "index.html"),
-    resolve(root, "app.js"),
-    resolve(root, "i18n.js"),
+    resolve(root, "src/**/*.js"),
   ],
   css: [{ raw: rawCss }],
   variables: true,
@@ -58,6 +71,38 @@ const purgeResults = await new PurgeCSS().purge({
       "is-error",
       "is-info",
       "is-warn",
+      "is-ok",
+      "is-bad",
+      "is-neutral",
+      "is-active",
+      "is-selected",
+      "is-checked",
+      "is-first",
+      "is-last",
+      "is-busy",
+      "is-loading",
+      "is-wide",
+      "is-docked",
+      "is-ran",
+      "is-skipped",
+      "is-update",
+      "is-danger",
+      "is-disabled",
+      "is-muted",
+      "is-small",
+      "is-large",
+      "is-latched",
+      "is-indeterminate",
+      "is-human",
+      "is-ai",
+      "is-command",
+      "is-choices",
+      "is-secondary",
+      "is-ended",
+      "is-failed",
+      "has-logo",
+      "is-glyph",
+      "mobile-only",
       "hidden",
       "active",
       "toast",
@@ -66,8 +111,9 @@ const purgeResults = await new PurgeCSS().purge({
       "warn",
       "danger",
       "neutral",
+      "badge",
     ],
-    greedy: [/^xterm/],
+    greedy: [/^xterm/, /^zt-/],
   },
 });
 
