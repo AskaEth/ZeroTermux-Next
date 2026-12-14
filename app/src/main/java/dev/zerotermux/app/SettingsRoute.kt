@@ -1,19 +1,43 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.common.facts
+import dev.zerotermux.access.PairingCode
+import dev.zerotermux.server.AccessListenerError
+import dev.zerotermux.server.AccessListenerStatus
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.R
+import dev.zerotermux.access.AccessStorageState
+import dev.zerotermux.access.ServicePermission
+import dev.zerotermux.access.UserAccessTemplate
+import dev.zerotermux.access.templateUsers
+import dev.zerotermux.access.ui.AccessObject
+import dev.zerotermux.access.ui.AccessTemplateDetailPage
+import dev.zerotermux.access.ui.AccessTemplatesPage
+import dev.zerotermux.access.ui.McpPage
+import dev.zerotermux.access.ui.McpServicePage
+import dev.zerotermux.access.ui.RemoteAccessPage
+import dev.zerotermux.access.ui.ServicePermissionPage
 import dev.zerotermux.ai.AiSettings
 import dev.zerotermux.ai.ui.AiSettingsPage
+import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.ui.RuntimeProfilesPage
+import dev.zerotermux.environment.ui.displayName
+import dev.zerotermux.plugins.ui.resolve
+import dev.zerotermux.report.ProblemReportDraft
+import dev.zerotermux.report.sshKeysReportDraft
+import dev.zerotermux.report.syncReportDraft
 import dev.zerotermux.settings.AppPermission
 import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.LicenseCatalog
@@ -21,20 +45,18 @@ import dev.zerotermux.settings.NavigationSettings
 import dev.zerotermux.settings.data.AppLanguages
 import dev.zerotermux.settings.data.LicenseAssets
 import dev.zerotermux.settings.ui.AboutPage
+import dev.zerotermux.settings.ui.AppearancePage
+import dev.zerotermux.settings.ui.CommunityPage
 import dev.zerotermux.settings.ui.DebugPage
 import dev.zerotermux.settings.ui.DebugToggle
 import dev.zerotermux.settings.ui.HomeDisplayPage
 import dev.zerotermux.settings.ui.LanguageSettings
 import dev.zerotermux.settings.ui.LicenseDetailPage
-import dev.zerotermux.settings.ui.CommunityPage
 import dev.zerotermux.settings.ui.LicensesPage
 import dev.zerotermux.settings.ui.PermissionsPage
-import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.settings.ui.SettingsPage
 import dev.zerotermux.settings.ui.StartPageSettings
-import dev.zerotermux.settings.ui.AppearancePage
 import dev.zerotermux.settings.ui.TerminalColorsPage
-import dev.zerotermux.terminal.BuiltInSchemes
 import dev.zerotermux.settings.ui.TerminalSettingsPage
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshKey
@@ -44,15 +66,12 @@ import dev.zerotermux.ssh.ui.SshKeysPage
 import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.sync.SyncFailure
 import dev.zerotermux.sync.SyncMethod
+import dev.zerotermux.sync.SyncOutcome
+import dev.zerotermux.sync.SyncStatus
 import dev.zerotermux.sync.WORKERS_DEPLOY_URL
 import dev.zerotermux.sync.data.SyncSecrets
 import dev.zerotermux.sync.ui.SyncSettingsPage
-import dev.zerotermux.report.sshKeysReportDraft
-import dev.zerotermux.report.syncReportDraft
-import dev.zerotermux.report.ProblemReportDraft
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import dev.zerotermux.terminal.BuiltInSchemes
 
 /** Settings and the pages under it, which share one set of inputs from the app layer. */
 @Composable
@@ -74,6 +93,11 @@ internal fun settingsTitle(page: Page): String = when (page) {
         Page.TerminalSettings -> stringResource(R.string.terminal)
         Page.Appearance -> stringResource(R.string.appearance_settings)
         Page.TerminalColors -> stringResource(R.string.custom_colors)
+        Page.AccessTemplates -> stringResource(R.string.access_templates)
+        Page.AccessTemplateDetail -> stringResource(R.string.access_templates)
+        Page.Mcp, Page.McpService -> stringResource(R.string.mcp)
+        Page.McpServicePermission, Page.RemoteAccessPermission -> stringResource(R.string.access_permission)
+        Page.RemoteAccess -> stringResource(R.string.remote_access)
     else -> error("$page is not a settings page")
 }
 
@@ -103,6 +127,11 @@ internal fun SettingsRoute(
     modifier: Modifier,
 ) {
     val context = LocalContext.current
+    val accessTemplates by model.accessTemplates.templates.collectAsStateWithLifecycle()
+    val mcpSettings by model.mcpServices.settings.collectAsStateWithLifecycle()
+    val mcpServices by model.mcpServices.services.collectAsStateWithLifecycle()
+    val remoteConfig by model.remoteAccess.config.collectAsStateWithLifecycle()
+    val accessStatus by model.accessStatus.collectAsStateWithLifecycle()
     val colorSchemes by model.plugins.colorSchemes.collectAsStateWithLifecycle()
     val keyLayouts by model.plugins.keyLayouts.collectAsStateWithLifecycle()
     val colorSelection by model.plugins.colorSelection.collectAsStateWithLifecycle()
@@ -155,6 +184,25 @@ internal fun SettingsRoute(
             onRuntimeProfiles = { nav.page = Page.RuntimeProfiles },
             ai = ai,
             onAi = { nav.page = Page.Ai },
+            accessTemplates = accessTemplates.size,
+            onAccessTemplates = { nav.page = Page.AccessTemplates },
+            mcpSummary = if (!mcpSettings.enabled) stringResource(R.string.mcp_off)
+            else facts(
+                pluralStringResource(R.plurals.mcp_services_count, mcpServices.size, mcpServices.size),
+                accessStatus.mcp.connectedClients.takeIf { it > 0 }?.let {
+                    pluralStringResource(R.plurals.mcp_clients_online, it, it)
+                },
+            ),
+            onMcp = { nav.page = Page.Mcp },
+            remoteAccessSummary = when {
+                !remoteConfig.enabled -> stringResource(R.string.mcp_off)
+                accessStatus.remoteAccess.running -> stringResource(
+                    R.string.remote_access_running,
+                    "${accessStatus.remoteAccess.addresses.first()}:${accessStatus.remoteAccess.port}",
+                )
+                else -> stringResource(R.string.remote_access_on)
+            },
+            onRemoteAccess = { nav.page = Page.RemoteAccess },
             onAbout = { nav.page = Page.About },
             onDebug = { nav.page = Page.Debug }.takeIf { isDebugBuild },
             modifier = modifier,
@@ -221,6 +269,139 @@ internal fun SettingsRoute(
             onGestureMode = model::setGestureMode,
             modifier = modifier,
         )
+        Page.AccessTemplates -> {
+            val stored by model.accessTemplates.storedTemplates.collectAsStateWithLifecycle()
+            AccessTemplatesPage(
+                templates = accessTemplates,
+                damaged = stored is AccessStorageState.Damaged,
+                onClearDamaged = model.accessTemplates::clearDamagedTemplates,
+                onOpen = {
+                    nav.accessTemplateId = it
+                    nav.page = Page.AccessTemplateDetail
+                },
+                modifier = modifier,
+            )
+        }
+        Page.AccessTemplateDetail -> latestNonNull(accessTemplates.find { it.id == nav.accessTemplateId })?.let { template ->
+            val services by model.mcpServices.services.collectAsStateWithLifecycle()
+            val remote by model.remoteAccess.config.collectAsStateWithLifecycle()
+            val environments by model.backend.snapshot.collectAsStateWithLifecycle()
+            AccessTemplateDetailPage(
+                template = template,
+                users = templateUsers(template.id, services, remote.permission),
+                environments = environments.environments.map { AccessObject(it.id, it.displayName()) },
+                sshHosts = sshHosts.map { AccessObject(it.id, it.name) },
+                onRename = { model.accessTemplates.rename(template.id, it) },
+                onChange = { permission ->
+                    (template as? UserAccessTemplate)?.let { model.accessTemplates.save(it.copy(permission = permission)) }
+                },
+                onDuplicate = { name ->
+                    model.accessTemplates.duplicate(template.id, name)?.let { nav.accessTemplateId = it.id }
+                },
+                onDelete = {
+                    if (model.accessTemplates.delete(template.id)) onClose()
+                },
+                modifier = modifier,
+            )
+        }
+        Page.Mcp -> {
+            val storedServices by model.mcpServices.storedServices.collectAsStateWithLifecycle()
+            val storedSettings by model.mcpServices.storedSettings.collectAsStateWithLifecycle()
+            McpPage(
+                settings = mcpSettings,
+                services = mcpServices,
+                templates = accessTemplates,
+                damaged = storedServices is AccessStorageState.Damaged || storedSettings is AccessStorageState.Damaged,
+                onClearDamaged = {
+                    if (storedServices is AccessStorageState.Damaged) model.mcpServices.clearDamagedServices()
+                    if (storedSettings is AccessStorageState.Damaged) model.mcpServices.clearDamagedSettings()
+                },
+                onEnabled = model.mcpServices::setEnabled,
+                problem = listenerProblem(accessStatus.mcp),
+                onOpen = {
+                    nav.mcpServiceId = it.id
+                    nav.page = Page.McpService
+                },
+                modifier = modifier,
+            )
+        }
+        Page.McpService -> latestNonNull(mcpServices.find { it.id == nav.mcpServiceId })?.let { service ->
+            // Read when the page shows and after each change; the store holds the sealed value.
+            var tokenStatus by remember(service.id) { mutableStateOf(model.mcpServices.tokenStatus(service.id)) }
+            McpServicePage(
+                service = service,
+                templates = accessTemplates,
+                addresses = accessStatus.mcp.takeIf { it.running }?.let { mcp ->
+                    mcp.addresses.map { "http://$it:${mcp.port}/mcp/${service.pathSegment}" }
+                }.orEmpty(),
+                tokenStatus = tokenStatus,
+                onRename = { model.mcpServices.updateService(service.copy(name = it)) },
+                onRevealToken = { model.mcpServices.accessToken(service.id) },
+                onRegenerateToken = {
+                    model.mcpServices.regenerateToken(service.id).also { tokenStatus = model.mcpServices.tokenStatus(service.id) }
+                },
+                onPermission = { nav.page = Page.McpServicePermission },
+                onDisabled = { model.mcpServices.updateService(service.copy(disabled = it)) },
+                onDelete = {
+                    model.mcpServices.removeService(service.id)
+                    onClose()
+                },
+                modifier = modifier,
+            )
+        }
+        Page.McpServicePermission -> latestNonNull(mcpServices.find { it.id == nav.mcpServiceId })?.let { service ->
+            val environments by model.backend.snapshot.collectAsStateWithLifecycle()
+            ServicePermissionPage(
+                permission = service.permission,
+                templates = accessTemplates,
+                environments = environments.environments.map { AccessObject(it.id, it.displayName()) },
+                sshHosts = sshHosts.map { AccessObject(it.id, it.name) },
+                onChange = { model.mcpServices.updateService(service.copy(permission = it)) },
+                onSaveAsTemplate = { name, permission ->
+                    val template = UserAccessTemplate(model.accessTemplates.newId(), name, permission)
+                    model.accessTemplates.save(template)
+                    model.mcpServices.updateService(service.copy(permission = ServicePermission.TemplateRef(template.id)))
+                },
+                modifier = modifier,
+            )
+        }
+        Page.RemoteAccess -> {
+            val stored by model.remoteAccess.storedConfig.collectAsStateWithLifecycle()
+            RemoteAccessPage(
+                config = remoteConfig,
+                templates = accessTemplates,
+                now = System.currentTimeMillis(),
+                addresses = accessStatus.remoteAccess.takeIf { it.running }?.let { remote ->
+                    remote.addresses.map { "https://$it:${remote.port}" }
+                }.orEmpty(),
+                problem = listenerProblem(accessStatus.remoteAccess),
+                onStartPairing = { model.accessPairing.start().let { PairingCode(it.code, it.expiresAt) } },
+                onCancelPairing = model.accessPairing::cancel,
+                onEnabled = model::setRemoteAccessEnabled,
+                onPermission = { nav.page = Page.RemoteAccessPermission },
+                onRemoveBrowser = { model.remoteAccess.removePairedBrowser(it.id) },
+                onRemoveAllBrowsers = model.remoteAccess::clearPairedBrowsers,
+                damaged = stored is AccessStorageState.Damaged,
+                onClearDamaged = model.remoteAccess::clearDamagedConfig,
+                modifier = modifier,
+            )
+        }
+        Page.RemoteAccessPermission -> {
+            val environments by model.backend.snapshot.collectAsStateWithLifecycle()
+            ServicePermissionPage(
+                permission = remoteConfig.permission,
+                templates = accessTemplates,
+                environments = environments.environments.map { AccessObject(it.id, it.displayName()) },
+                sshHosts = sshHosts.map { AccessObject(it.id, it.name) },
+                onChange = model.remoteAccess::setPermission,
+                onSaveAsTemplate = { name, permission ->
+                    val template = UserAccessTemplate(model.accessTemplates.newId(), name, permission)
+                    model.accessTemplates.save(template)
+                    model.remoteAccess.setPermission(ServicePermission.TemplateRef(template.id))
+                },
+                modifier = modifier,
+            )
+        }
         Page.SshKeys -> SshKeysPage(
             keys = sshKeys,
             hosts = sshHosts,
@@ -383,4 +564,14 @@ internal fun SettingsRoute(
         )
         else -> error("$page is not a settings page")
     }
+}
+
+/** Why an enabled listener is not running, in the settings pages' words; null when it runs or is off. */
+@Composable
+private fun listenerProblem(listener: AccessListenerStatus): String? = when (listener.error) {
+    null -> null
+    AccessListenerError.NoNetwork -> stringResource(R.string.access_no_network)
+    AccessListenerError.BindFailed -> stringResource(R.string.access_bind_failed, listener.port)
+    AccessListenerError.NoCertificate -> stringResource(R.string.remote_access_no_certificate)
+    AccessListenerError.AcceptFailed -> stringResource(R.string.access_accept_failed)
 }

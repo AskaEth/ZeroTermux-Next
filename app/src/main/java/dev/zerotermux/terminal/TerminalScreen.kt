@@ -180,6 +180,8 @@ internal fun TerminalScreen(
     openAiOnStart: Boolean = false,
     /** Called once the conversation was opened for [openAiOnStart], so it happens only on arrival. */
     onAiOpened: () -> Unit = {},
+    /** Opens the MCP settings page. */
+    onOpenMcp: () -> Unit,
     /**
      * The program [key]'s session is running right now, read fresh rather than from the
      * sampled [TerminalTab.running]; null at an idle prompt. Asked only when a close
@@ -948,6 +950,10 @@ internal fun TerminalScreen(
             onSwitchModel = { workspace.switchModel(current.key, it) },
             canCompact = agent?.canCompact == true,
             onCompact = { workspace.requestCompaction(current.key) },
+            onOpenMcp = {
+                showAi = false
+                onOpenMcp()
+            },
             onDismiss = { showAi = false },
         )
     }

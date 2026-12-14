@@ -82,6 +82,15 @@ internal fun SettingsPage(
     onRuntimeProfiles: () -> Unit,
     ai: AiSettings,
     onAi: () -> Unit,
+    /** The permission templates MCP services and remote access choose from; [accessTemplates] counts them. */
+    accessTemplates: Int,
+    onAccessTemplates: () -> Unit,
+    /** The MCP row's value: "Off" or how many services there are. */
+    mcpSummary: String,
+    onMcp: () -> Unit,
+    /** The remote access row's value: "Off" or "On". */
+    remoteAccessSummary: String,
+    onRemoteAccess: () -> Unit,
     onAbout: () -> Unit,
     onDebug: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -135,6 +144,13 @@ internal fun SettingsPage(
                         else -> ai.connection.model
                     },
                     onClick = onAi,
+                )
+                AppActionRow(label = stringResource(R.string.mcp), value = mcpSummary, onClick = onMcp)
+                AppActionRow(label = stringResource(R.string.remote_access), value = remoteAccessSummary, onClick = onRemoteAccess)
+                AppActionRow(
+                    label = stringResource(R.string.access_templates),
+                    value = pluralStringResource(R.plurals.access_templates_count, accessTemplates, accessTemplates),
+                    onClick = onAccessTemplates,
                 )
                 if (onDebug != null) AppActionRow(label = stringResource(R.string.debug_tools), onClick = onDebug)
                 AppActionRow(
