@@ -11,6 +11,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import dev.zerotermux.verify.runTestProcess
 
 class EnvironmentSizesTest {
 
@@ -134,9 +135,8 @@ class EnvironmentSizesTest {
         assertEquals(2, listDirEntries(root.toPath()).size)
     }
 
-    private fun python3Works(): Boolean = runCatching {
-        ProcessBuilder("python3", "-c", "pass").start().waitFor() == 0
-    }.getOrDefault(false)
+    private fun python3Works(): Boolean =
+        runTestProcess(listOf("python3", "-c", "pass"))?.exitCode == 0
 
     private fun mintRawByteTree(root: File): Boolean {
         val script = """
@@ -148,10 +148,10 @@ class EnvironmentSizesTest {
             os.close(fd)
             os.symlink(name, os.path.join(d, b"link"))
         """.trimIndent()
-        return runCatching {
-            ProcessBuilder("python3", "-c", script, root.absolutePath)
-                .redirectErrorStream(true).start().waitFor() == 0
-        }.getOrDefault(false)
+        return runTestProcess(
+            listOf("python3", "-c", script, root.absolutePath),
+            mergeStderr = true,
+        )?.exitCode == 0
     }
 
     @Test

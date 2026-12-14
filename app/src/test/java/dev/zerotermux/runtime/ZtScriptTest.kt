@@ -9,6 +9,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import dev.zerotermux.verify.runTestProcess
 
 /**
  * Runs the bundled zt.sh through a real POSIX shell: every helper must emit the JSON the
@@ -35,14 +36,12 @@ class ZtScriptTest {
         assumeTrue("/bin/sh is required", File("/bin/sh").canExecute())
         val file = temporaryFolder.newFile("zt-test.sh")
         file.writeText(script)
-        val process = ProcessBuilder("/bin/sh", file.path)
-            .apply { environment()["ZT_PLUGIN_LIB"] = ztLib().path }
-            .start()
-        val out = process.inputStream.readBytes().toString(Charsets.UTF_8)
-        val err = process.errorStream.readBytes().toString(Charsets.UTF_8)
-        val code = process.waitFor()
-        assertEquals("script failed:\n$script\nstderr: $err", 0, code)
-        return out
+        val result = runTestProcess(
+            listOf("/bin/sh", file.path),
+            environment = mapOf("ZT_PLUGIN_LIB" to ztLib().path),
+        ) ?: error("/bin/sh did not start")
+        assertEquals("script failed:\n$script\nstderr: ${result.stderr}", 0, result.exitCode)
+        return result.stdout
     }
 
     private fun jsonLines(output: String): List<JSONObject> =

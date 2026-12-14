@@ -14,6 +14,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import dev.zerotermux.verify.runTestProcess
 
 /**
  * The ownership manifest round-trip and the su scripts built from it: the restore must
@@ -276,11 +277,12 @@ class ChrootOwnershipTest {
     // region deleteCommand
 
     private fun runDeleteCommand(dir: File, path: String): Int {
-        val builder = ProcessBuilder("/bin/sh", "-c", ChrootOwnership.deleteCommand(dir.absolutePath))
-        builder.environment()["PATH"] = path
-        val process = builder.redirectErrorStream(true).start()
-        process.waitFor()
-        return process.exitValue()
+        val result = runTestProcess(
+            listOf("/bin/sh", "-c", ChrootOwnership.deleteCommand(dir.absolutePath)),
+            mergeStderr = true,
+            environment = mapOf("PATH" to path),
+        ) ?: error("/bin/sh did not start")
+        return result.exitCode
     }
 
     private fun stubBin(name: String, body: String): File {

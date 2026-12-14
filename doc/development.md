@@ -56,6 +56,7 @@ adb shell am start -n dev.zerotermux/.MainActivity
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。
 - AI 助手现在发出真实请求。`ai/data/RealAi` 是正式后端：`ai/data/AiHttp` 只负责 HTTP 传输（JDK HttpURLConnection，无第三方网络库），`ai/data/AiApi` 组装 OpenAI Chat Completions 与 Anthropic Messages 两种格式的请求并解析应答、把 HTTP 状态和服务商错误体映射为 `AiFailure` 种类，`RealAi` 组装系统提示词和用户消息（任务、可选的环境信息、每步命令与输出，含截断规则，见 design.md）。API 密钥由 `ai/data/AiKeyStore` 用 Android Keystore 封存。连接测试和模型列表走同一套请求。`ai/data/MockAiAgent` 与 `MockAiAssistant` 保留为模拟后端；`ai/data/AiBackends` 按「模拟数据」开关在两者间选择：关着走真实请求，打开时由模拟应答，接入点在 `ZeroTermuxApp` 的 `aiNext` 与 `SettingsRoute` 的 check/loadModels。单元测试在 `app/src/test/.../ai/data/`：`AiApiTest` 测请求组装与应答解析，`RealAiTest` 用本机 HttpServer 假服务端走 check/models/next 全流程，`AiKeyStoreTest` 用内存存储与伪封装器测密钥读写。
 - 长按图标的入口可以用 adb 直接触发，例如 `adb shell am start -a dev.zerotermux.action.REPAIR -n dev.zerotermux/.MainActivity`，其余动作是 `CONTINUE`、`NEW_SESSION`、`SSH`、`PLUGINS`。
+- 测试与 CI 都有超时兜底：`Test` 任务设整体超时，测试里启动子进程的辅助函数统一带超时（等待有上限，超时销毁进程并让测试失败），CI job 也设 `timeout-minutes`。挂住的检查按超时失败，不会无限等待：2026-12-14 一个单元测试等子进程结束等了 3 个多小时，期间所有排队的 CI 都被堵住。
 
 ## 本地化
 
