@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -93,6 +94,8 @@ internal fun AiChatSheet(
     /** Whether compaction would compress anything now; the button only shows while it would. */
     canCompact: Boolean,
     onCompact: () -> Unit,
+    /** Opens the MCP settings, offered where people look at how long the conversation has grown. */
+    onOpenMcp: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
@@ -192,6 +195,10 @@ internal fun AiChatSheet(
             onCompact = {
                 showUsage = false
                 onCompact()
+            },
+            onOpenMcp = {
+                showUsage = false
+                onOpenMcp()
             },
             onDismiss = { showUsage = false },
         )
@@ -445,9 +452,19 @@ private fun ModelButton(
     }
 }
 
-/** The context in detail: used and limit, the latest request's counts, and compaction. */
+/**
+ * The context in detail: used and limit, the latest request's counts, and compaction. The
+ * conversation here lives only as long as its session, so the dialog also points to MCP, which
+ * lets an AI client on a computer hold a long conversation and still work in ZeroTermux.
+ */
 @Composable
-private fun UsageDialog(chat: AiChatState, canCompact: Boolean, onCompact: () -> Unit, onDismiss: () -> Unit) {
+private fun UsageDialog(
+    chat: AiChatState,
+    canCompact: Boolean,
+    onCompact: () -> Unit,
+    onOpenMcp: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ai_context_title)) },
@@ -457,6 +474,15 @@ private fun UsageDialog(chat: AiChatState, canCompact: Boolean, onCompact: () ->
                 chat.contextLimitTokens?.let { UsageRow(stringResource(R.string.ai_context_limit), stringResource(R.string.ai_tokens, tokens(it))) }
                 chat.usage?.let { usage ->
                     UsageRow(stringResource(R.string.ai_context_last_request), lastRequest(usage))
+                }
+                Text(
+                    stringResource(R.string.ai_long_conversation_mcp),
+                    modifier = Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ActionTextButton(onClick = onOpenMcp, contentPadding = PaddingValues(vertical = 8.dp)) {
+                    Text(stringResource(R.string.ai_open_mcp))
                 }
             }
         },

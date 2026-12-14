@@ -1,48 +1,45 @@
 package dev.zerotermux.app
 
-import dev.zerotermux.environment.RuntimeKind
-import dev.zerotermux.environment.CloneJob
-import dev.zerotermux.environment.ExportJob
-import dev.zerotermux.common.pageForward
-import dev.zerotermux.common.pageBackward
-import dev.zerotermux.common.fadeThrough
-import android.util.Log
 import android.os.Build
-import androidx.compose.foundation.background
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.material3.LocalContentColor
-import dev.zerotermux.plugins.ui.PluginApplyDialog
-import dev.zerotermux.plugins.ui.PluginMarketCard
+import dev.zerotermux.R
+import dev.zerotermux.access.BuiltInAccessTemplate
+import dev.zerotermux.access.ServicePermission
+import dev.zerotermux.access.ui.NewAccessTemplateDialog
+import dev.zerotermux.access.ui.NewMcpServiceDialog
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.catalog.CatalogState
@@ -62,7 +59,6 @@ import dev.zerotermux.environment.data.RuntimeProfileStore
 import dev.zerotermux.ssh.ui.SshAuthenticationDialog
 import java.io.File
 import java.io.IOException
-import dev.zerotermux.R
 import dev.zerotermux.terminal.CloseSessionsDialog
 import dev.zerotermux.terminal.TerminalPageTheme
 import dev.zerotermux.terminal.BuiltInSchemes
@@ -73,20 +69,27 @@ import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.AppTopBar
 import dev.zerotermux.common.PAGE_TRANSITION_MS
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.fadeThrough
+import dev.zerotermux.common.pageBackward
+import dev.zerotermux.common.pageForward
 import dev.zerotermux.common.plainText
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.environment.CloneJob
+import dev.zerotermux.environment.EnvironmentRecordsFailure
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RootfsInstall
+import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.environment.ui.CreateEnvironmentScreen
+import dev.zerotermux.environment.ui.EditEnvironmentDialog
 import dev.zerotermux.environment.ui.EnvironmentBatchBar
-import dev.zerotermux.environment.ui.PluginRuntimeOption
 import dev.zerotermux.environment.ui.EnvironmentDetails
 import dev.zerotermux.environment.ui.EnvironmentHome
-import dev.zerotermux.environment.ui.EditEnvironmentDialog
+import dev.zerotermux.environment.ui.PluginRuntimeOption
 import dev.zerotermux.environment.ui.RuntimeDialog
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginCallResult
@@ -100,26 +103,34 @@ import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.TerminalPluginAction
+import dev.zerotermux.plugins.environmentActionsFor
+import dev.zerotermux.plugins.failureId
 import dev.zerotermux.plugins.pluginsInstalledFor
 import dev.zerotermux.plugins.runtimeContributions
-import dev.zerotermux.plugins.environmentActionsFor
 import dev.zerotermux.plugins.terminalActionsFor
 import dev.zerotermux.plugins.uiTarget
 import dev.zerotermux.plugins.data.PluginEntryRequests
 import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
 import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.data.PluginEntryPinResult
+import dev.zerotermux.plugins.ui.PluginApplyDialog
 import dev.zerotermux.plugins.ui.PluginDetail
 import dev.zerotermux.plugins.ui.PluginImportConfirm
 import dev.zerotermux.plugins.ui.PluginImportErrorDialog
 import dev.zerotermux.plugins.ui.PluginMarket
+import dev.zerotermux.plugins.ui.PluginMarketCard
 import dev.zerotermux.plugins.ui.PluginPageSheet
 import dev.zerotermux.plugins.ui.pluginResultText
 import dev.zerotermux.plugins.ui.resolve
+import dev.zerotermux.plugins.ui.toEntry
 import dev.zerotermux.repair.RepairPage
 import dev.zerotermux.report.ProblemReportDraft
+import dev.zerotermux.report.aiReportDraft
+import dev.zerotermux.report.environmentRecordsReportDraft
 import dev.zerotermux.report.environmentReportDraft
 import dev.zerotermux.report.exportReportDraft
+import dev.zerotermux.report.loginShellReportDraft
+import dev.zerotermux.report.sshHostsReportDraft
 import dev.zerotermux.report.sshReportDraft
 import dev.zerotermux.report.ui.ProblemReportScreen
 import dev.zerotermux.settings.AppPermission
@@ -129,25 +140,21 @@ import dev.zerotermux.settings.data.LicenseAssets
 import dev.zerotermux.settings.ui.rememberPermissionRequester
 import dev.zerotermux.settings.ui.rememberPermissionStates
 import dev.zerotermux.ssh.SshConnection
-import dev.zerotermux.ssh.ui.SshConnectionBar
 import dev.zerotermux.ssh.SshPreviewState
+import dev.zerotermux.ssh.data.SshKeyStore
+import dev.zerotermux.ssh.ui.SshConnectionBar
 import dev.zerotermux.ssh.ui.SshHostDialog
 import dev.zerotermux.ssh.ui.SshHostIcon
 import dev.zerotermux.ssh.ui.SshKeyAddButton
 import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.terminal.ExtraKeyRows
 import dev.zerotermux.terminal.LoginShellOptions
 import dev.zerotermux.terminal.TerminalScreen
 import dev.zerotermux.terminal.TerminalTab
-import dev.zerotermux.terminal.ExtraKeyRows
-import dev.zerotermux.terminal.data.TermuxConfigResult
-import dev.zerotermux.terminal.data.TERMUX_PROPERTIES
-import dev.zerotermux.terminal.data.TERMUX_COLORS
 import dev.zerotermux.terminal.TermuxConfigReport
-import dev.zerotermux.plugins.failureId
-import dev.zerotermux.report.environmentRecordsReportDraft
-import dev.zerotermux.report.sshHostsReportDraft
-import dev.zerotermux.report.loginShellReportDraft
-import dev.zerotermux.report.aiReportDraft
+import dev.zerotermux.terminal.data.TERMUX_COLORS
+import dev.zerotermux.terminal.data.TERMUX_PROPERTIES
+import dev.zerotermux.terminal.data.TermuxConfigResult
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -183,6 +190,8 @@ internal fun ZeroTermuxApp(
     // Unreadable SSH stores take no writes, so the entries that would add to them are not offered.
     val sshHostsUnreadable by model.ssh.storedHostsUnreadable.collectAsStateWithLifecycle()
     val sshKeysUnreadable by model.sshKeys.storedKeysUnreadable.collectAsStateWithLifecycle()
+    var showNewTemplate by rememberSaveable { mutableStateOf(false) }
+    var showNewMcpService by rememberSaveable { mutableStateOf(false) }
     // The plugin market's two top-bar buttons each open their card; pressing the same one again closes it.
     var marketCard by rememberSaveable { mutableStateOf<PluginMarketCard?>(null) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
@@ -550,6 +559,8 @@ internal fun ZeroTermuxApp(
         environmentId = nav.environmentId.takeIf { page == Page.Terminal || page == Page.Details },
         itemId = nav.pluginId.takeIf { page == Page.PluginDetail }
             ?: nav.sshKeyId.takeIf { page == Page.SshKeyDetail }
+            ?: nav.accessTemplateId.takeIf { page == Page.AccessTemplateDetail }
+            ?: nav.mcpServiceId.takeIf { page == Page.McpService || page == Page.McpServicePermission }
             ?: nav.licenseId.takeIf { page == Page.LicenseDetail },
         sshHostId = sshHost?.id.takeIf { page == Page.SshTerminal },
         depth = nav.depthOf(page),
@@ -920,7 +931,8 @@ internal fun ZeroTermuxApp(
             val title = when (key.page) {
                 Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
                 Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai, Page.RuntimeProfiles,
-                Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors -> settingsTitle(key.page)
+                Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors, Page.AccessTemplates, Page.AccessTemplateDetail,
+                Page.Mcp, Page.McpService, Page.McpServicePermission, Page.RemoteAccess, Page.RemoteAccessPermission -> settingsTitle(key.page)
                 Page.Repair -> stringResource(R.string.repair_mode)
                 Page.Creation -> stringResource(R.string.create_environment_title)
                 Page.Details -> stringResource(R.string.environment_details)
@@ -957,6 +969,7 @@ internal fun ZeroTermuxApp(
                 }
                 TerminalPageTheme(barDark, appearance.color) {
                     TerminalScreen(
+                        onOpenMcp = { nav.page = Page.Mcp },
                         aiModel = ai.connection?.model?.takeIf { ai.ready },
                         aiLoadModels = ai.connection?.takeIf { ai.ready }?.let { connection ->
                             suspend { model.aiClient.models(connection.format, connection.address) }
@@ -1072,6 +1085,7 @@ internal fun ZeroTermuxApp(
                 }
                 TerminalPageTheme(barDark, appearance.color) {
                     TerminalScreen(
+                        onOpenMcp = { nav.page = Page.Mcp },
                         terminalColors = terminalColors,
                         fontSize = terminalFontSize,
                         bellVibrate = terminalBellVibrate,
@@ -1209,6 +1223,10 @@ internal fun ZeroTermuxApp(
                                 }) {
                                     Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
                                 }
+                            } else if (key.page == Page.AccessTemplates) {
+                                AddButton { showNewTemplate = true }
+                            } else if (key.page == Page.Mcp) {
+                                AddButton { showNewMcpService = true }
                             } else if (key.page == Page.SshKeys) {
                                 if (!sshKeysUnreadable) SshKeyAddButton(keyActions, onCreated = {})
                             } else if (key.page == null) {
@@ -1294,7 +1312,8 @@ internal fun ZeroTermuxApp(
                     Page.Creation -> Unit
                     Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
                     Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai,
-                    Page.RuntimeProfiles, Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors -> SettingsRoute(
+                    Page.RuntimeProfiles, Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors, Page.AccessTemplates, Page.AccessTemplateDetail,
+                    Page.Mcp, Page.McpService, Page.McpServicePermission, Page.RemoteAccess, Page.RemoteAccessPermission -> SettingsRoute(
                         page = key.page,
                         keyId = key.itemId,
                         nav = nav,
@@ -1649,6 +1668,36 @@ internal fun ZeroTermuxApp(
             } else {
                 null
             },
+        )
+    }
+    if (showNewTemplate) {
+        val templates by model.accessTemplates.templates.collectAsStateWithLifecycle()
+        NewAccessTemplateDialog(
+            templates = templates,
+            onCreate = { name, from ->
+                showNewTemplate = false
+                // The new template opens at once: starting one is the first step of editing it.
+                model.accessTemplates.duplicate(from, name)?.let {
+                    nav.accessTemplateId = it.id
+                    nav.page = Page.AccessTemplateDetail
+                }
+            },
+            onDismiss = { showNewTemplate = false },
+        )
+    }
+    if (showNewMcpService) {
+        val templates by model.accessTemplates.templates.collectAsStateWithLifecycle()
+        NewMcpServiceDialog(
+            templates = templates,
+            defaultTemplateId = BuiltInAccessTemplate.Everyday.id,
+            onCreate = { name, templateId ->
+                showNewMcpService = false
+                // The service opens at once: its token and permission are the next things to set.
+                val service = model.mcpServices.addService(name, ServicePermission.TemplateRef(templateId))
+                nav.mcpServiceId = service.id
+                nav.page = Page.McpService
+            },
+            onDismiss = { showNewMcpService = false },
         )
     }
     PluginActionHost(

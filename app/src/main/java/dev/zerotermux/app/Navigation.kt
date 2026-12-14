@@ -17,6 +17,7 @@ internal enum class Page {
     Settings, Debug, HomeDisplay, StartPage, Language, Permissions, Repair, Sync, SshKeys, SshKeyDetail,
     About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, PluginImport,
     RuntimeProfiles, TerminalSettings, ProblemReport, Community, Appearance, TerminalColors,
+    AccessTemplates, AccessTemplateDetail, Mcp, McpService, McpServicePermission, RemoteAccess, RemoteAccessPermission,
 }
 
 /** Identifies one screen; a change of key is a page transition, anything else updates in place. */
@@ -42,6 +43,8 @@ internal class AppNavigation(startPage: Destination) {
     var sshSessionId by mutableStateOf<String?>(null)
     var pluginId by mutableStateOf<String?>(null)
     var sshKeyId by mutableStateOf<String?>(null)
+    var accessTemplateId by mutableStateOf<String?>(null)
+    var mcpServiceId by mutableStateOf<String?>(null)
     var licenseId by mutableStateOf<String?>(null)
     var createFor by mutableStateOf<Distribution?>(null)
     /** Permissions opened from settings go back to settings; opened from the home reminder, back to home. */
@@ -59,11 +62,15 @@ internal class AppNavigation(startPage: Destination) {
 
     private fun Page.parent(): Page? = when (this) {
         Page.SshKeyDetail -> Page.SshKeys
+        Page.AccessTemplateDetail -> Page.AccessTemplates
+        Page.McpServicePermission -> Page.McpService
+        Page.McpService -> Page.Mcp
+        Page.RemoteAccessPermission -> Page.RemoteAccess
         Page.LicenseDetail -> Page.Licenses
         Page.Licenses -> Page.About
         Page.Community -> if (communityFromReport) Page.ProblemReport else Page.About
         Page.Debug, Page.Language, Page.Sync, Page.SshKeys, Page.About, Page.Ai,
-        Page.RuntimeProfiles, Page.TerminalSettings, Page.Appearance -> Page.Settings
+        Page.RuntimeProfiles, Page.TerminalSettings, Page.Appearance, Page.AccessTemplates, Page.Mcp, Page.RemoteAccess -> Page.Settings
         Page.TerminalColors, Page.StartPage, Page.HomeDisplay -> Page.Appearance
         Page.Permissions -> Page.Settings.takeIf { permissionsFromSettings }
         Page.Terminal -> Page.Details.takeIf { terminalFromDetails }
@@ -138,6 +145,8 @@ internal class AppNavigation(startPage: Destination) {
         sshSessionId = null
         pluginId = null
         sshKeyId = null
+        accessTemplateId = null
+        mcpServiceId = null
         licenseId = null
         createFor = null
         permissionsFromSettings = false
@@ -153,7 +162,8 @@ internal class AppNavigation(startPage: Destination) {
                 listOf(
                     it.destination.name, it.page?.name, it.environmentId, it.terminalSessionId, it.sshSessionId,
                     it.pluginId, it.sshKeyId, it.licenseId, it.createFor?.name, it.permissionsFromSettings, it.terminalFromDetails,
-                    it.pluginFromDetails, it.reportOrigin?.name, it.communityFromReport,
+                    it.pluginFromDetails, it.reportOrigin?.name, it.communityFromReport, it.accessTemplateId,
+                    it.mcpServiceId,
                 )
             },
             restore = { saved ->
@@ -171,6 +181,8 @@ internal class AppNavigation(startPage: Destination) {
                     pluginFromDetails = saved[11] as Boolean
                     reportOrigin = (saved[12] as String?)?.let(Page::valueOf)
                     communityFromReport = saved[13] as Boolean
+                    accessTemplateId = saved[14] as String?
+                    mcpServiceId = saved[15] as String?
                 }
             },
         )

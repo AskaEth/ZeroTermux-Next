@@ -1,5 +1,8 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.remote.data.AndroidRemoteKeyPairs
+import dev.zerotermux.remote.data.RemoteCertificates
+import dev.zerotermux.server.data.LanAddresses
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -207,6 +210,40 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val sshKeys = SshKeyStore(
         application.getSharedPreferences("ssh_keys", Context.MODE_PRIVATE),
     )
+    /**
+     * Who may reach the app from outside (MCP services and remote access) and the templates
+     * they share: the running access server's own stores, so an edit here is what it serves.
+     */
+    private val accessServer = AccessServers.server(application)
+    val accessTemplates = accessServer.templateStore
+    val mcpServices = accessServer.mcpStore
+    val remoteAccess = accessServer.remoteStore
+    /** The servers' live state (addresses, clients, why one is not running) for the settings pages. */
+    val accessStatus = accessServer.status
+    /** Browser pairing codes; the remote access page's dialog issues and retires them. */
+    val accessPairing = accessServer.pairingManager
+
+    /**
+     * The remote access switch. The first time it goes on without a certificate, one is
+     * generated on the phone (a Keystore keypair, so it runs off the main thread) before the
+     * server is enabled. A failed generation is logged and the switch still turns on: the page
+     * then says the certificate cannot be used, which is what happened.
+     */
+    fun setRemoteAccessEnabled(enabled: Boolean) {
+        if (!enabled || remoteAccess.config.value.certificate != null) {
+            remoteAccess.setEnabled(enabled)
+            return
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                RemoteCertificates(remoteAccess, AndroidRemoteKeyPairs())
+                    .generateSelfSigned(ipAddresses = LanAddresses.current(getApplication()))
+            } catch (e: Exception) {
+                Log.e("RemoteAccess", "could not generate the remote access certificate", e)
+            }
+            remoteAccess.setEnabled(true)
+        }
+    }
     /** The key screens' actions, wired to the store. */
     val keyActions = SshKeyActions(
         generate = sshKeys::generateKey,
