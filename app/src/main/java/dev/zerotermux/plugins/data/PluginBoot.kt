@@ -163,37 +163,46 @@ internal object PluginBoot {
                 )
             } else {
                 val backend = EnvironmentListing.backend(app)
-                val environment = PluginEntryRunner.awaitRunning(
-                    backend.snapshot, backend::start, launch.environment.id,
-                )
-                if (environment == null) {
-                    result(PluginBootOutcome.Failed, PluginBootPhase.StartEnvironment)
-                } else {
-                    val profile = PluginEntrySupport.profileFor(app, environment)
-                    when (
-                        val call = pluginRuntime(app).call(
-                            launch.plugin, environment, profile,
-                            PluginKind.TaskRun, launch.script,
-                            timeoutMs = BOOT_SCRIPT_TIMEOUT_MS,
-                        )
-                    ) {
-                        PluginCallResult.Unsupported ->
-                            result(PluginBootOutcome.Failed, PluginBootPhase.RunScript)
-                        is PluginCallResult.Failed ->
-                            result(
-                                PluginBootOutcome.Failed, PluginBootPhase.RunScript,
-                                failureKind = call.kind, message = call.message,
+                when (
+                    val awaited = PluginEntryRunner.awaitRunning(
+                        backend.snapshot, backend::start, launch.environment.id,
+                    )
+                ) {
+                    is PluginEntryRunner.AwaitResult.Running -> {
+                        val environment = awaited.environment
+                        val profile = PluginEntrySupport.profileFor(app, environment)
+                        when (
+                            val call = pluginRuntime(app).call(
+                                launch.plugin, environment, profile,
+                                PluginKind.TaskRun, launch.script,
+                                timeoutMs = BOOT_SCRIPT_TIMEOUT_MS,
                             )
-                        is PluginCallResult.Responded ->
-                            if (call.response.ok) {
-                                result(PluginBootOutcome.Succeeded, null)
-                            } else {
+                        ) {
+                            PluginCallResult.Unsupported ->
+                                result(PluginBootOutcome.Failed, PluginBootPhase.RunScript)
+                            is PluginCallResult.Failed ->
                                 result(
                                     PluginBootOutcome.Failed, PluginBootPhase.RunScript,
-                                    message = call.response.error ?: call.response.message,
+                                    failureKind = call.kind, message = call.message,
                                 )
-                            }
+                            is PluginCallResult.Responded ->
+                                if (call.response.ok) {
+                                    result(PluginBootOutcome.Succeeded, null)
+                                } else {
+                                    result(
+                                        PluginBootOutcome.Failed, PluginBootPhase.RunScript,
+                                        message = call.response.error ?: call.response.message,
+                                    )
+                                }
+                        }
                     }
+                    PluginEntryRunner.AwaitResult.Missing ->
+                        result(
+                            PluginBootOutcome.Failed, PluginBootPhase.Check,
+                            reason = PluginEntryInvalidReason.EnvironmentMissing,
+                        )
+                    else ->
+                        result(PluginBootOutcome.Failed, PluginBootPhase.StartEnvironment)
                 }
             }
         } catch (e: CancellationException) {

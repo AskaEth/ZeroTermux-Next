@@ -1011,6 +1011,9 @@
     <string name="plugin_entry_target_missing">プラグインはこの項目を提供しなくなりました</string>
     <string name="plugin_entry_environment_unsupported">プラグインはこの環境では実行できません</string>
     <string name="plugin_entry_pin_refused">ランチャーがショートカットを受け付けませんでした。</string>
+    <string name="plugin_entry_env_failed">環境を起動できなかったため、エントリーは実行されませんでした。</string>
+    <string name="plugin_entry_env_exporting">環境をエクスポート中です。エクスポートが終わってからもう一度お試しください。</string>
+    <string name="plugin_entry_env_timeout">環境の起動が時間内に完了しなかったため、エントリーは実行されませんでした。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>

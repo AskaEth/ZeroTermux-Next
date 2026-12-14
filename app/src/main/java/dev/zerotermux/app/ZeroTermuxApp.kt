@@ -660,6 +660,26 @@ internal fun ZeroTermuxApp(
     // The dispatch's presentation: a panel sheet, a session to navigate to, a failure
     // dialog, or the destination a stale target routes to.
     val pluginEntryPresentation by model.pluginEntryPresentation.collectAsStateWithLifecycle()
+    var entryStartFailure by rememberSaveable { mutableStateOf<EntryStartFailure?>(null) }
+    entryStartFailure?.let { failure ->
+        AlertDialog(
+            onDismissRequest = { entryStartFailure = null },
+            text = {
+                Text(
+                    stringResource(
+                        when (failure) {
+                            EntryStartFailure.StartFailed -> R.string.plugin_entry_env_failed
+                            EntryStartFailure.Exporting -> R.string.plugin_entry_env_exporting
+                            EntryStartFailure.TimedOut -> R.string.plugin_entry_env_timeout
+                        },
+                    ),
+                )
+            },
+            confirmButton = {
+                ActionTextButton(onClick = { entryStartFailure = null }) { Text(stringResource(R.string.close)) }
+            },
+        )
+    }
     LaunchedEffect(pluginEntryPresentation) {
         when (val presentation = pluginEntryPresentation) {
             null -> Unit
@@ -696,6 +716,10 @@ internal fun ZeroTermuxApp(
                     null
                 }
                 pluginHost.result = presentation.result
+            }
+            is PluginEntryPresentation.EnvironmentNotStarted -> {
+                model.pluginEntryPresentation.value = null
+                entryStartFailure = presentation.reason
             }
             is PluginEntryPresentation.Invalid -> {
                 model.pluginEntryPresentation.value = null

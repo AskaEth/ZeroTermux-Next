@@ -1029,12 +1029,34 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                         result, launch.plugin, launch.actionId, launch.environment,
                     )
                 }
-                val environment = PluginEntryRunner.awaitRunning(
-                    backend.snapshot, backend::start, launch.environment.id,
-                )
-                if (environment == null) {
-                    failed(PluginCallResult.Failed(kind = null, message = null))
-                    return@launch
+                val environment = when (
+                    val awaited = PluginEntryRunner.awaitRunning(
+                        backend.snapshot, backend::start, launch.environment.id,
+                    )
+                ) {
+                    is PluginEntryRunner.AwaitResult.Running -> awaited.environment
+                    PluginEntryRunner.AwaitResult.Missing -> {
+                        pluginEntryPresentation.value = PluginEntryPresentation.Invalid(
+                            PluginEntryInvalidReason.EnvironmentMissing,
+                        )
+                        return@launch
+                    }
+                    is PluginEntryRunner.AwaitResult.StartThrew,
+                    is PluginEntryRunner.AwaitResult.StartFailed -> {
+                        pluginEntryPresentation.value =
+                            PluginEntryPresentation.EnvironmentNotStarted(EntryStartFailure.StartFailed)
+                        return@launch
+                    }
+                    PluginEntryRunner.AwaitResult.Exporting -> {
+                        pluginEntryPresentation.value =
+                            PluginEntryPresentation.EnvironmentNotStarted(EntryStartFailure.Exporting)
+                        return@launch
+                    }
+                    PluginEntryRunner.AwaitResult.TimedOut -> {
+                        pluginEntryPresentation.value =
+                            PluginEntryPresentation.EnvironmentNotStarted(EntryStartFailure.TimedOut)
+                        return@launch
+                    }
                 }
                 val profile = profiles.profiles.value.profileFor(environment)
                 val session = backend.snapshot.value.terminals
@@ -1063,6 +1085,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             }
         }
     }
+
 
     // -- plugin entry points ---------------------------------------------------
 
@@ -1825,7 +1848,16 @@ internal sealed interface PluginEntryPresentation {
 
     /** The target no longer resolves; [reason] picks the destination to land on. */
     data class Invalid(val reason: PluginEntryInvalidReason) : PluginEntryPresentation
+
+    /**
+     * The entry's environment never got running, so nothing of the plugin ran: said as
+     * the environment's problem, not dressed up as a plugin script failure.
+     */
+    data class EnvironmentNotStarted(val reason: EntryStartFailure) : PluginEntryPresentation
 }
+
+/** Why an entry's environment was not running when the entry needed it. */
+internal enum class EntryStartFailure { StartFailed, Exporting, TimedOut }
 
 /**
  * The document URI of the folder a picked tree URI points at, expressed through the
