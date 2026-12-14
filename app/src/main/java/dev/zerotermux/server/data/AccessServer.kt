@@ -1,0 +1,254 @@
+package dev.zerotermux.server.data
+
+import android.content.Context
+import dev.zerotermux.access.RemoteCertificate
+import dev.zerotermux.access.data.AccessTemplateStore
+import dev.zerotermux.access.data.McpServiceStore
+import dev.zerotermux.access.data.RemoteAccessStore
+import dev.zerotermux.remote.RemoteBackend
+import dev.zerotermux.remote.data.AndroidRemoteKeyPairs
+import dev.zerotermux.remote.data.PairingManager
+import dev.zerotermux.remote.data.RemoteAssets
+import dev.zerotermux.remote.data.RemoteKeyPairSource
+import dev.zerotermux.remote.data.RemoteRequestHandler
+import dev.zerotermux.remote.data.RemoteTls
+import dev.zerotermux.server.AccessListenerError
+import dev.zerotermux.server.AccessListenerStatus
+import dev.zerotermux.server.AccessServerStatus
+import dev.zerotermux.server.McpEndpointHandler
+import javax.net.ssl.SSLContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * The app's two local-network listeners and the state that tells the settings pages what
+ * they are doing. [reconcile] is the only place bind decisions happen: it runs on every
+ * settings/config change and every LAN-address notification, (re)binds each listener to
+ * the current address set, and records why an enabled listener cannot run. Socket work is
+ * quick but blocking, so reconciles serialize on [reconcileMutex] off the caller's thread.
+ *
+ * The status flow is derived, not stored: listener runtimes, the stores' enabled/port
+ * values and the reconcile-time blocker combine into [AccessServerStatus] on every
+ * emission, so a client connecting or a socket dying shows up without a reconcile.
+ */
+internal class AccessServer(
+    val mcpStore: McpServiceStore,
+    val remoteStore: RemoteAccessStore,
+    val templateStore: AccessTemplateStore,
+    private val remoteHandler: RemoteRequestHandler,
+    private val mcpHandler: McpEndpointHandler?,
+    private val tlsProvider: () -> SSLContext?,
+    private val lanSource: LanAddressSource,
+    private val scope: CoroutineScope,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val mcpRoute = McpHttpRoute(mcpStore, { templateStore.templates.value }, mcpHandler)
+    private val remoteRoute = RemoteHttpRoute(remoteHandler)
+    private val mcpListener = SocketListener(scope, mcpRoute::route, now)
+    private val remoteListener = SocketListener(scope, remoteRoute::route, now)
+
+    private val reconcileMutex = Mutex()
+    private var mcpBlocker: AccessListenerError? = null
+    private var remoteBlocker: AccessListenerError? = null
+    private var networkWatch: AutoCloseable? = null
+
+    // The TLS context is rebuilt only when the configured certificate changes — a fresh
+    // SSLContext per reconcile would look like a TLS change to SocketListener and rebind
+    // every time.
+    private var tlsComputed = false
+    private var tlsFor: RemoteCertificate? = null
+    private var tlsContext: SSLContext? = null
+
+    private val _status = MutableStateFlow(
+        AccessServerStatus(
+            disabledStatus(mcpStore.settings.value.port),
+            disabledStatus(remoteStore.config.value.port),
+        ),
+    )
+    val status: StateFlow<AccessServerStatus> = _status.asStateFlow()
+
+    init {
+        scope.launch {
+            launch { mcpStore.settings.collect { scheduleReconcile() } }
+            launch { remoteStore.config.collect { scheduleReconcile() } }
+            launch {
+                combine(mcpListener.runtime, remoteListener.runtime) { mcp, remote -> mcp to remote }
+                    .collect { publishStatus() }
+            }
+            networkWatch = lanSource.watch { scheduleReconcile() }
+            scheduleReconcile()
+        }
+    }
+
+    /** Stops both listeners and the network watch; the scope belongs to the caller. */
+    fun close() {
+        networkWatch?.close()
+        networkWatch = null
+        mcpListener.close()
+        remoteListener.close()
+    }
+
+    private fun scheduleReconcile() {
+        scope.launch {
+            reconcileMutex.withLock { reconcile() }
+        }
+    }
+
+    /**
+     * Reads the stores and the LAN set, then binds or unbinds each listener. Runs on the
+     * caller's coroutine — serialized by [reconcileMutex] — and never on the main thread
+     * in production because [scope] is a background one.
+     */
+    private fun reconcile() {
+        val lan = lanSource.current()
+
+        val mcpSettings = mcpStore.settings.value
+        mcpBlocker = when {
+            !mcpSettings.enabled -> {
+                mcpListener.close()
+                null
+            }
+            mcpHandler == null -> {
+                mcpListener.close()
+                AccessListenerError.ProtocolUnavailable
+            }
+            lan.isEmpty() -> {
+                mcpListener.close()
+                AccessListenerError.NoNetwork
+            }
+            else -> {
+                val bound = mcpListener.bind(lan, mcpSettings.port, null)
+                if (bound == 0) AccessListenerError.BindFailed else null
+            }
+        }
+
+        val remoteConfig = remoteStore.config.value
+        val tls = if (remoteConfig.enabled) currentTlsContext() else null
+        remoteBlocker = when {
+            !remoteConfig.enabled -> {
+                remoteListener.close()
+                null
+            }
+            // A missing certificate is the durable problem; it outranks a transient
+            // no-network state the person cannot fix from here anyway.
+            tls == null -> {
+                remoteListener.close()
+                AccessListenerError.NoCertificate
+            }
+            lan.isEmpty() -> {
+                remoteListener.close()
+                AccessListenerError.NoNetwork
+            }
+            else -> {
+                val bound = remoteListener.bind(lan, remoteConfig.port, tls)
+                if (bound == 0) AccessListenerError.BindFailed else null
+            }
+        }
+        publishStatus()
+    }
+
+    private fun currentTlsContext(): SSLContext? {
+        val certificate = remoteStore.config.value.certificate
+        if (!tlsComputed || tlsFor != certificate) {
+            tlsComputed = true
+            tlsFor = certificate
+            tlsContext = tlsProvider()
+        }
+        return tlsContext
+    }
+
+    private fun publishStatus() {
+        val mcpSettings = mcpStore.settings.value
+        val remoteConfig = remoteStore.config.value
+        _status.value = AccessServerStatus(
+            mcp = statusOf(mcpSettings.enabled, mcpSettings.port, mcpListener.runtime.value, mcpBlocker),
+            remoteAccess = statusOf(remoteConfig.enabled, remoteConfig.port, remoteListener.runtime.value, remoteBlocker),
+        )
+    }
+
+    private fun statusOf(
+        enabled: Boolean,
+        port: Int,
+        runtime: ListenerRuntime,
+        blocker: AccessListenerError?,
+    ): AccessListenerStatus {
+        val error = if (!enabled) {
+            null
+        } else {
+            blocker ?: if (runtime.acceptFailed) AccessListenerError.AcceptFailed else null
+        }
+        return AccessListenerStatus(
+            enabled = enabled,
+            running = enabled && error == null && runtime.boundAddresses.isNotEmpty(),
+            port = port,
+            addresses = runtime.boundAddresses,
+            connectedClients = runtime.connectedClients,
+            lastConnectedAt = runtime.lastConnectedAt,
+            error = error,
+        )
+    }
+
+    private fun disabledStatus(port: Int): AccessListenerStatus = AccessListenerStatus(
+        enabled = false,
+        running = false,
+        port = port,
+        addresses = emptyList(),
+        connectedClients = 0,
+        lastConnectedAt = null,
+        error = null,
+    )
+
+    companion object {
+        /**
+         * The production wiring: the three access stores on their own preference files,
+         * the remote request handler over the app's [RemoteBackend], the static web
+         * assets, the generated-certificate key source, and the real LAN watcher. The
+         * MCP protocol handler stays null until `r4-mcp-protocol-tools` lands — the
+         * listener then reports [AccessListenerError.ProtocolUnavailable] instead of
+         * binding a port that can only answer 503.
+         */
+        fun create(
+            context: Context,
+            remoteBackend: RemoteBackend,
+            mcpHandler: McpEndpointHandler?,
+            keyPairs: RemoteKeyPairSource = AndroidRemoteKeyPairs(),
+        ): AccessServer {
+            val app = context.applicationContext
+            val mcpStore = McpServiceStore(
+                app.getSharedPreferences(McpServiceStore.PREFERENCES_NAME, Context.MODE_PRIVATE),
+            )
+            val remoteStore = RemoteAccessStore(
+                app.getSharedPreferences(RemoteAccessStore.PREFERENCES_NAME, Context.MODE_PRIVATE),
+            )
+            val templateStore = AccessTemplateStore(
+                app.getSharedPreferences(AccessTemplateStore.PREFERENCES_NAME, Context.MODE_PRIVATE),
+            )
+            val assets = RemoteAssets.fromAssetManager(app.assets)
+            val remoteHandler = RemoteRequestHandler(
+                store = remoteStore,
+                pairing = PairingManager(remoteStore),
+                backend = remoteBackend,
+                templates = { templateStore.templates.value },
+                assets = assets,
+            )
+            return AccessServer(
+                mcpStore = mcpStore,
+                remoteStore = remoteStore,
+                templateStore = templateStore,
+                remoteHandler = remoteHandler,
+                mcpHandler = mcpHandler,
+                tlsProvider = { RemoteTls.sslContext(remoteStore, keyPairs) },
+                lanSource = AndroidLanAddressSource(app),
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            )
+        }
+    }
+}

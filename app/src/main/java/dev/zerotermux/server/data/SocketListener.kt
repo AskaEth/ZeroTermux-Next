@@ -1,0 +1,196 @@
+package dev.zerotermux.server.data
+
+import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocket
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** What a listener is doing right now; [AccessServer] folds it into the settings status. */
+internal data class ListenerRuntime(
+    /** The LAN addresses actually accepting connections, sorted; empty while unbound. */
+    val boundAddresses: List<String> = emptyList(),
+    /** The port the sockets bound — differs from the configured one only for port 0. */
+    val boundPort: Int = -1,
+    val connectedClients: Int = 0,
+    /** Epoch millis of the most recent accepted connection; survives rebinding. */
+    val lastConnectedAt: Long? = null,
+    /** An accept loop died while the listener should be running. */
+    val acceptFailed: Boolean = false,
+)
+
+/**
+ * One port on every current LAN address at once: [bind] opens a [ServerSocket] per
+ * address — plain or TLS depending on the [SSLContext] — and each gets its own accept
+ * loop, so a client reaching any of the device's addresses lands on the same route.
+ * Rebinding closes the old sockets and every live client: the LAN address set only
+ * changes when the network itself does, and a half-dead socket set is worse than a
+ * clean reconnect.
+ *
+ * Connections are capped at [MAX_CLIENTS]; past it new sockets are accepted and closed
+ * immediately so a scanner cannot grow memory without bound. The HTTP phase gets
+ * [HTTP_READ_TIMEOUT_MS] per read; an upgraded WebSocket clears it for its own life.
+ */
+internal class SocketListener(
+    private val scope: CoroutineScope,
+    private val route: suspend (HttpRequest) -> HttpReply,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val lock = Any()
+    private var servers = emptyList<ServerSocket>()
+    private var acceptJobs = emptyList<Job>()
+    private var clients = ConcurrentHashMap.newKeySet<Socket>()
+    private var boundPort = -1
+    private var boundTls: SSLContext? = null
+    private var bound = false
+    /** The address set the current bind was asked for; partial binds still count as bound. */
+    private var desiredAddresses = emptySet<String>()
+
+    private val _runtime = MutableStateFlow(ListenerRuntime())
+    val runtime: StateFlow<ListenerRuntime> = _runtime.asStateFlow()
+
+    /**
+     * (Re)binds [port] on every address in [addresses]. [sslContext] null means plain
+     * HTTP; a non-null one wraps every accepted socket in TLS. Returns how many
+     * addresses accepted the bind — zero means nothing is listening and the caller
+     * should report the failure.
+     */
+    fun bind(
+        addresses: List<InetAddress>,
+        port: Int,
+        sslContext: SSLContext?,
+    ): Int {
+        synchronized(lock) {
+            val wanted = addresses.mapTo(HashSet()) { it.hostAddress }
+            if (bound && boundPort == port && boundTls === sslContext &&
+                desiredAddresses == wanted
+            ) {
+                return servers.size
+            }
+            closeLocked()
+            val opened = mutableListOf<ServerSocket>()
+            for (address in addresses) {
+                try {
+                    val server = newServerSocket(sslContext)
+                    server.reuseAddress = true
+                    server.bind(InetSocketAddress(address, port), BACKLOG)
+                    opened += server
+                } catch (e: IOException) {
+                    // One refused address does not sink the rest; the runtime reports
+                    // which addresses actually bound.
+                }
+            }
+            if (opened.isEmpty()) {
+                _runtime.value = _runtime.value.copy(boundAddresses = emptyList(), boundPort = -1)
+                return 0
+            }
+            servers = opened
+            // The requested port stays the rebind key — port 0 would otherwise compare
+            // unequal to itself through the ephemeral port the OS picked.
+            boundPort = port
+            boundTls = sslContext
+            bound = true
+            desiredAddresses = wanted
+            acceptJobs = opened.map { server -> acceptLoop(server) }
+            _runtime.update {
+                it.copy(
+                    boundAddresses = opened.mapNotNull { s -> s.inetAddress.hostAddress }.sorted(),
+                    boundPort = boundPort,
+                    acceptFailed = false,
+                )
+            }
+            return opened.size
+        }
+    }
+
+    /** Stops accepting and drops every client; the runtime keeps lastConnectedAt. */
+    fun close() = synchronized(lock) { closeLocked() }
+
+    private fun closeLocked() {
+        acceptJobs.forEach { it.cancel() }
+        acceptJobs = emptyList()
+        servers.forEach { runCatching { it.close() } }
+        servers = emptyList()
+        clients.forEach { runCatching { it.close() } }
+        clients.clear()
+        bound = false
+        boundPort = -1
+        boundTls = null
+        desiredAddresses = emptySet()
+        _runtime.update {
+            it.copy(boundAddresses = emptyList(), boundPort = -1, connectedClients = 0, acceptFailed = false)
+        }
+    }
+
+    private fun newServerSocket(sslContext: SSLContext?): ServerSocket =
+        if (sslContext != null) {
+            (sslContext.socketFactory.createServerSocket() as SSLServerSocket).apply {
+                // TLS 1.2+ only; the certificate's key type decides what 1.3 can sign.
+                enabledProtocols = arrayOf("TLSv1.3", "TLSv1.2")
+            }
+        } else {
+            ServerSocket()
+        }
+
+    private fun acceptLoop(server: ServerSocket): Job = scope.launch(Dispatchers.IO) {
+        while (true) {
+            val client = try {
+                server.accept()
+            } catch (e: SocketException) {
+                // Our own close() is the expected SocketException; anything else means
+                // the accept loop itself died and the listener is half-dead.
+                val ours = synchronized(lock) { !bound || server !in servers }
+                if (!ours) _runtime.update { it.copy(acceptFailed = true) }
+                return@launch
+            } catch (e: IOException) {
+                _runtime.update { it.copy(acceptFailed = true) }
+                return@launch
+            }
+            synchronized(lock) {
+                if (clients.size >= MAX_CLIENTS) {
+                    // Over the cap: accept-then-close keeps the backlog honest without
+                    // letting a scanner pin memory.
+                    runCatching { client.close() }
+                    return@synchronized
+                }
+                clients += client
+            }
+            _runtime.update {
+                it.copy(
+                    connectedClients = it.connectedClients + 1,
+                    lastConnectedAt = now(),
+                )
+            }
+            scope.launch(Dispatchers.IO) {
+                try {
+                    client.soTimeout = HTTP_READ_TIMEOUT_MS
+                    HttpConnection(client, route).serve()
+                } finally {
+                    val removed = synchronized(lock) { clients.remove(client) }
+                    if (removed) {
+                        _runtime.update { it.copy(connectedClients = it.connectedClients - 1) }
+                    }
+                    runCatching { client.close() }
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val BACKLOG = 32
+        const val MAX_CLIENTS = 64
+        const val HTTP_READ_TIMEOUT_MS = 120_000
+    }
+}

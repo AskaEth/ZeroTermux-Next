@@ -34,6 +34,7 @@ private val ALLOWED_EDGES: Map<String, Set<String>> = mapOf(
     "remote" to setOf("access"),
     "repair" to setOf("environment"),
     "report" to setOf("environment", "ssh"),
+    "server" to setOf("access", "remote"),
     "settings" to setOf("ai", "plugins", "sync", "terminal"),
     "ssh" to setOf("environment", "terminal"),
     "sync" to setOf("settings", "ssh"),
