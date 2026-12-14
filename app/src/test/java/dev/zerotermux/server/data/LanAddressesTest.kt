@@ -31,4 +31,31 @@ class LanAddressesTest {
             assertFalse("$name should not be a LAN interface", LanAddresses.isLanInterface(name))
         }
     }
+
+    @Test
+    fun vpnNetworksAreRejected() {
+        // A VPN tunnel over Wi-Fi reports TRANSPORT_WIFI on Android 10+, so the
+        // transport alone cannot clear it — the VPN transport and the missing
+        // NOT_VPN capability each disqualify on their own.
+        assertFalse(
+            "vpn transport over wifi",
+            LanAddresses.isLanNetwork(wifi = true, ethernet = false, vpn = true, notVpn = true),
+        )
+        assertFalse(
+            "wifi transport without the not-vpn capability",
+            LanAddresses.isLanNetwork(wifi = true, ethernet = false, vpn = false, notVpn = false),
+        )
+        assertTrue(
+            "plain wifi",
+            LanAddresses.isLanNetwork(wifi = true, ethernet = false, vpn = false, notVpn = true),
+        )
+        assertTrue(
+            "plain ethernet",
+            LanAddresses.isLanNetwork(wifi = false, ethernet = true, vpn = false, notVpn = true),
+        )
+        assertFalse(
+            "neither lan transport",
+            LanAddresses.isLanNetwork(wifi = false, ethernet = false, vpn = false, notVpn = true),
+        )
+    }
 }

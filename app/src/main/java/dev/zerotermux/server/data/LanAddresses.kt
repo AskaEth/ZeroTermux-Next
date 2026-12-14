@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
@@ -22,9 +23,9 @@ import java.net.NetworkInterface
  *   must be site-local (RFC 1918): Android hotspots live in 192.168.x and this
  *   keeps cellular CGNAT space out even if a carrier interface ever matched.
  *
- * Cellular, VPN and tunnel interfaces are excluded by the transport check and the
- * name list; loopback and link-local IPv6 never appear because only `Inet4Address`
- * non-loopback addresses are collected.
+ * Cellular and VPN networks are excluded by the transport/capability check and tunnel
+ * interfaces by the name list; loopback and link-local IPv6 never appear because only
+ * `Inet4Address` non-loopback addresses are collected.
  */
 internal object LanAddresses {
 
@@ -37,9 +38,16 @@ internal object LanAddresses {
         val manager = context.getSystemService(ConnectivityManager::class.java)
         manager?.allNetworks?.forEach { network ->
             val capabilities = manager.getNetworkCapabilities(network) ?: return@forEach
-            val lanTransport = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-            if (!lanTransport) return@forEach
+            if (!isLanNetwork(
+                    wifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+                    ethernet = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+                    vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                    notVpn = Build.VERSION.SDK_INT < 31 ||
+                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN),
+                )
+            ) {
+                return@forEach
+            }
             manager.getLinkProperties(network)?.linkAddresses?.forEach { link ->
                 val address = link.address
                 if (address is Inet4Address && !address.isLoopbackAddress) found += address
@@ -86,6 +94,17 @@ internal object LanAddresses {
         }
         return AutoCloseable { runCatching { manager.unregisterNetworkCallback(callback) } }
     }
+
+    /**
+     * Whether a ConnectivityManager network may carry LAN binds: Wi-Fi or Ethernet
+     * transport, never VPN. Split from [current] as plain booleans because
+     * `NetworkCapabilities` cannot be built in unit tests. A VPN network on Android 10+
+     * can report the underlying `TRANSPORT_WIFI`, so transport alone is not enough —
+     * ordinary networks carry `NET_CAPABILITY_NOT_VPN`, which exists only on API 31+
+     * (the caller passes true below it, where the capability does not exist).
+     */
+    internal fun isLanNetwork(wifi: Boolean, ethernet: Boolean, vpn: Boolean, notVpn: Boolean): Boolean =
+        (wifi || ethernet) && !vpn && notVpn
 
     /**
      * Interface names that can carry a LAN the device serves or joins: Wi-Fi STA/AP
