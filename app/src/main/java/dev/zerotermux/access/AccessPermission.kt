@@ -54,7 +54,12 @@ internal sealed interface AccessScope<out Id : Any> {
     /** Only the listed object ids. */
     data class Selected<Id : Any>(val ids: Set<Id>) : AccessScope<Id>
 
-    fun allows(id: @UnsafeVariance Id): Boolean = when (this) {
+    /**
+     * Whether [id] is inside the scope. The parameter is [Any], not [Id]: [All] is an
+     * [AccessScope] of [Nothing], and an [Id]-typed parameter would make the bridge method
+     * cast the argument to `Void`, crashing on the first real id.
+     */
+    fun allows(id: Any): Boolean = when (this) {
         All -> true
         is Selected -> ids.contains(id)
     }
