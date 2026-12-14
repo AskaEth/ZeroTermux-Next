@@ -2,7 +2,8 @@ package dev.zerotermux.plugins.data
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import dev.zerotermux.plugins.PLUGIN_ID
+import dev.zerotermux.plugins.CONTRIBUTION_ID
+import dev.zerotermux.plugins.isPluginId
 import java.util.Base64
 
 /**
@@ -169,7 +170,7 @@ internal class AndroidPluginSecrets(
         storage.all().forEach { (key, value) ->
             if (key.startsWith(prefix)) {
                 val name = key.removePrefix(prefix)
-                if (SECRET_NAME.matches(name)) result[name] = value
+                if (CONTRIBUTION_ID.matches(name)) result[name] = value
             }
         }
         return result
@@ -187,11 +188,11 @@ internal class AndroidPluginSecrets(
     }
 
     private fun checkPluginId(pluginId: String) {
-        require(isPluginSecretId(pluginId)) { "not a plugin id: $pluginId" }
+        require(isPluginId(pluginId)) { "not a plugin id: $pluginId" }
     }
 
     private fun checkSecretName(name: String) {
-        require(SECRET_NAME.matches(name)) { "not a secret name: $name" }
+        require(CONTRIBUTION_ID.matches(name)) { "not a secret name: $name" }
     }
 
     companion object {
@@ -202,12 +203,3 @@ internal class AndroidPluginSecrets(
         const val SECRETS_ALIAS = "dev.zerotermux.plugins.secrets"
     }
 }
-
-/**
- * The manifest's plugin id rule: [PLUGIN_ID] plus the required dot, mirrored from the
- * manifest parser's private `isPluginId`.
- */
-private fun isPluginSecretId(id: String) = PLUGIN_ID.matches(id) && '.' in id
-
-/** The contribution id rule, mirrored for secret names (`CONTRIBUTION_ID` in PluginManifestParser). */
-private val SECRET_NAME = Regex("[a-z0-9_-]{1,100}")

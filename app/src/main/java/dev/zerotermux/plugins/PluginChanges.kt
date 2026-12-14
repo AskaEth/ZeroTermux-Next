@@ -1,6 +1,9 @@
 package dev.zerotermux.plugins
 
 import dev.zerotermux.R
+import dev.zerotermux.plugins.deps.PluginDependency
+import dev.zerotermux.plugins.deps.depVersionSatisfies
+import dev.zerotermux.plugins.host.HostCapability
 
 /**
  * An extension point a plugin contributes to (doc/runtime.md, Plugins). The "Interface" group of "What
@@ -66,6 +69,8 @@ internal enum class PluginExecChange {
 internal data class DeclaredChanges(
     val ui: List<ContributionKind>,
     val exec: List<PluginExecChange>,
+    /** Phone capabilities (`notify`, `clipboard`, `share`, `open`, `pick-file`, `save-file`, `vibrate`). */
+    val hostCapabilities: List<HostCapability> = emptyList(),
 )
 
 /**
@@ -77,6 +82,10 @@ internal data class CapabilityChanges(
     val addedContributions: List<ContributionKind>,
     /** The update newly allows scripts to modify the environment. */
     val addedModifyEnvironment: Boolean = false,
+    /** Phone capabilities newly declared by the update. */
+    val addedHostCapabilities: List<HostCapability> = emptyList(),
+    /** Dependencies newly added or whose minimum version increased in the update. */
+    val addedDependencies: List<PluginDependency> = emptyList(),
 )
 
 /** The "What it changes" text for one contribution kind. */
@@ -129,6 +138,7 @@ internal fun declaredChanges(manifest: PluginManifest): DeclaredChanges {
             if (PluginCapability.Background in manifest.capabilities) add(PluginExecChange.RunInBackground)
             if (manifest.contributions.hasScriptContributions) add(PluginExecChange.RunScripts)
         },
+        hostCapabilities = HostCapability.entries.filter { it in manifest.hostCapabilities },
     )
 }
 
@@ -140,6 +150,11 @@ internal fun declaredChanges(manifest: PluginManifest): DeclaredChanges {
 internal fun capabilityChanges(old: PluginManifest, new: PluginManifest): CapabilityChanges {
     val oldKinds = contributionKinds(old.contributions)
     val newKinds = contributionKinds(new.contributions)
+    val oldDeps = old.dependencies.associateBy { it.pluginId }
+    val addedDeps = new.dependencies.filter { dep ->
+        val prev = oldDeps[dep.pluginId]
+        prev == null || !depVersionSatisfies(prev.minVersion, dep.minVersion)
+    }
     return CapabilityChanges(
         addedCapabilities = PluginCapability.entries.filter {
             it in new.capabilities && it !in old.capabilities
@@ -148,6 +163,10 @@ internal fun capabilityChanges(old: PluginManifest, new: PluginManifest): Capabi
             it in newKinds && it !in oldKinds
         },
         addedModifyEnvironment = new.modifyEnvironment && !old.modifyEnvironment,
+        addedHostCapabilities = HostCapability.entries.filter {
+            it in new.hostCapabilities && it !in old.hostCapabilities
+        },
+        addedDependencies = addedDeps,
     )
 }
 
@@ -189,11 +208,14 @@ internal val PluginContributions.hasScriptContributions: Boolean
         runtimes.isNotEmpty() ||
         backgroundTasks.isNotEmpty() ||
         services.isNotEmpty() ||
-        mcpTools.isNotEmpty()
+        mcpTools.isNotEmpty() ||
+        hooks.isNotEmpty() ||
+        onBoot.isNotEmpty() ||
+        terminalStatus != null
 
-/** [PluginContributions.hasScriptContributions] on this manifest's contributions. */
+/** [PluginContributions.hasScriptContributions] on this manifest's contributions, plus exported operations. */
 internal val PluginManifest.hasScriptContributions: Boolean
-    get() = contributions.hasScriptContributions
+    get() = contributions.hasScriptContributions || exports.isNotEmpty()
 
 /**
  * True when every contribution is a data file the app reads itself (color schemes, key
@@ -201,4 +223,4 @@ internal val PluginManifest.hasScriptContributions: Boolean
  * it. A plugin with no contributions at all counts as data-only too.
  */
 internal val PluginManifest.dataOnly: Boolean
-    get() = !contributions.hasScriptContributions
+    get() = !hasScriptContributions
