@@ -32,9 +32,11 @@ class SocketListenerTest {
 
     private fun newListener(
         route: suspend (HttpRequest) -> HttpReply = { HttpReply.Fixed(200, body = OK_BODY) },
+        onConnectionError: (Throwable) -> Unit = {},
     ): Int {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also(scopes::add)
-        val listener = SocketListener(scope, route).also(listeners::add)
+        val listener = SocketListener(scope, route, onConnectionError = onConnectionError)
+            .also(listeners::add)
         val port = ServerSocket(0).use { it.localPort }
         val bound = listener.bind(listOf(InetAddress.getByName("127.0.0.1")), port, null)
         assertEquals(1, bound)
@@ -76,6 +78,39 @@ class SocketListenerTest {
             "7fffffffffffffff\r\n"
         val reply = exchange(port, exploit)
         assertTrue("expected 413, got: ${reply.take(80)}", reply.startsWith("HTTP/1.1 413"))
+
+        val ok = exchange(port, "GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+        assertTrue("listener did not survive: ${ok.take(80)}", ok.startsWith("HTTP/1.1 200"))
+    }
+
+    @Test
+    fun escapedHandlerErrorClosesOnlyThatConnection() {
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val port = newListener(
+            route = { request ->
+                if (request.path == "/upgrade") {
+                    // An upgrade session's failure escapes serve() — serve only maps
+                    // WsException to a close code, everything else is a bug.
+                    HttpReply.Upgrade(
+                        listOf(
+                            "Upgrade" to "websocket",
+                            "Connection" to "Upgrade",
+                            "Sec-WebSocket-Accept" to "dGVzdA==",
+                        ),
+                    ) {
+                        throw IllegalStateException("handler boom")
+                    }
+                } else {
+                    HttpReply.Fixed(200, body = OK_BODY)
+                }
+            },
+            onConnectionError = { errors += it },
+        )
+
+        val reply = exchange(port, "GET /upgrade HTTP/1.1\r\nHost: test\r\n\r\n")
+        assertTrue("expected the 101 handshake, got: ${reply.take(80)}", reply.startsWith("HTTP/1.1 101"))
+        assertEquals(1, errors.size)
+        assertTrue(errors.single() is IllegalStateException)
 
         val ok = exchange(port, "GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
         assertTrue("listener did not survive: ${ok.take(80)}", ok.startsWith("HTTP/1.1 200"))

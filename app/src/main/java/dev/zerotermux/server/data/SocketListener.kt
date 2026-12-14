@@ -1,5 +1,6 @@
 package dev.zerotermux.server.data
 
+import android.util.Log
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -9,6 +10,7 @@ import java.net.SocketException
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,6 +49,15 @@ internal class SocketListener(
     private val scope: CoroutineScope,
     private val route: suspend (HttpRequest) -> HttpReply,
     private val now: () -> Long = System::currentTimeMillis,
+    /**
+     * Where an exception that escapes [HttpConnection.serve] is reported. A bug in the
+     * HTTP phase must cost one connection, never the process — the default logs to
+     * Logcat; tests inject a recorder.
+     */
+    private val onConnectionError: (Throwable) -> Unit = { error ->
+        // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
+        runCatching { Log.e(TAG, "connection failed", error) }
+    },
 ) {
     private val lock = Any()
     private var servers = emptyList<ServerSocket>()
@@ -177,6 +188,12 @@ internal class SocketListener(
                 try {
                     client.soTimeout = HTTP_READ_TIMEOUT_MS
                     HttpConnection(client, route).serve()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // serve() answers the failures it knows; anything else is a bug —
+                    // record it and let finally close this one connection.
+                    onConnectionError(e)
                 } finally {
                     val removed = synchronized(lock) { clients.remove(client) }
                     if (removed) {
@@ -189,6 +206,7 @@ internal class SocketListener(
     }
 
     private companion object {
+        const val TAG = "SocketListener"
         const val BACKLOG = 32
         const val MAX_CLIENTS = 64
         const val HTTP_READ_TIMEOUT_MS = 120_000
