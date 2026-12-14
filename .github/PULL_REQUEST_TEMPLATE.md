@@ -23,7 +23,7 @@
   Interface changes checked in Simplified Chinese and English, light and dark; layout changes also checked at 150% font size and in landscape; the changed flows walked through with TalkBack only
 - [ ] 新文案同时写进了中文和英文资源
   New copy was added to both the Chinese and English resources
-- [ ] 新增的页面或状态已补充示例数据
-  New pages or states have sample data
+- [ ] 新增的页面或状态已按 `doc/development.md` 的复现方法在设备上验证
+  New pages or states were reproduced on a device per `doc/development.md`
 - [ ] 相关文档（`doc/`）已同步更新
   Related documents (`doc/`) are updated

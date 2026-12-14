@@ -13,16 +13,15 @@ import org.junit.Test
 class SshAuthenticationDialogTest {
 
     @Test
-    fun `the three ending steps finish the attempt`() {
+    fun `the two ending steps finish the attempt`() {
         assertTrue(authStepFinished(AuthStep.Canceled))
-        assertTrue(authStepFinished(AuthStep.TimedOut))
         assertTrue(authStepFinished(AuthStep.Failed))
     }
 
     @Test
     fun `every step still waiting for input or progress is not finished`() {
         AuthStep.entries
-            .filter { it != AuthStep.Canceled && it != AuthStep.TimedOut && it != AuthStep.Failed }
+            .filter { it != AuthStep.Canceled && it != AuthStep.Failed }
             .forEach { assertFalse("$it must not be finished", authStepFinished(it)) }
     }
 }

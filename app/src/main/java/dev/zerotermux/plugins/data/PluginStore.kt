@@ -3,7 +3,6 @@ package dev.zerotermux.plugins.data
 import android.content.Context
 import android.util.Log
 import dev.zerotermux.BuildConfig
-import dev.zerotermux.R
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RuntimeKind
@@ -12,7 +11,6 @@ import dev.zerotermux.plugins.DEFAULT_TERMINAL_FONT_SIZE
 import dev.zerotermux.plugins.SCROLLBACK_CHOICES
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
-import dev.zerotermux.plugins.Plugin
 import dev.zerotermux.plugins.PluginColorSchemeEntry
 import dev.zerotermux.plugins.PluginContributions
 import dev.zerotermux.plugins.PluginImportResult
@@ -47,73 +45,22 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 
-internal val PluginCatalog = listOf(
-    Plugin(
-        "extra-keys", R.string.plugin_extra_keys, R.string.plugin_extra_keys_summary, R.string.plugin_extra_keys_about,
-        null, R.string.zerotermux_team, true, "1.2.0", "18k", "Apache-2.0",
-        "https://github.com/zerotermux/plugin-extra-keys", "https://github.com/zerotermux/plugin-extra-keys/issues", null,
-        listOf(R.string.plugin_extra_keys_ui), emptyList(), R.string.plugin_extra_keys_whatsnew, R.drawable.ic_keyboard,
-    ),
-    Plugin(
-        "colors", R.string.plugin_colors, R.string.plugin_colors_summary, R.string.plugin_colors_about,
-        null, R.string.zerotermux_team, true, "2.1.0", "25k", "Apache-2.0",
-        "https://github.com/zerotermux/plugin-colors", "https://github.com/zerotermux/plugin-colors/issues", null,
-        listOf(R.string.plugin_colors_ui), emptyList(), R.string.plugin_colors_whatsnew, R.drawable.ic_palette,
-    ),
-    Plugin(
-        "mirror", R.string.plugin_mirror, R.string.plugin_mirror_summary, R.string.plugin_mirror_about,
-        "mirror-tools", null, false, "0.9.4", "9.6k", "MIT",
-        "https://github.com/mirror-tools/zt-mirror", "https://github.com/mirror-tools/zt-mirror/issues",
-        listOf(Distribution.Termux, Distribution.Ubuntu, Distribution.Debian),
-        emptyList(), listOf(R.string.plugin_mirror_exec1, R.string.plugin_mirror_exec2), R.string.plugin_mirror_whatsnew,
-        R.drawable.ic_speed,
-    ),
-    Plugin(
-        "qemu", R.string.plugin_qemu, R.string.plugin_qemu_summary, R.string.plugin_qemu_about,
-        null, R.string.zerotermux_team, true, "3.0.2", "12k", "GPL-3.0",
-        "https://github.com/zerotermux/plugin-qemu", "https://github.com/zerotermux/plugin-qemu/issues",
-        listOf(Distribution.Termux),
-        listOf(R.string.plugin_qemu_ui), listOf(R.string.plugin_qemu_exec1, R.string.plugin_qemu_exec2),
-        R.string.plugin_qemu_whatsnew, R.drawable.ic_monitor,
-    ),
-    Plugin(
-        "backup", R.string.plugin_backup, R.string.plugin_backup_summary, R.string.plugin_backup_about,
-        "backup-kit", null, false, "1.0.1", "4.1k", "MIT",
-        "https://github.com/backup-kit/zt-backup", "https://github.com/backup-kit/zt-backup/issues",
-        listOf(Distribution.Ubuntu, Distribution.Debian),
-        listOf(R.string.plugin_backup_ui), listOf(R.string.plugin_backup_exec1, R.string.plugin_backup_exec2),
-        R.string.plugin_backup_whatsnew, R.drawable.ic_history,
-        // Leaves out chroot-ng, so a listed distribution running on it is not a target.
-        runtimes = setOf(RuntimeKind.PRoot, RuntimeKind.Chroot),
-    ),
-    Plugin(
-        "prootkit", R.string.plugin_prootkit, R.string.plugin_prootkit_summary, R.string.plugin_prootkit_about,
-        "prootkit-dev", null, false, "0.3.0", "1.2k", "MIT",
-        "https://github.com/prootkit/zt-prootkit", "https://github.com/prootkit/zt-prootkit/issues", null,
-        emptyList(), listOf(R.string.plugin_prootkit_exec1), R.string.plugin_prootkit_whatsnew,
-        // No distribution list: the scope line must show the runtime alone, not "all environments".
-        runtimes = setOf(RuntimeKind.PRoot),
-    ),
-)
 
 /**
- * The plugin store: real plugins installed from `.ztplugin` files under the plugins root,
- * plus the catalog's example installs while example data is on. Disk state is rescanned
- * after every change; user choices (enabled, environment scope, style selections) live in
- * [PluginStateStore].
+ * The plugin store: plugins installed from `.ztplugin` files under the plugins root.
+ * Disk state is rescanned after every change; user choices (enabled, environment scope,
+ * style selections) live in [PluginStateStore].
  */
 internal class PluginStore(
     private val pluginsRoot: File,
     private val dataRoot: File,
     private val state: PluginStateStore,
-    showExamples: Boolean,
     repairMode: Boolean = false,
 ) {
-    constructor(context: Context, showExamples: Boolean, repairMode: Boolean = false) : this(
+    constructor(context: Context, repairMode: Boolean = false) : this(
         File(context.filesDir, PluginDirs.ROOT),
         File(context.filesDir, PluginDirs.DATA),
         SharedPluginStateStore(context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)),
-        showExamples,
         repairMode,
     )
 
@@ -146,8 +93,6 @@ internal class PluginStore(
     // read-modify-write sequences below from dropping each other's updates.
     private val statesLock = Any()
 
-    private val mockInstalls = MutableStateFlow(if (showExamples) ExampleInstalls else emptyMap<String, PluginInstall>())
-
     private val _plugins = MutableStateFlow<List<InstalledPlugin>>(emptyList())
     private val _installed = MutableStateFlow<Map<String, PluginInstall>>(emptyMap())
     private val _colorSchemes = MutableStateFlow<List<PluginColorSchemeEntry>>(emptyList())
@@ -156,7 +101,7 @@ internal class PluginStore(
     /** Real plugins installed from `.ztplugin` files, with their manifests and saved state. */
     val plugins = _plugins.asStateFlow()
 
-    /** Installed state by plugin id for the market and detail pages: real plugins plus example installs. */
+    /** Installed state by plugin id for the market and detail pages. */
     val installed = _installed.asStateFlow()
 
     /** Terminal color schemes contributed by enabled plugins. */
@@ -280,34 +225,11 @@ internal class PluginStore(
         return scope.launch { rescan() }
     }
 
-    /** Example data covers each state: installed everywhere, update available, scoped to some environments, turned off. */
-    fun setExamples(show: Boolean) {
-        mockInstalls.value = if (show) {
-            ExampleInstalls + mockInstalls.value.filterKeys { it !in ExampleInstalls }
-        } else {
-            mockInstalls.value.filterKeys { it !in ExampleInstalls }
-        }
-        publish()
-    }
-
-    /** Installs a catalog example plugin; real plugins arrive through [importPackage]. */
-    fun install(plugin: Plugin, environments: Set<Long>?) {
-        val previous = mockInstalls.value[plugin.id]
-        mockInstalls.value = mockInstalls.value + (
-            plugin.id to PluginInstall(plugin.version, previous?.enabled ?: true, environments)
-        )
-        publish()
-    }
-
     fun setEnabled(id: String, enabled: Boolean) {
-        if (isRealPlugin(id)) {
-            updateStates { states ->
-                val current = states[id] ?: SavedPluginState(enabled = true, environments = null)
-                states + (id to current.copy(enabled = enabled))
-            }
-        } else {
-            val current = mockInstalls.value[id] ?: return
-            mockInstalls.value = mockInstalls.value + (id to current.copy(enabled = enabled))
+        if (!isRealPlugin(id)) return
+        updateStates { states ->
+            val current = states[id] ?: SavedPluginState(enabled = true, environments = null)
+            states + (id to current.copy(enabled = enabled))
         }
         publish()
     }
@@ -323,12 +245,11 @@ internal class PluginStore(
     }
 
     /**
-     * The real installed plugins as the sync file's `plugins` entries: id, manifest version and
-     * enabled flag. Example and catalog plugins never leave, and environment scopes stay local —
-     * environment ids differ per device, so a synced scope would point at the wrong entries.
+     * The installed plugins as the sync file's `plugins` entries: id, manifest version and
+     * enabled flag. Environment scopes stay local — environment ids differ per device, so a
+     * synced scope would point at the wrong entries.
      */
     fun exportSync(): List<SyncPluginEntry> =
-        // _plugins holds only plugins installed from files; the in-memory examples never appear.
         _plugins.value.map { SyncPluginEntry(it.id, it.manifest.version, it.enabled) }
 
     /**
@@ -358,9 +279,6 @@ internal class PluginStore(
         updateStates { states ->
             if (states.isEmpty()) states else states.mapValues { (_, state) -> state.copy(enabled = false) }
         }
-        if (mockInstalls.value.isNotEmpty()) {
-            mockInstalls.value = mockInstalls.value.mapValues { (_, install) -> install.copy(enabled = false) }
-        }
         publish()
     }
 
@@ -368,22 +286,18 @@ internal class PluginStore(
     fun uninstall(id: String): Job {
         return scope.launch {
             ready.await()
-            if (isRealPlugin(id)) {
-                withContext(Dispatchers.IO) {
-                    // A plugin whose directory survived keeps its saved state, so it does not
-                    // silently come back enabled; the next uninstall retries the removal.
-                    if (PluginPackages.uninstall(pluginsRoot, id, dataRoot)) {
-                        updateStates { it - id }
-                        updateIntegrity { it - id }
-                        secrets?.deletePlugin(id)
-                        runRecords?.clear(id)
-                        entryCleanup(id)
-                    }
-                    rescan()
+            if (!isRealPlugin(id)) return@launch
+            withContext(Dispatchers.IO) {
+                // A plugin whose directory survived keeps its saved state, so it does not
+                // silently come back enabled; the next uninstall retries the removal.
+                if (PluginPackages.uninstall(pluginsRoot, id, dataRoot)) {
+                    updateStates { it - id }
+                    updateIntegrity { it - id }
+                    secrets?.deletePlugin(id)
+                    runRecords?.clear(id)
+                    entryCleanup(id)
                 }
-            } else {
-                mockInstalls.value = mockInstalls.value - id
-                publish()
+                rescan()
             }
         }
     }
@@ -665,7 +579,7 @@ internal class PluginStore(
             )
         }
         _plugins.value = plugins
-        _installed.value = plugins.associate { it.id to it.install } + mockInstalls.value
+        _installed.value = plugins.associate { it.id to it.install }
         val enabledIds = plugins.filter { it.enabled }.mapTo(HashSet()) { it.id }
         _colorSchemes.value = diskPlugins.filter { it.manifest.id in enabledIds }.flatMap { it.colorSchemes }
         // The .termux-loaded layout rides the same list after the plugin layouts, so every
@@ -914,15 +828,6 @@ internal class PluginStore(
         val SAFE_ID = Regex("[A-Za-z0-9._+-]+")
     }
 }
-
-/** Installed plugins for the prototype's example data; kept in memory, never on disk. */
-private val ExampleInstalls = mapOf(
-    "extra-keys" to PluginInstall("1.2.0", enabled = true),
-    "colors" to PluginInstall("2.0.1", enabled = true),
-    "mirror" to PluginInstall("0.9.4", enabled = true, environments = setOf(1L, 2L)),
-    "backup" to PluginInstall("1.0.1", enabled = false, environments = setOf(1L)),
-    "prootkit" to PluginInstall("0.3.0", enabled = true),
-)
 
 /**
  * Custom terminal colors as stored: text, background, then the 16 ANSI colors, each as six hex

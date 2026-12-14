@@ -329,16 +329,6 @@ class ProblemReportTest {
     }
 
     @Test
-    fun `interrupted download draft matches a real download failure`() {
-        val draft = interruptedDownloadDraft(RuntimeKind.PRoot, "ubuntu")
-        assertEquals(ProblemKind.Install, draft.kind)
-        assertEquals("install.download", draft.code)
-        assertEquals("download", draft.phase)
-        assertEquals("proot", draft.runtime)
-        assertEquals("ubuntu", draft.distribution)
-    }
-
-    @Test
     fun `ssh draft maps connection kinds and keeps only the system id`() {
         val system = RemoteSystem("debian", "Debian GNU/Linux 13")
         assertEquals(

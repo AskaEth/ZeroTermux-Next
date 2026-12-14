@@ -89,21 +89,19 @@ class AutoSyncTest {
         passphrase: Boolean = false,
     ) = SshKey(
         id = "key-1", name = "k", type = type, origin = SshKeyOrigin.Imported,
-        passphrase = passphrase, pin = false, createdAt = 0L, blob = "blob",
+        passphrase = passphrase, createdAt = 0L, blob = "blob",
     )
 
     @Test
     fun `sftp configs needing a prompt are detected`() {
         // First contact has no trusted host key yet.
         assertTrue(AutoSync.sftpNeedsInput(sftpConfig(hostKey = null), sshKey()))
-        // Password and security-key sign-in always ask.
+        // Password sign-in always asks.
         assertTrue(AutoSync.sftpNeedsInput(sftpConfig(method = SshAuthMethod.Password, keyId = null), null))
-        assertTrue(AutoSync.sftpNeedsInput(sftpConfig(method = SshAuthMethod.SecurityKey), sshKey(type = SshKeyType.Ed25519Sk)))
-        // Key sign-in asks when the key is gone, passphrase-protected or a security key.
+        // Key sign-in asks when the key is gone or passphrase-protected.
         assertTrue(AutoSync.sftpNeedsInput(sftpConfig(keyId = null), null))
         assertTrue(AutoSync.sftpNeedsInput(sftpConfig(), null))
         assertTrue(AutoSync.sftpNeedsInput(sftpConfig(), sshKey(passphrase = true)))
-        assertTrue(AutoSync.sftpNeedsInput(sftpConfig(), sshKey(type = SshKeyType.Ed25519Sk)))
     }
 
     @Test

@@ -15,8 +15,8 @@ import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.stringResource
 
 /**
- * One switch of the debug page: example data, or a failure a mock backend should reproduce.
- * [warning], when set, is what turning the switch on risks; it is shown and confirmed first.
+ * One switch of the debug page. [warning], when set, is what turning the switch on risks;
+ * it is shown and confirmed first.
  */
 internal class DebugToggle(
     val label: Int,

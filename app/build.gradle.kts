@@ -216,22 +216,13 @@ android {
 
     buildTypes {
         getByName("debug") {
-            buildConfigField("boolean", "SAMPLE_TOOLS", "true")
+            buildConfigField("boolean", "DEBUG_TOOLS", "true")
         }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            buildConfigField("boolean", "SAMPLE_TOOLS", "false")
-        }
-        // Optimized like a release (R8, not debuggable) so demos show real smoothness; initWith
-        // carries over the R8 configuration, so only the debug signature and the sample-data
-        // switch differ from release.
-        create("demo") {
-            initWith(getByName("release"))
-            signingConfig = signingConfigs.getByName("debug")
-            buildConfigField("boolean", "SAMPLE_TOOLS", "true")
-            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "DEBUG_TOOLS", "false")
         }
     }
 
@@ -579,10 +570,9 @@ val checkMinifiedMapping = tasks.register<CheckMinifiedMappingTask>("checkMinifi
     group = "verification"
     description = "Checks that R8 kept the class and member names JNI and JCA lookups rely on"
     // merge<Variant>ComposeMapping is the task that writes outputs/mapping/<variant>/mapping.txt.
-    dependsOn("mergeReleaseComposeMapping", "mergeDemoComposeMapping")
+    dependsOn("mergeReleaseComposeMapping")
     mappings.from(
         file("build/outputs/mapping/release/mapping.txt"),
-        file("build/outputs/mapping/demo/mapping.txt"),
     )
 }
 

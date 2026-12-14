@@ -23,8 +23,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The real SSH backend for hosts the person added themselves: CRUD persisted locally, sign-in
- * through [SshConnectFlow] and live sessions through [SshSessionHost]. Example hosts
- * (`example-` ids) never reach it — [SshBackends] routes those to the mock.
+ * through [SshConnectFlow] and live sessions through [SshSessionHost].
  *
  * Two things cross into [SshSessionHost]: a finished sign-in's [SshClientSession] waits in
  * [pendingConnections] until [open] claims it for the session record, and the password the
@@ -180,10 +179,10 @@ internal class RealSshBackend(
         hostStore.update { list -> list.filterNot { it.id == hostId } }
     }
 
-    /** The transport the workspace attaches for a real session; null for anything else. */
+    /** The transport the workspace attaches for a live session; null once it is gone. */
     fun transport(sessionId: String) = sessions.transport(sessionId)
 
-    /** Whether [sessionId] is a live real session; synchronous, unlike the lagging snapshot. */
+    /** Whether [sessionId] is a live session; synchronous, unlike the lagging snapshot. */
     fun ownsSession(sessionId: String): Boolean = sessions.transport(sessionId) != null
 
     fun close(sessionId: String) = sessions.close(sessionId)
@@ -253,16 +252,15 @@ internal class RealSshBackend(
     }
 
     /**
-     * The persisted hosts as the sync file's `sshHosts` array; example hosts never leave, and
-     * neither do this device's own records — the probed remote system and the last connect
-     * time stay local so they cannot mark the synced configuration as changed.
+     * The persisted hosts as the sync file's `sshHosts` array; the probed remote system and
+     * the last connect time stay local so they cannot mark the synced configuration as changed.
      */
     fun exportHosts(): String {
         // An unreadable store reads as no hosts; exporting that would sync a deletion.
         check(!hostStore.storedHostsUnreadable.value) {
             "the stored host list is unreadable"
         }
-        return SshHostJson.encodeForSync(hosts.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) })
+        return SshHostJson.encodeForSync(hosts.value)
     }
 
     /**
@@ -276,7 +274,7 @@ internal class RealSshBackend(
      * never exchanged.
      */
     fun importHosts(json: String) {
-        val decoded = SshHostJson.decodeForSync(json).filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
+        val decoded = SshHostJson.decodeForSync(json)
         // A synced keyId resolves only while this device holds the key: key sync being off
         // or the key simply absent would leave a reference no sign-in can use, so it is
         // dropped and the host asks for a sign-in method again.
@@ -375,7 +373,6 @@ internal class RealSshBackend(
     }
 
     companion object {
-        const val EXAMPLE_PREFIX = "example-"
         const val PENDING_CLAIM_TIMEOUT_MS = 60_000L
     }
 }

@@ -9,9 +9,9 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * The saved-hosts JSON the SSH backends read and write. Example hosts (`example-` ids) never
- * reach it; the real backend's file may also carry hosts the prototype's mock backend saved,
- * which is why the format matches what [MockSshBackend] used to persist.
+ * The saved-hosts JSON the SSH backend reads and writes. Older builds also persisted hosts
+ * under the same entry shape, including `example-` ids the prototype used; decoding still
+ * accepts them so old files keep working.
  *
  * Two forms share the entry shape: [encode]/[decode] persist everything this device recorded,
  * while [encodeForSync]/[decodeForSync] carry only what the person configured. The remote
@@ -79,8 +79,8 @@ internal object SshHostJson {
                 port,
                 readSshAuthentication(
                     entry.optString("authentication"),
-                    // Example keys exist only while mock data is on; a saved reference is dead.
-                    entry.optString("keyId").takeUnless { it.startsWith(RealSshBackend.EXAMPLE_PREFIX) },
+                    // Prototype example keys were never persisted; a saved reference is dead.
+                    entry.optString("keyId").takeUnless { it.startsWith(EXAMPLE_PREFIX) },
                 ),
                 system = if (deviceFields) {
                     entry.optString("systemId").takeIf { it.isNotBlank() }
@@ -98,4 +98,6 @@ internal object SshHostJson {
             )
         }
     }
+
+    private const val EXAMPLE_PREFIX = "example-"
 }

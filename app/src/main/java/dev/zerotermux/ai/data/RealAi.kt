@@ -102,11 +102,10 @@ internal class RealAi(
     }
 
     /**
-     * One turn of the agent loop, with the same inputs the mock gets plus the live settings:
-     * the connection, "environment details" and the default model are read now, so a change
-     * mid-conversation applies to the next request instead of the one the task started with.
-     * A [AgentTurn.ModelSwitched] entry in the history overrides the settings' model for this
-     * session only.
+     * One turn of the agent loop: the connection, "environment details" and the default model
+     * are read now, so a change mid-conversation applies to the next request instead of the one
+     * the task started with. A [AgentTurn.ModelSwitched] entry in the history overrides the
+     * settings' model for this session only.
      */
     suspend fun next(task: String, history: List<AgentTurn>, context: AgentContext): AgentReply {
         // The agent always opens a conversation with the person's task; a history without one
@@ -279,8 +278,7 @@ internal class RealAi(
     /**
      * A `run_command` call as an [AgentStep]: the command must pass the same rules the reply
      * parser used to enforce — one line, no invisible characters, bounded length — or the
-     * reply is malformed. [AgentStep.output] stays empty: the real output is read off the
-     * screen after the command runs.
+     * reply is malformed. The output is read off the screen after the command runs.
      */
     private fun stepFromCall(call: AiToolCall): AgentStep? {
         val args = try {

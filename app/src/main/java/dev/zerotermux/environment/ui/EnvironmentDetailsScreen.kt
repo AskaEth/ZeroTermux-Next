@@ -92,7 +92,6 @@ import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.terminal.CloseSessionButton
 import dev.zerotermux.terminal.TerminalTextStyle
 import dev.zerotermux.terminal.rememberSessionCloser
-import kotlin.math.sin
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -135,8 +134,6 @@ internal fun EnvironmentDetails(
     profileUsage: Map<String, Int>,
     profileActions: RuntimeProfileActions,
     onProfile: (String) -> Unit,
-    /** Example data is on: the sample activity readings exist only then. */
-    showExamples: Boolean,
     /** Real export progress per environment id; the row shows it and offers cancel. */
     exportJobs: StateFlow<Map<Long, ExportJob>>,
     /** Stops [environmentId]'s running export. */
@@ -288,13 +285,13 @@ internal fun EnvironmentDetails(
         }
         item(key = "activity") {
             AnimatedVisibility(
-                visible = activitySectionVisible(environment, showExamples),
+                visible = activitySectionVisible(environment),
                 enter = fadeIn(tween(SHORT_UI_TRANSITION_MS * 2)) + expandVertically(tween(SHORT_UI_TRANSITION_MS * 2)),
                 exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
             ) {
                 Column {
                     HomeGroupHeading(stringResource(R.string.details_activity))
-                    ActivityPanel(environment, now, showExamples)
+                    ActivityPanel(environment, now)
                 }
             }
         }
@@ -456,8 +453,8 @@ internal fun EnvironmentDetails(
                         icon = R.drawable.ic_settings,
                     )
                 }
-                // Export packs the real files on disk; example environments have none.
-                if (!showExamples && environment.runtime.exportable) {
+                // Export packs the real files on disk; a runtime without a backup path has none.
+                if (environment.runtime.exportable) {
                     AppActionRow(
                         stringResource(
                             if (jobRunning || exporting) {
@@ -569,17 +566,16 @@ internal fun EnvironmentDetails(
 }
 
 /**
- * Uptime, memory and CPU with a short trend line. The real backend fills `environment.activity`
- * from /proc; while example data is on, environments without real readings keep the stable
- * sample series. [activitySectionVisible] keeps the whole section away when there is nothing
+ * Uptime, memory and CPU with a short trend line. The backend fills `environment.activity`
+ * from /proc; [activitySectionVisible] keeps the whole section away when there is nothing
  * honest to show, so this panel never renders a card of dashes.
  */
 @Composable
-private fun ActivityPanel(environment: LinuxEnvironment, now: Long, showExamples: Boolean) {
+private fun ActivityPanel(environment: LinuxEnvironment, now: Long) {
     val colors = MaterialTheme.colorScheme
     val accent = environment.distribution.accent()
-    val readings = remember(environment.id, environment.activity, showExamples) {
-        activityReadings(environment, showExamples)
+    val readings = remember(environment.id, environment.activity) {
+        activityReadings(environment)
     }
     val samples = readings.trend
     val uptime = environment.startedAt?.let { durationText(now - it) }
@@ -627,39 +623,31 @@ private const val TREND_MIN_SPAN = 0.05f
 
 /**
  * The activity section exists only while it has something honest to show: readings the backend
- * really sampled, or the mock's stable series while example data is on. A running environment
- * with neither shows no card — an idle section is not a state.
+ * really sampled. A running environment without them shows no card — an idle section is not a state.
  */
-internal fun activitySectionVisible(environment: LinuxEnvironment, showExamples: Boolean): Boolean =
-    environment.status == EnvironmentStatus.Running && (environment.activity != null || showExamples)
+internal fun activitySectionVisible(environment: LinuxEnvironment): Boolean =
+    environment.status == EnvironmentStatus.Running && environment.activity != null
 
-/** What the activity card can honestly show for [environment] under the current data mode. */
+/** What the activity card can honestly show for [environment]. */
 internal data class ActivityReadings(val memory: String, val cpu: String, val trend: List<Float>)
 
 /**
- * Real readings whenever the backend sampled them; the mock's stable sample series and its
- * placeholder memory only while example data is on and nothing real was sampled. A real
- * sample — even a one-point trend — is never padded with invented points; with it off,
- * missing readings stay "—" and no trend is drawn.
+ * Real readings whenever the backend sampled them; missing readings stay "—" and no trend is
+ * drawn — a real sample is never padded with invented points.
  */
-internal fun activityReadings(environment: LinuxEnvironment, showExamples: Boolean): ActivityReadings {
+internal fun activityReadings(environment: LinuxEnvironment): ActivityReadings {
     val activity = environment.activity
-    val mock = activity == null && showExamples
-    val trend = activity?.cpuTrend?.takeIf { it.size >= 2 }
-        ?: sampleSeries(environment.id).takeIf { mock }
-        ?: emptyList()
+    val trend = activity?.cpuTrend?.takeIf { it.size >= 2 } ?: emptyList()
     return ActivityReadings(
         memory = activity?.let {
             "${formatBytes(it.memoryBytes)} / ${formatBytes(it.memoryTotalBytes)}"
-        } ?: MOCK_MEMORY.takeIf { mock } ?: "—",
+        } ?: "—",
         cpu = activity?.let { "${it.cpuPercent.toInt()}%" }
             ?: trend.lastOrNull()?.let { "${(it * 100).toInt()}%" }
             ?: "—",
         trend = trend,
     )
 }
-
-private const val MOCK_MEMORY = "1.21 / 3.80 GB"
 
 @Composable
 private fun Metric(label: String, value: String) {
@@ -671,10 +659,4 @@ private fun Metric(label: String, value: String) {
             color = MaterialTheme.colorScheme.onSurface,
         )
     }
-}
-
-/** A gentle, repeatable CPU trace between 5 % and 35 % for the prototype. */
-private fun sampleSeries(seed: Long): List<Float> = List(40) { index ->
-    val x = index + seed * 7
-    (0.18f + 0.08f * sin(x * 0.45f) + 0.05f * sin(x * 1.3f + 1f)).coerceIn(0.05f, 0.35f)
 }

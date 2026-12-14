@@ -110,7 +110,7 @@ class RealSshBackendTest {
     private inner class Fixture(claimTimeoutMs: Long = RealSshBackend.PENDING_CLAIM_TIMEOUT_MS) {
         val hostStorage = MemoryStorage()
         val hostStore = SshHostStore(hostStorage, MemoryStorage())
-        val keyStore = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
+        val keyStore = SshKeyStore(MemoryStorage(), MemorySealer())
         val made = CopyOnWriteArrayList<FakeSession>()
         var connectImpl: suspend (SshHost, SshConnectCallbacks) -> SshClientSession =
             { _, _ -> FakeSession().also(made::add) }

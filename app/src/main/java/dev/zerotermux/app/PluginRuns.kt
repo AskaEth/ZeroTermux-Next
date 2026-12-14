@@ -61,7 +61,7 @@ internal class PluginRuns(
     private val runtime: PluginRuntime,
     private val backend: EnvironmentBackend,
     private val sessions: SessionHost,
-    /** Spawns (or returns the mock of) the session's transport; the real launch honors the pinned override. */
+    /** Spawns the session's transport; the real launch honors the pinned override. */
     private val ensureTransport: (TerminalSession, LinuxEnvironment, RuntimeProfile?) -> Unit,
 ) {
     private val store = PluginRunStore(context)

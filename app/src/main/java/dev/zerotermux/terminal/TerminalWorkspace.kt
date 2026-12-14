@@ -37,7 +37,6 @@ internal class TerminalWorkspace(
     private val scrollbackLines: () -> Int,
     /**
      * The compaction backend handed to each session's agent; null disables compression.
-     * The app layer passes its `aiClient`, so the mock-data switch applies here too.
      */
     private val chatOps: AiChatOps? = null,
 ) {
@@ -54,7 +53,7 @@ internal class TerminalWorkspace(
      */
     fun attach(key: String, transport: TerminalTransport) {
         if (transports[key]?.delegate === transport) return
-        install(key, orderedTransport(transport, scope))
+        install(key, OrderedTransport(transport, scope))
     }
 
     /**
@@ -65,7 +64,7 @@ internal class TerminalWorkspace(
      */
     suspend fun attachWithRuntime(key: String, transport: TerminalTransport, colors: PluginTerminalColors) {
         if (transports[key]?.delegate === transport) return
-        val ordered = orderedTransport(transport, scope)
+        val ordered = OrderedTransport(transport, scope)
         // Not cancellable, so a cancelled caller still gets the runtime back to release it.
         val runtime = withContext(NonCancellable + Dispatchers.Default) {
             TerminalRuntime(ordered, scope, screenTextEnabled, cursorBlinkEnabled, scrollbackLines(), colors)
@@ -87,17 +86,12 @@ internal class TerminalWorkspace(
         agents[key]?.endSession()
         closeTransport(key)
         transports[key] = ordered
-        // A real process reports its exit once; mock transports simply never do.
+        // A real process reports its exit once.
         exitJobs[key] = scope.launch {
             ordered.exitStatus.first { it != null }
             ended[key] = true
             agents[key]?.endSession()
         }
-    }
-
-    /** A mock shell belongs to the workspace and only needs creating on the first attach. */
-    fun attachInitial(key: String, create: () -> TerminalTransport) {
-        if (key !in transports) attach(key, create())
     }
 
     /** Whether the session's process already exited; snapshot state, safe to read in composition. */
@@ -221,15 +215,12 @@ internal class TerminalWorkspace(
 }
 
 /**
- * Every key a live session answers to in the workspace: local terminal sessions by id, the
- * inactive backend's dormant sessions — their processes outlive a mock-data switch, so their
- * entries must too — and SSH sessions by their own id space.
+ * Every key a live session answers to in the workspace: local terminal sessions by id and
+ * SSH sessions by their own id space.
  */
 internal fun workspaceSessionKeys(
     terminals: List<TerminalSession>,
-    dormant: List<TerminalSession>,
     sshSessions: List<SshPreviewSession>,
 ): Set<String> =
     terminals.mapTo(mutableSetOf()) { it.id.toString() } +
-        dormant.mapTo(mutableSetOf()) { it.id.toString() } +
         sshSessions.mapTo(mutableSetOf()) { it.id }

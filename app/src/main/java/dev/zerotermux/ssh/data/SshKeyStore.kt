@@ -11,9 +11,6 @@ import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.SshKeyOrigin
 import dev.zerotermux.ssh.SshKeyType
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
-import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -30,12 +27,10 @@ import org.json.JSONObject
 internal class SshKeyStore(
     private val storage: KeyValueStorage,
     private val sealer: PrivateKeySealer,
-    showExamples: Boolean,
 ) {
-    constructor(preferences: SharedPreferences, showExamples: Boolean) : this(
+    constructor(preferences: SharedPreferences) : this(
         PreferencesKeyValueStorage(preferences),
         AndroidKeyStoreSealer(),
-        showExamples,
     )
 
     /** Sealed private key material per key id, kept out of [SshKey] so pages never see it. */
@@ -55,46 +50,8 @@ internal class SshKeyStore(
      * material a skipped entry would silently lose, with whatever happens to be in memory.
      */
     val storedKeysUnreadable: StateFlow<Boolean> = unreadableFlag.asStateFlow()
-    private val random = SecureRandom()
-    /** Whether example data is on; only then may the mock's security-key registration run. */
-    private var examplesOn = false
-
-    init {
-        setExamples(showExamples)
-    }
-
-    /** Example keys cover each kind: a plain key, a passphrase-protected one and a security key with a PIN. */
-    fun setExamples(show: Boolean) {
-        examplesOn = show
-        val own = state.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
-        if (!show) {
-            state.value = own
-            return
-        }
-        val now = System.currentTimeMillis()
-        val examples = listOf(
-            key(EXAMPLE_KEY, "pixel-8", SshKeyType.EcdsaP384, SshKeyOrigin.Generated, false, false, now - 40 * DAY),
-            key(EXAMPLE_PROTECTED_KEY, "work-laptop", SshKeyType.Rsa, SshKeyOrigin.Imported, true, false, now - 120 * DAY),
-            key(EXAMPLE_SECURITY_KEY, "YubiKey 5C", SshKeyType.Ed25519Sk, SshKeyOrigin.Registered, false, true, now - 9 * DAY),
-        )
-        state.value = examples + own
-    }
 
     fun find(id: String?): SshKey? = state.value.find { it.id == id }
-
-    /**
-     * The mock's stand-in for registering a security key: there is no real token to ask, so it
-     * fabricates the public half and adds an `example-` key — never persisted and dropped when
-     * the switch goes off, like every other piece of example data. Only the mock's flows can
-     * use it, so it refuses to run while example data is off.
-     */
-    fun registerSecurityKey(name: String, pin: Boolean): SshKey {
-        require(examplesOn) { "security key registration is a mock feature" }
-        return add(key(
-            "${EXAMPLE_PREFIX}registered-${UUID.randomUUID()}",
-            name, SshKeyType.Ed25519Sk, SshKeyOrigin.Registered, false, pin,
-        ))
-    }
 
     /**
      * Generates a real ECDSA P-384, Ed25519 or RSA-4096 key pair and stores it sealed.
@@ -103,7 +60,6 @@ internal class SshKeyStore(
      */
     suspend fun generateKey(name: String, type: SshKeyType, passphrase: String?): SshKey =
         withContext(Dispatchers.Default) {
-            require(type != SshKeyType.Ed25519Sk) { "a security key is registered on its token, not generated" }
             val material = SshKeyMaterial.generate(type)
             storeKey(name, type, SshKeyOrigin.Generated, passphrase, material.privatePayload, material.publicBlob)
         }
@@ -152,11 +108,10 @@ internal class SshKeyStore(
 
     /**
      * The signing identity for [keyId], unlocking the stored key once and caching it. Passphrase
-     * keys verify the passphrase here; security keys and keys without private material cannot sign.
+     * keys verify the passphrase here.
      */
     suspend fun identity(keyId: String, passphrase: String?): IdentityResult = withContext(Dispatchers.Default) {
         val key = find(keyId) ?: return@withContext IdentityResult.Deleted
-        if (key.type.securityKey) return@withContext IdentityResult.Unsupported
         unlocked[keyId]?.let { return@withContext IdentityResult.Ready(it) }
         val sealed = sealedKeys[keyId] ?: return@withContext IdentityResult.Unavailable
         val payload = try {
@@ -183,7 +138,6 @@ internal class SshKeyStore(
                     Ed25519Identity(payload.copyOf(), publicBlob)
                 }
                 SshKeyType.Rsa -> RsaIdentity(SshKeyMaterial.rsaKeyPair(payload, publicBlob), publicBlob)
-                SshKeyType.Ed25519Sk -> return@withContext IdentityResult.Unsupported
             }
         } catch (e: Exception) {
             return@withContext IdentityResult.Unavailable
@@ -203,8 +157,7 @@ internal class SshKeyStore(
     /**
      * The sealed-inner private material of [keyId], exported for sync: a key passphrase's
      * protection layer stays inside these bytes, so they remain protected by it. Null when the
-     * key is missing or has no stored material, as with security keys whose key half lives on
-     * the token.
+     * key is missing or has no stored material.
      */
     suspend fun exportMaterial(keyId: String): ByteArray? = withContext(Dispatchers.Default) {
         val sealed = sealedKeys[keyId] ?: return@withContext null
@@ -214,25 +167,23 @@ internal class SshKeyStore(
     }
 
     /**
-     * Replaces every locally held software key with the synced [entries] — key metadata plus
-     * its sealed-inner material — keeping the ids so SSH hosts keep resolving them. Security
-     * keys stay: their material never leaves the token, so they cannot come from a sync file.
+     * Replaces every locally held key with the synced [entries] — key metadata plus its
+     * sealed-inner material — keeping the ids so SSH hosts keep resolving them.
      */
     suspend fun replaceSyncedKeys(entries: List<Pair<SshKey, ByteArray>>) =
         withContext(Dispatchers.Default) {
-            val keep = state.value.filter { it.type.securityKey }
-            val keepIds = keep.mapTo(HashSet()) { it.id }
+            val keepIds = entries.mapTo(HashSet()) { it.first.id }
             sealedKeys.keys.toList().forEach { id ->
                 if (id !in keepIds) {
                     sealedKeys.remove(id)
                     unlocked.remove(id)
                 }
             }
-            entries.filter { !it.first.type.securityKey }.forEach { (key, material) ->
+            entries.forEach { (key, material) ->
                 unlocked.remove(key.id)
                 sealedKeys[key.id] = sealer.seal(material)
             }
-            update((keep + entries.map { it.first }.filter { !it.type.securityKey }).distinctBy { it.id })
+            update(entries.map { it.first }.distinctBy { it.id })
         }
 
     private fun storeKey(
@@ -252,7 +203,6 @@ internal class SshKeyStore(
             type = type,
             origin = origin,
             passphrase = protection != null,
-            pin = false,
             createdAt = System.currentTimeMillis(),
             blob = Base64.getEncoder().encodeToString(publicBlob),
         )
@@ -269,10 +219,10 @@ internal class SshKeyStore(
     private fun update(keys: List<SshKey>) {
         state.value = keys
         val data = JSONArray()
-        keys.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }.forEach { key ->
+        keys.forEach { key ->
             val entry = JSONObject()
                 .put("id", key.id).put("name", key.name).put("type", key.type.name)
-                .put("origin", key.origin.name).put("passphrase", key.passphrase).put("pin", key.pin)
+                .put("origin", key.origin.name).put("passphrase", key.passphrase)
                 .put("createdAt", key.createdAt).put("blob", key.blob)
             sealedKeys[key.id]?.let { entry.put("sealed", Base64.getEncoder().encodeToString(it)) }
             data.put(entry)
@@ -324,7 +274,6 @@ internal class SshKeyStore(
                 type = type,
                 origin = origin,
                 passphrase = entry.optBoolean("passphrase"),
-                pin = entry.optBoolean("pin"),
                 createdAt = entry.optLong("createdAt"),
                 blob = entry.optString("blob"),
             )
@@ -337,54 +286,8 @@ internal class SshKeyStore(
         return emptyList()
     }
 
-    /**
-     * The prototype's placeholder keys: only security keys and the example entries still need a
-     * fabricated public blob, because a real security key's public half lives on its token and
-     * examples are never persisted or used to sign.
-     */
-    private fun key(
-        id: String,
-        name: String,
-        type: SshKeyType,
-        origin: SshKeyOrigin,
-        passphrase: Boolean,
-        pin: Boolean,
-        createdAt: Long = System.currentTimeMillis(),
-    ): SshKey {
-        val bytes = ByteArrayOutputStream()
-        DataOutputStream(bytes).use { out ->
-            fun field(value: ByteArray) {
-                out.writeInt(value.size)
-                out.write(value)
-            }
-            field(type.algorithm.toByteArray())
-            when (type) {
-                SshKeyType.EcdsaP384 -> {
-                    field("nistp384".toByteArray())
-                    // 0x04 plus the two 48-byte coordinates of an uncompressed P-384 point.
-                    field(byteArrayOf(4) + ByteArray(96).also(random::nextBytes))
-                }
-                SshKeyType.Ed25519 -> field(ByteArray(32).also(random::nextBytes))
-                SshKeyType.Rsa -> {
-                    field(byteArrayOf(1, 0, 1))
-                    field(byteArrayOf(0) + ByteArray(512).also(random::nextBytes))
-                }
-                SshKeyType.Ed25519Sk -> {
-                    field(ByteArray(32).also(random::nextBytes))
-                    field("ssh:".toByteArray())
-                }
-            }
-        }
-        return SshKey(id, name, type, origin, passphrase, pin, createdAt, Base64.getEncoder().encodeToString(bytes.toByteArray()))
-    }
-
     companion object {
-        const val EXAMPLE_PREFIX = "example-"
-        const val EXAMPLE_KEY = "${EXAMPLE_PREFIX}key"
-        const val EXAMPLE_PROTECTED_KEY = "${EXAMPLE_PREFIX}protected-key"
-        const val EXAMPLE_SECURITY_KEY = "${EXAMPLE_PREFIX}security-key"
         private const val PREFS_KEY = "keys"
-        private const val DAY = 24 * 60 * 60 * 1000L
     }
 }
 

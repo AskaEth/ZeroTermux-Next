@@ -92,7 +92,6 @@ internal class TerminalAgent(
         private set
     private var job: Job? = null
     private var decision: CompletableDeferred<Boolean>? = null
-    private val scripted = transport as? ScriptedTransport
     /** Enter was sent and the command's end marker has not come back: it may still be running. */
     private var stepInFlight = false
     /** Characters were typed but Enter has not been sent: the line is only half a command. */
@@ -142,7 +141,7 @@ internal class TerminalAgent(
         // A previous step's command may still be running on a real session; abort it before the
         // new task types, or the two would interleave on one line. ^C only goes out when the AI
         // actually has input outstanding — never at an idle prompt.
-        val interruptFirst = scripted != null || stepInFlight || lineDirty
+        val interruptFirst = stepInFlight || lineDirty
         job?.cancel()
         job = scope.launch {
             // The session watcher is this task's own child coroutine: it dies with the
@@ -174,20 +173,18 @@ internal class TerminalAgent(
         abandonPendingStep()
         entries += AgentTurn.Human(task)
         publishChat()
-        // A real session must prove it sits at a shell prompt before the AI's first command
-        // goes out; a scripted transport only ever shows its own prompt, so it skips this.
-        if (scripted == null) {
-            state = AgentState.Working(task, null)
-            when (probePrompt()) {
-                PromptProbe.AtPrompt -> Unit
-                PromptProbe.Busy -> {
-                    state = AgentState.NotAtPrompt
-                    return
-                }
-                PromptProbe.Gone -> {
-                    state = AgentState.Ended
-                    return
-                }
+        // The session must prove it sits at a shell prompt before the AI's first command
+        // goes out.
+        state = AgentState.Working(task, null)
+        when (probePrompt()) {
+            PromptProbe.AtPrompt -> Unit
+            PromptProbe.Busy -> {
+                state = AgentState.NotAtPrompt
+                return
+            }
+            PromptProbe.Gone -> {
+                state = AgentState.Ended
+                return
             }
         }
         while (true) {
@@ -387,13 +384,6 @@ internal class TerminalAgent(
      * session ended while the command ran, which [run] reports as [AgentState.Ended].
      */
     private suspend fun runStep(step: AgentStep): List<String>? {
-        val scripted = scripted
-        if (scripted != null) {
-            scripted.markAiInput()
-            typeForAi(step.command)
-            enterForAi(step)
-            return step.output
-        }
         // The command's end marker rides its own input line: `;`-appending broke on a
         // trailing comment, operator or quote, while a second line lets the shell run
         // the marker after whatever the command did — `$?` still reads its status.
@@ -514,22 +504,12 @@ internal class TerminalAgent(
     private suspend fun writeOrTimeout(bytes: ByteArray): Boolean =
         withTimeoutOrNull(WRITE_TIMEOUT_MS) { transport.write(bytes) } != null
 
-    /** A scripted transport prints the step's canned output a line at a time after Enter. */
-    private suspend fun enterForAi(step: AgentStep) {
-        transport.write("\r".toByteArray(StandardCharsets.UTF_8))
-        val scripted = scripted ?: return
-        step.output.forEach {
-            delay(AI_OUTPUT_LINE_MS)
-            scripted.programOutput(it)
-        }
-    }
-
     /**
      * ^C cancels whatever is on the line, as it would for a person or a stuck AI — but only when
      * the AI actually has input outstanding. At an idle prompt it would only draw a stray ^C.
      */
     private fun interruptLine() {
-        if (scripted == null && !stepInFlight && !lineDirty) return
+        if (!stepInFlight && !lineDirty) return
         scope.launch { writeOrTimeout(byteArrayOf(0x03)) }
     }
 
@@ -624,7 +604,6 @@ internal class TerminalAgent(
 
     private companion object {
         const val AI_TYPING_MS = 18L
-        const val AI_OUTPUT_LINE_MS = 160L
         const val OUTPUT_POLL_MS = 250L
         const val SESSION_WATCH_MS = 400L
         /** One command gets this long to print its end marker before the AI interrupts it. */

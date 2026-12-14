@@ -16,21 +16,11 @@ import dev.zerotermux.environment.defaultProfileId
 
 /**
  * Runtime profiles, grouped by rootfs runtime. Every runtime always has its default profile;
- * edits to it are saved like any other. Example profiles carry the example- prefix and are never
- * saved.
+ * edits to it are saved like any other.
  */
-internal class RuntimeProfileStore(private val preferences: SharedPreferences, showExamples: Boolean) {
+internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
     private val state = MutableStateFlow(withDefaults(readSaved()))
     val profiles = state.asStateFlow()
-
-    init {
-        setExamples(showExamples)
-    }
-
-    fun setExamples(show: Boolean) {
-        val own = state.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
-        state.value = if (show) own + EXAMPLES else own
-    }
 
     /** Adds a new profile or replaces the one with the same id. */
     fun save(profile: RuntimeProfile) {
@@ -53,10 +43,10 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences, s
         persist()
     }
 
-    /** The persisted profiles as the sync file's `runtimeProfiles` array; examples never leave. */
+    /** The persisted profiles as the sync file's `runtimeProfiles` array. */
     fun exportJson(): String {
         val data = JSONArray()
-        state.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }.forEach { data.put(it.toJson()) }
+        state.value.forEach { data.put(it.toJson()) }
         return data.toString()
     }
 
@@ -66,9 +56,7 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences, s
      */
     fun importJson(json: String) {
         val data = runCatching { JSONArray(json) }.getOrNull() ?: return
-        // Example profiles are in-memory only; a synced or hand-edited list must not mint them.
         val imported = (0 until data.length()).mapNotNull { data.optJSONObject(it)?.toProfile() }
-            .filterNot { it.id.startsWith(EXAMPLE_PREFIX) }
         state.value = withDefaults(imported)
         persist()
     }
@@ -81,7 +69,7 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences, s
 
     private fun persist() {
         val data = JSONArray()
-        state.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }.forEach { data.put(it.toJson()) }
+        state.value.forEach { data.put(it.toJson()) }
         preferences.edit { putString("profiles", data.toString()) }
     }
 
@@ -90,40 +78,21 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences, s
         return (0 until data.length()).mapNotNull { index -> data.optJSONObject(index)?.toProfile() }
     }
 
-    companion object {
-        const val EXAMPLE_PREFIX = "example-"
-        /** The example a sample environment refers to, so editing a shared profile can be tried. */
-        const val EXAMPLE_DEVELOPMENT = "${EXAMPLE_PREFIX}development"
-
-        private val EXAMPLES = listOf(
-            RuntimeProfile(
-                EXAMPLE_DEVELOPMENT, RuntimeKind.PRoot, name = "dev",
-                binds = listOf(DirectoryBind("/sdcard/Projects", "/root/projects")),
-                dns = listOf("1.1.1.1", "8.8.8.8"),
-            ),
-            RuntimeProfile(
-                "${EXAMPLE_PREFIX}isolated", RuntimeKind.Chroot, name = "server",
-                sharedStorage = false, isolate = true, memoryLimitMb = 2048, cpuLimitPercent = 50,
-                hostname = "build-box",
-            ),
-        )
-    }
 }
 
 /**
  * The process-wide [RuntimeProfileStore]: the view model edits profiles through it and the
- * real environment backend resolves launches through the same instance, so a saved profile is
+ * environment backend resolves launches through the same instance, so a saved profile is
  * never stale for either side.
  */
 internal object RuntimeProfiles {
     @Volatile
     private var instance: RuntimeProfileStore? = null
 
-    fun store(context: Context, showExamples: Boolean): RuntimeProfileStore =
+    fun store(context: Context): RuntimeProfileStore =
         instance ?: synchronized(this) {
             instance ?: RuntimeProfileStore(
                 context.applicationContext.getSharedPreferences("runtime_profiles", Context.MODE_PRIVATE),
-                showExamples,
             ).also { instance = it }
         }
 }

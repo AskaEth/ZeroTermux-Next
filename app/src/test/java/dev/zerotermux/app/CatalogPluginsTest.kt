@@ -8,7 +8,6 @@ import dev.zerotermux.plugins.ColorSchemeContribution
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginContributions
-import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequires
@@ -123,7 +122,7 @@ class CatalogPluginsTest {
     fun marketMergesACatalogEntryWithItsInstall() {
         val catalog = item(version = "2.0.0")
         val local = installed("dev.example.plugin", "1.0.0")
-        val entries = pluginMarketEntries(listOf(catalog), listOf(local), emptyList())
+        val entries = pluginMarketEntries(listOf(catalog), listOf(local))
         assertEquals(1, entries.size)
         // The row advertises the catalog version while the install keeps the real one.
         assertEquals("2.0.0", entries[0].version)
@@ -134,42 +133,11 @@ class CatalogPluginsTest {
     @Test
     fun marketKeepsInstalledPluginsTheCatalogDoesNotList() {
         val other = installed("dev.example.other", "1.0.0")
-        val entries = pluginMarketEntries(listOf(item()), listOf(other), emptyList())
+        val entries = pluginMarketEntries(listOf(item()), listOf(other))
         assertEquals(listOf("dev.example.plugin", "dev.example.other"), entries.map { it.id })
         assertNull(entries[1].origin)
         assertEquals("dev.example.other", entries[1].installed?.id)
     }
-
-    @Test
-    fun marketAppendsExamplesLast() {
-        val example = entry("example", origin = null)
-        val entries = pluginMarketEntries(listOf(item()), emptyList(), listOf(example))
-        assertEquals(listOf("dev.example.plugin", "example"), entries.map { it.id })
-    }
-
-    private fun entry(id: String, origin: PackageOrigin?) = PluginEntry(
-        id = id,
-        name = LocalizedText(mapOf("en" to id)),
-        summary = LocalizedText(mapOf("en" to "s")),
-        about = LocalizedText(mapOf("en" to "a")),
-        developer = "d",
-        verified = false,
-        version = "1.0.0",
-        installs = null,
-        license = "MIT",
-        sourceUrl = "https://example.com",
-        feedbackUrl = null,
-        icon = null,
-        environments = null,
-        runtimes = null,
-        uiChanges = emptyList(),
-        execChanges = emptyList(),
-        whatsNew = null,
-        installed = null,
-        origin = origin,
-        sharedBy = null,
-        dataOnly = true,
-    )
 
     @Test
     fun installCountsFormat() {

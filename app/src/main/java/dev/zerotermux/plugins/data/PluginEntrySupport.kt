@@ -54,10 +54,10 @@ internal object PluginEntrySupport {
             }
 
     fun profiles(context: Context): List<RuntimeProfile> =
-        RuntimeProfiles.store(context, showExamples = false).profiles.value
+        RuntimeProfiles.store(context).profiles.value
 
     fun profilesFlow(context: Context): StateFlow<List<RuntimeProfile>> =
-        RuntimeProfiles.store(context, showExamples = false).profiles
+        RuntimeProfiles.store(context).profiles
 
     /** Mirrors [PluginRuntime.supportsScripts]: a script-capable runtime with its files on disk. */
     fun canHostScripts(context: Context, environment: LinuxEnvironment): Boolean =
@@ -65,7 +65,7 @@ internal object PluginEntrySupport {
             environmentFilesPresent(context.filesDir, environment)
 
     fun profileFor(context: Context, environment: LinuxEnvironment): RuntimeProfile? =
-        RuntimeProfiles.store(context, showExamples = false).profiles.value.profileFor(environment)
+        RuntimeProfiles.store(context).profiles.value.profileFor(environment)
 
     /** Resolves [target] against the current plugin, environment and profile state. */
     fun resolve(context: Context, target: PluginEntryTarget): PluginEntryResolution =

@@ -215,8 +215,8 @@ internal class SshConnector(
 
     /**
      * Feeds cbssh's auth flow from [SshConnectCallbacks] for the one method [method] names.
-     * Key and security-key sign-in share the [SshIdentity] path; the difference between them
-     * (waiting for the key, PIN, touch) happens inside [SshConnectCallbacks.identity].
+     * Key sign-in asks for a passphrase through [SshConnectCallbacks.identity] when the key
+     * needs one.
      * [suppliedCredentials] records whether any callback produced material, which is how
      * [SshConnector.connect] tells a rejected answer from a declined one.
      *

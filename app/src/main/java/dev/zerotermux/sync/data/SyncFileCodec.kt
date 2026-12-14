@@ -220,7 +220,6 @@ internal object SyncFileCodec {
             .put("type", key.type.name)
             .put("origin", key.origin.name)
             .put("passphrase", key.passphrase)
-            .put("pin", key.pin)
             .put("createdAt", key.createdAt)
             .put("blob", key.blob)
             .put("material", Base64.getEncoder().encodeToString(material.material))
@@ -231,7 +230,7 @@ internal object SyncFileCodec {
         val id = obj.optString("id")
         if (id.isBlank()) return null
         val type = SshKeyType.entries.firstOrNull { it.name == obj.optString("type") }
-            ?.takeIf { !it.securityKey } ?: return null
+            ?: return null
         val material = try {
             Base64.getDecoder().decode(obj.optString("material"))
         } catch (e: IllegalArgumentException) {
@@ -244,7 +243,6 @@ internal object SyncFileCodec {
             origin = SshKeyOrigin.entries.firstOrNull { it.name == obj.optString("origin") }
                 ?: SshKeyOrigin.Imported,
             passphrase = obj.optBoolean("passphrase"),
-            pin = obj.optBoolean("pin"),
             createdAt = obj.optLong("createdAt"),
             blob = obj.optString("blob"),
         )

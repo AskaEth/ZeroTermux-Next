@@ -53,8 +53,6 @@ import dev.zerotermux.report.ProblemReportDraft
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import dev.zerotermux.sync.SyncOutcome
-import dev.zerotermux.sync.SyncStatus
 
 /** Settings and the pages under it, which share one set of inputs from the app layer. */
 @Composable
@@ -92,7 +90,6 @@ internal fun SettingsRoute(
     navigation: NavigationSettings,
     sync: SyncConfiguration?,
     isDebugBuild: Boolean,
-    showExamples: Boolean,
     profiles: List<RuntimeProfile>,
     profileUsage: Map<String, Int>,
     sshKeys: List<SshKey>,
@@ -295,9 +292,6 @@ internal fun SettingsRoute(
             val syncPlan by model.syncService.plan.collectAsStateWithLifecycle()
             val syncConflicts by model.syncService.conflicts.collectAsStateWithLifecycle()
             val syncSnapshots by model.syncService.snapshots.collectAsStateWithLifecycle()
-            val exampleConflicts by model.syncService.exampleConflicts.collectAsStateWithLifecycle()
-            val syncServiceExample by ReportExamples.syncServiceError.collectAsStateWithLifecycle()
-            val exampleSnapshots by model.syncService.exampleSnapshots.collectAsStateWithLifecycle()
             val passphraseRequest by model.syncService.passphraseRequest.collectAsStateWithLifecycle()
             val authRequest by model.syncService.authRequest.collectAsStateWithLifecycle()
             val secretNames by model.syncSecrets.present.collectAsStateWithLifecycle()
@@ -308,11 +302,7 @@ internal fun SettingsRoute(
                 saved = sync,
                 keys = sshKeys,
                 keyActions = keyActions,
-                status = if (showExamples && syncServiceExample) {
-                    SyncStatus(outcome = SyncOutcome.Failed(SyncFailure.Remote), at = syncStatus.at)
-                } else {
-                    syncStatus
-                },
+                status = syncStatus,
                 // A failed run always has a saved destination; its method is part of the code.
                 onReportFailure = sync?.method?.let { method ->
                     onSendReport?.let { send ->
@@ -320,8 +310,8 @@ internal fun SettingsRoute(
                     }
                 },
                 plan = syncPlan,
-                conflicts = syncConflicts ?: exampleConflicts,
-                snapshots = if (showExamples) exampleSnapshots else syncSnapshots,
+                conflicts = syncConflicts,
+                snapshots = syncSnapshots,
                 passphraseRequest = passphraseRequest,
                 authRequest = authRequest,
                 workersTokenSet = SyncSecrets.WORKERS_TOKEN in secretNames,
@@ -369,26 +359,14 @@ internal fun SettingsRoute(
         Page.Debug -> {
             val chrootCanLeave by model.chrootCanLeave.collectAsStateWithLifecycle()
             DebugPage(
-                // The master switch first; every fault switch sits under it and only shows while on.
-                // Letting chroot environments move back is about real environments, so it stays last
-                // and shows whether or not mock data is on.
-                toggles = listOf(DebugToggle(R.string.mock_data, showExamples, onChange = model::setExamples)) +
-                    (
-                        if (showExamples) {
-                            model.debugSwitches.map { (label, flow) ->
-                                val checked by flow.collectAsStateWithLifecycle()
-                                DebugToggle(label, checked) { flow.value = it }
-                            }
-                        } else {
-                            emptyList()
-                        }
-                        ) +
+                toggles = listOf(
                     DebugToggle(
                         R.string.chroot_can_leave,
                         chrootCanLeave,
                         warning = R.string.chroot_can_leave_body,
                         onChange = model::setChrootCanLeave,
                     ),
+                ),
                 modifier = modifier,
             )
         }

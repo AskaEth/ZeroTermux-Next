@@ -16,8 +16,7 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * Which session ids keep a live pty process: a session survives only while its environment's
- * files are really on the device, and the dormant ids the inactive backend still holds are
- * kept unconditionally so a mock-data switch cannot reap them.
+ * files are really on the device.
  */
 class RealSessionIdsTest {
 
@@ -75,7 +74,6 @@ class RealSessionIdsTest {
             ),
             environments = listOf(termux, rootfs, missing, avf),
             filesDir = filesDir,
-            keepIds = emptySet(),
         )
 
         assertEquals(setOf(10L, 11L), ids)
@@ -90,14 +88,13 @@ class RealSessionIdsTest {
             sessions = listOf(session(10, 1), session(20, 99)),
             environments = listOf(installed),
             filesDir = filesDir,
-            keepIds = emptySet(),
         )
 
         assertEquals(setOf(10L), ids)
     }
 
     @Test
-    fun keepIdsSurviveWithoutEnvironmentOrFiles() {
+    fun sessionsWithoutFilesAreReaped() {
         val installed = environment(1)
         val missing = environment(2, RuntimeKind.PRoot)
         installTermux(installed)
@@ -106,23 +103,19 @@ class RealSessionIdsTest {
             sessions = listOf(session(10, 1), session(30, 2)),
             environments = listOf(installed, missing),
             filesDir = filesDir,
-            keepIds = setOf(30L, 77L),
         )
 
-        // Session 30's environment has no files and session 77 has no record at all; both are
-        // dormant ids the inactive backend still holds, so both keep their processes.
-        assertEquals(setOf(10L, 30L, 77L), ids)
+        assertEquals(setOf(10L), ids)
     }
 
     @Test
-    fun noSessionsReapsEverythingExceptKeepIds() {
+    fun noSessionsReapsEverything() {
         val ids = realSessionIds(
             sessions = emptyList(),
             environments = emptyList(),
             filesDir = filesDir,
-            keepIds = setOf(5L),
         )
 
-        assertEquals(setOf(5L), ids)
+        assertEquals(emptySet<Long>(), ids)
     }
 }

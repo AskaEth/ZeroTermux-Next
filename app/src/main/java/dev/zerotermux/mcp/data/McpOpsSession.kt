@@ -13,7 +13,7 @@ import dev.zerotermux.mcp.McpSession
  * key either way. Implemented in the `app` layer over
  * `terminal/TerminalWorkspace`, `terminal/TerminalAgent`,
  * `environment/data/EnvironmentBackend` session methods and
- * `ssh/data/SshBackends`.
+ * `ssh/data/RealSshBackend`.
  *
  * Like the other ops interfaces this returns unfiltered data; the tool layer
  * filters [list] per item and checks the resolved session's

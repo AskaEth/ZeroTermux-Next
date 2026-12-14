@@ -43,7 +43,7 @@ class SyncServiceTest {
         override fun seal(plain: ByteArray) = plain.copyOf()
         override fun open(sealed: ByteArray) = sealed.copyOf()
     }
-    private val keys = SshKeyStore(PreferencesKeyValueStorage(FakePreferences(emptyMap())), sealer, false)
+    private val keys = SshKeyStore(PreferencesKeyValueStorage(FakePreferences(emptyMap())), sealer)
     private val config = SyncConfiguration(SyncMethod.Sftp, "sync.example.com", directory = "sync")
 
     @Test(timeout = 30_000)

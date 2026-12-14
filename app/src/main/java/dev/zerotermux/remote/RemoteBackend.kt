@@ -4,7 +4,7 @@ package dev.zerotermux.remote
  * The operations the remote request handler and the terminal attach need from the app,
  * expressed in remote DTOs so this package never sees the environment or terminal models.
  * The app layer implements this once, on top of `EnvironmentBackend`, the session snapshot
- * and `SessionHost`; mock-data and real backends answer through the same calls.
+ * and `SessionHost`.
  *
  * Every method is called only after the handler's permission check passed; implementations
  * still answer null/false for objects that do not exist rather than throwing.

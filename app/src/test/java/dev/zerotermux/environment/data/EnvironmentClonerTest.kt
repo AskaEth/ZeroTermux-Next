@@ -66,7 +66,7 @@ class EnvironmentClonerTest {
         environments: List<LinuxEnvironment>,
     ) : EnvironmentBackend {
         private val _snapshot = MutableStateFlow(
-            EnvironmentSnapshot(environments, emptyList(), false),
+            EnvironmentSnapshot(environments, emptyList()),
         )
         override val snapshot: StateFlow<EnvironmentSnapshot> = _snapshot
         override val pluginServices: PluginServices? = null
@@ -121,7 +121,6 @@ class EnvironmentClonerTest {
             pluginRuntime: PluginRuntimeRef?,
         ): Long = error("unused")
         override fun addTermuxEnvironment(): Long = error("unused")
-        override fun resetExamples(showExamples: Boolean) = Unit
         override fun rename(id: Long, name: String) = Unit
         override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean = false
         override fun setProfile(id: Long, profileId: String?) = Unit

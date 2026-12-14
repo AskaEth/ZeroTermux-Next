@@ -27,7 +27,7 @@ import org.junit.Test
  */
 class SessionFanoutTest {
 
-    /** A transport whose output the test drives; the same shape PtyProcess/MockShell take. */
+    /** A transport whose output the test drives. */
     private class FakeObservable : ObservableTransport {
         private val fanout = SessionFanout(this)
         private val outputChannel = Channel<ByteArray>(Channel.UNLIMITED)

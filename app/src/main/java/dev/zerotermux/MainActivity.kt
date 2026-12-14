@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
         PluginEntryShortcuts.disableReasonText = { applicationContext.getString(entryInvalidReasonRes(it)) }
         PluginEntryShortcuts.ensureStarted(applicationContext)
         PluginEntryHome.ensureStarted(applicationContext)
-        val isDebugBuild = BuildConfig.SAMPLE_TOOLS
+        val isDebugBuild = BuildConfig.DEBUG_TOOLS
         setContent {
             val snapshot by model.backend.snapshot.collectAsStateWithLifecycle()
             val appearance by model.appearance.collectAsStateWithLifecycle()

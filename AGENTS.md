@@ -4,7 +4,7 @@
 
 ## 项目
 
-ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux 重新设计而来。当前处于开发阶段：界面已完整；运行核心已接真实实现（PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、问题报告）；调试版与演示版有「模拟数据」总开关，正式版没有模拟入口；正式版尚未发布。技术栈：Kotlin、Jetpack Compose、Material 3。
+ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux 重新设计而来。当前处于开发阶段：界面已完整；运行核心已接真实实现（PRoot、chroot-ng、ruri chroot、Termux 原生环境、SSH、下载站与签名清单、插件、同步、AI、问题报告）；没有模拟数据，调试工具只保留调试版的运行方式开关；正式版尚未发布。技术栈：Kotlin、Jetpack Compose、Material 3。
 
 ## 必读
 
@@ -12,7 +12,7 @@ ZeroTermux‑Next 是 Android 上的 Linux 环境管理工具，由 ZeroTermux �
 | --- | --- |
 | [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md) | 仓库地图：目录、模块关系、不能破坏的约束 |
 | [doc/design.md](doc/design.md) | 界面规则：对齐、状态、动效、各页面的设计 |
-| [doc/development.md](doc/development.md) | 构建、示例数据、验证方法 |
+| [doc/development.md](doc/development.md) | 构建、验证方法 |
 | [doc/runtime.md](doc/runtime.md) | 运行核心：引擎、备份格式、下载清单、插件、上游同步 |
 | [doc/plugins.md](doc/plugins.md) | 插件开发：包结构、plugin.json、脚本协议、发布 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 提交流程与 PR 要求 |
@@ -32,7 +32,7 @@ python3 tools/upstream.py prepare
 - 同步上游（更新运行核心依赖、Termux 包、rootfs 镜像等）时照 [doc/upstreams.md](doc/upstreams.md) 的流程做。
 - 每次改动都要能编译通过，lint 不能新增错误。
 - 改了界面，要在模拟器或真机上亲自操作一遍：每个选项、保存、出错、取消都走到。检查简体中文和英语、浅色和深色；改动布局时再检查 150% 字号和横屏；打开 TalkBack，只用读屏把改动涉及的流程走一遍。只看代码不算验证。
-- 新增页面或状态时，同步补充调试工具里的示例数据，让每种状态都能看到。
+- 新增页面或状态时，按 [doc/development.md](doc/development.md) 的复现方法在设备上逐个状态走到，每种状态都要能真实出现。
 
 ## 代码约定
 

@@ -32,7 +32,7 @@ import org.junit.Test
  */
 class SshSessionHostTest {
 
-    private val keyStore = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
+    private val keyStore = SshKeyStore(MemoryStorage(), MemorySealer())
 
     private val sshHost = SshHost(
         id = "h1",

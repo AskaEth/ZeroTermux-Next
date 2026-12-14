@@ -84,7 +84,7 @@ class SshKeyFallbackTest {
 
     /** The key store, host store and connections one scenario shares. */
     private inner class Fixture {
-        val keyStore = SshKeyStore(MemoryStorage(), MemorySealer(), showExamples = false)
+        val keyStore = SshKeyStore(MemoryStorage(), MemorySealer())
         val hostStorage = MemoryStorage()
         val hostStore = SshHostStore(hostStorage, MemoryStorage())
         val sessions = CopyOnWriteArrayList<SshClientSession>()
@@ -142,8 +142,7 @@ class SshKeyFallbackTest {
     private suspend fun awaitDone(flow: SshAuthFlow): SshAuthState =
         withTimeout(20_000) {
             flow.state.first {
-                it.succeeded || it.step == AuthStep.Failed ||
-                    it.step == AuthStep.Canceled || it.step == AuthStep.TimedOut
+                it.succeeded || it.step == AuthStep.Failed || it.step == AuthStep.Canceled
             }
         }
 

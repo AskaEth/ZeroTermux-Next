@@ -568,7 +568,7 @@ internal suspend fun environmentAvailableShells(
  * [shell] must come from [environmentAvailableShells]; a running environment picks
  * the change up from its next session. False when the runtime is unsupported, the
  * environment's files are gone, the shell is not listed, or the write failed —
- * [paths] is null only where no su path exists (the mock backend in tests).
+ * [paths] is null only where no su path exists (the tests' fake backend).
  */
 internal suspend fun environmentSetLoginShell(
     filesDir: File,

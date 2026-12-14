@@ -41,7 +41,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.StatusGreen
-import kotlin.math.roundToInt
 import dev.zerotermux.R
 import dev.zerotermux.common.formatTransferRate
 import dev.zerotermux.common.rememberTransferRate
@@ -54,12 +53,7 @@ import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RootfsInstall
 
-/** Ticks of the simulated install: download, then extract, then first-time setup. */
-internal const val DOWNLOAD_TICKS = 20
-internal const val EXTRACT_TICKS = 6
-internal const val CONFIGURE_TICKS = 4
-internal const val INSTALL_TICKS = DOWNLOAD_TICKS + EXTRACT_TICKS + CONFIGURE_TICKS
-internal const val INSTALL_TICK_MS = 120L
+private const val PHASE_FILL_MS = 120
 
 internal enum class PhaseState { Pending, Active, Done, Failed }
 
@@ -72,37 +66,6 @@ internal data class InstallPhase(
     /** Bytes per second while this phase transfers, shown after [detail] as a rolling number. */
     val rate: Long? = null,
 )
-
-/** The simulated transfer's phases at [tick]; example packages and local imports use these. */
-@Composable
-internal fun simulatedInstallPhases(tick: Int, fromCloud: Boolean, totalMb: Int): List<InstallPhase> {
-    val downloadedMb = (totalMb * tick.coerceAtMost(DOWNLOAD_TICKS) / DOWNLOAD_TICKS.toFloat()).roundToInt()
-    val bounds = listOf(0, DOWNLOAD_TICKS, DOWNLOAD_TICKS + EXTRACT_TICKS, INSTALL_TICKS)
-    val labels = listOf(
-        if (fromCloud) R.string.install_phase_download else R.string.install_phase_read,
-        R.string.install_phase_extract,
-        R.string.install_phase_configure,
-    )
-    return labels.mapIndexed { index, label ->
-        val start = bounds[index]
-        val end = bounds[index + 1]
-        val state = when {
-            tick >= end -> PhaseState.Done
-            tick >= start -> PhaseState.Active
-            else -> PhaseState.Pending
-        }
-        InstallPhase(
-            label = label,
-            state = state,
-            fraction = ((tick - start).coerceIn(0, end - start)) / (end - start).toFloat(),
-            detail = if (index == 0 && fromCloud && state != PhaseState.Pending) {
-                stringResource(R.string.install_bytes, "$downloadedMb MB", "$totalMb MB")
-            } else {
-                null
-            },
-        )
-    }
-}
 
 private fun rootfsPhaseLabels(fromCloud: Boolean) = listOf(
     if (fromCloud) R.string.install_phase_download else R.string.install_phase_read,
@@ -256,7 +219,7 @@ internal fun InstallProgress(
 @Composable
 private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: String?, rate: Long?) {
     val colors = MaterialTheme.colorScheme
-    val animatedFraction by animateFloatAsState(fraction, tween(INSTALL_TICK_MS.toInt()), label = "phase progress")
+    val animatedFraction by animateFloatAsState(fraction, tween(PHASE_FILL_MS), label = "phase progress")
     val textColor by animateColorAsState(
         when (state) {
             PhaseState.Pending -> colors.onSurfaceVariant

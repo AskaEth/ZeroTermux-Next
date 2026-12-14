@@ -264,7 +264,7 @@ class SyncEngineTest {
     }
 
     private fun key(id: String, name: String = id) = SyncKeyMaterial(
-        SshKey(id, name, SshKeyType.Ed25519, SshKeyOrigin.Imported, false, false, 1L, blob = "blob-$id"),
+        SshKey(id, name, SshKeyType.Ed25519, SshKeyOrigin.Imported, false, 1L, blob = "blob-$id"),
         byteArrayOf(id.length.toByte()),
     )
     /**

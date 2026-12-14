@@ -177,5 +177,5 @@ internal fun LinuxEnvironment.failureMessage(): String = when (val failure = fai
         EnvironmentFailure.Delete.Mounts -> R.string.failure_delete_mounts
         EnvironmentFailure.Delete.Files -> R.string.failure_delete_files
     })
-    null -> stringResource(R.string.mock_start_failure)
+    null -> stringResource(R.string.runtime_no_response)
 }

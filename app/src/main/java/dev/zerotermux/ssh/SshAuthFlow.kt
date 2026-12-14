@@ -24,8 +24,8 @@ internal data class SshAuthState(
 
 /**
  * One connection attempt driven by events instead of the dialog's timers: the backend reports
- * each step through [state] and the dialog answers through the submit functions, so the same
- * interface serves the real connector and the prototype's mock. [cancel] ends the attempt;
+ * each step through [state] and the dialog answers through the submit functions.
+ * [cancel] ends the attempt;
  * [retry] starts a finished one (canceled, timed out or failed) over from
  * [AuthStep.Connecting]. Accepting a presented host key also persists it, so the next
  * connection presents it as already trusted.

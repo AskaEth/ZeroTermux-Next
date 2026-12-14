@@ -2,7 +2,7 @@ package dev.zerotermux.environment
 
 /**
  * The package manager behind each distribution bucket: [refresh], [install] and [upgrade]
- * are the command lines the mock assistant scripts (one per action, non-interactive), and
+ * are the command lines the assistant scripts (one per action, non-interactive), and
  * [tool] is the command's own name the real assistant is told so it writes working commands.
  * [of] is the only distribution-to-manager table; it answers null for [Distribution.Other]
  * and an unknown system and each caller picks its own fallback. It lives in this package so

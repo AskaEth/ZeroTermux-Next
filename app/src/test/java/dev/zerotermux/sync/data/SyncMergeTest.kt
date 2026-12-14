@@ -39,7 +39,7 @@ class SyncMergeTest {
 
     private fun sshKey(id: String, name: String = id): SshKey = SshKey(
         id = id, name = name, type = SshKeyType.Ed25519, origin = SshKeyOrigin.Imported,
-        passphrase = false, pin = false, createdAt = 0L, blob = "blob-$id",
+        passphrase = false, createdAt = 0L, blob = "blob-$id",
     )
 
     private fun keyMaterial(id: String, seed: String = ""): SyncKeyMaterial =

@@ -46,8 +46,8 @@ internal object AutoSync {
 
     /**
      * Whether an SFTP sync of [config] would need the person — an untrusted or missing host
-     * key, a password, a key passphrase, a security key or keyboard-interactive answers. [key]
-     * is the resolved [SshKey] for the configured key id, null when it is unset or deleted.
+     * key, a password, a key passphrase or keyboard-interactive answers. [key] is the
+     * resolved [SshKey] for the configured key id, null when it is unset or deleted.
      * Automatic runs decline every prompt, so such a configuration ends as
      * [SyncFailure.NeedsInput] instead of opening a dialog.
      */
@@ -56,8 +56,7 @@ internal object AutoSync {
         if (config.hostKey == null) return true
         return when (config.authentication.method) {
             SshAuthMethod.Password -> true
-            SshAuthMethod.SecurityKey -> true
-            SshAuthMethod.Key -> key == null || key.passphrase || key.type.securityKey
+            SshAuthMethod.Key -> key == null || key.passphrase
         }
     }
 }

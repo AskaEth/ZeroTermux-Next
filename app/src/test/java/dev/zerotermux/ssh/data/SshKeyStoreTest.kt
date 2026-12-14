@@ -69,8 +69,7 @@ class SshKeyStoreTest {
     private fun newStore(
         storage: MemoryStorage = MemoryStorage(),
         sealer: MemorySealer = MemorySealer(),
-        showExamples: Boolean = false,
-    ) = SshKeyStore(storage, sealer, showExamples)
+    ) = SshKeyStore(storage, sealer)
 
     private fun fixture(name: String): ByteArray = fixtures.privatePem.getValue(name)
 
@@ -173,53 +172,23 @@ class SshKeyStoreTest {
         val store = newStore()
         assertEquals(IdentityResult.Deleted, runBlocking { store.identity("missing", null) })
 
-        val demo = newStore(showExamples = true)
-        val securityKey = demo.registerSecurityKey("token", true)
-        assertEquals(IdentityResult.Unsupported, runBlocking { demo.identity(securityKey.id, null) })
-
-        // The example entries carry no private material and must never sign.
-        assertEquals(IdentityResult.Unavailable, runBlocking { demo.identity(SshKeyStore.EXAMPLE_KEY, null) })
+        // A stored entry without sealed private material cannot sign.
+        val storage = MemoryStorage()
+        storage.putString(
+            "keys",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", "bare").put("name", "bare").put("type", "Ed25519")
+                    .put("origin", "Imported").put("passphrase", false)
+                    .put("createdAt", 1L).put("blob", "AAAA"),
+            ).toString(),
+        )
+        val bare = newStore(storage)
+        assertEquals(IdentityResult.Unavailable, runBlocking { bare.identity("bare", null) })
 
         val key = runBlocking { store.generateKey("laptop", SshKeyType.Ed25519, null) }
         store.delete(key.id)
         assertEquals(IdentityResult.Deleted, runBlocking { store.identity(key.id, null) })
-    }
-
-    @Test
-    fun generateRejectsSecurityKeyType() {
-        val store = newStore()
-        try {
-            runBlocking { store.generateKey("token", SshKeyType.Ed25519Sk, null) }
-            fail("expected IllegalArgumentException")
-        } catch (expected: IllegalArgumentException) {
-        }
-    }
-
-    @Test
-    fun securityKeyRegistrationExistsOnlyWhileExamplesAreOn() {
-        val off = newStore()
-        try {
-            off.registerSecurityKey("token", true)
-            fail("expected IllegalArgumentException")
-        } catch (expected: IllegalArgumentException) {
-        }
-        assertTrue(off.keys.value.none { it.type.securityKey })
-    }
-
-    @Test
-    fun registeredSecurityKeyIsExampleData() {
-        val storage = MemoryStorage()
-        val store = newStore(storage, showExamples = true)
-        val key = store.registerSecurityKey("token", true)
-        assertTrue(key.id.startsWith(SshKeyStore.EXAMPLE_PREFIX))
-        assertTrue(store.keys.value.any { it.id == key.id })
-        assertEquals(IdentityResult.Unsupported, runBlocking { store.identity(key.id, null) })
-
-        // It is mock data: switching examples off drops it, and it never reaches the saved keys.
-        store.setExamples(false)
-        assertTrue(store.keys.value.none { it.id == key.id })
-        val restarted = newStore(storage, showExamples = true)
-        assertTrue(restarted.keys.value.none { it.id == key.id })
     }
 
     @Test
@@ -369,7 +338,7 @@ class SshKeyStoreTest {
             JSONArray().put(
                 JSONObject()
                     .put("id", "k1").put("name", "k1").put("type", "Ed25519")
-                    .put("origin", "Generated").put("passphrase", false).put("pin", false)
+                    .put("origin", "Generated").put("passphrase", false)
                     .put("createdAt", 1L)
                     .put("blob", Base64.getEncoder().encodeToString(ByteArray(16)))
                     .put("sealed", Base64.getEncoder().encodeToString(seed)),

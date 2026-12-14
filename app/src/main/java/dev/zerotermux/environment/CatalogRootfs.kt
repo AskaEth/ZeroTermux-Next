@@ -2,9 +2,7 @@ package dev.zerotermux.environment
 
 /**
  * One rootfs package the "Download a distribution" list offers, with its text already resolved for
- * the current language. [source] is what gets downloaded and unpacked; it is null for the
- * prototype's example packages, which never touch the network — the same boundary the real
- * terminal order draws between example and real environments.
+ * the current language. [source] is what gets downloaded and unpacked.
  */
 internal data class CatalogRootfs(
     val id: String,
@@ -17,7 +15,7 @@ internal data class CatalogRootfs(
     val publishedAt: Long? = null,
     /** Archive size in bytes, for the "download size" line. */
     val sizeBytes: Long,
-    /** Unpacked rootfs size in bytes; equals [sizeBytes] order of magnitude for examples. */
+    /** Unpacked rootfs size in bytes. */
     val installedSizeBytes: Long,
     /** Architecture ids the package declares (catalog names like arm64). */
     val arch: Set<String>,
@@ -27,6 +25,6 @@ internal data class CatalogRootfs(
     val distribution: Distribution,
     /** The entry the first-run card recommends; at most one item should carry it. */
     val recommended: Boolean = false,
-    /** What the installer downloads; null for example packages. */
-    val source: RootfsSource? = null,
+    /** What the installer downloads. */
+    val source: RootfsSource,
 )

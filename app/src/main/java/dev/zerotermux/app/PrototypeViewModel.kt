@@ -8,11 +8,8 @@ import android.util.Log
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import dev.zerotermux.R
-import dev.zerotermux.ai.data.AiBackends
 import dev.zerotermux.ai.data.AiKeyStore
 import dev.zerotermux.ai.data.AiSettingsStore
-import dev.zerotermux.ai.data.MockAiAgent
 import dev.zerotermux.ai.data.RealAi
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.PluginItem
@@ -49,8 +46,6 @@ import dev.zerotermux.environment.data.EnvironmentClones
 import dev.zerotermux.environment.data.EnvironmentExports
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.ManifestExportResults
-import dev.zerotermux.environment.data.MockData
-import dev.zerotermux.environment.data.MockRuntimeProbe
 import dev.zerotermux.environment.data.PendingExportDocuments
 import dev.zerotermux.environment.data.PickedBackups
 import dev.zerotermux.environment.data.RootfsInstalls
@@ -58,7 +53,6 @@ import dev.zerotermux.environment.data.RuntimeProbes
 import dev.zerotermux.environment.data.RuntimeProfiles
 import dev.zerotermux.environment.data.TermuxInstalls
 import dev.zerotermux.environment.data.deleteExportDocument
-import dev.zerotermux.environment.data.loginShellSaveFails
 import dev.zerotermux.environment.data.safUriInsideEnvironment
 import dev.zerotermux.environment.label
 import dev.zerotermux.environment.profileFor
@@ -114,7 +108,6 @@ import dev.zerotermux.plugins.entry.PluginEntryPlan
 import dev.zerotermux.plugins.entry.PluginEntryResolution
 import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.entry.PluginHomeEntry
-import dev.zerotermux.plugins.data.PluginCatalog
 import dev.zerotermux.plugins.data.PluginDirs
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginPackageDownloads
@@ -144,14 +137,13 @@ import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.NavigationSettings
 import dev.zerotermux.settings.data.AppLanguages
 import dev.zerotermux.settings.data.PermissionReminders
+import dev.zerotermux.ssh.SshAuthFlow
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshKeyActions
+import dev.zerotermux.ssh.SshReauthRequest
 import dev.zerotermux.ssh.data.AndroidKeyStoreSealer
-import dev.zerotermux.ssh.data.MockSshAuthenticator
-import dev.zerotermux.ssh.data.MockSshBackend
 import dev.zerotermux.ssh.data.RealSshBackend
-import dev.zerotermux.ssh.data.SshBackends
 import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.ssh.data.importSshKey
 import dev.zerotermux.sync.SyncAppConfig
@@ -161,13 +153,10 @@ import dev.zerotermux.sync.data.SyncBaselineStore
 import dev.zerotermux.sync.data.SyncService
 import dev.zerotermux.sync.data.SyncSnapshotStore
 import dev.zerotermux.terminal.BuiltInSchemes
-import dev.zerotermux.terminal.TerminalTransport
 import dev.zerotermux.terminal.TerminalWorkspace
-import dev.zerotermux.terminal.data.MockShellTransport
 import dev.zerotermux.terminal.data.RealSessions
 import dev.zerotermux.terminal.data.TermuxConfigResult
 import dev.zerotermux.terminal.data.hasTermuxConfig
-import dev.zerotermux.terminal.data.mockShellIdentity
 import dev.zerotermux.terminal.data.readTermuxConfig
 import dev.zerotermux.terminal.data.termuxConfigDir
 import dev.zerotermux.terminal.workspaceSessionKeys
@@ -184,7 +173,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
@@ -193,8 +181,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
-    private val listing = EnvironmentListing.backend(application)
-    val backend: EnvironmentBackend = listing
+    val backend: EnvironmentBackend = EnvironmentListing.backend(application)
 
     init {
         // Installs only resume once the app is really in front: the backend may have been
@@ -217,26 +204,24 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     /** Rootfs download/install progress per environment id, shared with the environment backend. */
     val rootfsInstalls = RootfsInstalls.installer(application)
-    /** The mock probe's download-interrupt fault; the creation page reads it while mock data is on. */
-    val downloadInterrupted: StateFlow<Boolean> = MockRuntimeProbe.downloadInterrupted
     val sshKeys = SshKeyStore(
         application.getSharedPreferences("ssh_keys", Context.MODE_PRIVATE),
-        showExamples = backend.snapshot.value.showExamples,
     )
-    /** The key screens' actions, wired to the store and the mock authenticator. */
+    /** The key screens' actions, wired to the store. */
     val keyActions = SshKeyActions(
         generate = sshKeys::generateKey,
         import = { uri, passphrase -> importSshKey(application, sshKeys, uri, passphrase) },
-        registerSecurityKey = sshKeys::registerSecurityKey,
-        authenticator = MockSshAuthenticator,
         storeUnreadable = sshKeys.storedKeysUnreadable,
     )
-    /** Example hosts and sessions go to the mock; hosts the person added connect for real. */
-    val ssh = SshBackends(
-        mock = MockSshBackend(showExamples = backend.snapshot.value.showExamples, scope = viewModelScope),
-        real = RealSshBackend(application, sshKeys, viewModelScope),
-        scope = viewModelScope,
-    )
+    /** Hosts the person added, their sign-in attempts and their live sessions. */
+    val ssh = RealSshBackend(application, sshKeys, viewModelScope)
+    /** The running sign-in attempt, if the dialog is open; survives rotation via the view model. */
+    val sshAuthFlow = MutableStateFlow<SshAuthFlow?>(null)
+    /** A session waiting for the person to sign in again; the app turns it into [sshAuthFlow]. */
+    val sshReauthRequest = MutableStateFlow<SshReauthRequest?>(null)
+    private var sshReauthSeq = 0L
+    /** The host the running [sshAuthFlow] signs in to, so deleting that host can end the attempt. */
+    private var sshAuthHostId: String? = null
     // The process-wide store: the environment backend and the task scheduler read the same
     // instance, so enable/disable/scope changes reach them without a second source of truth.
     val plugins = PluginHosts.store(application)
@@ -269,12 +254,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val pluginHostUi = PluginHostUiBridge()
     /** Plugin background-task states by plugin id, for the detail page's task section. */
     val pluginTasks = PluginTasks.states
-    /** The built-in example plugins the market merges in while mock data is on. */
-    val pluginCatalog = PluginCatalog
-    val profiles = RuntimeProfiles.store(
-        application,
-        showExamples = backend.snapshot.value.showExamples,
-    )
+    val profiles = RuntimeProfiles.store(application)
     val profileActions = RuntimeProfileActions(
         save = profiles::save,
         delete = { id ->
@@ -285,13 +265,10 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     )
     val aiKeys = AiKeyStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE))
     val ai = AiSettingsStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE), aiKeys)
-    /** The assistant's backend: real requests, or the mocks while the mock-data switch is on. */
-    val aiClient = AiBackends(
-        mockData = MockData.settings(application).enabled,
-        real = RealAi(aiKeys, ai.settings) { connection, limit ->
-            ai.learnContextLength(connection, limit)
-        },
-    )
+    /** The assistant's backend: real requests to the configured service. */
+    val aiClient = RealAi(aiKeys, ai.settings) { connection, limit ->
+        ai.learnContextLength(connection, limit)
+    }
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
     )
@@ -328,7 +305,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      */
     val pluginRuns = PluginRuns(
         application, viewModelScope, pluginRuntime, backend, sessions,
-    ) { session, environment, profile -> terminalTransport(session, environment, profile) }
+    ) { session, environment, profile -> sessions.transport(session, environment, profile) }
     /** Each terminal session's command line and AI, kept here so they survive the terminal page. */
     val workspace = TerminalWorkspace(
         viewModelScope,
@@ -350,18 +327,19 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     init {
         problemReports.installCrashHandler()
         PluginTasks.start(application)
-        // The shared store always builds without examples; the market's example installs
-        // follow the mock-data switch exactly as the old per-view-model store did.
-        plugins.setExamples(backend.snapshot.value.showExamples)
+        // A reconnect that hit a sign-in wall asks for the dialog; the flow it starts swaps
+        // the new connection into the waiting session, so the screen and history survive.
+        ssh.onReauthNeeded = { sessionId, hostId ->
+            sshReauthRequest.value = SshReauthRequest(sessionId, hostId, ++sshReauthSeq)
+        }
         // Sessions can leave the lists without the terminal's close action: stopping or
-        // deleting an environment, switching example data, an SSH session going away.
-        // Whatever they kept goes too; dormant sessions keep theirs.
+        // deleting an environment, an SSH session going away. Whatever they kept goes too.
         viewModelScope.launch {
             combine(
-                listing.openSessions,
+                backend.snapshot.map { it.terminals },
                 ssh.snapshot.map { it.sessions },
-            ) { open, sshSessions ->
-                workspaceSessionKeys(open.active, open.dormant, sshSessions)
+            ) { terminals, sshSessions ->
+                workspaceSessionKeys(terminals, sshSessions)
             }.distinctUntilChanged()
                 .collect { workspace.retain(it) }
         }
@@ -488,41 +466,6 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val chrootCanLeave: StateFlow<Boolean> = chrootLeave.enabled
 
     fun setChrootCanLeave(leave: Boolean) = chrootLeave.setEnabled(leave)
-
-    /** One switch for all example data: environments, sessions, SSH hosts and plugins. */
-    fun setExamples(show: Boolean) {
-        backend.resetExamples(show)
-        ssh.setExamples(show)
-        plugins.setExamples(show)
-        profiles.setExamples(show)
-        sshKeys.setExamples(show)
-        syncService.setExamples(show)
-    }
-
-    /**
-     * The debug page's switches for the mock backends, in the order shown. Each lives in its mock
-     * so the page always shows what the mock does; they last until the process ends.
-     */
-    val debugSwitches: List<Pair<Int, MutableStateFlow<Boolean>>> = listOf(
-        R.string.debug_key_not_responding to MockSshAuthenticator.keyNotResponding,
-        R.string.debug_reject_secrets to MockSshAuthenticator.rejectSecrets,
-        R.string.debug_host_key_changed to MockSshAuthenticator.hostKeyChanged,
-        R.string.debug_ask_questions to MockSshAuthenticator.askQuestions,
-        R.string.debug_network_down to ssh.networkDown,
-        R.string.debug_device_no_chroot_ng to MockRuntimeProbe.chrootNgDeviceUnsupported,
-        R.string.debug_environment_no_chroot_ng to MockRuntimeProbe.chrootNgEnvironmentUnsupported,
-        R.string.debug_rooted to MockRuntimeProbe.rooted,
-        R.string.debug_root_manager_needs_grant to MockRuntimeProbe.rootManagerNeedsGrant,
-        R.string.debug_device_no_chroot to MockRuntimeProbe.chrootDeviceUnsupported,
-        R.string.debug_environment_no_chroot to MockRuntimeProbe.chrootEnvironmentUnsupported,
-        R.string.debug_not_responding to MockRuntimeProbe.notResponding,
-        R.string.debug_download_interrupted to MockRuntimeProbe.downloadInterrupted,
-        R.string.debug_sync_service_error to ReportExamples.syncServiceError,
-        R.string.debug_records_unreadable to ReportExamples.recordsUnreadable,
-        R.string.debug_login_shell_fails to loginShellSaveFails,
-        R.string.debug_ai_unreadable to MockAiAgent.answersUnreadable,
-        R.string.debug_ai_no_context_limit to MockAiAgent.hidesContextLimit,
-    )
 
     /** Deleting a key also clears it from the hosts and the SFTP sync that used it. */
     fun deleteKey(id: String) {
@@ -652,17 +595,13 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     /**
      * A market install routes by source: a catalog plugin downloads and verifies its package
-     * first — a scope covering every environment the entry applies to means no restriction —
-     * while an example plugin installs directly.
+     * first — a scope covering every environment the entry applies to means no restriction.
      */
     fun installPlugin(entry: PluginEntry, environments: Set<Long>?) {
         val catalogEntry = catalogPluginItems().any { it.id == entry.id }
-        if (catalogEntry) {
-            val applicable = entry.applicableEnvironmentIds(backend.snapshot.value.environments)
-            installCatalogPlugin(entry.id, environments?.takeIf { it != applicable })
-        } else {
-            PluginCatalog.find { it.id == entry.id }?.let { plugins.install(it, environments) }
-        }
+        if (!catalogEntry) return
+        val applicable = entry.applicableEnvironmentIds(backend.snapshot.value.environments)
+        installCatalogPlugin(entry.id, environments?.takeIf { it != applicable })
     }
 
     /** True while a picked `.ztplugin` is being installed; the confirm page's buttons wait on it. */
@@ -1085,7 +1024,6 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             }
         }
     }
-
 
     // -- plugin entry points ---------------------------------------------------
 
@@ -1566,19 +1504,44 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val sshConnectResult = MutableStateFlow<SshConnectResult?>(null)
 
     /**
-     * The entry point for connecting from a host row or a shortcut: example hosts and hosts
-     * without a trusted key can only end at the sign-in dialog, and a host whose sign-in
-     * method is incomplete goes back to the editor first.
+     * The entry point for connecting from a host row or a shortcut: a host without a trusted
+     * key can only end at the sign-in dialog, and a host whose sign-in method is incomplete
+     * goes back to the editor first.
      */
     fun connectSsh(hostId: String) {
         val host = ssh.snapshot.value.hosts.find { it.id == hostId } ?: return
         when {
             !host.authentication.isReady ->
                 sshConnectResult.value = SshConnectResult.EditHost(hostId)
-            ssh.isExampleHost(hostId) || host.hostKey == null ->
+            host.hostKey == null ->
                 sshConnectResult.value = SshConnectResult.SignIn(hostId)
             else -> openSsh(hostId, fallbackToSignIn = true)
         }
+    }
+
+    /** Starts sign-in for [host]; the flow drives the dialog's steps. */
+    fun beginSshAuth(host: SshHost) {
+        // Only one attempt runs at a time; a stale one would keep connecting unseen.
+        sshAuthFlow.value?.cancel()
+        sshAuthHostId = host.id
+        sshAuthFlow.value = ssh.beginAuth(host)
+    }
+
+    /**
+     * The interactive half of a reconnect: sign in again for [host] and swap the connection
+     * into [sessionId] when it succeeds, keeping the session's screen and history.
+     */
+    fun beginSshReauth(host: SshHost, sessionId: String) {
+        sshAuthFlow.value?.cancel()
+        sshAuthHostId = host.id
+        sshAuthFlow.value = ssh.beginAuth(host, sessionId)
+    }
+
+    /** Ends the attempt and drops the flow; safe to call when nothing is running. */
+    fun clearSshAuth() {
+        sshAuthFlow.value?.cancel()
+        sshAuthFlow.value = null
+        sshAuthHostId = null
     }
 
     /**
@@ -1609,30 +1572,13 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * keyed to it — trusted host key, remembered password, pending sign-in. The host, its
      * sessions and the workspace entries they kept leave the lists through the same flows
      * a manual close uses, so the home, sessions and shortcut state need no second step.
+     * A sign-in attempt aimed at the host ends first so a connection completing mid-delete
+     * cannot slip a pending connection past the backend's sweep.
      */
-    fun deleteSshHost(hostId: String) = ssh.delete(hostId)
-
-    /**
-     * The transport [session] attaches: its real pty while the environment's files are on the
-     * device, the mock shell while example data is on, and an already-ended transport when
-     * neither applies — the boundary is the files on disk, not a flag.
-     */
-    private fun terminalTransport(
-        session: TerminalSession,
-        environment: LinuxEnvironment,
-        profile: RuntimeProfile?,
-    ): TerminalTransport =
-        sessions.transport(session, environment, profile)
-            ?: initialTerminalTransport(session, environment)
-
-    private fun initialTerminalTransport(
-        session: TerminalSession,
-        environment: LinuxEnvironment,
-    ): TerminalTransport = if (backend.snapshot.value.showExamples) {
-        val (user, host) = mockShellIdentity(environment)
-        MockShellTransport(user, host, session.directory, session.lastCommand)
-    } else {
-        RealSessions.endedTransport()
+    fun deleteSshHost(hostId: String) {
+        if (sshAuthHostId == hostId) clearSshAuth()
+        if (sshReauthRequest.value?.hostId == hostId) sshReauthRequest.value = null
+        ssh.delete(hostId)
     }
 
     /**
@@ -1652,22 +1598,21 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         if (transport != null) {
             workspace.attachWithRuntime(key, transport, colors)
         } else {
-            workspace.attachInitial(key) { initialTerminalTransport(session, environment) }
+            // The environment's files are not on this device: the tab shows the session ended.
+            workspace.attach(key, RealSessions.endedTransport())
         }
     }
 
     /**
-     * The transport an SSH session attaches: the session host's wrapper for a real session —
-     * which survives reconnects — or the mock shell for example sessions, which have no link.
+     * The transport an SSH session attaches: the session host's wrapper for a live session —
+     * which survives reconnects — or an already-ended transport once the session is gone.
      */
-    fun attachSshTerminal(sessionId: String, host: SshHost) {
+    fun attachSshTerminal(sessionId: String) {
         val transport = ssh.transport(sessionId)
         if (transport != null) {
             workspace.attach(sessionId, transport)
         } else {
-            workspace.attachInitial(sessionId) {
-                MockShellTransport(host.username, host.address.substringBefore('.'), "~", null)
-            }
+            workspace.attach(sessionId, RealSessions.endedTransport())
         }
     }
 
@@ -1754,40 +1699,16 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
 
     /**
-     * The runtime checks the creation and edit screens show: the mock probe's fault switches
-     * while example data is on, the real device probe while it is off. The snapshot's
-     * showExamples flag is the master switch, so this follows it without a second source.
+     * The runtime checks the creation and edit screens show, from the real device probe.
      */
-    val runtimeChecks = backend.snapshot
-        .map { it.showExamples }
-        .distinctUntilChanged()
-        .flatMapLatest { examples ->
-            if (examples) {
-                combine(
-                    listOf(
-                        MockRuntimeProbe.chrootNgDeviceUnsupported,
-                        MockRuntimeProbe.chrootNgEnvironmentUnsupported,
-                        MockRuntimeProbe.rooted,
-                        MockRuntimeProbe.chrootDeviceUnsupported,
-                        MockRuntimeProbe.chrootEnvironmentUnsupported,
-                        MockRuntimeProbe.rootManagerNeedsGrant,
-                    ),
-                ) { flags ->
-                    MockRuntimeProbe.checks(flags[0], flags[1], flags[2], flags[3], flags[4], flags[5])
-                }
-            } else {
-                RuntimeProbes.probe(application).checks
-            }
-        }
+    val runtimeChecks = RuntimeProbes.probe(application).checks
         .stateIn(viewModelScope, SharingStarted.Eagerly, RuntimeChecks(chrootNg = RuntimeSupport.Checking, chroot = RuntimeSupport.Checking))
 
     /**
      * Asks the device for root on behalf of the chroot runtime — the creation and edit screens
-     * call it when the option is picked while unasked or refused. Example data never reaches the
-     * real probe: its checks come from the mock switches.
+     * call it when the option is picked while unasked or refused.
      */
     fun requestRoot() {
-        if (backend.snapshot.value.showExamples) return
         viewModelScope.launch { RuntimeProbes.probe(getApplication()).requestRoot() }
     }
 }

@@ -58,10 +58,10 @@ jobs:
       - name: Build and lint
         run: ./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment
 
-      # Smoke-builds the optimized variants unsigned (release) and debug-signed (demo),
-      # then verifies the R8 mappings kept the names JNI and JCA lookups rely on.
-      - name: Build release and demo
-        run: ./gradlew :app:assembleRelease :app:assembleDemo :app:checkMinifiedMapping
+      # Smoke-builds the optimized variant unsigned, then verifies the R8 mapping kept
+      # the names JNI and JCA lookups rely on.
+      - name: Build release
+        run: ./gradlew :app:assembleRelease :app:checkMinifiedMapping
 
       - name: Upload lint report
         if: failure()

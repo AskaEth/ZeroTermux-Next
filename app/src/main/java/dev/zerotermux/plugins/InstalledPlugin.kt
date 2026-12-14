@@ -8,8 +8,7 @@ import dev.zerotermux.plugins.deps.PluginDependencyIssue
 
 /**
  * A plugin installed from a `.ztplugin` file: the manifest of its current version plus the
- * per-plugin state the user chose (enabled, which environments it applies to). This is the real
- * counterpart of the catalog's example [Plugin]s; the two never share an id.
+ * per-plugin state the user chose (enabled, which environments it applies to).
  */
 internal data class InstalledPlugin(
     val manifest: PluginManifest,
@@ -41,6 +40,9 @@ internal data class InstalledPlugin(
         (manifest.environments == null || environmentsMatch(manifest.environments, environment)) &&
             (environments == null || environment.id in environments)
 }
+
+/** [environments] null means the plugin applies to every environment it supports. */
+internal data class PluginInstall(val version: String, val enabled: Boolean, val environments: Set<Long>? = null)
 
 /** A terminal "More" menu entry backed by a plugin script, panel or page. */
 internal data class TerminalPluginAction(

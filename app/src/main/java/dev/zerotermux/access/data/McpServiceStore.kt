@@ -24,9 +24,9 @@ import org.json.JSONObject
 /**
  * The MCP services and the MCP-wide switches, persisted as JSON. Each service's access token
  * is generated at creation, sealed with the Android Keystore and kept in [sealedTokens] —
- * embedded in the service's JSON entry like `SshKeyStore` embeds sealed key material, and
- * filtered out for `example-` services so mock data never reaches storage. Reading a token
- * that can no longer be opened throws [AccessSecretException] instead of reporting "not set".
+ * embedded in the service's JSON entry like `SshKeyStore` embeds sealed key material. Reading
+ * a token that can no longer be opened throws [AccessSecretException] instead of reporting
+ * "not set".
  *
  * [storedServices] and [storedSettings] report what each saved document decoded to. While one
  * is [AccessStorageState.Damaged] its stored bytes are kept untouched — the matching writes
@@ -53,7 +53,7 @@ internal class McpServiceStore(
     private val lock = Any()
     private val random = SecureRandom()
 
-    /** The services in list order; example services only while mock data is on. */
+    /** The services in list order. */
     val services: StateFlow<List<McpService>> = state.asStateFlow()
 
     /** The MCP master switch and port. */
@@ -186,15 +186,15 @@ internal class McpServiceStore(
     /**
      * The "clear and set up again" action for a damaged service list: drops the unreadable
      * stored services and their tokens so writes work again. Does nothing while the stored
-     * services read fine; example services and their tokens are unaffected.
+     * services read fine.
      */
     fun clearDamagedServices() {
         synchronized(lock) {
             if (_storedServices.value !is AccessStorageState.Damaged) return
             storage.remove(KEY_SERVICES)
-            sealedTokens.keys.filter { !it.startsWith(EXAMPLE_PREFIX) }.forEach { sealedTokens.remove(it) }
+            sealedTokens.clear()
             _storedServices.value = AccessStorageState.Loaded(emptyList())
-            state.value = state.value.filter { it.id.startsWith(EXAMPLE_PREFIX) }
+            state.value = emptyList()
         }
     }
 
@@ -206,24 +206,6 @@ internal class McpServiceStore(
             _storedSettings.value = AccessStorageState.Loaded(McpSettings())
             settingsState.value = McpSettings()
         }
-    }
-
-    /**
-     * The debug tools' mock-data switch: example services — several, one with full access and
-     * one holding a reference to the example template — merge into the list with in-memory
-     * tokens only. Turning it off drops them and their tokens without touching saved data.
-     */
-    fun setExamples(show: Boolean) = synchronized(lock) {
-        val examples = AccessExamples.mcpServices()
-        if (show) {
-            examples.forEach { service ->
-                sealedTokens[service.id] = accessSealer.seal(AccessExamples.serviceToken(service.id))
-            }
-        } else {
-            sealedTokens.keys.filter { it.startsWith(EXAMPLE_PREFIX) }.forEach { sealedTokens.remove(it) }
-        }
-        state.value = state.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) } +
-            if (show) examples else emptyList()
     }
 
     private fun requireWritableServices() {
@@ -256,7 +238,7 @@ internal class McpServiceStore(
 
     private fun persist() {
         val data = JSONArray()
-        state.value.filterNot { it.id.startsWith(EXAMPLE_PREFIX) }.forEach { service ->
+        state.value.forEach { service ->
             val entry = AccessJson.encodeService(service)
             sealedTokens[service.id]?.let {
                 entry.put("token", Base64.getEncoder().encodeToString(it))
@@ -322,7 +304,6 @@ internal class McpServiceStore(
         /** The preferences file services, settings and sealed tokens persist to. */
         const val PREFERENCES_NAME = "access_mcp"
 
-        const val EXAMPLE_PREFIX = "example-"
         private const val KEY_SERVICES = "services"
         private const val KEY_SETTINGS = "settings"
         private const val TOKEN_ALIAS = "dev.zerotermux.access.mcp-tokens"

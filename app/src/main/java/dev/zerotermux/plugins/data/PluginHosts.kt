@@ -10,9 +10,8 @@ import dev.zerotermux.plugins.host.PluginHostUi
 /**
  * The process-wide [PluginStore] the parts of the app outside the view model share: the
  * environment backend resolving plugin runtimes and the background-task scheduler. It
- * always reads real plugins — example installs are a market-page concern — and honours
- * [RepairMode.requested] captured when the store is first built, the same flag the view
- * model's store gets.
+ * honours [RepairMode.requested] captured when the store is first built, the same flag the
+ * view model's store gets.
  */
 internal object PluginHosts {
     @Volatile
@@ -36,7 +35,6 @@ internal object PluginHosts {
     fun store(context: Context): PluginStore = store ?: synchronized(this) {
         store ?: PluginStore(
             context.applicationContext,
-            showExamples = false,
             repairMode = RepairMode.requested,
         ).also { store = it }
     }
@@ -44,7 +42,7 @@ internal object PluginHosts {
     fun runRecords(context: Context): PluginRunRecords = records ?: synchronized(this) {
         records ?: PluginRunRecords(
             context.applicationContext,
-            recordBodies = BuildConfig.SAMPLE_TOOLS,
+            recordBodies = BuildConfig.DEBUG_TOOLS,
         ).also { records = it }
     }
 }
