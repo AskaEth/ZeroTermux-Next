@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins.data
 
+import android.util.Log
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
@@ -20,10 +21,38 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal object PluginEntryRunner {
 
+    private const val TAG = "PluginEntryRunner"
+
     /**
-     * The environment once it reaches [EnvironmentStatus.Running], or null when it is
-     * gone, fails, is busy exporting, or does not settle within [settleTimeoutMs] of
-     * [startEnvironment] returning. Already-running environments return immediately.
+     * How [awaitRunning] ended. [Running] carries the environment to run the entry
+     * against; every other outcome says why it never got there, so callers do not
+     * collapse a thrown start, a reported start failure, a busy export, a deleted
+     * environment and a settle timeout into the same null.
+     */
+    sealed interface AwaitResult {
+        /** The environment is running, either already or after the wait. */
+        data class Running(val environment: LinuxEnvironment) : AwaitResult
+
+        /** [startEnvironment] threw before it could report a state; [error] keeps the cause. */
+        data class StartThrew(val environment: LinuxEnvironment, val error: Exception) : AwaitResult
+
+        /** The environment reported [EnvironmentStatus.Failed] while the runner waited. */
+        data class StartFailed(val environment: LinuxEnvironment) : AwaitResult
+
+        /** The settle timeout passed without Running, Failed or a missing environment. */
+        data object TimedOut : AwaitResult
+
+        /** The environment is mid-export, so launching into it is refused. */
+        data object Exporting : AwaitResult
+
+        /** The environment was absent from the snapshot, initially or during the wait. */
+        data object Missing : AwaitResult
+    }
+
+    /**
+     * Starts the environment when needed and waits for it to run. [onStartFailure]
+     * receives the environment id and the thrown exception; the default logs the
+     * exception with its stack so a failed launch is never silent.
      */
     suspend fun awaitRunning(
         snapshot: StateFlow<EnvironmentSnapshot>,
@@ -31,43 +60,49 @@ internal object PluginEntryRunner {
         environmentId: Long,
         settleTimeoutMs: Long = DEFAULT_SETTLE_TIMEOUT_MS,
         pollMs: Long = DEFAULT_POLL_MS,
-    ): LinuxEnvironment? {
+        onStartFailure: (Long, Exception) -> Unit = { id, error ->
+            Log.w(TAG, "startEnvironment failed for environment $id", error)
+        },
+    ): AwaitResult {
         fun find(): LinuxEnvironment? =
             snapshot.value.environments.firstOrNull { it.id == environmentId }
 
-        val environment = find() ?: return null
+        val environment = find() ?: return AwaitResult.Missing
         when (environment.status) {
-            EnvironmentStatus.Running -> return environment
+            EnvironmentStatus.Running -> return AwaitResult.Running(environment)
             EnvironmentStatus.Starting -> Unit // already on its way; just wait below
             EnvironmentStatus.Stopped,
             EnvironmentStatus.Ready,
             EnvironmentStatus.Failed,
             -> {
-                if (ExportGate.exporting(environmentId)) return null
+                if (ExportGate.exporting(environmentId)) return AwaitResult.Exporting
                 try {
                     startEnvironment(environmentId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    return null
+                    onStartFailure(environmentId, e)
+                    return AwaitResult.StartThrew(environment, e)
                 }
             }
         }
-        return withTimeoutOrNull(settleTimeoutMs) {
-            var running: LinuxEnvironment? = null
-            while (running == null) {
+        val polled = withTimeoutOrNull(settleTimeoutMs) {
+            var result: AwaitResult? = null
+            while (result == null) {
                 delay(pollMs)
-                val current = find() ?: break
-                when (current.status) {
-                    EnvironmentStatus.Running -> running = current
+                val current = find()
+                result = when {
+                    current == null -> AwaitResult.Missing
+                    current.status == EnvironmentStatus.Running -> AwaitResult.Running(current)
                     // A failed start is terminal for this attempt; Stopped/Ready mean
                     // the start never registered and the settle timeout bounds the wait.
-                    EnvironmentStatus.Failed -> break
-                    else -> Unit
+                    current.status == EnvironmentStatus.Failed -> AwaitResult.StartFailed(current)
+                    else -> null
                 }
             }
-            running
+            result
         }
+        return polled ?: AwaitResult.TimedOut
     }
 
     private const val DEFAULT_SETTLE_TIMEOUT_MS = 60_000L

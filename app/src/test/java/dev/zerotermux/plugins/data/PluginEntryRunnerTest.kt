@@ -1,6 +1,7 @@
 package dev.zerotermux.plugins.data
 
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
@@ -10,7 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PluginEntryRunnerTest {
@@ -30,17 +32,20 @@ class PluginEntryRunnerTest {
         snapshot: MutableStateFlow<EnvironmentSnapshot>,
         start: suspend (Long) -> Unit,
         id: Long = 10L,
+        onStartFailure: (Long, Exception) -> Unit = { _, _ -> },
     ) = PluginEntryRunner.awaitRunning(
         snapshot, start, id,
         settleTimeoutMs = 500, pollMs = 10,
+        onStartFailure = onStartFailure,
     )
 
     @Test
     fun `running environment returns without starting`() = runBlocking {
-        val snapshot = snapshotOf(env(10L, EnvironmentStatus.Running))
+        val running = env(10L, EnvironmentStatus.Running)
+        val snapshot = snapshotOf(running)
         var started = false
         val result = await(snapshot, start = { started = true })
-        assertEquals(EnvironmentStatus.Running, result?.status)
+        assertEquals(PluginEntryRunner.AwaitResult.Running(running), result)
         assertFalse(started)
     }
 
@@ -54,7 +59,8 @@ class PluginEntryRunnerTest {
                 environments = listOf(stopped.copy(status = EnvironmentStatus.Running)),
             )
         })
-        assertEquals(EnvironmentStatus.Running, result?.status)
+        val running = result as PluginEntryRunner.AwaitResult.Running
+        assertEquals(EnvironmentStatus.Running, running.environment.status)
     }
 
     @Test
@@ -69,7 +75,7 @@ class PluginEntryRunnerTest {
             )
         })
         assertEquals(1, calls)
-        assertEquals(EnvironmentStatus.Running, result?.status)
+        assertTrue(result is PluginEntryRunner.AwaitResult.Running)
     }
 
     @Test
@@ -79,25 +85,53 @@ class PluginEntryRunnerTest {
         var calls = 0
         val result = await(snapshot, start = { calls++ })
         // Nobody flips it to Running, so the settle timeout ends the wait.
-        assertNull(result)
+        assertEquals(PluginEntryRunner.AwaitResult.TimedOut, result)
         assertEquals(0, calls)
     }
 
     @Test
-    fun `environment deleted mid-wait yields null`() = runBlocking {
+    fun `environment deleted mid-wait yields missing`() = runBlocking {
         val stopped = env(10L, EnvironmentStatus.Stopped)
         val snapshot = snapshotOf(stopped)
         val result = await(snapshot, start = {
             snapshot.value = snapshot.value.copy(environments = emptyList())
         })
-        assertNull(result)
+        assertEquals(PluginEntryRunner.AwaitResult.Missing, result)
     }
 
     @Test
-    fun `start throwing yields null`() = runBlocking {
+    fun `environment absent from the snapshot yields missing`() = runBlocking {
+        var calls = 0
+        val result = await(snapshotOf(), start = { calls++ })
+        assertEquals(PluginEntryRunner.AwaitResult.Missing, result)
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun `start throwing yields the exception and reports it`() = runBlocking {
         val snapshot = snapshotOf(env(10L, EnvironmentStatus.Stopped))
-        val result = await(snapshot, start = { error("spawn failed") })
-        assertNull(result)
+        val failure = IllegalStateException("spawn failed")
+        val logged = mutableListOf<Pair<Long, Exception>>()
+        val result = await(
+            snapshot,
+            start = { throw failure },
+            onStartFailure = { id, error -> logged += id to error },
+        )
+        val threw = result as PluginEntryRunner.AwaitResult.StartThrew
+        assertSame(failure, threw.error)
+        assertEquals(10L, threw.environment.id)
+        assertEquals(listOf(10L to failure), logged)
+    }
+
+    @Test
+    fun `environment that fails after start reports start failed`() = runBlocking {
+        val stopped = env(10L, EnvironmentStatus.Stopped)
+        val failed = stopped.copy(status = EnvironmentStatus.Failed, failure = EnvironmentFailure.Storage)
+        val snapshot = snapshotOf(stopped)
+        val result = await(snapshot, start = {
+            snapshot.value = snapshot.value.copy(environments = listOf(failed))
+        })
+        assertEquals(PluginEntryRunner.AwaitResult.StartFailed(failed), result)
     }
 
     @Test
@@ -107,7 +141,7 @@ class PluginEntryRunnerTest {
         try {
             var calls = 0
             val result = await(snapshot, start = { calls++ })
-            assertNull(result)
+            assertEquals(PluginEntryRunner.AwaitResult.Exporting, result)
             assertEquals(0, calls)
         } finally {
             ExportGate.end(10L)
@@ -120,7 +154,8 @@ class PluginEntryRunnerTest {
         val result = PluginEntryRunner.awaitRunning(
             snapshot, startEnvironment = {}, environmentId = 10L,
             settleTimeoutMs = 60, pollMs = 10,
+            onStartFailure = { _, _ -> },
         )
-        assertNull(result)
+        assertEquals(PluginEntryRunner.AwaitResult.TimedOut, result)
     }
 }

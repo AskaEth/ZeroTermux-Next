@@ -90,6 +90,7 @@ import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.PluginTerminalContext
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.PluginUiUpdate
+import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalPluginStatus
 import dev.zerotermux.plugins.components
@@ -1013,12 +1014,22 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                         result, launch.plugin, launch.actionId, launch.environment,
                     )
                 }
-                val environment = PluginEntryRunner.awaitRunning(
-                    backend.snapshot, backend::start, launch.environment.id,
-                )
-                if (environment == null) {
-                    failed(PluginCallResult.Failed(kind = null, message = null))
-                    return@launch
+                val environment = when (
+                    val awaited = PluginEntryRunner.awaitRunning(
+                        backend.snapshot, backend::start, launch.environment.id,
+                    )
+                ) {
+                    is PluginEntryRunner.AwaitResult.Running -> awaited.environment
+                    PluginEntryRunner.AwaitResult.Missing -> {
+                        pluginEntryPresentation.value = PluginEntryPresentation.Invalid(
+                            PluginEntryInvalidReason.EnvironmentMissing,
+                        )
+                        return@launch
+                    }
+                    else -> {
+                        failed(awaited.toPluginCallResult())
+                        return@launch
+                    }
                 }
                 val profile = profiles.profiles.value.profileFor(environment)
                 val session = backend.snapshot.value.terminals
@@ -1046,6 +1057,29 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 }
             }
         }
+    }
+
+    /**
+     * Maps an entry-start outcome onto the script-call failure the result dialog already
+     * knows. Environment start has no failure kind of its own yet: a thrown or reported
+     * start failure is closest to [ScriptFailureKind.ExitCode], a refused not-ready
+     * environment to [ScriptFailureKind.EarlyExit], and the settle wait to
+     * [ScriptFailureKind.Timeout]. [PluginEntryRunner.AwaitResult.Missing] is handled as
+     * a stale target before this is called.
+     */
+    private fun PluginEntryRunner.AwaitResult.toPluginCallResult(): PluginCallResult = when (this) {
+        is PluginEntryRunner.AwaitResult.StartThrew ->
+            PluginCallResult.Failed(ScriptFailureKind.ExitCode, message = null)
+        is PluginEntryRunner.AwaitResult.StartFailed ->
+            PluginCallResult.Failed(ScriptFailureKind.ExitCode, message = null)
+        PluginEntryRunner.AwaitResult.Exporting ->
+            PluginCallResult.Failed(ScriptFailureKind.EarlyExit, message = null)
+        PluginEntryRunner.AwaitResult.TimedOut ->
+            PluginCallResult.Failed(ScriptFailureKind.Timeout, message = null)
+        is PluginEntryRunner.AwaitResult.Running ->
+            error("a running environment is not a plugin call failure")
+        PluginEntryRunner.AwaitResult.Missing ->
+            error("a missing environment is handled as a stale target")
     }
 
     // -- plugin entry points ---------------------------------------------------
