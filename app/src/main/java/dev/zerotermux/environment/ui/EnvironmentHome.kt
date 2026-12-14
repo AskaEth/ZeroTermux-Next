@@ -142,6 +142,9 @@ internal fun EnvironmentHome(
     exportingIds: Set<Long> = emptySet(),
     /** Environments a clone is still writing; their rows take no actions until it ends. */
     cloningIds: Set<Long> = emptySet(),
+    /** Plugin entries the person chose to show on the home page, in their order. */
+    pluginEntries: List<HomeEntryRow> = emptyList(),
+    onPluginEntry: (String) -> Unit = {},
     /** Display names for plugin runtimes by [PluginRuntimeRef]; other runtimes use their label. */
     pluginRuntimeNames: Map<PluginRuntimeRef, String> = emptyMap(),
     modifier: Modifier = Modifier,
@@ -221,6 +224,8 @@ internal fun EnvironmentHome(
                 )
             }
             if (showSsh && !display.sshFirst) sshHostItems(sshHosts, now, sshConnectingId, onOpenSsh, onEditSsh, selectedHostIds, onSelectHost)
+            // Entries take no part in a selection; while one is going they step aside.
+            if (!selecting && pluginEntries.isNotEmpty()) pluginEntryItems(pluginEntries, onPluginEntry)
             // Hidden or empty lists used to leave a blank page; say why and offer an entry.
             if (!selecting && !firstRun && !showLocal && !showSsh) {
                 item(key = "empty") {
@@ -406,6 +411,45 @@ private fun LazyListScope.localEnvironmentItems(
             last = index == environments.lastIndex,
             pluginRuntimeNames = pluginRuntimeNames,
         )
+    }
+}
+
+/**
+ * A plugin entry shown on the home page: an action, panel or page in one environment.
+ * [unavailable] is the reason it cannot run any more (plugin turned off, environment
+ * deleted), shown in place of the environment; such a row stays, dimmed, until removed
+ * from the plugin's page, so the person sees what happened to it.
+ */
+internal data class HomeEntryRow(
+    val key: String,
+    val title: String,
+    val environment: String,
+    val unavailable: String? = null,
+)
+
+private fun LazyListScope.pluginEntryItems(entries: List<HomeEntryRow>, onOpen: (String) -> Unit) {
+    item(key = "plugin-entries-title") {
+        Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.plugin_entries_home)) }
+    }
+    item(key = "plugin-entries") {
+        Surface(
+            modifier = Modifier.animateItem().fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column {
+                entries.forEach { entry ->
+                    AppActionRow(
+                        label = entry.title,
+                        onClick = { onOpen(entry.key) },
+                        modifier = Modifier.inactiveWhile(entry.unavailable != null),
+                        supporting = entry.unavailable ?: entry.environment,
+                        leading = { AppIcon(R.drawable.ic_plugins) },
+                        containerColor = Color.Transparent,
+                    )
+                }
+            }
+        }
     }
 }
 

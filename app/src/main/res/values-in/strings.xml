@@ -974,6 +974,19 @@
     <string name="ai_address_hint_openai">https://service.example/v1</string>
     <string name="ai_address_hint_anthropic">https://service.example</string>
     <string name="ai_model_hint">Masukkan nama model, atau pilih dari daftar</string>
+    <string name="plugin_entries">Titik masuk</string>
+    <string name="plugin_entry_on_home">Tampilkan di beranda</string>
+    <string name="plugin_entry_add_to_home_screen">Tambahkan ke layar utama</string>
+    <string name="plugin_entry_pinned">Ditambahkan</string>
+    <string name="plugin_boot_run">Jalankan %1$s saat perangkat dinyalakan</string>
+    <string name="plugin_boot_run_note">Setelah ponsel menyala, %1$s dimulai dan menjalankannya</string>
+    <string name="plugin_entries_home">Entri plugin</string>
+    <string name="plugin_entry_plugin_missing">Plugin dihapus</string>
+    <string name="plugin_entry_plugin_disabled">Plugin dinonaktifkan</string>
+    <string name="plugin_entry_environment_missing">Lingkungan dihapus</string>
+    <string name="plugin_entry_target_missing">Plugin tidak lagi menyediakan entri ini</string>
+    <string name="plugin_entry_environment_unsupported">Plugin tidak dapat berjalan di lingkungan ini</string>
+    <string name="plugin_entry_pin_refused">Peluncur tidak menerima pintasan.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

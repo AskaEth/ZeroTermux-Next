@@ -952,6 +952,7 @@ Once installed:
 - `infoRows` appear on the environment details page and run when the page loads.
 - Runtimes contributed through `runtimes` appear on the environment creation page; once the plugin is disabled or uninstalled their environments show the runtime as unavailable.
 - `backgroundTasks` appear on the plugin page: each task's schedule, last run time and result, with a switch to stop them one by one.
+- `shortcuts` appear in the "Entry points" section of the plugin page: one item per entry and applicable environment, which can be shown on the home page (the "Plugin entries" group, where a tap runs it) or added to the launcher; when the plugin is turned off or the environment no longer applies, the home row dims and says why. `onBoot` adds a "Run … on boot" switch per script and environment in the same section, only when the plugin declares `background`.
 - `secrets` appear in the "Secrets" section of the plugin page: each row says whether a value is saved and opens a dialog to enter or clear it.
 - Panels open from `terminalActions`, `environmentActions`, or `settings`, and are drawn with the app's own form and list components.
 

@@ -974,6 +974,19 @@
     <string name="ai_address_hint_openai">https://service.example/v1</string>
     <string name="ai_address_hint_anthropic">https://service.example</string>
     <string name="ai_model_hint">모델 이름을 입력하거나 목록에서 선택</string>
+    <string name="plugin_entries">바로가기</string>
+    <string name="plugin_entry_on_home">홈에 표시</string>
+    <string name="plugin_entry_add_to_home_screen">홈 화면에 추가</string>
+    <string name="plugin_entry_pinned">추가됨</string>
+    <string name="plugin_boot_run">부팅 시 %1$s 실행</string>
+    <string name="plugin_boot_run_note">휴대폰이 켜진 뒤 %1$s을(를) 시작하고 실행합니다</string>
+    <string name="plugin_entries_home">플러그인 바로가기</string>
+    <string name="plugin_entry_plugin_missing">플러그인이 제거됨</string>
+    <string name="plugin_entry_plugin_disabled">플러그인이 꺼짐</string>
+    <string name="plugin_entry_environment_missing">환경이 삭제됨</string>
+    <string name="plugin_entry_target_missing">플러그인이 더 이상 이 항목을 제공하지 않음</string>
+    <string name="plugin_entry_environment_unsupported">플러그인을 이 환경에서 실행할 수 없음</string>
+    <string name="plugin_entry_pin_refused">런처가 바로가기를 받아들이지 않았습니다.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>
