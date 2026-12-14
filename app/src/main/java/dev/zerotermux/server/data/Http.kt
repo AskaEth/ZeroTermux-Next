@@ -354,11 +354,20 @@ internal class HttpConnection(
         filterBlocked: Boolean = true,
     ) {
         val seen = mutableSetOf<String>()
-        for ((name, value) in headers + extra) {
+        for ((name, value) in headers) {
             // Hop-by-hop and framing headers belong to the connection; a route that
             // sets them would corrupt keep-alive or chunked framing.
             val lower = name.lowercase()
             if ((filterBlocked && lower in BLOCKED_RESPONSE_HEADERS) || !seen.add(lower)) continue
+            output.write(
+                "$name: $value\r\n".toByteArray(Charsets.ISO_8859_1),
+            )
+        }
+        // The connection's own framing headers (Content-Length, Transfer-Encoding)
+        // are authoritative and must pass — filtering them like route headers left
+        // every reply with no length at all.
+        for ((name, value) in extra) {
+            if (!seen.add(name.lowercase())) continue
             output.write(
                 "$name: $value\r\n".toByteArray(Charsets.ISO_8859_1),
             )

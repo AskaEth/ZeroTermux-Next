@@ -67,6 +67,9 @@ class SocketListenerTest {
                 }
             } catch (e: SocketTimeoutException) {
                 fail("server kept the connection open without finishing the reply")
+            } catch (e: java.net.SocketException) {
+                // A reset is the peer's close arriving while request bytes were
+                // still unread; whatever was read is still the reply.
             }
             return reply.toString()
         }
@@ -170,6 +173,25 @@ class SocketListenerTest {
     }
 
     @Test
+    fun streamReplyIsChunkedFramed() {
+        val port = newListener(route = { _, _ ->
+            HttpReply.Stream(
+                200,
+                chunks = kotlinx.coroutines.flow.flowOf(
+                    "a".toByteArray(Charsets.UTF_8),
+                    "b".toByteArray(Charsets.UTF_8),
+                ),
+            )
+        })
+        val reply = exchange(
+            port,
+            "GET /events HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
+        )
+        assertTrue("expected chunked framing, got: ${reply.take(120)}", reply.contains("Transfer-Encoding: chunked"))
+        assertTrue(reply.contains("1\r\na\r\n1\r\nb\r\n0\r\n\r\n"))
+    }
+
+    @Test
     fun requestDeadlineKillsStalledBody() {
         val port = newListener(requestTimeoutMs = 400)
         // Announces a body it never sends; the shared head+body deadline closes the
@@ -214,6 +236,8 @@ class SocketListenerTest {
                 }
             } catch (e: SocketTimeoutException) {
                 fail("server kept a trickled request open past its deadline")
+            } catch (e: java.net.SocketException) {
+                // Closed with unread request bytes in flight — a reset, not a FIN.
             }
             assertTrue("expected no reply, got: ${reply.take(80)}", reply.isEmpty())
         }
