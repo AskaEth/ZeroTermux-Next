@@ -437,6 +437,10 @@
     <string name="plugin_disable_confirm">Désactiver %1$s ?</string>
     <string name="plugin_disable_affects">Ces plugins en dépendent et seront aussi désactivés : %1$s</string>
     <string name="plugin_disable">Désactiver</string>
+    <string name="plugin_dep_downloading">Téléchargement de %1$s version %2$s</string>
+    <string name="plugin_dep_installing">Installation de %1$s version %2$s</string>
+    <string name="plugin_dep_install_failed">%1$s n\'a pas pu être installé : %2$s</string>
+    <string name="plugin_import_deps_unmet">Ses dépendances ne peuvent plus être satisfaites. Vérifiez les dépendances et réessayez.</string>
     <string name="plugin_termux_access">Environnements Termux</string>
     <string name="plugin_termux_access_body">Dans les environnements Termux, le plugin s\'exécute sans changer de répertoire racine et dispose des mêmes accès aux fichiers que l\'application elle-même : il peut lire et modifier toutes les données de l\'application, y compris les autres plugins, les réglages et les enregistrements d\'intégrité. Dans les autres environnements, les fichiers du plugin sont installés sans droit d\'écriture et leurs modifications sont vérifiées ; la fausse racine de PRoot peut tout de même les réécrire, et toute modification désactive le plugin au prochain démarrage.</string>
     <string name="plugin_changes">Impact</string>

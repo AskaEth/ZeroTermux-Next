@@ -111,6 +111,8 @@ import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.deps.PluginDependencyResolution
 import dev.zerotermux.plugins.deps.RuntimeDependencyReason
 import dev.zerotermux.plugins.deps.UnmetDependencyReason
+import dev.zerotermux.plugins.PluginDependencyFailure
+import dev.zerotermux.plugins.PluginDependencyProgress
 
 /** Which card the market's top bar asked for; the market shows none until one is chosen. */
 internal enum class PluginMarketCard { Install, Upload }
@@ -867,9 +869,9 @@ internal fun pluginImportErrorText(result: PluginImportResult): String = when (r
     }
     is PluginImportResult.NeedsNewerApp -> stringResource(R.string.plugin_import_needs_newer)
     is PluginImportResult.Installed -> ""
-    // The confirm page words each unmet dependency edge itself once the dependency
-    // install section lands; until then the failure keeps the generic sentence.
-    is PluginImportResult.DependenciesUnmet -> stringResource(R.string.plugin_import_failed)
+    // The confirm page lists each unmet edge; this only arises when the download site
+    // changed between that page and the install.
+    is PluginImportResult.DependenciesUnmet -> stringResource(R.string.plugin_import_deps_unmet)
 }
 
 /** The failure half of a `.ztplugin` import; success navigates to the plugin page instead. */
@@ -899,6 +901,8 @@ internal fun PluginImportConfirm(
     pluginNames: Map<String, LocalizedText> = emptyMap(),
     /** Installed plugin versions by id. */
     installedVersions: Map<String, String> = emptyMap(),
+    /** The dependency pass of a confirmed install: what is downloading or installing, or where it stopped. */
+    dependencyProgress: PluginDependencyProgress? = null,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1041,6 +1045,9 @@ internal fun PluginImportConfirm(
                     item {
                         DependencyPlan(manifest.id, manifest.dependencies.map { it.pluginId }, resolution, pluginNames, installedVersions)
                     }
+                }
+                dependencyProgress?.let { progress ->
+                    item { DependencyProgressLine(progress, pluginNames) }
                 }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1336,5 +1343,65 @@ private fun DependencyLine(name: String, status: String, problem: Boolean) {
             style = MaterialTheme.typography.bodyMedium,
             color = if (problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * Where the dependency pass of a confirmed install is: the plugin downloading with its
+ * progress, the one installing, or the one that stopped the pass and why.
+ */
+@Composable
+private fun DependencyProgressLine(progress: PluginDependencyProgress, names: Map<String, LocalizedText>) {
+    val colors = MaterialTheme.colorScheme
+    @Composable
+    fun nameOf(id: String) = keepTogether(names[id]?.resolve() ?: id)
+    // Downloading, installing and failed replace each other in place; bytes update without a fade.
+    AnimatedContent(
+        targetState = progress,
+        contentKey = { it::class to ((it as? PluginDependencyProgress.Downloading)?.pluginId ?: (it as? PluginDependencyProgress.Installing)?.pluginId) },
+        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+        label = "dependency progress",
+    ) { progress ->
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (progress) {
+            is PluginDependencyProgress.Downloading -> {
+                Text(
+                    stringResource(R.string.plugin_dep_downloading, nameOf(progress.pluginId), progress.version),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                LinearProgressIndicator(
+                    progress = {
+                        if (progress.totalBytes > 0) {
+                            (progress.downloadedBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    stringResource(R.string.install_bytes, formatBytes(progress.downloadedBytes), formatBytes(progress.totalBytes)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            is PluginDependencyProgress.Installing -> Text(
+                stringResource(R.string.plugin_dep_installing, nameOf(progress.pluginId), progress.version),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            is PluginDependencyProgress.Failed -> Text(
+                stringResource(
+                    R.string.plugin_dep_install_failed,
+                    nameOf(progress.pluginId),
+                    when (val failure = progress.failure) {
+                        is PluginDependencyFailure.Download -> pluginDownloadFailureText(failure.kind)
+                        is PluginDependencyFailure.Install -> pluginImportErrorText(failure.result)
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.error,
+            )
+        }
+    }
     }
 }

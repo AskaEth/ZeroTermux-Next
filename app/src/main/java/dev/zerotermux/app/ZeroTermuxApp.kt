@@ -197,6 +197,7 @@ internal fun ZeroTermuxApp(
     val pluginBootEnabled by model.pluginBootEnabled.collectAsStateWithLifecycle()
     val pluginPinnedKeys by model.pluginPinnedKeys.collectAsStateWithLifecycle()
     val pluginHomeEntries by model.pluginHomeEntries.collectAsStateWithLifecycle()
+    val pluginDepsProgress by model.pluginDepsProgress.collectAsStateWithLifecycle()
     val pluginDownloadStates by model.pluginDownloads.states.collectAsStateWithLifecycle()
     val colorSchemes by model.plugins.colorSchemes.collectAsStateWithLifecycle()
     val keyLayouts by model.plugins.keyLayouts.collectAsStateWithLifecycle()
@@ -1398,6 +1399,7 @@ internal fun ZeroTermuxApp(
                             busy = pluginImportBusy,
                             pluginNames = pluginNames,
                             installedVersions = realPlugins.associate { it.id to it.manifest.version },
+                            dependencyProgress = pluginDepsProgress,
                             onConfirm = ::confirmPluginImport,
                             onCancel = ::closePage,
                             modifier = modifier,

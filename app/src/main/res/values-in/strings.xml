@@ -437,6 +437,10 @@
     <string name="plugin_disable_confirm">Nonaktifkan %1$s?</string>
     <string name="plugin_disable_affects">Plugin berikut bergantung padanya dan juga akan dinonaktifkan: %1$s</string>
     <string name="plugin_disable">Nonaktifkan</string>
+    <string name="plugin_dep_downloading">Mengunduh %1$s versi %2$s</string>
+    <string name="plugin_dep_installing">Memasang %1$s versi %2$s</string>
+    <string name="plugin_dep_install_failed">%1$s tidak dapat dipasang: %2$s</string>
+    <string name="plugin_import_deps_unmet">Dependensinya tidak dapat dipenuhi lagi. Periksa dependensi lalu coba lagi.</string>
     <string name="plugin_termux_access">Lingkungan Termux</string>
     <string name="plugin_termux_access_body">Di lingkungan Termux, plugin berjalan tanpa mengganti direktori root dan memiliki akses berkas yang sama dengan aplikasi itu sendiri: ia dapat membaca dan mengubah semua data aplikasi, termasuk plugin lain, setelan, dan catatan integritas. Di lingkungan lain, berkas plugin dipasang tanpa izin tulis dan perubahannya diperiksa; root palsu PRoot tetap dapat menulis ulangnya, dan perubahan apa pun mematikan plugin pada awal berikutnya.</string>
     <string name="plugin_changes">Dampak</string>

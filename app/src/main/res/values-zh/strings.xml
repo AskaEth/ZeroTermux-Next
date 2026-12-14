@@ -475,6 +475,10 @@
     <string name="plugin_disable_confirm">停用 %1$s？</string>
     <string name="plugin_disable_affects">以下插件依赖它，会一起停用：%1$s</string>
     <string name="plugin_disable">停用</string>
+    <string name="plugin_dep_downloading">正在下载 %1$s %2$s 版</string>
+    <string name="plugin_dep_installing">正在安装 %1$s %2$s 版</string>
+    <string name="plugin_dep_install_failed">%1$s 未能安装：%2$s</string>
+    <string name="plugin_import_deps_unmet">依赖已无法满足，请检查依赖后重试。</string>
     <string name="plugin_termux_access">Termux 环境</string>
     <string name="plugin_termux_access_body">在 Termux 环境中，插件与应用共享文件权限，可读写应用全部数据（包括其他插件、设置和完整性校验记录）。其他环境中插件文件为只读并会校验完整性；PRoot 模拟的 root 仍可能修改这些文件，一旦检测到改动，插件将在下次启动时停用。</string>
     <string name="plugin_changes">影响范围</string>
