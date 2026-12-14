@@ -186,6 +186,7 @@ internal class PluginRuns(
                             PluginRunResult.Succeeded(
                                 response.message, response.open, response.apply, response.environment,
                                 values = response.values, page = response.page, close = response.close,
+                                items = response.items, options = response.options,
                             )
                         } else {
                             PluginRunResult.Failed(kind = null, message = response.error, open = response.open)

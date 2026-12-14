@@ -101,9 +101,8 @@ import dev.zerotermux.plugins.failureId
 import dev.zerotermux.plugins.initialPluginPageValues
 import dev.zerotermux.plugins.mergePluginPageValues
 import dev.zerotermux.plugins.numberText
-import dev.zerotermux.plugins.panelItems
-import dev.zerotermux.plugins.panelResponseOptions
 import dev.zerotermux.plugins.pluginNumberProblem
+import dev.zerotermux.plugins.pluginPageRowsAndOptions
 import dev.zerotermux.plugins.submittedPluginPageValues
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -236,7 +235,8 @@ internal fun PluginPageSheet(
                             }
                         }
                         // A submit that changed nothing on screen still says it went through.
-                        val visible = update.values != null || update.page != null || update.apply != null
+                        val visible = update.values != null || update.items != null ||
+                            update.options != null || update.page != null || update.apply != null
                         if (response.message != null || !visible) entry.message = PageMessage.Result(result)
                     } else {
                         entry.message = PageMessage.Result(result)
@@ -314,10 +314,8 @@ private fun applyUpdate(
     update.values?.let { values -> if (ready != null) entry.values = mergePluginPageValues(ready.page, entry.values, values) }
     // Rows and options arrive whole: a script that measures as it goes re-sends the list.
     if (ready != null && (update.items != null || update.options != null)) {
-        entry.state = ready.copy(
-            items = update.items?.let(::panelItems) ?: ready.items,
-            options = ready.options + panelResponseOptions(update.options),
-        )
+        val (rows, choiceOptions) = pluginPageRowsAndOptions(ready.items, ready.options, update)
+        entry.state = ready.copy(items = rows, options = choiceOptions)
     }
     update.apply?.takeUnless { it.isEmpty }?.let(onApply)
     if (update.close == true) {

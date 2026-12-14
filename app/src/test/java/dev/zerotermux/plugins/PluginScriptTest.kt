@@ -559,6 +559,28 @@ class PluginScriptTest {
     }
 
     @Test
+    fun decodeResponseReadsUiEventItemsAndOptions() {
+        // A ui.event answer carries the same fields a ui.load answer does: component
+        // values, new list rows and new choice options keyed by component id.
+        val decoded = PluginScriptProtocol.decodeResponse(
+            """{"ok":true,"values":{"title":"Hi"},"items":[{"id":"tuna","title":"TUNA"}],"options":{"proto":[{"value":"https","label":"HTTPS"}]},"page":"main","close":false}""",
+        )
+        val response = (decoded as DecodedResponse.Response).response
+        assertTrue(response.ok)
+        assertEquals(mapOf("title" to "Hi"), response.values)
+        assertEquals(
+            listOf(mapOf("id" to "tuna", "title" to "TUNA")),
+            response.items,
+        )
+        assertEquals(
+            mapOf("proto" to listOf(mapOf("value" to "https", "label" to "HTTPS"))),
+            response.options,
+        )
+        assertEquals("main", response.page)
+        assertEquals(false, response.close)
+    }
+
+    @Test
     fun decodeResponseReadsUiPageContentDataAndChecked() {
         val decoded = PluginScriptProtocol.decodeResponse(
             """{"ok":true,"page":"stats","close":true,"content":{"rows":[1,2]},"data":["a"],"checked":false}""",
