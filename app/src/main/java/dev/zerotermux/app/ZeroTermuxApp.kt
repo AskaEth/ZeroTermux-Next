@@ -108,6 +108,8 @@ import dev.zerotermux.plugins.terminalActionsFor
 import dev.zerotermux.plugins.uiTarget
 import dev.zerotermux.plugins.data.PluginEntryRequests
 import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
+import dev.zerotermux.plugins.entry.PluginEntryTarget
+import dev.zerotermux.plugins.data.PluginEntryPinResult
 import dev.zerotermux.plugins.ui.PluginDetail
 import dev.zerotermux.plugins.ui.PluginImportConfirm
 import dev.zerotermux.plugins.ui.PluginImportErrorDialog
@@ -190,6 +192,11 @@ internal fun ZeroTermuxApp(
     var marketCard by rememberSaveable { mutableStateOf<PluginMarketCard?>(null) }
     val installedPlugins by model.plugins.installed.collectAsStateWithLifecycle()
     val realPlugins by model.plugins.plugins.collectAsStateWithLifecycle()
+    val pluginEntryOffers by model.pluginEntryOffers.collectAsStateWithLifecycle()
+    val pluginBootOffers by model.pluginBootOffers.collectAsStateWithLifecycle()
+    val pluginBootEnabled by model.pluginBootEnabled.collectAsStateWithLifecycle()
+    val pluginPinnedKeys by model.pluginPinnedKeys.collectAsStateWithLifecycle()
+    val pluginHomeEntries by model.pluginHomeEntries.collectAsStateWithLifecycle()
     val pluginDownloadStates by model.pluginDownloads.states.collectAsStateWithLifecycle()
     val colorSchemes by model.plugins.colorSchemes.collectAsStateWithLifecycle()
     val keyLayouts by model.plugins.keyLayouts.collectAsStateWithLifecycle()
@@ -693,6 +700,36 @@ internal fun ZeroTermuxApp(
                 }
             }
         }
+    }
+
+    // A pin request the launcher took shows its own dialog and the row then reads "Added";
+    // only a refusal or a target that stopped resolving needs saying here.
+    val pluginPinResult by model.pluginPinResult.collectAsStateWithLifecycle()
+    when (val result = pluginPinResult) {
+        null -> Unit
+        PluginEntryPinResult.Requested, is PluginEntryPinResult.AlreadyPinned ->
+            LaunchedEffect(result) { model.pluginPinResult.value = null }
+        PluginEntryPinResult.UnsupportedTarget ->
+            error("boot entries are switched on, never offered for pinning")
+        PluginEntryPinResult.Unsupported, is PluginEntryPinResult.Invalid -> AlertDialog(
+            onDismissRequest = { model.pluginPinResult.value = null },
+            text = {
+                Text(
+                    stringResource(
+                        if (result is PluginEntryPinResult.Invalid) {
+                            entryInvalidReasonRes(result.reason)
+                        } else {
+                            R.string.plugin_entry_pin_refused
+                        },
+                    ),
+                )
+            },
+            confirmButton = {
+                ActionTextButton(onClick = { model.pluginPinResult.value = null }) {
+                    Text(stringResource(R.string.close))
+                }
+            },
+        )
     }
 
     // A picked or externally opened .ztplugin arrives as a copied file; the confirm page
@@ -1395,6 +1432,21 @@ internal fun ZeroTermuxApp(
                             secrets = secretRows,
                             onSaveSecret = { name, value -> model.savePluginSecret(entry.id, name, value) },
                             onClearSecret = { name -> model.clearPluginSecret(entry.id, name) },
+                            entries = pluginEntryRows(
+                                pluginId = entry.id,
+                                offers = pluginEntryOffers,
+                                homeEntries = pluginHomeEntries,
+                                pinnedKeys = pluginPinnedKeys,
+                                plugins = realPlugins,
+                                environments = snapshot.environments,
+                            ),
+                            bootEntries = pluginBootRows(entry.id, pluginBootOffers, pluginBootEnabled),
+                            canPin = model.canPinPluginShortcuts,
+                            onPin = { key ->
+                                pluginEntryOffers.firstOrNull { it.target.key == key }?.let(model::pinPluginEntry)
+                            },
+                            onShowOnHome = model::setPluginEntryOnHome,
+                            onBoot = model::setPluginBootEnabled,
                             modifier = modifier,
                         )
                     }
@@ -1465,6 +1517,10 @@ internal fun ZeroTermuxApp(
                                 .mapTo(HashSet()) { it.id },
                             cloningIds = cloneJobs.values
                                 .mapNotNullTo(HashSet()) { (it as? CloneJob.Running)?.environmentId },
+                            pluginEntries = homeEntryRows(pluginHomeEntries, realPlugins, snapshot.environments),
+                            onPluginEntry = { key ->
+                                PluginEntryTarget.parse(key)?.let(model::dispatchPluginEntry)
+                            },
                             pluginRuntimeNames = pluginRuntimeNames,
                             modifier = modifier,
                         )

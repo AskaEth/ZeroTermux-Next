@@ -1060,4 +1060,17 @@
     <string name="ai_address_hint_openai">https://服务地址/v1</string>
     <string name="ai_address_hint_anthropic">https://服务地址</string>
     <string name="ai_model_hint">输入模型名称，或从列表选择</string>
+    <string name="plugin_entries">快捷入口</string>
+    <string name="plugin_entry_on_home">在首页显示</string>
+    <string name="plugin_entry_add_to_home_screen">添加到桌面</string>
+    <string name="plugin_entry_pinned">已添加</string>
+    <string name="plugin_boot_run">开机运行“%1$s”</string>
+    <string name="plugin_boot_run_note">手机开机后启动 %1$s 并运行</string>
+    <string name="plugin_entries_home">插件入口</string>
+    <string name="plugin_entry_plugin_missing">插件已卸载</string>
+    <string name="plugin_entry_plugin_disabled">插件已停用</string>
+    <string name="plugin_entry_environment_missing">环境已删除</string>
+    <string name="plugin_entry_target_missing">插件已不再提供此入口</string>
+    <string name="plugin_entry_environment_unsupported">插件不能在此环境中运行</string>
+    <string name="plugin_entry_pin_refused">桌面没有接受这个快捷方式。</string>
 </resources>

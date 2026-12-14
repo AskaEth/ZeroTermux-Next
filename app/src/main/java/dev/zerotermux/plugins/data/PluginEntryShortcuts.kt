@@ -73,8 +73,7 @@ internal object PluginEntryShortcuts {
 
     /**
      * Supplies the user-facing text [ShortcutManagerCompat.disableShortcuts] shows as
-     * the reason. The app layer installs the localized strings once they exist; until
-     * then pins disable silently.
+     * the reason; the app layer installs the localized strings when the activity starts.
      */
     var disableReasonText: (PluginEntryInvalidReason) -> String? = { null }
 

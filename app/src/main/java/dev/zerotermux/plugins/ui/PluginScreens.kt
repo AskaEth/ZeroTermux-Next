@@ -400,6 +400,15 @@ internal fun PluginDetail(
     onSaveSecret: (String, String) -> Unit = { _, _ -> },
     /** Removes the secret's stored value. */
     onClearSecret: (String) -> Unit = {},
+    /** The plugin's entries (its `shortcuts`) in each environment it applies to. */
+    entries: List<PluginEntryRow> = emptyList(),
+    /** Its `onBoot` scripts in each environment; empty unless it may run in the background. */
+    bootEntries: List<PluginBootRow> = emptyList(),
+    /** Whether the launcher accepts pinned shortcuts; "Add to home screen" is offered only then. */
+    canPin: Boolean = false,
+    onPin: (String) -> Unit = {},
+    onShowOnHome: (String, Boolean) -> Unit = { _, _ -> },
+    onBoot: (String, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val name = entry.name.resolve()
@@ -556,6 +565,11 @@ internal fun PluginDetail(
                         }
                     }
                 }
+            }
+        }
+        if (install != null && !tampered && (entries.isNotEmpty() || bootEntries.isNotEmpty())) {
+            item {
+                PluginEntriesSection(entries, bootEntries, canPin, onPin, onShowOnHome, onBoot)
             }
         }
         if (tampered) {
@@ -966,6 +980,73 @@ internal fun PluginImportConfirm(
                     }
                 }
             }
+        }
+    }
+}
+
+/** One `shortcuts` entry of a plugin in one environment, as the details page lists it. */
+internal data class PluginEntryRow(
+    val key: String,
+    val title: String,
+    val environment: String,
+    val pinned: Boolean,
+    val onHome: Boolean,
+    /** False for an entry left on the home page that no longer runs; it can only be taken off. */
+    val runnable: Boolean = true,
+)
+
+/** One `onBoot` script of a plugin in one environment. */
+internal data class PluginBootRow(
+    val key: String,
+    val title: String,
+    val environment: String,
+    val enabled: Boolean,
+)
+
+/**
+ * Where a plugin's entries can be reached from outside the plugin page: the home page's
+ * plugin entries and the launcher, plus the scripts it may run after the phone boots.
+ * Each entry names its environment, since the same action runs in a different one per row.
+ */
+@Composable
+private fun PluginEntriesSection(
+    entries: List<PluginEntryRow>,
+    bootEntries: List<PluginBootRow>,
+    canPin: Boolean,
+    onPin: (String) -> Unit,
+    onShowOnHome: (String, Boolean) -> Unit,
+    onBoot: (String, Boolean) -> Unit,
+) {
+    DetailSection(stringResource(R.string.plugin_entries)) {
+        entries.forEach { entry ->
+            Column {
+                Text(entry.title, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    entry.environment,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SwitchRow(
+                    label = stringResource(R.string.plugin_entry_on_home),
+                    checked = entry.onHome,
+                    onChecked = { onShowOnHome(entry.key, it) },
+                )
+                if (canPin && entry.runnable) {
+                    AppActionRow(
+                        label = stringResource(R.string.plugin_entry_add_to_home_screen),
+                        onClick = { onPin(entry.key) },
+                        value = if (entry.pinned) stringResource(R.string.plugin_entry_pinned) else null,
+                    )
+                }
+            }
+        }
+        bootEntries.forEach { boot ->
+            SwitchRow(
+                label = stringResource(R.string.plugin_boot_run, keepTogether(boot.title)),
+                supporting = stringResource(R.string.plugin_boot_run_note, keepTogether(boot.environment)),
+                checked = boot.enabled,
+                onChecked = { onBoot(boot.key, it) },
+            )
         }
     }
 }

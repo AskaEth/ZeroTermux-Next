@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import dev.zerotermux.common.PAGE_TRANSITION_MS
 import dev.zerotermux.app.Onboarding
 import dev.zerotermux.app.PluginFileOpen
+import dev.zerotermux.app.entryInvalidReasonRes
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -117,6 +118,9 @@ class MainActivity : ComponentActivity() {
         consumePluginEntry(intent)
         // The pinned-shortcut reconciler and the home-entry resolver collect process-wide
         // state; starting them here covers launches that never open those surfaces.
+        // A pinned shortcut whose entry stopped resolving is disabled with the reason the
+        // launcher shows when it is tapped.
+        PluginEntryShortcuts.disableReasonText = { applicationContext.getString(entryInvalidReasonRes(it)) }
         PluginEntryShortcuts.ensureStarted(applicationContext)
         PluginEntryHome.ensureStarted(applicationContext)
         val isDebugBuild = BuildConfig.SAMPLE_TOOLS

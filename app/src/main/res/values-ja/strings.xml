@@ -974,6 +974,19 @@
     <string name="ai_address_hint_openai">https://service.example/v1</string>
     <string name="ai_address_hint_anthropic">https://service.example</string>
     <string name="ai_model_hint">モデル名を入力するか、一覧から選択</string>
+    <string name="plugin_entries">エントリー</string>
+    <string name="plugin_entry_on_home">ホームに表示</string>
+    <string name="plugin_entry_add_to_home_screen">ホーム画面に追加</string>
+    <string name="plugin_entry_pinned">追加済み</string>
+    <string name="plugin_boot_run">起動時に %1$s を実行</string>
+    <string name="plugin_boot_run_note">スマートフォンの起動後に %1$s を起動して実行します</string>
+    <string name="plugin_entries_home">プラグインのエントリー</string>
+    <string name="plugin_entry_plugin_missing">プラグインはアンインストールされました</string>
+    <string name="plugin_entry_plugin_disabled">プラグインは無効です</string>
+    <string name="plugin_entry_environment_missing">環境は削除されました</string>
+    <string name="plugin_entry_target_missing">プラグインはこの項目を提供しなくなりました</string>
+    <string name="plugin_entry_environment_unsupported">プラグインはこの環境では実行できません</string>
+    <string name="plugin_entry_pin_refused">ランチャーがショートカットを受け付けませんでした。</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
