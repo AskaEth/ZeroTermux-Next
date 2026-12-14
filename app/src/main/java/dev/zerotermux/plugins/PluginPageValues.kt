@@ -66,6 +66,20 @@ internal fun mergePluginPageValues(
 }
 
 /**
+ * The rows and options an open page shows after a `ui.*` answer or a `{"ui": ...}` push —
+ * the one place both apply them, so a submit's response and a resident script's update
+ * behave identically. [PluginUiUpdate.items] replaces the list rows whole;
+ * [PluginUiUpdate.options] replaces each named component's options while the rest keep
+ * theirs. Absent fields leave their side as it was; the pair is (items, options).
+ */
+internal fun pluginPageRowsAndOptions(
+    items: List<PanelItem>,
+    options: Map<String, List<PanelOption>>,
+    update: PluginUiUpdate,
+): Pair<List<PanelItem>, Map<String, List<PanelOption>>> =
+    (update.items?.let(::panelItems) ?: items) to (options + panelResponseOptions(update.options))
+
+/**
  * The `values` a submit sends: every input component's current value, number fields as
  * numbers (null when empty). Display components (info, progress) are the script's own.
  */

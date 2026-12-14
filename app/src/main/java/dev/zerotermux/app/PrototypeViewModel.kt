@@ -100,6 +100,7 @@ import dev.zerotermux.plugins.panelFieldValue
 import dev.zerotermux.plugins.panelItems
 import dev.zerotermux.plugins.panelResponseOptions
 import dev.zerotermux.plugins.pluginPageEvent
+import dev.zerotermux.plugins.toPluginResponse
 import dev.zerotermux.report.ProblemReportDraft
 import dev.zerotermux.report.ProblemReportSession
 import dev.zerotermux.report.SendState
@@ -871,13 +872,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     /** The registry's terminal state as the call result the existing dialogs understand. */
     private fun PluginRunResult?.toPluginCallResult(): PluginCallResult? = when (this) {
-        is PluginRunResult.Succeeded ->
-            PluginCallResult.Responded(
-                PluginResponse(
-                    ok = true, message = message, open = open, apply = apply, environment = environment,
-                    values = values, page = page, close = close,
-                ),
-            )
+        is PluginRunResult.Succeeded -> PluginCallResult.Responded(toPluginResponse())
         is PluginRunResult.Failed -> PluginCallResult.Failed(kind, message, open)
         PluginRunResult.Cancelled, PluginRunResult.Interrupted, null ->
             PluginCallResult.Failed(kind = null, message = null)

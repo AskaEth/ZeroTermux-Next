@@ -42,6 +42,13 @@ internal sealed interface PluginRunResult {
         val values: Map<String, Any?>? = null,
         val page: String? = null,
         val close: Boolean? = null,
+        /**
+         * `ui.*` and `panel.*` answers: the list rows and choice options the response
+         * carried, raw like [PluginResponse.items]/[PluginResponse.options] — the page
+         * parses them with the same code a `ui.load` answer goes through.
+         */
+        val items: List<Any?>? = null,
+        val options: Map<String, Any?>? = null,
     ) : PluginRunResult
 
     /** The script answered `ok: false`, or the call failed; [kind] is null for a script's own refusal. */
@@ -52,6 +59,23 @@ internal sealed interface PluginRunResult {
     /** A `session` run's script exited; the session itself stays open in the terminal list. */
     data class SessionEnded(val exitCode: Int?) : PluginRunResult
 }
+
+/**
+ * The protocol response a succeeded run stands for, rebuilt field for field so a caller
+ * presenting the run's outcome as a script call's result loses nothing the script answered.
+ */
+internal fun PluginRunResult.Succeeded.toPluginResponse(): PluginResponse = PluginResponse(
+    ok = true,
+    message = message,
+    open = open,
+    apply = apply,
+    environment = environment,
+    values = values,
+    items = items,
+    options = options,
+    page = page,
+    close = close,
+)
 
 internal sealed interface PluginRunState {
     data object Running : PluginRunState

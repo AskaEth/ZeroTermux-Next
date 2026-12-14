@@ -73,6 +73,39 @@ class PluginPageValuesTest {
     }
 
     @Test
+    fun `page rows and options follow the update like a push does`() {
+        val items = listOf(PanelItem("a", "A", null), PanelItem("b", "B", "sub", selected = true))
+        val options = mapOf(
+            "proto" to listOf(PanelOption("https", text("HTTPS"))),
+            "level" to listOf(PanelOption("low", text("Low"))),
+        )
+        // An update naming neither leaves the page as it was.
+        val untouched = pluginPageRowsAndOptions(items, options, PluginUiUpdate())
+        assertEquals(items, untouched.first)
+        assertEquals(options, untouched.second)
+
+        // items replace the rows whole; options replace only the components they name.
+        val update = PluginUiUpdate(
+            items = listOf(mapOf("id" to "c", "title" to "C", "subtitle" to "new")),
+            options = mapOf("proto" to listOf(mapOf("value" to "http", "label" to "HTTP"))),
+        )
+        val (rows, choiceOptions) = pluginPageRowsAndOptions(items, options, update)
+        assertEquals(listOf(PanelItem("c", "C", "new")), rows)
+        assertEquals(listOf(PanelOption("http", LocalizedText(mapOf("en" to "HTTP")))), choiceOptions["proto"])
+        assertEquals(options["level"], choiceOptions["level"])
+
+        // An empty items array clears the list; malformed option entries are skipped
+        // the way unusable rows are, leaving that component's options alone.
+        val cleared = pluginPageRowsAndOptions(items, options, PluginUiUpdate(items = emptyList()))
+        assertEquals(emptyList<PanelItem>(), cleared.first)
+        val malformed = pluginPageRowsAndOptions(
+            items, options,
+            PluginUiUpdate(options = mapOf("proto" to "not-a-list")),
+        )
+        assertEquals(options, malformed.second)
+    }
+
+    @Test
     fun `page events carry the component, the event kind and the tapped row`() {
         val event = pluginPageEvent("list", mapOf("a" to 1), item = "row-2")
         assertEquals(mapOf("component" to "list", "event" to "submit", "values" to mapOf("a" to 1), "item" to "row-2"), event)
