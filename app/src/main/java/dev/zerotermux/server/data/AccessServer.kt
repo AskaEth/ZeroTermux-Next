@@ -6,6 +6,8 @@ import dev.zerotermux.access.data.AccessTemplateStore
 import dev.zerotermux.access.data.McpServiceStore
 import dev.zerotermux.access.data.RemoteAccessStore
 import dev.zerotermux.remote.RemoteBackend
+import dev.zerotermux.remote.RemoteEventDomain
+import dev.zerotermux.remote.RemoteEvents
 import dev.zerotermux.remote.data.AndroidRemoteKeyPairs
 import dev.zerotermux.remote.data.PairingManager
 import dev.zerotermux.remote.data.RemoteAssets
@@ -24,6 +26,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,13 +56,18 @@ internal class AccessServer(
      */
     val pairingManager: PairingManager,
     private val mcpHandler: McpEndpointHandler,
+    /**
+     * The app-side invalidation feed `GET /api/events` streams; [create] merges the
+     * access stores' own changes into it before the route sees it.
+     */
+    private val events: RemoteEvents,
     private val tlsProvider: () -> SSLContext?,
     private val lanSource: LanAddressSource,
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mcpRoute = McpHttpRoute(mcpStore, { templateStore.templates.value }, mcpHandler)
-    private val remoteRoute = RemoteHttpRoute(remoteHandler, mcpHandler)
+    private val remoteRoute = RemoteHttpRoute(remoteHandler, mcpHandler, events)
     private val mcpListener = SocketListener(scope, mcpRoute::route, now)
     private val remoteListener = SocketListener(scope, remoteRoute::route, now)
 
@@ -213,12 +223,14 @@ internal class AccessServer(
          * The production wiring: the three access stores on their own preference files,
          * the remote request handler over the app's [RemoteBackend], the static web
          * assets, the generated-certificate key source, the MCP endpoint handler over
-         * the app's protocol engine, and the real LAN watcher.
+         * the app's protocol engine, the app's [RemoteEvents] feed plus this server's
+         * own access-store changes, and the real LAN watcher.
          */
         fun create(
             context: Context,
             remoteBackend: RemoteBackend,
             mcpHandler: McpEndpointHandler,
+            events: RemoteEvents,
             keyPairs: RemoteKeyPairSource = AndroidRemoteKeyPairs(),
         ): AccessServer {
             val app = context.applicationContext
@@ -247,10 +259,36 @@ internal class AccessServer(
                 remoteHandler = remoteHandler,
                 pairingManager = pairing,
                 mcpHandler = mcpHandler,
+                events = RemoteEvents {
+                    merge(events.invalidations(), accessInvalidations(remoteStore, mcpStore, templateStore))
+                },
                 tlsProvider = { RemoteTls.sslContext(remoteStore, keyPairs) },
                 lanSource = AndroidLanAddressSource(app),
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             )
         }
+
+        /**
+         * The `access` domain's own changes: the three stores this server owns. The remote
+         * config is projected without `lastAccessAt` — every authenticated request stamps
+         * it, and an invalidate caused by the page's own refetch would loop forever.
+         */
+        private fun accessInvalidations(
+            remoteStore: RemoteAccessStore,
+            mcpStore: McpServiceStore,
+            templateStore: AccessTemplateStore,
+        ) = merge(
+            remoteStore.config
+                .map { config ->
+                    config.copy(
+                        pairedBrowsers = config.pairedBrowsers.map { it.copy(lastAccessAt = null) },
+                    )
+                }
+                .distinctUntilChanged()
+                .map { setOf(RemoteEventDomain.ACCESS) },
+            mcpStore.services.map { setOf(RemoteEventDomain.ACCESS) },
+            mcpStore.settings.map { setOf(RemoteEventDomain.ACCESS) },
+            templateStore.templates.map { setOf(RemoteEventDomain.ACCESS) },
+        )
     }
 }

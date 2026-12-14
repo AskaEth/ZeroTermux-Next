@@ -37,6 +37,7 @@ internal object AccessServers {
             context = context.applicationContext,
             remoteBackend = AppRemoteBackend.create(context),
             mcpHandler = AppMcpEndpointHandler.create(context),
+            events = AppRemoteEvents.create(context),
         ).also { server = it }
     }
 

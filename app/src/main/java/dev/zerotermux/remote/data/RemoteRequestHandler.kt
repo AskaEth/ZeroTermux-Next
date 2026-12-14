@@ -99,6 +99,13 @@ internal class RemoteRequestHandler(
     }
 
     /**
+     * Whether [request] carries a paired credential — the events stream's only gate.
+     * Runs the same [authenticate] as [handle], so the connection stamps last access once.
+     */
+    fun isPairedRequest(request: RemoteRequest): Boolean =
+        authenticate(request) is RemoteAuth.Paired
+
+    /**
      * The caller for the MCP-shaped `/api/tools/{list,call}` endpoints: the same authentication
      * [handle] runs — credential lookup plus the last-access stamp — and the remote
      * access entry's permission resolved against the current templates in one snapshot.

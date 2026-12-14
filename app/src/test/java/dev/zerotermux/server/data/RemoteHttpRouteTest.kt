@@ -18,6 +18,7 @@ import dev.zerotermux.mcp.data.McpRequestHandler
 import dev.zerotermux.mcp.data.fakeBackend
 import dev.zerotermux.remote.RemoteBackend
 import dev.zerotermux.remote.RemoteEnvironment
+import dev.zerotermux.remote.RemoteEvents
 import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
 import dev.zerotermux.remote.data.PairingManager
@@ -27,7 +28,9 @@ import dev.zerotermux.server.McpEndpointHandler
 import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -80,6 +83,7 @@ class RemoteHttpRouteTest {
         mcpHandler: McpEndpointHandler = McpEndpointHandler { _ ->
             throw AssertionError("the tools endpoint was not expected to run")
         },
+        events: RemoteEvents = RemoteEvents { emptyFlow() },
     ): RemoteHttpRoute = RemoteHttpRoute(
         RemoteRequestHandler(
             store = store,
@@ -89,6 +93,7 @@ class RemoteHttpRouteTest {
             assets = RemoteAssets { null },
         ),
         mcpHandler,
+        events,
     )
 
     private fun realMcpHandler(backend: McpBackend = fakeBackend()): McpEndpointHandler =
@@ -291,6 +296,61 @@ class RemoteHttpRouteTest {
         assertTrue(sessions.calls.any { it.startsWith("sessions.runCommand:7:apt upgrade") })
         assertEquals("remote-access", sessions.lastCommandSource?.serviceId)
         assertEquals("Remote access", sessions.lastCommandSource?.serviceName)
+    }
+
+    // -- /api/events ---------------------------------------------------------------------
+
+    private fun eventsHead(credential: String?): HttpRequestHead = HttpRequestHead(
+        method = "GET",
+        target = "/api/events",
+        path = "/api/events",
+        version = "HTTP/1.1",
+        headers = buildList {
+            if (credential != null) add("Authorization" to "Bearer $credential")
+        },
+        contentLength = -1,
+        chunked = false,
+        expectContinue = false,
+    )
+
+    @Test
+    fun eventsRequiresAPairedCredential() {
+        val reply = runBlocking { route().route(eventsHead(credential = null)) { ByteArray(0) } }
+        assertTrue(reply is HttpReply.Fixed)
+        assertEquals(401, (reply as HttpReply.Fixed).status)
+        assertTrue(String(reply.body!!, Charsets.UTF_8).contains("auth.required"))
+    }
+
+    @Test
+    fun eventsStreamCarriesInvalidateMessages() = runBlocking {
+        // A cold flow emits its set when the stream starts collecting — no subscription race.
+        val httpRoute = route(
+            store = pairedStore(AccessPermission()),
+            events = RemoteEvents { flow { emit(setOf("environments", "sessions")) } },
+        )
+
+        val reply = httpRoute.route(eventsHead("pair-credential")) { ByteArray(0) }
+        assertTrue("expected a stream reply, got $reply", reply is HttpReply.Stream)
+        val stream = reply as HttpReply.Stream
+        assertEquals(200, stream.status)
+        assertTrue(
+            stream.headers.any {
+                it.first.equals("Content-Type", true) && it.second.startsWith("text/event-stream")
+            },
+        )
+
+        val text = withTimeout(5_000) { String(stream.chunks.first(), Charsets.UTF_8) }
+        assertTrue(text.startsWith("event: message\n"))
+        val data = text.lineSequence()
+            .first { it.startsWith("data: ") }
+            .removePrefix("data: ")
+        val event = JSONObject(data)
+        assertEquals("invalidate", event.getString("type"))
+        val domains = event.getJSONArray("domains")
+        assertEquals(
+            listOf("environments", "sessions"),
+            (0 until domains.length()).map { domains.getString(it) },
+        )
     }
 
     // -- the terminal upgrade ---------------------------------------------------------

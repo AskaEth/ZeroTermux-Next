@@ -108,14 +108,14 @@ internal fun McpEndpointReply.toHttpReply(): HttpReply = when (this) {
 }
 
 /** `event: message` plus one `data:` line per payload line, per the SSE mapping. */
-private fun sseEncode(data: String): String = buildString {
+internal fun sseEncode(data: String): String = buildString {
     append("event: message\n")
     data.lineSequence().forEach { line -> append("data: ").append(line).append('\n') }
     append('\n')
 }
 
 private val JSON_HEADERS = listOf("Content-Type" to "application/json; charset=utf-8")
-private val SSE_HEADERS = listOf(
+internal val SSE_HEADERS = listOf(
     "Content-Type" to "text/event-stream; charset=utf-8",
     "Cache-Control" to "no-cache",
 )
