@@ -176,7 +176,10 @@ internal class SocketListener(
                 _runtime.update { it.copy(acceptFailed = true) }
                 return@launch
             }
-            synchronized(lock) {
+            // Over-cap sockets are closed and skipped outright: counting them or
+            // handing the closed socket to serve() would leak connectedClients and
+            // report a spurious connection error.
+            val admitted = synchronized(lock) {
                 val address = client.inetAddress
                 val perAddress = if (address == null) {
                     0
@@ -184,14 +187,17 @@ internal class SocketListener(
                     clientsPerAddress[address] ?: 0
                 }
                 if (clients.size >= MAX_CLIENTS || perAddress >= MAX_CLIENTS_PER_ADDRESS) {
-                    // Over a cap: accept-then-close keeps the backlog honest without
-                    // letting a scanner pin memory.
+                    // Accept-then-close keeps the backlog honest without letting a
+                    // scanner pin memory.
                     runCatching { client.close() }
-                    return@synchronized
+                    false
+                } else {
+                    clients += client
+                    if (address != null) clientsPerAddress[address] = perAddress + 1
+                    true
                 }
-                clients += client
-                if (address != null) clientsPerAddress[address] = perAddress + 1
             }
+            if (!admitted) continue
             _runtime.update {
                 it.copy(
                     connectedClients = it.connectedClients + 1,

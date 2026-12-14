@@ -247,6 +247,46 @@ class SocketListenerTest {
         }
     }
 
+    @Test
+    fun overCapConnectionsAreNotCounted() {
+        val port = newListener()
+        val listener = listeners.single()
+        val held = (1..8).map {
+            Socket().apply {
+                connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+            }
+        }
+        try {
+            // Wait until all eight held connections are accounted for.
+            val settleBy = System.currentTimeMillis() + 2_000
+            while (listener.runtime.value.connectedClients != 8 &&
+                System.currentTimeMillis() < settleBy
+            ) {
+                Thread.sleep(10)
+            }
+            assertEquals(8, listener.runtime.value.connectedClients)
+
+            // Two connections past the per-source cap: accepted, closed, and — the
+            // regression — never counted, because the old code fell through the
+            // synchronized block into the accounting below it.
+            repeat(2) {
+                Socket().use { extra ->
+                    extra.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+                    extra.soTimeout = 5_000
+                    try {
+                        while (extra.getInputStream().read() >= 0) {
+                        }
+                    } catch (e: java.net.SocketException) {
+                    }
+                }
+            }
+            Thread.sleep(400)
+            assertEquals(8, listener.runtime.value.connectedClients)
+        } finally {
+            held.forEach { runCatching { it.close() } }
+        }
+    }
+
     private companion object {
         val OK_BODY = "ok".toByteArray(Charsets.UTF_8)
     }
