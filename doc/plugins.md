@@ -255,6 +255,70 @@
 ]
 ```
 
+### 生命周期钩子 `hooks`
+
+在环境或会话的关键节点自动调用一次脚本，每个钩子超时 10 秒，失败或超时不阻塞环境与会话，结果写入插件运行记录；修复模式下不调用。支持五个事件：`environment.created`（环境创建完成）、`environment.beforeStart`（环境启动前）、`environment.started`（环境启动后）、`environment.beforeStop`（环境停止前）、`session.opened`（新会话打开时）。
+
+```json
+"hooks": {
+  "environment.started": "scripts/on_started.sh",
+  "session.opened": "scripts/on_session.sh"
+}
+```
+
+### 桌面快捷方式 `shortcuts`
+
+声明可固定到系统桌面的快捷入口。`target` 指向本插件已声明的 `terminalActions`、`environmentActions`、`panels` 或 `pages` 的 `id`，可选 `icon` 指定图标。
+
+```json
+"shortcuts": [
+  {"id": "quick-switch", "title": {"en": "Switch mirror", "zh": "切换镜像"}, "target": "switch", "icon": "speed"}
+]
+```
+
+### 开机运行 `onBoot`
+
+设备开机完成后自动在适用环境里按顺序执行的脚本列表（需同时在 `capabilities` 中声明 `background` 并由用户在插件页开启；修复模式下不运行，结果写入运行记录）。
+
+```json
+"onBoot": [
+  {"id": "warm-cache", "title": {"en": "Warm cache", "zh": "预热缓存"}, "script": "scripts/boot.sh"}
+]
+```
+
+### 密钥存储 `secrets`
+
+声明插件需要向用户收集的敏感配置项（如 API 密钥、密码）。值由应用通过 Android Keystore 封存，按插件隔离，卸载时删除；脚本只能在运行中通过宿主通道 `secret.get`（`zt_secret`）读取，密钥不进环境变量与日志。
+
+```json
+"secrets": [
+  {"name": "api_key", "description": {"en": "API key for remote mirror", "zh": "远程镜像服务的 API 密钥"}}
+]
+```
+
+### 终端状态位置 `terminalStatus`
+
+在终端会话打开期间常驻运行的脚本：持续向标准输出打印 `{"status": "<文本>", "action": "<可选贡献 id>"}` JSON 行，在终端顶栏下方显示状态与可点击动作，会话关闭时结束脚本进程。
+
+```json
+"terminalStatus": {
+  "script": "scripts/status.sh"
+}
+```
+
+### 依赖与公开操作 `dependencies` / `exports`
+
+`dependencies` 和 `exports` 是 `plugin.json` 的顶级字段。插件可通过 `dependencies` 声明依赖的其他插件 id 与最低语义化版本（`minVersion`）；依赖未满足的插件按停用处理。被依赖插件可在 `exports` 中声明公开的操作（`id` 与 `script`），依赖方运行期间可通过宿主通道 `call`（`zt_call`）调用这些操作。
+
+```json
+"dependencies": [
+  {"id": "dev.example.base", "minVersion": "1.0.0"}
+],
+"exports": [
+  {"id": "ping", "script": "scripts/ping.sh"}
+]
+```
+
 ### 做不到的事
 
 - 不能包含 Android 代码，不能改应用界面本身；终端顶栏不开放给插件。
@@ -311,9 +375,11 @@ mirror.ztplugin
 | `feedback` | 字符串 | 可选。问题反馈或工单页面地址，必须是完整的 https 链接；详情页只在提供时显示反馈入口 |
 | `settings` | 字符串 | 可选。指向本插件 `pages` 或 `panels` 里声明的一个界面 id；插件详情页出现“设置”入口，用该插件适用且最近使用过的环境打开这个界面，没有适用环境时入口不出现 |
 | `environments` | 字符串数组 | 可选。插件适用的系统：每个词与环境 `/etc/os-release` 的 `ID` 或 `ID_LIKE` 逐词匹配（如 `debian`、`ubuntu`、`fedora`、`arch`、`alpine`、`kali`、`rocky`、`opensuse`、`void`、`openeuler`），字面量 `termux` 匹配原生 Termux 环境；词不限于上列取值，匹配不分大小写；省略表示所有环境 |
-| `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）；另有 `modify-environment`：脚本可以请求修改它所在的环境本身（名称、运行配置、登录 Shell 等，协议见“脚本协议”一节），每次修改先经用户确认；省略表示不声明 |
+| `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）、`modify-environment`（脚本可请求修改环境本身，每次修改先经用户确认），以及宿主能力 `notify`（发通知）、`clipboard`（读写剪贴板）、`share`（分享文本或文件）、`open`（打开地址）、`pick-file`（系统选文件）、`save-file`（系统保存文件）、`vibrate`（振动）；省略表示不声明 |
+| `dependencies` | 对象数组 | 可选。依赖的其他插件，每项含 `id` 与最低版本 `minVersion`；不能依赖自身或重复声明 |
+| `exports` | 对象数组 | 可选。公开给依赖本插件的其他插件通过 `call` 调用的操作，每项含 `id` 与 `script` |
 | `requires` | 对象 | 可选。脚本运行的前提：`root`（布尔，脚本需要 root 身份；PRoot 的模拟 root、chroot 与插件运行时算满足，chroot-ng 与 Termux 不算）与 `commands`（数组，每项含 `name` 命令名和 `packages` 对象——键为包管理器 `apt`、`apk`、`pkg`、`pacman`、`dnf`、`zypper`、`xbps`，值为提供该命令的包名）。环境不满足时该插件的脚本贡献不在其中出现 |
-| `contributes` | 对象 | 可选。扩展点贡献，键为上面“能做什么”各节的名字，值是条目数组 |
+| `contributes` | 对象 | 可选。扩展点贡献，键为上面“能做什么”各节的名字，值是条目数组或对象 |
 
 文本对象是键为 BCP 47 语言标签（如 `en`、`zh`、`zh-Hant`、`fr-CA`）的对象：`en` 必填且非空，其余标签可选；应用按用户语言取用，先找完整标签，再找语言部分，最后回退英文。`name`、`summary`、`description` 和每个贡献条目的 `name`、`title`、`label` 都是文本对象。
 
@@ -548,11 +614,11 @@ JSON Schema：[`doc/schema/plugin-manifest.schema.json`](schema/plugin-manifest.
 ```
 
 - `protocol`：协议版本，当前为 `2`。
-- `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`、`service.start`、`service.stop`、`ui.load`、`ui.event`、`data.load`、`mcp.call`。
+- `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`、`service.start`、`service.stop`、`ui.load`、`ui.event`、`data.load`、`mcp.call`、`hook.environment.created`、`hook.environment.beforeStart`、`hook.environment.started`、`hook.environment.beforeStop`、`hook.session.opened`、`terminalStatus`、`call`。
 - `locale`：应用当前界面语言的 BCP 47 标签（如 `zh-CN`、`en`、`fr`）。脚本自己给出的文字（`error`、`message`、`text`、事件里的 `status`、动态选项的 `label`）是纯字符串，由脚本按 `locale` 选语言。
 - `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号；`os` 是环境 `/etc/os-release` 的身份——`id` 为 `ID`（小写，读不到时为空串），`idLike` 为 `ID_LIKE` 词列表，`versionId` 为 `VERSION_ID`（没有时为 null）；Termux 环境的 `os.id` 固定为 `termux`。`runtime` 是脚本经由的运行时，取值 `proot`、`chroot`、`chroot-ng`、`termux`、`plugin`；`root` 表示脚本以 root 身份运行（PRoot 模拟 root、chroot、插件运行时为 true，chroot-ng 与 Termux 为 false）。
-- `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入，`ui.*` 与 `mcp.call` 见下文；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
-- `terminal`：触发调用时的终端设置；没有终端上下文的调用（环境页、插件详情、后台任务）为 null。`colorScheme` 是当前配色的完整数据，格式同 `colorSchemes` 数据文件（颜色为 `#RRGGBB` 或 `#AARRGGBB`）；`extraKeys` 是当前扩展按键布局，格式同 `extraKeys` 数据文件的行数组；`fontSize` 是字号（sp）。终端操作用它导出 `~/.termux` 配置或在其基础上修改。
+- `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入，`ui.*`、`mcp.call`、`call` 见下文；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
+- `terminal`：触发调用时的终端设置；没有终端上下文的调用（环境页、插件详情、后台任务）为 null。`colorScheme` 是当前配色的完整数据，格式同 `colorSchemes` 数据文件（颜色为 `#RRGGBB` 或 `#AARRGGBB`）；`extraKeys` 是当前扩展按键布局，格式同 `extraKeys` 数据文件的行数组；`fontSize` 是字号（sp）；`cursorBlink`（布尔）、`scrollbackLines`（整数，回看行数）、`bellVibrate`（布尔，响铃震动）在可用时一并带出。终端操作用它导出 `~/.termux` 配置或在其基础上修改。
 - `session`：触发调用的终端会话；环境操作、插件页等没有会话的调用为 null。`title` 是会话标题（没有时为 null），`environmentId` 是会话所属环境的编号。
 
 脚本按 `kind` 分支处理；同一份脚本可能收到多种 `kind`（例如面板的 `script` 同时应答 `panel.load` 与 `panel.submit`）。
@@ -758,7 +824,15 @@ Termux 环境不更换根目录，`ZT_PLUGIN_DIR` 只是普通目录：插件脚
 | `zt_ok [message]` | 打印最终回应 `{"ok":true}`，带 message 时附 `"message"` |
 | `zt_fail <error>` | 打印最终回应 `{"ok":false,"error":"<error>"}` |
 | `zt_text <text>` | 打印 info 回应 `{"ok":true,"text":"<text>"}` |
-| `zt_open <uri>` | 打印一行 `{"open":"<uri>"}` 打开事件，请求应用打开该地址 |
+| `zt_open <uri>` | 有宿主通道时请求应用打开地址（需 `open` 能力），无宿主通道时打印 `{"open":"<uri>"}` 事件行 |
+| `zt_notify <title> <body> [id]` | 经宿主通道发送“插件”渠道通知（需 `notify` 能力），同 `id` 替换 |
+| `zt_clipboard_get` / `zt_clipboard_set <text>` | 经宿主通道读写纯文本剪贴板（需 `clipboard` 能力） |
+| `zt_share <text\|path> [title]` | 经宿主通道分享文本或 `$ZT_PLUGIN_DATA` 下的文件（需 `share` 能力） |
+| `zt_pick_file` | 经宿主通道弹出系统文件选择器并复制到 `$ZT_PLUGIN_DATA`，打印环境内路径（需 `pick-file` 能力） |
+| `zt_save_file <path> [name] [mime]` | 经宿主通道弹出系统“保存到”选择器写出 `$ZT_PLUGIN_DATA` 下的文件（需 `save-file` 能力） |
+| `zt_vibrate <ms>` | 经宿主通道振动指定毫秒数（1–60000，需 `vibrate` 能力） |
+| `zt_secret <name>` | 经宿主通道读取本插件已保存的密钥并打印到标准输出 |
+| `zt_call <plugin> <operation> [args_json]` | 经宿主通道调用已声明依赖的插件所导出的公开操作 |
 | `zt_pick <locale=文本>…` | 按 `ZT_LOCALE` 打印第一条匹配的文本，依次尝试完整标签、语言部分、`en`；都不匹配返回 1 |
 | `zt_apply <键=值>…` | 打印 `apply` 对象：`colorScheme=`/`extraKeys=` 收数据文件 JSON 文本，`fontSize=` 收 8 到 28 的整数；只输出给出的部分 |
 | `zt_environment <键=值>…` | 打印 `environment` 对象：`name=`/`profile=`/`loginShell=` 收纯文本，`newProfile=` 收运行配置 JSON；只输出给出的部分 |
