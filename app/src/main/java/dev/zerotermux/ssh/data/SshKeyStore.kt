@@ -33,6 +33,11 @@ internal class SshKeyStore(
         AndroidKeyStoreSealer(),
     )
 
+    /** A store over the app's persisted keys file; building one per use re-reads it. */
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE),
+    )
+
     /** Sealed private key material per key id, kept out of [SshKey] so pages never see it. */
     private val sealedKeys = ConcurrentHashMap<String, ByteArray>()
 
@@ -284,6 +289,9 @@ internal class SshKeyStore(
     }
 
     companion object {
+        /** The preferences file the key list persists to. */
+        const val PREFERENCES_NAME = "ssh_keys"
+
         private const val PREFS_KEY = "keys"
 
         /**

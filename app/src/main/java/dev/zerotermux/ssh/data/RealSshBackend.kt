@@ -41,20 +41,7 @@ internal class RealSshBackend(
     private val pendingClaimTimeoutMs: Long = PENDING_CLAIM_TIMEOUT_MS,
 ) {
     constructor(context: Context, keyStore: SshKeyStore, scope: CoroutineScope) : this(
-        SshHostStore(
-            PreferencesKeyValueStorage(
-                context.applicationContext.getSharedPreferences(
-                    SshHostStore.PREFERENCES_NAME,
-                    Context.MODE_PRIVATE,
-                ),
-            ),
-            PreferencesKeyValueStorage(
-                context.applicationContext.getSharedPreferences(
-                    SshHostStore.LEGACY_PREFERENCES,
-                    Context.MODE_PRIVATE,
-                ),
-            ),
-        ),
+        SshHostStore.create(context.applicationContext),
         keyStore,
         SshSessions.host(context.applicationContext),
         scope,

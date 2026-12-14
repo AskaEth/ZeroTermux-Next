@@ -11,7 +11,6 @@ import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshPreviewSession
-import dev.zerotermux.ssh.data.PreferencesKeyValueStorage
 import dev.zerotermux.ssh.data.SshHostStore
 import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.ssh.data.SshSessionHost
@@ -24,13 +23,13 @@ import kotlinx.coroutines.withContext
  * interface's SSH page uses, so a session `ssh/connect` opens is the session the person
  * sees in the app and the `sessions/` tools can drive.
  *
- * Real hosts resolve through a fresh [SshHostStore] read per call — the view model's
- * instance is unreachable from here and the store has no refresh, so rebuilding it is
- * what makes a host added or a key trusted moments ago visible. The connect itself
- * goes through the process-wide [SshSessions] host, which is also where the remembered
- * sign-in passwords and the live session records live; [SshKeyStore] is rebuilt per
- * connect over the same `ssh_keys` preferences so keys imported after startup still
- * resolve, while unlocked identities stay shared through the store's companion cache.
+ * The host list resolves through a fresh [SshHostStore] read per call — the view model's
+ * instance is unreachable from here and the store has no refresh, so rebuilding it is what
+ * makes a host added or a key trusted moments ago visible. The connect itself goes through
+ * the process-wide [SshSessions] host, which is also where the remembered sign-in passwords
+ * and the live session records live; [SshKeyStore] is rebuilt per connect over the same
+ * `ssh_keys` preferences so keys imported after startup still resolve, while unlocked
+ * identities stay shared through the store's companion cache.
  *
  * Nothing here ever returns private key material or passphrases: [McpSshHost] and
  * [McpSshSession] carry only what the wire types define.
@@ -105,26 +104,9 @@ internal class AppMcpSshOps(
             val app = context.applicationContext
             return AppMcpSshOps(
                 sessions = SshSessions.host(app),
-                realHosts = { sshHostStore(app).hosts.value },
-                keyStore = {
-                    SshKeyStore(app.getSharedPreferences("ssh_keys", Context.MODE_PRIVATE))
-                },
+                realHosts = { SshHostStore.create(app).hosts.value },
+                keyStore = { SshKeyStore(app) },
             )
         }
-
-        /**
-         * A fresh read of the persisted host list: [SshHostStore] loads its state once at
-         * construction and never refreshes, so each call builds one over the same
-         * preferences the view model's store writes — a host added or a host key trusted
-         * moments ago is visible immediately.
-         */
-        private fun sshHostStore(context: Context): SshHostStore = SshHostStore(
-            PreferencesKeyValueStorage(
-                context.getSharedPreferences(SshHostStore.PREFERENCES_NAME, Context.MODE_PRIVATE),
-            ),
-            PreferencesKeyValueStorage(
-                context.getSharedPreferences(SshHostStore.LEGACY_PREFERENCES, Context.MODE_PRIVATE),
-            ),
-        )
     }
 }
