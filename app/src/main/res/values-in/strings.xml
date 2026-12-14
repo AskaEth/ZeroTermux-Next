@@ -681,8 +681,8 @@
     <string name="ai_no_connection">Tidak ada koneksi</string>
     <string name="ai_connection">Koneksi</string>
     <string name="ai_format">Format API</string>
-    <string name="ai_format_openai">OpenAI</string>
-    <string name="ai_format_anthropic">Anthropic</string>
+    <string name="ai_format_openai">Kompatibel OpenAI</string>
+    <string name="ai_format_anthropic">Kompatibel Anthropic</string>
     <string name="ai_address">URL dasar</string>
     <string name="ai_model">Model</string>
     <string name="ai_api_key">Kunci API</string>
@@ -732,8 +732,8 @@
     <string name="ssh_continue">Lanjutkan</string>
     <string name="ssh_key_register_touch_body">Sentuh sensor pada kunci keamanan untuk menyelesaikan pendaftaran.</string>
     <string name="ssh_key_register_timed_out">Tidak ada sentuhan yang terdeteksi. Pastikan kunci keamanan terhubung lalu coba lagi.</string>
-    <string name="ai_format_openai_body">Untuk OpenAI, serta layanan lain dan server model lokal yang menggunakan format sama.</string>
-    <string name="ai_format_anthropic_body">Untuk model Claude dari Anthropic, serta layanan lain yang menggunakan format sama.</string>
+    <string name="ai_format_openai_body">Untuk layanan yang memakai format kompatibel OpenAI, termasuk server model lokal.</string>
+    <string name="ai_format_anthropic_body">Untuk layanan yang memakai format kompatibel Anthropic.</string>
     <string name="ai_address_invalid">Gunakan https://, atau http:// hanya untuk localhost atau alamat IP di jaringan lokal Anda.</string>
     <string name="ai_key_saved">Disimpan</string>
     <string name="ai_show_key">Tampilkan kunci</string>
@@ -962,6 +962,9 @@
     <string name="plugin_kind_mcp_tool">Alat MCP</string>
     <string name="plugin_exec_modify_environment">Mengubah nama, konfigurasi runtime, dan shell login lingkungan</string>
     <string name="plugin_page_info">Tentang halaman ini</string>
+    <string name="ai_address_hint_openai">https://service.example/v1</string>
+    <string name="ai_address_hint_anthropic">https://service.example</string>
+    <string name="ai_model_hint">Masukkan nama model, atau pilih dari daftar</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

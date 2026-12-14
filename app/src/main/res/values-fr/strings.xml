@@ -681,8 +681,8 @@
     <string name="ai_no_connection">Aucune connexion</string>
     <string name="ai_connection">Connexion</string>
     <string name="ai_format">Format d\'API</string>
-    <string name="ai_format_openai">OpenAI</string>
-    <string name="ai_format_anthropic">Anthropic</string>
+    <string name="ai_format_openai">Compatible OpenAI</string>
+    <string name="ai_format_anthropic">Compatible Anthropic</string>
     <string name="ai_address">URL de base</string>
     <string name="ai_model">Modèle</string>
     <string name="ai_api_key">Clé d\'API</string>
@@ -732,8 +732,8 @@
     <string name="ssh_continue">Continuer</string>
     <string name="ssh_key_register_touch_body">Touchez le contact de la clé de sécurité pour terminer l\'enregistrement.</string>
     <string name="ssh_key_register_timed_out">Aucun contact détecté. Vérifiez que la clé de sécurité est connectée et réessayez.</string>
-    <string name="ai_format_openai_body">Pour OpenAI et les autres services et serveurs de modèles locaux utilisant le même format.</string>
-    <string name="ai_format_anthropic_body">Pour les modèles Claude d\'Anthropic et les autres services utilisant le même format.</string>
+    <string name="ai_format_openai_body">Pour les services qui utilisent le format compatible OpenAI, y compris les serveurs de modèles locaux.</string>
+    <string name="ai_format_anthropic_body">Pour les services qui utilisent le format compatible Anthropic.</string>
     <string name="ai_address_invalid">Utilisez https://, ou http:// uniquement pour localhost ou une adresse IP de votre réseau local.</string>
     <string name="ai_key_saved">Enregistrée</string>
     <string name="ai_show_key">Afficher la clé</string>
@@ -962,6 +962,9 @@
     <string name="plugin_kind_mcp_tool">Outils MCP</string>
     <string name="plugin_exec_modify_environment">Modifier le nom, la configuration d’exécution et le shell de connexion de l’environnement</string>
     <string name="plugin_page_info">À propos de cette page</string>
+    <string name="ai_address_hint_openai">https://service.example/v1</string>
+    <string name="ai_address_hint_anthropic">https://service.example</string>
+    <string name="ai_model_hint">Saisissez un nom de modèle ou choisissez dans la liste</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>
