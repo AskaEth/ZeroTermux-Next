@@ -54,7 +54,7 @@ export function navigate(path, { replace = false } = {}) {
 
 export function back() {
   const parent = resolveParent(current);
-  if (parent && history.state?.ztDepth > 0) {
+  if (history.state?.ztDepth > 0) {
     history.back();
     return;
   }
@@ -72,13 +72,21 @@ export function currentRoute() {
   return current;
 }
 
-export function start(onRender) {
-  const onHash = () => render();
-  window.addEventListener("hashchange", onHash);
-  window.addEventListener("popstate", onHash);
-  render();
+/**
+ * Renders the route for the current hash. pushState fires no hashchange, so
+ * navigate() calls it directly; start() installs the real renderer.
+ */
+let render = () => {};
 
-  function render() {
+export function start(onRender) {
+  render = () => renderRoute(onRender);
+  window.addEventListener("hashchange", render);
+  window.addEventListener("popstate", render);
+  render();
+}
+
+function renderRoute(onRender) {
+  {
     const hash = location.hash.replace(/^#/, "") || "/";
     const [pathPart, queryPart] = hash.split("?");
     const path = pathPart === "" ? "/" : pathPart;

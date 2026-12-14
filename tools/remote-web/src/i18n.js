@@ -138,9 +138,40 @@ export function durationText(millis) {
   return tp("duration_hours", Math.floor(minutes / 60), Math.floor(minutes / 60));
 }
 
-/** Join short facts with " · ", like CommonUi.facts. */
+/**
+ * Join short facts with " · ", like CommonUi.facts. Each fact stays whole ("980 MB",
+ * "3 个会话"): its own spaces become no-break spaces, so a narrow row wraps only
+ * between facts, never inside one.
+ */
+const FACT_SEPARATOR = " · ";
+const NO_BREAK_SPACE = "\u00a0";
+const WORD_JOINER = "\u2060";
+const BREAKS_BETWEEN_CHARACTERS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+/** Up to three words, such as a number with its unit or "3 days ago", stay together. */
+const SHORT_FACT_SPACES = 2;
+
+/**
+ * Keeps one fact on one line when it fits, the same rule as the phone's keepTogether():
+ * Chinese and Japanese may break between any two characters, so a word joiner goes between
+ * every character and spaces become no-break spaces; in languages that separate words with
+ * spaces a short fact is bound with no-break spaces and a longer one may wrap between words.
+ */
+export function keepTogether(fact) {
+  if (fact.includes(NO_BREAK_SPACE) || fact.includes(WORD_JOINER)) return fact;
+  if (BREAKS_BETWEEN_CHARACTERS.test(fact)) {
+    return [...fact].map((c) => (c === " " ? NO_BREAK_SPACE : c)).join(WORD_JOINER);
+  }
+  if ((fact.match(/ /g) ?? []).length <= SHORT_FACT_SPACES) return fact.replaceAll(" ", NO_BREAK_SPACE);
+  return fact;
+}
+
+/** Joins short facts with " · "; a line breaks only between facts, never inside one. */
 export function facts(...parts) {
-  return parts.filter((p) => p !== null && p !== undefined && p !== "").join(" · ");
+  return parts
+    .filter((p) => p !== null && p !== undefined && p !== "")
+    .flatMap((p) => String(p).split(FACT_SEPARATOR))
+    .map(keepTogether)
+    .join(FACT_SEPARATOR);
 }
 
 /** Bytes → "1.8 GB" style, matching the app's storage formatting. */

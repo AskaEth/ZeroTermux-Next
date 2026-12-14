@@ -69,34 +69,40 @@ export function selectionMark(state) {
  * AppActionRow: a list row — optional leading icon, label, optional value,
  * trailing chevron. Used for settings entries and menu-like rows.
  */
-export function actionRow({ label, value, iconName, onClick, danger = false, disabled = false, className = "", trailing } = {}) {
+export function actionRow({ label, value, supporting, iconName, onClick, danger = false, disabled = false, className = "", trailing } = {}) {
   const row = h(
     "div",
     {
-      class: `zt-row zt-action-row ${danger ? "is-danger" : ""} ${disabled ? "is-disabled" : ""} ${className}`.trim(),
-      role: "button",
-      tabindex: disabled ? -1 : 0,
+      class: `zt-row zt-action-row ${danger ? "is-danger" : ""} ${disabled ? "is-disabled" : ""} ${onClick ? "" : "is-static"} ${className}`.trim(),
+      // A row without an action is information, not a control.
+      role: onClick ? "button" : null,
+      tabindex: onClick && !disabled ? 0 : null,
       attrs: { "aria-disabled": disabled ? "true" : null },
     },
     iconName ? h("span", { class: "zt-row-icon" }, appIcon(iconName)) : h("span", { class: "zt-row-icon is-empty" }),
     h("span", { class: "zt-row-main" },
       h("span", { class: "zt-row-label", text: label }),
+      supporting ? h("span", { class: "zt-row-support", text: supporting }) : null,
       value ? h("span", { class: "zt-row-value", text: value }) : null),
     trailing ?? h("span", { class: "zt-row-chevron" }, appIcon("ic_chevron")),
   );
   if (!disabled && onClick) {
     row.addEventListener("click", onClick);
-    row.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        onClick(event);
-      }
-    });
   }
   return row;
 }
 
 /** ActionTextButton: text (optionally icon) button used inside rows and bars. */
+/**
+ * The page's main action where the phone uses a filled Button (create, install): the
+ * PureLXC primary button, so it reads the same as dialog confirmations.
+ */
+export function filledButton(label, onClick, { disabled = false } = {}) {
+  const btn = h("button", { class: "button button-primary", type: "button", disabled }, label);
+  if (onClick) btn.addEventListener("click", onClick);
+  return btn;
+}
+
 export function textButton(label, onClick, { tone = "primary", iconName, disabled = false, className = "" } = {}) {
   const tones = { primary: "", danger: "is-danger", muted: "is-muted" };
   const btn = h(
@@ -149,12 +155,6 @@ export function choiceRow({ label, supporting, tag, selected, onClick, disabled 
   );
   if (!disabled && onClick) {
     row.addEventListener("click", onClick);
-    row.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        onClick(event);
-      }
-    });
   }
   return row;
 }
@@ -320,10 +320,10 @@ export function sheet({ title, body, actions = [] } = {}) {
 }
 
 /** Field helpers: labeled text input / textarea / select wrappers. */
-export function field({ label, help, children, forId } = {}) {
+export function field({ label, help, forId } = {}, ...children) {
   return h("div", { class: "field" },
     label ? h("label", { class: "field-label-text", text: label, attrs: forId ? { for: forId } : {} }) : null,
-    children,
+    ...children,
     help ? h("span", { class: "field-help", text: help }) : null);
 }
 
@@ -337,6 +337,22 @@ export function textInput({ value = "", placeholder, type = "text", onInput, att
   });
   if (onInput) input.addEventListener("input", () => onInput(input.value));
   return input;
+}
+
+/**
+ * Rows and cards drawn as role="button" or role="radio" act on Enter and Space like a native
+ * button, through their click handler. One listener for the whole page, so no row needs its
+ * own (and none can fire twice).
+ */
+export function installKeyboardActivation() {
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || target.matches("button, a, input, select, textarea")) return;
+    if (!target.matches('[role="button"], [role="radio"]') || target.getAttribute("aria-disabled") === "true") return;
+    event.preventDefault();
+    target.click();
+  });
 }
 
 /** Toast feedback (existing regions in index.html). */

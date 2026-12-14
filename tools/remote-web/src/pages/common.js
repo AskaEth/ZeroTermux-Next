@@ -5,7 +5,7 @@
 import { h, appIcon, badge, centeredList, groupHeading, sectionHeading, actionRow, textButton, emptyPanel, unreadableNotice } from "../ui.js";
 import { t, tp, relativeTime, durationText, facts, onNowTick } from "../i18n.js";
 import { store } from "../store.js";
-import { can } from "../backend.js";
+import { can, supports } from "../backend.js";
 import { navigate } from "../router.js";
 
 export { t, tp, relativeTime, durationText, facts, onNowTick, navigate, store, can };
@@ -74,8 +74,50 @@ const RUNTIME_LABELS = {
 
 export function runtimeLabel(runtime, { short = false, pluginName } = {}) {
   if (runtime === "plugin" && pluginName) return pluginName;
-  const pair = RUNTIME_LABELS[runtime] ?? RUNTIME_LABELS.proot;
+  const pair = RUNTIME_LABELS[runtime];
+  // An unknown runtime is a contract mismatch with the app, not something to show as PRoot.
+  if (!pair) throw new Error(`unknown runtime: ${runtime}`);
   return t(short ? pair[1] : pair[0]);
+}
+
+// Where a runtime is picked the phone drops the privilege in parentheses, since the
+// support line under each option already says whether it needs root.
+const RUNTIME_CHOICE_LABELS = {
+  proot: "runtime_proot_choice", "chroot-ng": "runtime_chroot_ng_choice", chroot: "runtime_chroot_choice",
+};
+const RUNTIME_BODIES = {
+  proot: "runtime_proot_body", "chroot-ng": "runtime_chroot_ng_body", chroot: "runtime_chroot_body",
+};
+const SUPPORT_TEXT = {
+  checking: ["runtime_checking", "runtime_root_checking"],
+  unasked: [null, "runtime_root_request"],
+  root_refused: [null, "runtime_root_refused"],
+  root_failed: [null, "runtime_root_failed"],
+  not_rooted: [null, "runtime_root_missing"],
+  device_unsupported: ["runtime_no_root_device_unsupported", "runtime_root_device_unsupported"],
+};
+
+/** One runtime option of the create page, drawn as the phone's RuntimeChoice row. */
+export function runtimeChoice(option) {
+  if (option.runtime === "plugin") {
+    return { label: option.name, supporting: t("runtime_plugin_provided", option.pluginName), available: true };
+  }
+  const needsRoot = option.runtime === "chroot";
+  let support;
+  if (option.support === "supported") support = t(needsRoot ? "runtime_root" : "runtime_no_root");
+  else if (option.support === "grant_required") support = t("runtime_root_grant_in_manager", option.managerName ?? "");
+  else {
+    const key = SUPPORT_TEXT[option.support]?.[needsRoot ? 1 : 0];
+    if (!key) throw new Error(`unknown runtime support: ${option.runtime} ${option.support}`);
+    support = t(key);
+  }
+  return {
+    label: t(RUNTIME_CHOICE_LABELS[option.runtime]),
+    supporting: `${support}\n${t(RUNTIME_BODIES[option.runtime])}`,
+    tag: option.runtime === "chroot-ng" ? t("runtime_experimental") : null,
+    // Root can only be granted on the phone itself, so from here only a supported runtime is picked.
+    available: option.support === "supported",
+  };
 }
 
 const DISTRO_KEYS = {
@@ -142,18 +184,43 @@ export function activitySummary(env, sessionCount, now = Date.now()) {
 }
 
 /** EnvironmentAction: the row's trailing button — start/resume/retry/continue-install. */
+/**
+ * Whether this user may take an environment's main action (home row and detail page):
+ * opening a session needs session rights, continuing an install needs manage, starting
+ * or retrying needs operate.
+ */
+export function environmentActionAllowed(env) {
+  const b = store.backend;
+  if (env.install?.state === "failed" || (env.install && env.install.state !== "installing")) {
+    return can(b, "environments", "manage") && supports(b, "environments/install");
+  }
+  if (env.status === "running" || env.status === "ready") {
+    return can(b, "sessions", "operate") && supports(b, "sessions/open");
+  }
+  return can(b, "environments", "operate") && supports(b, "environments/start");
+}
+
 export function environmentAction(env, hasSession, onClick, { disabled = false } = {}) {
+  // The caller passes no handler when this user may not take the row's action.
+  if (!onClick) return null;
   const install = env.install;
   if (install?.state === "installing" || env.status === "starting") return null;
+  // Same label and icon pairs as the phone's rowAction: retry carries no icon.
   let label;
+  let iconName = null;
   if (install?.state === "failed") label = t("retry");
-  else if (install?.state === "interrupted" || install != null) label = t("continue_install");
-  else if (env.status === "running" || env.status === "ready") {
+  else if (install?.state === "interrupted" || install != null) {
+    label = t("continue_install");
+    iconName = "ic_cloud_download";
+  } else if (env.status === "running" || env.status === "ready") {
     label = hasSession ? t("resume_session") : t("start");
-  } else if (env.status === "stopped") label = t("start");
-  else if (env.status === "failed") label = t("retry");
+    iconName = hasSession ? "ic_terminal" : "ic_play";
+  } else if (env.status === "stopped") {
+    label = t("start");
+    iconName = "ic_play";
+  } else if (env.status === "failed") label = t("retry");
   else return null;
-  const btn = textButton(label, onClick, { tone: "primary", disabled });
+  const btn = textButton(label, onClick, { tone: "primary", disabled, iconName });
   btn.classList.add("zt-row-action");
   return btn;
 }
@@ -221,12 +288,10 @@ export function environmentRow(env, { sessions = 0, now = Date.now(), selected =
     h("div", { class: "zt-env-row-trail" },
       stacked || selected !== null ? null : environmentAction(env, sessions > 0, onPrimary),
       mark));
+  row.append(body);
 
   if (selected === null) {
     row.addEventListener("click", onDetails);
-    row.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") onDetails?.(e);
-    });
     if (selectable && onSelect) {
       row.addEventListener("contextmenu", (e) => { e.preventDefault(); onSelect(); });
       let timer = null;
@@ -276,12 +341,15 @@ export function sshHostRow(host, { now = Date.now(), connecting = false, selecte
       h("div", { class: "zt-env-row-meta", text: host.lastConnectedAt ? t("last_connected", relativeTime(host.lastConnectedAt, now)) : t("not_connected_yet") })),
     h("div", { class: "zt-env-row-trail" },
       selected === null
-        ? h("button", { class: "zt-text-button zt-row-action", type: "button", disabled: connecting }, connecting ? h("span", { class: "zt-spinner" }) : t("connect"))
+        ? (onConnect
+          ? h("button", { class: "zt-text-button zt-row-action", type: "button", disabled: connecting }, connecting ? h("span", { class: "zt-spinner" }) : t("connect"))
+          : null)
         : mark));
   const connectBtn = row.querySelector(".zt-row-action");
   if (connectBtn && selected === null) connectBtn.addEventListener("click", (e) => { e.stopPropagation(); onConnect?.(); });
   if (selected === null) {
-    row.addEventListener("click", onEdit);
+    if (onEdit) row.addEventListener("click", onEdit);
+    else { row.removeAttribute("role"); row.removeAttribute("tabindex"); }
     if (onSelect) {
       row.addEventListener("contextmenu", (e) => { e.preventDefault(); onSelect(); });
       let timer = null;
@@ -306,15 +374,21 @@ export function sshEndpoint(host) {
 /** Renders a page into #view with loading → content/error handling. */
 export function mountPage(render) {
   const view = document.getElementById("view");
+  // A page that finishes loading after the person moved on must not paint over the
+  // page they went to: only the route that started this load may show its result.
+  const route = location.hash;
+  const current = () => location.hash === route;
   view.replaceChildren(h("div", { class: "zt-page is-loading" }, h("span", { class: "zt-spinner is-large" })));
   Promise.resolve()
     .then(render)
     .then((node) => {
+      if (!current()) return;
       view.replaceChildren(node ?? h("div"));
       view.scrollTop = 0;
     })
     .catch((error) => {
       console.error(error);
+      if (!current()) return;
       view.replaceChildren(errorView(error, () => mountPage(render)));
     });
 }
@@ -324,7 +398,9 @@ export function errorView(error, onRetry) {
     emptyPanel({
       iconName: "ic_info",
       title: t("web_error_title"),
-      message: error?.message || t("err_generic"),
+      // Transport failures carry a sentence written for people (api.js); a thrown
+      // JavaScript error is a bug whose text means nothing to them.
+      message: error instanceof Error ? t("err_generic") : (error?.message || t("err_generic")),
       action: onRetry ? textButton(t("retry"), onRetry, { tone: "primary" }) : null,
     }),
   ], "zt-page");
@@ -339,3 +415,14 @@ export function emptyView({ iconName, title, message, action }) {
 }
 
 export { centeredList, groupHeading, sectionHeading, actionRow, textButton, emptyPanel, unreadableNotice, badge, appIcon, h };
+
+/**
+ * For data a page can still open without (a side list, a catalog): log the failure and
+ * fall back, so a broken call is never silently read as "there is nothing".
+ */
+export function loggedFallback(fallback) {
+  return (error) => {
+    console.error(error);
+    return fallback;
+  };
+}
