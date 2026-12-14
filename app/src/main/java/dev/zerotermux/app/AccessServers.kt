@@ -3,6 +3,7 @@ package dev.zerotermux.app
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import dev.zerotermux.remote.data.PairingManager
 import dev.zerotermux.server.AccessServerStatus
 import dev.zerotermux.server.data.AccessServer
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +42,13 @@ internal object AccessServers {
 
     /** The listeners' live status for settings pages and the foreground notification. */
     fun status(context: Context): StateFlow<AccessServerStatus> = server(context).status
+
+    /**
+     * The remote access pairing state machine — the same instance the request handler
+     * redeems codes against, so a code [PairingManager.start] issues here is the one a
+     * browser's `POST /api/pairing` consumes.
+     */
+    fun pairing(context: Context): PairingManager = server(context).pairingManager
 
     /**
      * Creates the server if needed and starts mirroring its status into

@@ -44,6 +44,12 @@ internal class AccessServer(
     val remoteStore: RemoteAccessStore,
     val templateStore: AccessTemplateStore,
     private val remoteHandler: RemoteRequestHandler,
+    /**
+     * The pairing state machine [remoteHandler] authenticates against — exposed so the
+     * pairing UI can [PairingManager.start] a code the handler's [PairingManager.submit]
+     * then redeems. Callers must pass the same instance they built the handler with.
+     */
+    val pairingManager: PairingManager,
     private val mcpHandler: McpEndpointHandler,
     private val tlsProvider: () -> SSLContext?,
     private val lanSource: LanAddressSource,
@@ -226,9 +232,10 @@ internal class AccessServer(
                 app.getSharedPreferences(AccessTemplateStore.PREFERENCES_NAME, Context.MODE_PRIVATE),
             )
             val assets = RemoteAssets.fromAssetManager(app.assets)
+            val pairing = PairingManager(remoteStore)
             val remoteHandler = RemoteRequestHandler(
                 store = remoteStore,
-                pairing = PairingManager(remoteStore),
+                pairing = pairing,
                 backend = remoteBackend,
                 templates = { templateStore.templates.value },
                 assets = assets,
@@ -238,6 +245,7 @@ internal class AccessServer(
                 remoteStore = remoteStore,
                 templateStore = templateStore,
                 remoteHandler = remoteHandler,
+                pairingManager = pairing,
                 mcpHandler = mcpHandler,
                 tlsProvider = { RemoteTls.sslContext(remoteStore, keyPairs) },
                 lanSource = AndroidLanAddressSource(app),

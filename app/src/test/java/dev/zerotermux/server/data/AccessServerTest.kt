@@ -110,9 +110,10 @@ class AccessServerTest {
         val templateStore = AccessTemplateStore(MemoryStorage())
         mcpPort?.let { mcpStore.setPort(it) }
         remotePort?.let { remoteStore.setPort(it) }
+        val pairing = PairingManager(remoteStore)
         val remoteHandler = RemoteRequestHandler(
             store = remoteStore,
-            pairing = PairingManager(remoteStore),
+            pairing = pairing,
             backend = EmptyBackend(),
             templates = { emptyList() },
             assets = RemoteAssets { null },
@@ -123,6 +124,7 @@ class AccessServerTest {
             remoteStore = remoteStore,
             templateStore = templateStore,
             remoteHandler = remoteHandler,
+            pairingManager = pairing,
             mcpHandler = { McpEndpointReply.Accepted },
             tlsProvider = tlsProvider,
             lanSource = lan,
