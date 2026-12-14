@@ -70,6 +70,11 @@ Every interface state can be reproduced for real on an emulator or device, witho
 | SSH host never connected, disconnected | A newly added host that was never connected shows "never connected"; stopping sshd or cutting the network after connecting shows "disconnected". |
 | SSH key with passphrase | Set a passphrase when generating or importing a key. |
 | Runtime profiles | Create and save one for real on the environment creation page and in edit. |
+| MCP or remote access "no usable network" | Turn the switch on, then turn off Wi-Fi and the hotspot (`adb shell svc wifi disable`); back on Wi-Fi it starts by itself and the address appears. |
+| MCP or remote access "port in use" | Occupy the port before turning the switch on, e.g. run `nc -l -p 8443` (remote access) or `nc -l -p 8080` (MCP) in a Termux environment. |
+| Remote access "certificate cannot be used" | Remove the certificate's Keystore key and switch on again: in a debug build clear the certificate entry of the `remote_access` preferences, or restore the same settings on a device without that key. |
+| Pairing code expired, new code | Open "Pair new device" and wait five minutes; or tap "New code", and the old code is refused in the browser. |
+| Clients online | Send a keep-alive request with `curl -H "Authorization: Bearer <token>" http://<address>:8080/mcp/<service>`; the MCP row on the settings home shows "1 client online". |
 | Empty states (no environments, hosts, plugins, keys) | A fresh install or wiped data leaves every list empty. |
 
 The following states went away with the sample data and no longer have an interface: example environments and sessions, example SSH hosts and keys, example plugin install states, example runtime profiles, example access templates and MCP services, example AI replies, and every security-key surface (registration, PIN, touch waiting). The `access` and `remote` external-access features have no interface yet, so their template and service examples had no interface state to begin with; they get real-data verification when their pages arrive.
