@@ -987,6 +987,9 @@
     <string name="plugin_entry_target_missing">Le plugin ne propose plus cette entrée</string>
     <string name="plugin_entry_environment_unsupported">Le plugin ne peut pas s\'exécuter dans cet environnement</string>
     <string name="plugin_entry_pin_refused">Le lanceur n\'a pas accepté le raccourci.</string>
+    <string name="plugin_entry_env_failed">L\'environnement n\'a pas pu démarrer ; l\'entrée n\'a pas été exécutée.</string>
+    <string name="plugin_entry_env_exporting">L\'environnement est en cours d\'exportation. Réessayez une fois l\'exportation terminée.</string>
+    <string name="plugin_entry_env_timeout">L\'environnement n\'a pas fini de démarrer à temps ; l\'entrée n\'a pas été exécutée.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>

@@ -987,6 +987,9 @@
     <string name="plugin_entry_target_missing">Plugin tidak lagi menyediakan entri ini</string>
     <string name="plugin_entry_environment_unsupported">Plugin tidak dapat berjalan di lingkungan ini</string>
     <string name="plugin_entry_pin_refused">Peluncur tidak menerima pintasan.</string>
+    <string name="plugin_entry_env_failed">Lingkungan tidak dapat dimulai, sehingga entri tidak dijalankan.</string>
+    <string name="plugin_entry_env_exporting">Lingkungan sedang diekspor. Coba lagi setelah ekspor selesai.</string>
+    <string name="plugin_entry_env_timeout">Lingkungan tidak selesai dimulai tepat waktu, sehingga entri tidak dijalankan.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

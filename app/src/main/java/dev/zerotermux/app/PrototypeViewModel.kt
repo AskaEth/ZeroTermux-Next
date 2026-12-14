@@ -90,7 +90,6 @@ import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.PluginTerminalContext
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.PluginUiUpdate
-import dev.zerotermux.plugins.ScriptFailureKind
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalPluginStatus
 import dev.zerotermux.plugins.components
@@ -1026,8 +1025,20 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                         )
                         return@launch
                     }
-                    else -> {
-                        failed(awaited.toPluginCallResult())
+                    is PluginEntryRunner.AwaitResult.StartThrew,
+                    is PluginEntryRunner.AwaitResult.StartFailed -> {
+                        pluginEntryPresentation.value =
+                            PluginEntryPresentation.EnvironmentNotStarted(EntryStartFailure.StartFailed)
+                        return@launch
+                    }
+                    PluginEntryRunner.AwaitResult.Exporting -> {
+                        pluginEntryPresentation.value =
+                            PluginEntryPresentation.EnvironmentNotStarted(EntryStartFailure.Exporting)
+                        return@launch
+                    }
+                    PluginEntryRunner.AwaitResult.TimedOut -> {
+                        pluginEntryPresentation.value =
+                            PluginEntryPresentation.EnvironmentNotStarted(EntryStartFailure.TimedOut)
                         return@launch
                     }
                 }
@@ -1059,28 +1070,6 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         }
     }
 
-    /**
-     * Maps an entry-start outcome onto the script-call failure the result dialog already
-     * knows. Environment start has no failure kind of its own yet: a thrown or reported
-     * start failure is closest to [ScriptFailureKind.ExitCode], a refused not-ready
-     * environment to [ScriptFailureKind.EarlyExit], and the settle wait to
-     * [ScriptFailureKind.Timeout]. [PluginEntryRunner.AwaitResult.Missing] is handled as
-     * a stale target before this is called.
-     */
-    private fun PluginEntryRunner.AwaitResult.toPluginCallResult(): PluginCallResult = when (this) {
-        is PluginEntryRunner.AwaitResult.StartThrew ->
-            PluginCallResult.Failed(ScriptFailureKind.ExitCode, message = null)
-        is PluginEntryRunner.AwaitResult.StartFailed ->
-            PluginCallResult.Failed(ScriptFailureKind.ExitCode, message = null)
-        PluginEntryRunner.AwaitResult.Exporting ->
-            PluginCallResult.Failed(ScriptFailureKind.EarlyExit, message = null)
-        PluginEntryRunner.AwaitResult.TimedOut ->
-            PluginCallResult.Failed(ScriptFailureKind.Timeout, message = null)
-        is PluginEntryRunner.AwaitResult.Running ->
-            error("a running environment is not a plugin call failure")
-        PluginEntryRunner.AwaitResult.Missing ->
-            error("a missing environment is handled as a stale target")
-    }
 
     // -- plugin entry points ---------------------------------------------------
 
@@ -1843,7 +1832,16 @@ internal sealed interface PluginEntryPresentation {
 
     /** The target no longer resolves; [reason] picks the destination to land on. */
     data class Invalid(val reason: PluginEntryInvalidReason) : PluginEntryPresentation
+
+    /**
+     * The entry's environment never got running, so nothing of the plugin ran: said as
+     * the environment's problem, not dressed up as a plugin script failure.
+     */
+    data class EnvironmentNotStarted(val reason: EntryStartFailure) : PluginEntryPresentation
 }
+
+/** Why an entry's environment was not running when the entry needed it. */
+internal enum class EntryStartFailure { StartFailed, Exporting, TimedOut }
 
 /**
  * The document URI of the folder a picked tree URI points at, expressed through the
