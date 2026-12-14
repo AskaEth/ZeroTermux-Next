@@ -43,7 +43,7 @@ class AccessDebugReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         thread {
             try {
-                val result = JSONObject(run(app, intent))
+                val result = run(app, intent)
                 File(app.filesDir, RESULT_FILE).writeText(result.toString())
             } catch (e: Exception) {
                 File(app.filesDir, RESULT_FILE).writeText(
