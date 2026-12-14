@@ -6,12 +6,20 @@ import android.content.Intent
 import dev.zerotermux.access.AccessPermission
 import dev.zerotermux.access.BuiltInAccessTemplate
 import dev.zerotermux.access.ServicePermission
+import dev.zerotermux.access.data.RemoteAccessStore
 import dev.zerotermux.remote.data.AndroidRemoteKeyPairs
 import dev.zerotermux.remote.data.RemoteCertificates
+import dev.zerotermux.remote.data.RemoteTls
 import dev.zerotermux.server.AccessListenerStatus
 import dev.zerotermux.server.AccessServerStatus
 import dev.zerotermux.server.data.LanAddresses
 import java.io.File
+import java.net.InetAddress
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,6 +42,8 @@ import org.json.JSONObject
  * - `remote_generate_cert` (`commonName` optional): self-signed certificate with the
  *   device's current LAN addresses as SANs; answers the metadata fingerprint.
  * - `remote_pair_start`: issues a pairing code the browser redeems at `/api/pairing`.
+ * - `remote_tls_selftest`: handshakes the production TLS context on loopback and reports
+ *   both sides' errors — the only window into a server-side TLS failure.
  * - `status`: the [dev.zerotermux.server.AccessServerStatus] as JSON.
  */
 class AccessDebugReceiver : BroadcastReceiver() {
@@ -110,9 +120,62 @@ class AccessDebugReceiver : BroadcastReceiver() {
                 val offer = AccessServers.pairing(context).start()
                 JSONObject().put("code", offer.code).put("expiresAt", offer.expiresAt)
             }
+            "remote_tls_selftest" -> tlsSelftest(server.remoteStore)
             "status" -> statusJson(AccessServers.status(context).value)
             else -> JSONObject().put("error", "unknown op: ${intent.getStringExtra("op")}")
         }
+    }
+
+    /**
+     * Handshakes the production [RemoteTls] context against a trust-all client on
+     * loopback and reports both sides' outcomes — the server-side exception is the
+     * only place a keystore-key TLS failure shows its real cause.
+     */
+    private fun tlsSelftest(store: RemoteAccessStore): JSONObject {
+        val serverContext = RemoteTls.sslContext(store, AndroidRemoteKeyPairs())
+            ?: return JSONObject().put("error", "RemoteTls.sslContext returned null")
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val serverSocket = serverContext.serverSocketFactory
+            .createServerSocket(0, 1, loopback) as javax.net.ssl.SSLServerSocket
+        serverSocket.enabledProtocols = arrayOf("TLSv1.3", "TLSv1.2")
+        var serverError: String? = null
+        val acceptThread = thread {
+            try {
+                val serverSide = serverSocket.accept() as SSLSocket
+                serverSide.enabledProtocols = arrayOf("TLSv1.3", "TLSv1.2")
+                serverSide.startHandshake()
+                serverSide.close()
+            } catch (e: Exception) {
+                serverError = "${e.javaClass.simpleName}: ${e.message}"
+            } finally {
+                runCatching { serverSocket.close() }
+            }
+        }
+        val trustAll = SSLContext.getInstance("TLS").apply {
+            init(
+                null,
+                arrayOf<TrustManager>(object : X509TrustManager {
+                    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+                    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+                    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+                }),
+                null,
+            )
+        }
+        var clientError: String? = null
+        try {
+            val client = trustAll.socketFactory
+                .createSocket("127.0.0.1", serverSocket.localPort) as SSLSocket
+            client.startHandshake()
+            client.close()
+        } catch (e: Exception) {
+            clientError = "${e.javaClass.simpleName}: ${e.message}"
+        }
+        acceptThread.join(10_000)
+        return JSONObject()
+            .put("clientError", clientError ?: JSONObject.NULL)
+            .put("serverError", serverError ?: JSONObject.NULL)
+            .put("handshake", if (serverError == null && clientError == null) "ok" else "failed")
     }
 
     private fun permissionOf(raw: String?): ServicePermission = when (raw) {
