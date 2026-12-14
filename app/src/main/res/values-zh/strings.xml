@@ -553,6 +553,15 @@
     <string name="plugin_script_kill">无法结束插件的进程。</string>
     <string name="plugin_script_unsupported">此插件无法在当前环境运行。</string>
     <string name="plugin_tasks">后台任务</string>
+    <string name="plugin_secrets">密钥</string>
+    <string name="plugin_secret_saved">已保存</string>
+    <string name="plugin_secret_not_set">未设置</string>
+    <string name="plugin_secret_enter_again">需要重新填写</string>
+    <string name="plugin_secret_value">密钥</string>
+    <string name="plugin_secret_unreadable">保存的密钥无法读取，请重新填写</string>
+    <string name="plugin_secret_show">显示密钥</string>
+    <string name="plugin_secret_hide">隐藏密钥</string>
+    <string name="plugin_secret_clear">清除</string>
     <string name="plugin_task_schedule">每 %1$d 分钟</string>
     <string name="plugin_task_stopped">已停止</string>
     <string name="plugin_task_never_run">尚未运行</string>

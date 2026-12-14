@@ -497,6 +497,15 @@
     <string name="plugin_script_kill">플러그인 프로세스를 중지할 수 없습니다.</string>
     <string name="plugin_script_unsupported">이 플러그인은 여기서 실행할 수 없습니다.</string>
     <string name="plugin_tasks">백그라운드 작업</string>
+    <string name="plugin_secrets">비밀 값</string>
+    <string name="plugin_secret_saved">저장됨</string>
+    <string name="plugin_secret_not_set">설정되지 않음</string>
+    <string name="plugin_secret_enter_again">다시 입력 필요</string>
+    <string name="plugin_secret_value">비밀 값</string>
+    <string name="plugin_secret_unreadable">저장된 비밀 값을 읽을 수 없습니다. 다시 입력하세요.</string>
+    <string name="plugin_secret_show">비밀 값 표시</string>
+    <string name="plugin_secret_hide">비밀 값 숨기기</string>
+    <string name="plugin_secret_clear">지우기</string>
     <string name="plugin_task_schedule">%1$d분마다</string>
     <string name="plugin_task_stopped">중지됨</string>
     <string name="plugin_task_never_run">실행된 적 없음</string>

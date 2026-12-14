@@ -591,6 +591,15 @@
     <string name="plugin_script_kill">The plugin\'s processes could not be stopped.</string>
     <string name="plugin_script_unsupported">This plugin cannot run here.</string>
     <string name="plugin_tasks">Background tasks</string>
+    <string name="plugin_secrets">Secrets</string>
+    <string name="plugin_secret_saved">Saved</string>
+    <string name="plugin_secret_not_set">Not set</string>
+    <string name="plugin_secret_enter_again">Enter again</string>
+    <string name="plugin_secret_value">Secret</string>
+    <string name="plugin_secret_unreadable">The saved secret cannot be read. Enter it again.</string>
+    <string name="plugin_secret_show">Show secret</string>
+    <string name="plugin_secret_hide">Hide secret</string>
+    <string name="plugin_secret_clear">Clear</string>
     <string name="plugin_task_schedule">Every %1$d minutes</string>
     <string name="plugin_task_stopped">Stopped</string>
     <string name="plugin_task_never_run">Never run</string>
