@@ -15,8 +15,8 @@ import java.util.Date
  * Builds a self-signed X.509 certificate without a crypto library: the TBS fields go through
  * [Der] and the signature is `SHA256withRSA` or `SHA256withECDSA` over them. Callers re-parse
  * the result through `CertificateFactory` for metadata, which doubles as an encoding
- * self-check. RSA and EC keys on named curves are accepted; [RemoteKeyPairSource] produces
- * RSA only, EC exists so tests and future sources can mint certificates too.
+ * self-check. RSA and EC keys on named curves are accepted; the generated-certificate path
+ * mints RSA only, EC exists so tests and future callers can mint certificates too.
  *
  * Subject alternative names carry every LAN address the person might type into the browser:
  * [ipAddresses] become iPAddress entries and [dnsNames] dNSName entries. Without SANs modern

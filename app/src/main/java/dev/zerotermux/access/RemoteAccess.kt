@@ -18,7 +18,10 @@ internal data class RemoteAccessConfig(
 
 /** Where the remote access certificate and its private key come from. */
 internal enum class CertificateSource {
-    /** A self-signed certificate generated on the device; the key lives in Android Keystore. */
+    /**
+     * A self-signed certificate generated on the device; its key is a software keypair
+     * sealed at rest, since platform TLS cannot sign with non-exportable Keystore keys.
+     */
     Generated,
     /** A certificate and private key the person imported from files. */
     Uploaded,

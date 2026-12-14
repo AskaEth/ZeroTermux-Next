@@ -142,7 +142,7 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 `access/` 包保存外部访问的配置：权限模板（内置三个加用户模板）、MCP 服务（名称、路径段、权限、停用标记）与各自的访问令牌、远程访问的开关、端口、权限、证书来源与元数据、已配对浏览器。全部是本机数据，三个存储各用一个 SharedPreferences 文件：`access_templates`、`access_mcp`、`access_remote`。
 
-密钥材料一律经 Android Keystore 封存（AES-GCM，机制与 SSH 私钥相同、别名不同）：MCP 访问令牌生成后只存封存副本，界面经 `tokenStatus` 只知道“已设置 / 未设置 / 打不开需重新生成”；上传的远程证书私钥同样封存，自动生成的证书私钥由 TLS 层以不可导出的 Keystore 密钥持有，不经过这里。已配对浏览器只存凭据的 SHA-256 摘要，配对凭据本身不落盘。
+密钥材料一律经 Android Keystore 封存（AES-GCM，机制与 SSH 私钥相同、别名不同）：MCP 访问令牌生成后只存封存副本，界面经 `tokenStatus` 只知道“已设置 / 未设置 / 打不开需重新生成”；远程证书私钥——上传的与自动生成的——同样封存。生成的证书用的是普通软件密钥对而非 Keystore 密钥：平台 TLS 握手无法用不可导出的 Keystore 密钥签名。已配对浏览器只存凭据的 SHA-256 摘要，配对凭据本身不落盘。
 
 三个存储的读取区分“没有数据”和“数据损坏”：键不存在读作空配置；键存在但 JSON 解析失败、某个条目无法解码、令牌或私钥的 base64 解码失败，都经 `AccessStorageState.Damaged` 报告。损坏期间该文档的写入一律抛 `AccessStorageDamagedException` 拒绝，原始字节留在原地不被覆盖；界面据此显示“配置已损坏”，由 `clearDamagedTemplates` / `clearDamagedServices` / `clearDamagedSettings` / `clearDamagedConfig` 显式清除后重新设置。
 
@@ -157,7 +157,7 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 `server/` 包是外部访问的传输层：MCP 端点与远程网页访问共用同一套 HTTP/1.1 与 WebSocket（RFC 6455）收发，不引第三方网络库。`data/` 存协议编解码（`Http`、`WebSocket`）、监听与路由（`SocketListener`、`McpHttpRoute`、`RemoteHttpRoute`、终端 WebSocket 泵）与 `AccessServer` 编排；包根是状态类型（`AccessServerStatus`）与 MCP 协议处理器的接缝（`McpEndpointHandler`）。
 
-两个监听按开关各自启停。MCP 走 HTTP：`/mcp/{段}` 对应一个服务，`Authorization: Bearer` 令牌认证，请求体与 `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name` 头交给 `mcp/data` 的请求处理器，进度通知走 SSE。远程访问走 HTTPS：证书来自 `remote/data/RemoteTls`——自动生成的私钥是 AndroidKeyStore 里不可导出的 RSA 密钥，上传证书的私钥是 `access` 存储里封存的 PKCS#8；请求先经 `server` 的 `RemoteHttpRoute` 分流——`/api/tools/{list,call}` 以远程访问条目的权限交给 MCP 处理器、`/api/events` 向已配对浏览器推 SSE 失效通知，其余交给 `remote/data/RemoteRequestHandler`（配对、静态资源与已删除路由的 404/405）；`/api/terminal/{会话}` 的 WebSocket 升级经 `RemoteBackend.attachTerminal` 接到 `terminal/` 的会话观察者扇出，非 `/api/` 请求由 `remote/data/RemoteAssets` 出 `assets/remote/` 的网页产物。
+两个监听按开关各自启停。MCP 走 HTTP：`/mcp/{段}` 对应一个服务，`Authorization: Bearer` 令牌认证，请求体与 `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name` 头交给 `mcp/data` 的请求处理器，进度通知走 SSE。远程访问走 HTTPS：证书来自 `remote/data/RemoteTls`——自动生成与上传的私钥都是 `access` 存储里封存的 PKCS#8；请求先经 `server` 的 `RemoteHttpRoute` 分流——`/api/tools/{list,call}` 以远程访问条目的权限交给 MCP 处理器、`/api/events` 向已配对浏览器推 SSE 失效通知，其余交给 `remote/data/RemoteRequestHandler`（配对、静态资源与已删除路由的 404/405）；`/api/terminal/{会话}` 的 WebSocket 升级经 `RemoteBackend.attachTerminal` 接到 `terminal/` 的会话观察者扇出，非 `/api/` 请求由 `remote/data/RemoteAssets` 出 `assets/remote/` 的网页产物。
 
 绑定只发生在局域网。`LanAddresses` 合并两个来源：ConnectivityManager 里 Wi-Fi 与以太网网络的链路地址（含没有互联网的 Wi-Fi），以及接口名属于 LAN 前缀（wlan、ap、p2p、rndis、usb、bt-pan、eth、enx 等）的站点本地 IPv4——后者覆盖设备自己开热点、ConnectivityManager 不列为网络的情形；蜂窝、VPN、隧道、虚拟与回环接口一律不取。ConnectivityManager 的网络回调触发 `AccessServer.reconcile` 重读地址集重绑；没有可用地址时启用中的监听保持关闭，状态流以 `NoNetwork` 报告。每个监听在每个地址上各开一个 `ServerSocket`，每连接一个协程、keep-alive 复用；并发连接上限 64，HTTP 读超时 120 秒，请求行、头与体分别有上限，超限回 414/431/413。重绑先关旧套接字再开新的，地址集不变时不重建，所以网络切换期间客户端会整批断开重连。
 

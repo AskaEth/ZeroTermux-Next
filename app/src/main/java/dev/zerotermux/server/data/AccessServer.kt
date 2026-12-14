@@ -8,10 +8,8 @@ import dev.zerotermux.access.data.RemoteAccessStore
 import dev.zerotermux.remote.RemoteBackend
 import dev.zerotermux.remote.RemoteEventDomain
 import dev.zerotermux.remote.RemoteEvents
-import dev.zerotermux.remote.data.AndroidRemoteKeyPairs
 import dev.zerotermux.remote.data.PairingManager
 import dev.zerotermux.remote.data.RemoteAssets
-import dev.zerotermux.remote.data.RemoteKeyPairSource
 import dev.zerotermux.remote.data.RemoteRequestHandler
 import dev.zerotermux.remote.data.RemoteTls
 import dev.zerotermux.server.AccessListenerError
@@ -222,16 +220,15 @@ internal class AccessServer(
         /**
          * The production wiring: the three access stores on their own preference files,
          * the remote request handler over the app's [RemoteBackend], the static web
-         * assets, the generated-certificate key source, the MCP endpoint handler over
-         * the app's protocol engine, the app's [RemoteEvents] feed plus this server's
-         * own access-store changes, and the real LAN watcher.
+         * assets, the remote TLS context over the store's sealed certificate key, the MCP
+         * endpoint handler over the app's protocol engine, the app's [RemoteEvents] feed
+         * plus this server's own access-store changes, and the real LAN watcher.
          */
         fun create(
             context: Context,
             remoteBackend: RemoteBackend,
             mcpHandler: McpEndpointHandler,
             events: RemoteEvents,
-            keyPairs: RemoteKeyPairSource = AndroidRemoteKeyPairs(),
         ): AccessServer {
             val app = context.applicationContext
             val mcpStore = McpServiceStore(
@@ -262,7 +259,7 @@ internal class AccessServer(
                 events = RemoteEvents {
                     merge(events.invalidations(), accessInvalidations(remoteStore, mcpStore, templateStore))
                 },
-                tlsProvider = { RemoteTls.sslContext(remoteStore, keyPairs) },
+                tlsProvider = { RemoteTls.sslContext(remoteStore) },
                 lanSource = AndroidLanAddressSource(app),
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             )

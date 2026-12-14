@@ -7,7 +7,6 @@ import dev.zerotermux.access.AccessPermission
 import dev.zerotermux.access.BuiltInAccessTemplate
 import dev.zerotermux.access.ServicePermission
 import dev.zerotermux.access.data.RemoteAccessStore
-import dev.zerotermux.remote.data.AndroidRemoteKeyPairs
 import dev.zerotermux.remote.data.RemoteCertificates
 import dev.zerotermux.remote.data.RemoteTls
 import dev.zerotermux.server.AccessListenerStatus
@@ -105,7 +104,6 @@ class AccessDebugReceiver : BroadcastReceiver() {
             "remote_generate_cert" -> {
                 val generated = RemoteCertificates(
                     server.remoteStore,
-                    AndroidRemoteKeyPairs(),
                 ).generateSelfSigned(
                     commonName = intent.getStringExtra("commonName") ?: "ZeroTermux Next",
                     ipAddresses = LanAddresses.current(context),
@@ -129,10 +127,10 @@ class AccessDebugReceiver : BroadcastReceiver() {
     /**
      * Handshakes the production [RemoteTls] context against a trust-all client on
      * loopback and reports both sides' outcomes — the server-side exception is the
-     * only place a keystore-key TLS failure shows its real cause.
+     * only place a TLS failure shows its real cause.
      */
     private fun tlsSelftest(store: RemoteAccessStore): JSONObject {
-        val serverContext = RemoteTls.sslContext(store, AndroidRemoteKeyPairs())
+        val serverContext = RemoteTls.sslContext(store)
             ?: return JSONObject().put("error", "RemoteTls.sslContext returned null")
         val loopback = InetAddress.getByName("127.0.0.1")
         val serverSocket = serverContext.serverSocketFactory
