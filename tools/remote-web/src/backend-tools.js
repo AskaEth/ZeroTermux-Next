@@ -1,0 +1,450 @@
+// tools/call transport: every app operation goes through the server's MCP-shaped
+// tool catalog (POST /api/tools/{list,call} in the JSON-RPC dialect
+// McpRequestHandler speaks), state changes arrive over GET /api/events
+// (SSE), and the terminal keeps its WebSocket at /api/terminal/{key}. Which
+// tools this caller may see comes from tools/list — the same filter the MCP
+// dispatcher applies — so denied entries never reach the page.
+
+import { callTool, listTools, pair as pairRequest, subscribeEvents } from "./api.js";
+import {
+  normEnvironment,
+  normPermission,
+  normPlugin,
+  normSession,
+  normSshHost,
+  normTemplate,
+} from "./backend.js";
+
+// tool name → [zone, level it proves]. Levels derive the caller's permission:
+// the strongest tool a zone exposes is the zone's effective level.
+const TOOL_LEVELS = {
+  "environments/list": ["environments", "readonly"],
+  "environments/details": ["environments", "readonly"],
+  "environments/catalog": ["environments", "readonly"],
+  "environments/create": ["environments", "operate"],
+  "environments/start": ["environments", "operate"],
+  "environments/stop": ["environments", "operate"],
+  "environments/repair": ["environments", "operate"],
+  "environments/install": ["environments", "operate"],
+  "environments/cancel-install": ["environments", "operate"],
+  "environments/edit": ["environments", "operate"],
+  "environments/export": ["environments", "manage"],
+  "environments/import": ["environments", "manage"],
+  "environments/clone": ["environments", "operate"],
+  "environments/delete": ["environments", "manage"],
+  "environments/delete-all": ["environments", "manage"],
+  "sessions/list": ["sessions", "readonly"],
+  "sessions/new": ["sessions", "operate"],
+  "sessions/close": ["sessions", "operate"],
+  "sessions/screen": ["sessions", "readonly"],
+  "sessions/send-keys": ["sessions", "operate"],
+  "sessions/run-command": ["sessions", "operate"],
+  "files/list": ["files", "readonly"],
+  "files/read": ["files", "readonly"],
+  "files/write": ["files", "operate"],
+  "files/delete": ["files", "manage"],
+  "ssh/list": ["ssh", "readonly"],
+  "ssh/connect": ["ssh", "operate"],
+  "plugins/list": ["plugins", "readonly"],
+  "plugins/catalog": ["plugins", "readonly"],
+  "plugins/install": ["plugins", "operate"],
+  "plugins/set-enabled": ["plugins", "operate"],
+  "plugins/uninstall": ["plugins", "manage"],
+  "plugins/run": ["plugins", "operate"],
+  "sync/status": ["sync", "readonly"],
+  "sync/run": ["sync", "operate"],
+  "profiles/list": ["profiles", "readonly"],
+  "profiles/save": ["profiles", "operate"],
+  "settings/read": ["settings", "readonly"],
+  "settings/modify": ["settings", "manage"],
+};
+
+// Zones the tools catalog can express; access/* and ai/* have no tools yet and
+// report "unavailable" so their settings entries stay hidden.
+const ZONE_NAMES = [
+  "environments", "sessions", "files", "ssh", "plugins",
+  "sync", "profiles", "settings",
+];
+
+const RANK = { unavailable: 0, readonly: 1, operate: 2, manage: 3 };
+
+async function tool(name, args) {
+  const { result } = await callTool(name, args);
+  return result;
+}
+
+function unsupportedOp(what) {
+  return () => Promise.reject(Object.assign(new Error(`unsupported: ${what}`), { kind: "unsupported" }));
+}
+
+export function createToolsBackend() {
+  let tools = new Set();
+
+  function has(name) {
+    return tools.has(name);
+  }
+
+  function requireTool(name) {
+    if (!has(name)) {
+      const err = new Error(`unsupported: ${name}`);
+      err.kind = "unsupported";
+      throw err;
+    }
+  }
+
+  return {
+    kind: "tools",
+
+    setTools(names) {
+      tools = new Set(names);
+    },
+
+    levels() {
+      const zones = {};
+      for (const name of tools) {
+        const entry = TOOL_LEVELS[name];
+        if (!entry) continue;
+        const [zone, level] = entry;
+        if ((RANK[level] ?? 0) > (RANK[zones[zone]] ?? 0)) zones[zone] = level;
+      }
+      const out = {};
+      for (const zone of ZONE_NAMES) out[zone] = zones[zone] ?? "unavailable";
+      // Zones with no catalog tools at all stay unavailable.
+      out.access = "unavailable";
+      out.ai = "unavailable";
+      return out;
+    },
+
+    pairingState: () => listTools().then(() => true),
+
+    pair: (code) => pairRequest(code),
+
+    supports(op) {
+      // The terminal rides its own WebSocket, not a tool; plugin pages/panels,
+      // AI ops, access management, SSH key/host editing and the file browser
+      // have no catalog tool yet — the r5-web-backend ticket adds them.
+      if (op === "terminal" || op === "pairing") return true;
+      if (
+        op === "plugins/ui" || op === "ai/read" || op === "ai/modify" ||
+        op === "access/services" || op === "access/templates" ||
+        op === "access/templates/save" || op === "access/templates/delete" ||
+        op === "access/services/permission" || op === "access/info" ||
+        op === "ssh/delete" || op === "ssh/save" || op === "ssh/keys" ||
+        op === "files/browse"
+      ) {
+        return false;
+      }
+      return has(op);
+    },
+
+    // --- environments -------------------------------------------------------
+    async listEnvironments() {
+      requireTool("environments/list");
+      const result = await tool("environments/list");
+      return (result?.environments ?? []).map(normEnvironment);
+    },
+
+    async environmentDetails(id) {
+      requireTool("environments/details");
+      const result = await tool("environments/details", { environmentId: id });
+      const env = normEnvironment(result?.environment);
+      if (!env) return null;
+      return {
+        ...env,
+        startedAt: result.startedAt ?? null,
+        declaredRuntimes: result.declaredRuntimes ?? [],
+        osId: result.osId ?? null,
+        osPrettyName: result.osPrettyName ?? null,
+        loginShell: result.loginShell ?? null,
+        availableShells: result.availableShells ?? null,
+        exportable: result.exportable ?? true,
+        sessions: (result.sessions ?? []).map((s) => ({
+          id: s.id, number: s.number, title: s.title ?? null, runningProgram: s.runningProgram ?? null,
+        })),
+      };
+    },
+
+    // The create page's runtime rows, as the phone checks them on this device:
+    // { runtime: "proot" | "chroot-ng" | "chroot", support, managerName? } with support one of
+    // supported, checking, unasked, root_refused, root_failed, not_rooted, grant_required,
+    // device_unsupported; then { runtime: "plugin", ref, name, pluginName } per plugin runtime.
+    async environmentRuntimes() {
+      requireTool("environments/runtimes");
+      const result = await tool("environments/runtimes");
+      return result?.runtimes ?? [];
+    },
+
+    async environmentCatalog() {
+      requireTool("environments/catalog");
+      const result = await tool("environments/catalog");
+      return result?.entries ?? [];
+    },
+
+    async createEnvironment(spec) {
+      requireTool("environments/create");
+      // environments/create takes the spec fields flat, not wrapped.
+      const result = await tool("environments/create", {
+        distribution: spec.distribution,
+        name: spec.name,
+        runtime: spec.runtime,
+        profileId: spec.profileId,
+        pluginRuntime: spec.pluginRuntime,
+        rootfsItemId: spec.rootfsItemId ?? spec.rootfsItemID,
+      });
+      return result?.environmentId;
+    },
+
+    async startEnvironment(id) {
+      requireTool("environments/start");
+      await tool("environments/start", { environmentId: id });
+    },
+
+    async stopEnvironment(id) {
+      requireTool("environments/stop");
+      await tool("environments/stop", { environmentId: id });
+    },
+
+    async repairEnvironment(id) {
+      requireTool("environments/repair");
+      await tool("environments/repair", { environmentId: id });
+    },
+
+    async installEnvironment(id) {
+      requireTool("environments/install");
+      await tool("environments/install", { environmentId: id });
+    },
+
+    async cancelInstall(id) {
+      requireTool("environments/cancel-install");
+      await tool("environments/cancel-install", { environmentId: id });
+    },
+
+    async editEnvironment(id, patch) {
+      requireTool("environments/edit");
+      const args = { environmentId: id };
+      if (patch.name !== undefined) args.name = patch.name;
+      if (patch.runtime !== undefined) args.runtime = patch.runtime;
+      if (patch.profileId !== undefined) args.profileId = patch.profileId;
+      await tool("environments/edit", args);
+    },
+
+    async exportEnvironment(id) {
+      requireTool("environments/export");
+      // {fileName, sizeBytes} — the bytes themselves are fetched through a
+      // server download endpoint the backend ticket adds.
+      return tool("environments/export", { environmentId: id });
+    },
+
+    async importEnvironment(source) {
+      requireTool("environments/import");
+      const result = await tool("environments/import", { path: source?.path ?? source });
+      return result?.environmentId;
+    },
+
+    async cloneEnvironment(id, name) {
+      requireTool("environments/clone");
+      const args = { environmentId: id };
+      if (name) args.name = name;
+      const result = await tool("environments/clone", args);
+      return result?.environmentId;
+    },
+
+    async deleteEnvironment(id) {
+      requireTool("environments/delete");
+      await tool("environments/delete", { environmentId: id });
+    },
+
+    async deleteAllEnvironments(ids) {
+      requireTool("environments/delete-all");
+      await tool("environments/delete-all", { environmentIds: (ids ?? []).map(Number) });
+    },
+
+    // --- sessions -------------------------------------------------------------
+    async listSessions() {
+      requireTool("sessions/list");
+      const result = await tool("sessions/list");
+      return (result?.sessions ?? []).map(normSession);
+    },
+
+    async openSession(environmentId, { fresh = false, title } = {}) {
+      requireTool("sessions/new");
+      if (!fresh) {
+        // "Continue": reuse the environment's most recent session when one is
+        // open, exactly like the phone's openSession; only create when none.
+        const existing = (await this.listSessions())
+          .filter((s) => s.environmentId === environmentId && s.kind === "environment")
+          .sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0))[0];
+        if (existing) return existing;
+      }
+      const args = { environmentId };
+      if (title) args.title = title;
+      const result = await tool("sessions/new", args);
+      return normSession(result);
+    },
+
+    async closeSession(sessionKey) {
+      requireTool("sessions/close");
+      await tool("sessions/close", { sessionId: sessionKey });
+    },
+
+    async sessionScreen(sessionKey, lines) {
+      requireTool("sessions/screen");
+      const args = { sessionId: sessionKey };
+      if (lines != null) args.lines = lines;
+      const result = await tool("sessions/screen", args);
+      return result?.text ?? "";
+    },
+
+    async sendKeys(sessionKey, strokes) {
+      requireTool("sessions/send-keys");
+      await tool("sessions/send-keys", { sessionId: sessionKey, keys: strokes });
+    },
+
+    async runCommand(sessionKey, command, { timeoutSeconds, source } = {}) {
+      requireTool("sessions/run-command");
+      const args = { sessionId: sessionKey, command };
+      if (timeoutSeconds != null) args.timeoutSeconds = timeoutSeconds;
+      return tool("sessions/run-command", args);
+    },
+
+    // --- ssh -------------------------------------------------------------------
+    async listSshHosts() {
+      requireTool("ssh/list");
+      const result = await tool("ssh/list");
+      return (result?.hosts ?? []).map(normSshHost);
+    },
+
+    async connectSsh(hostId) {
+      requireTool("ssh/connect");
+      const result = await tool("ssh/connect", { hostId });
+      return result; // McpSshSession {sessionKey, hostId, number, connection, openedAt}
+    },
+
+    listSshKeys: unsupportedOp("ssh/keys"),
+    deleteSshHost: unsupportedOp("ssh/delete"),
+    saveSshHost: unsupportedOp("ssh/save"),
+
+    // --- plugins -----------------------------------------------------------------
+    async listPlugins() {
+      requireTool("plugins/list");
+      const result = await tool("plugins/list");
+      return (result?.plugins ?? []).map(normPlugin);
+    },
+
+    async pluginCatalog() {
+      requireTool("plugins/catalog");
+      const result = await tool("plugins/catalog");
+      // McpPluginCatalogState: {state:"ready",entries:[...]} or {state:"loading"|"unavailable"}.
+      if (Array.isArray(result)) return { state: "ready", entries: result };
+      return { state: result?.state ?? "ready", entries: result?.entries ?? [] };
+    },
+
+    async installPlugin(pluginId, options = {}) {
+      requireTool("plugins/install");
+      return tool("plugins/install", { pluginId, ...options });
+    },
+
+    async setPluginEnabled(pluginId, enabled) {
+      requireTool("plugins/set-enabled");
+      await tool("plugins/set-enabled", { pluginId, enabled });
+    },
+
+    async uninstallPlugin(pluginId) {
+      requireTool("plugins/uninstall");
+      await tool("plugins/uninstall", { pluginId });
+    },
+
+    async runPlugin(pluginId, contributionId, environmentId, values) {
+      requireTool("plugins/run");
+      return tool("plugins/run", { pluginId, contributionId, environmentId, values });
+    },
+
+    // Plugin pages/panels: the contribution descriptions and their component
+    // JSON are app-side data; until the backend exposes them this stays
+    // unsupported and the pages hide their entries.
+    pluginUi: unsupportedOp("plugins/ui"),
+
+    // --- sync / profiles / settings ------------------------------------------------
+    async syncStatus() {
+      requireTool("sync/status");
+      return tool("sync/status");
+    },
+
+    async runSync() {
+      requireTool("sync/run");
+      return tool("sync/run");
+    },
+
+    async listProfiles() {
+      requireTool("profiles/list");
+      const result = await tool("profiles/list");
+      return result?.profiles ?? [];
+    },
+
+    async saveProfile(profile) {
+      requireTool("profiles/save");
+      await tool("profiles/save", { profile });
+    },
+
+    async readSettings() {
+      requireTool("settings/read");
+      return tool("settings/read");
+    },
+
+    async modifySettings(patch) {
+      requireTool("settings/modify");
+      // settings/modify takes the patch fields as top-level arguments.
+      return tool("settings/modify", patch);
+    },
+
+    // --- ai / access: no catalog tools yet -----------------------------------------
+    aiRead: unsupportedOp("ai/read"),
+    aiModify: unsupportedOp("ai/modify"),
+    listServices: unsupportedOp("access/services"),
+    listTemplates: unsupportedOp("access/templates"),
+    saveTemplate: unsupportedOp("access/templates/save"),
+    deleteTemplate: unsupportedOp("access/templates/delete"),
+    updateServicePermission: unsupportedOp("access/services/permission"),
+    accessInfo: unsupportedOp("access/info"),
+
+    // --- web-only ops: no catalog tools yet ---------------------------------------
+    exportDownloadUrl: (id) => Promise.resolve(`/api/environments/${encodeURIComponent(id)}/export`),
+    importEnvironmentFile: unsupportedOp("environments/import-upload"),
+    termuxConfigPresent: unsupportedOp("environments/termux-config"),
+    loadTermuxConfig: unsupportedOp("environments/termux-config"),
+    loginShells: unsupportedOp("environments/login-shells"),
+    setLoginShell: unsupportedOp("environments/login-shell"),
+    aiCheck: unsupportedOp("ai/check"),
+    aiModels: unsupportedOp("ai/models"),
+    aiChatHistory: unsupportedOp("ai/chat"),
+    aiChatSend: unsupportedOp("ai/chat"),
+    aiChatAnswer: unsupportedOp("ai/chat"),
+    pluginContributions: unsupportedOp("plugins/ui"),
+    pluginUiOpen: unsupportedOp("plugins/ui"),
+    pluginUiSubmit: unsupportedOp("plugins/ui"),
+    saveSshKey: unsupportedOp("ssh/save-key"),
+    deleteSshKey: unsupportedOp("ssh/delete-key"),
+
+    // The interactive connect flow rides the same ssh/connect tool; the backend
+    // ticket defines the state-carrying response. A bare session result means
+    // the host needed no questions and connected outright.
+    async sshConnect(hostId, input = {}) {
+      requireTool("ssh/connect");
+      const result = await tool("ssh/connect", { hostId, ...input });
+      if (result?.status) return result;
+      if (result?.sessionKey || result?.session) {
+        return { status: "connected", session: result.session ?? result };
+      }
+      return { status: "connected", session: result };
+    },
+
+    subscribeDomains(onInvalidate) {
+      return subscribeEvents(onInvalidate);
+    },
+
+    terminalUrl(sessionKey) {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      return `${proto}//${location.host}/api/terminal/${encodeURIComponent(sessionKey)}`;
+    },
+  };
+}

@@ -907,6 +907,45 @@
     <string name="plugin_entry_env_failed">Lingkungan tidak dapat dimulai, sehingga entri tidak dijalankan.</string>
     <string name="plugin_entry_env_exporting">Lingkungan sedang diekspor. Coba lagi setelah ekspor selesai.</string>
     <string name="plugin_entry_env_timeout">Lingkungan tidak selesai dimulai tepat waktu, sehingga entri tidak dijalankan.</string>
+    <string name="ai_step_ran">Dijalankan</string>
+    <string name="ai_step_skipped">Dilewati</string>
+    <string name="choose_rootfs_file">Pilih file rootfs</string>
+    <string name="default_shell_saved">Shell bawaan disimpan</string>
+    <string name="err_generic">Permintaan tidak dapat diselesaikan. Coba lagi.</string>
+    <string name="err_network">Tidak dapat menjangkau ZeroTermux di ponsel. Pastikan ponsel dan komputer ini berada di jaringan yang sama.</string>
+    <string name="err_not_found">Item ini sudah tidak ada. Mungkin telah dihapus di ponsel.</string>
+    <string name="err_permission_denied">Akses jarak jauh tidak diizinkan melakukan ini. Ubah izinnya di ponsel.</string>
+    <string name="err_server">ZeroTermux di ponsel tidak dapat menyelesaikan permintaan.</string>
+    <string name="err_unsupported">Tindakan ini tidak dapat dilakukan dari halaman web.</string>
+    <string name="paste_failed">Browser tidak mengizinkan membaca papan klip.</string>
+    <string name="plugin_installed_toast">%1$s terpasang</string>
+    <string name="plugin_not_found">Plugin sudah tidak ada.</string>
+    <string name="process_exited">Proses keluar dengan status %1$s</string>
+    <string name="recommended">Disarankan</string>
+    <string name="ssh_answer">Jawaban</string>
+    <string name="ssh_auth_questions_body">Host mengajukan pertanyaan ini sebelum masuk.</string>
+    <string name="ssh_connected">Terhubung</string>
+    <string name="ssh_host_missing">Host sudah tidak ada.</string>
+    <string name="ssh_hostkey_algorithm">Algoritme</string>
+    <string name="ssh_sign_in">Masuk</string>
+    <string name="ssh_submit_answers">Kirim jawaban</string>
+    <string name="ssh_timed_out">Waktu koneksi habis</string>
+    <string name="term_overflowed">Terminal menghasilkan keluaran lebih cepat daripada yang dapat dikirim, sehingga koneksi ditutup.</string>
+    <string name="wake_lock_failed">Browser tidak mengizinkan layar tetap menyala.</string>
+    <string name="web_confirm">Konfirmasi</string>
+    <string name="web_error_title">Halaman ini tidak dapat dimuat</string>
+    <string name="web_not_found_title">Halaman tidak ditemukan</string>
+    <string name="web_pair_title">Pasangkan browser ini</string>
+    <string name="web_pair_lead">Di ponsel, buka Akses jarak jauh dan pilih Pasangkan browser. Masukkan kode yang ditampilkan.</string>
+    <string name="web_pair_code">Kode pemasangan</string>
+    <string name="web_pair_hint">Kode berlaku beberapa menit dan hanya dapat digunakan sekali.</string>
+    <string name="web_pair_submit">Pasangkan</string>
+    <string name="web_pair_failed">Pemasangan tidak selesai. Coba lagi.</string>
+    <string name="web_pair_expired">Kode sudah kedaluwarsa. Dapatkan kode baru di ponsel.</string>
+    <string name="web_pair_unavailable">Pemasangan belum dibuka di ponsel. Pilih Pasangkan browser di Akses jarak jauh terlebih dahulu.</string>
+    <string name="web_pair_already_paired">Browser ini sudah dipasangkan.</string>
+    <string name="web_pair_wrong_code_locked">Terlalu banyak kode salah. Dapatkan kode baru di ponsel.</string>
+    <string name="web_style_credit">Gaya halaman web berasal dari proyek PurevEP / PureLXC / PureVM dan digunakan di bawah MPL-2.0.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>
@@ -993,5 +1032,8 @@
     </plurals>
     <plurals name="plugin_apply_keys">
         <item quantity="other">Tombol tambahan: tata letak dari plugin, %d baris</item>
+    </plurals>
+    <plurals name="web_pair_wrong_code">
+        <item quantity="other">Kode salah. Sisa %1$d percobaan.</item>
     </plurals>
 </resources>
