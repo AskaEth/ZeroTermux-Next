@@ -26,7 +26,7 @@ internal object AppMcpBackend {
 
     fun create(context: Context): McpBackend = McpBackend(
         environments = AppMcpEnvironmentOps.create(context),
-        sessions = AppMcpUnsupportedOps.sessions,
+        sessions = AppMcpSessionOps.create(context),
         files = AppMcpUnsupportedOps.files,
         ssh = AppMcpUnsupportedOps.ssh,
         plugins = AppMcpUnsupportedOps.plugins,
