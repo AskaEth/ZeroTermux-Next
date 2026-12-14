@@ -131,6 +131,8 @@ internal fun AppActionRow(
     /** [value]'s color when the dimmed default does not fit it, such as an available update. */
     valueColor: Color? = null,
     leading: (@Composable () -> Unit)? = null,
+    /** Extra content at the row's end, after [value] — a disclosure icon, say. */
+    trailing: (@Composable () -> Unit)? = null,
     /** A short qualifier set beside the label, such as "Community". */
     tag: String? = null,
     /**
@@ -210,13 +212,30 @@ internal fun AppActionRow(
         val leadingContent: (@Composable () -> Unit)? = leading ?: icon?.let { drawable ->
             { Icon(painterResource(drawable), contentDescription = null, tint = labelColor) }
         }
+        // A stacked value keeps its place above the detail lines; the trailing slot stays put.
+        val trailingContent: (@Composable () -> Unit)? = if (stackValue) {
+            trailing
+        } else {
+            val slots = listOfNotNull(valueContent, trailing)
+            when (slots.size) {
+                0 -> null
+                1 -> slots[0]
+                else -> {
+                    {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            slots.forEach { it() }
+                        }
+                    }
+                }
+            }
+        }
         ListItem(
             modifier = Modifier.actionRow(onClick = onClick),
             headlineContent = { TaggedText(label, tag, color = labelColor) },
             colors = ListItemDefaults.colors(containerColor = containerColor),
             leadingContent = leadingContent,
             supportingContent = supportingSlot,
-            trailingContent = if (stackValue) null else valueContent,
+            trailingContent = trailingContent,
         )
     }
 }

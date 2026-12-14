@@ -483,7 +483,7 @@ A label plus value row; `label` is required, `value` is optional (a static value
  "action": {"type": "submit"}}
 ```
 
-A tappable row; `title` is required, `icon` is optional (icon names as in "Terminal actions"), `action` is required and takes one of the four actions below.
+A tappable row; `title` is required, `icon` is optional (icon names as in "Terminal actions"), `action` is required and takes one of the four actions below. `value` is optional: a trailing value text (a text object, the static value); `values` in `ui.load`/`ui.event` responses and `{"ui": ...}` updates may override it by `id` — a string or number becomes the trailing text, `false` hides the whole row (for conditional entries, such as "Unreachable mirrors (N)" appearing only when there is something to show). When `action` is `page`, or a `confirm` that ends at `page`, a disclosure chevron is drawn at the row's end automatically.
 
 **`text` text field**
 
