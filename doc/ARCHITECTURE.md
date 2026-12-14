@@ -48,7 +48,7 @@ gradle/, gradlew     Gradle Wrapper
 
 | 包 | 内容 |
 | --- | --- |
-| `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（界面状态与各后端、存储的装配）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts`、`ShortcutActivity` 与 `PluginEntryActivity`（快捷方式入口，后者接固定在桌面的插件入口）、清单与插件的界面接线（`CatalogPackages`、`PluginFiles`、`PluginInfoRows`） |
+| `app` | 组合根（最上层）：`ZeroTermuxApp`（页面切换和各页的连接）、`Navigation`（页面枚举、`AppNavigation` 导航状态与返回规则、页面过渡）、`PrototypeViewModel`（界面状态与各后端、存储的装配）、`SettingsRoute`（设置及其子页）、`SessionsTab`、`BottomNavigation`、`LanguageTransition`、`AppShortcuts`、`ShortcutActivity` 与 `PluginEntryActivity`（快捷方式入口，后者接固定在桌面的插件入口）、清单与插件的界面接线（`CatalogPackages`、`PluginFiles`、`PluginInfoRows`）、本地服务的接线（`AccessServers` 组合根、`AccessServerService` 前台服务、`AppRemoteBackend` 与 `AppMcpEndpointHandler` 两个应用侧接口实现） |
 | `common` | 最下层的公共部分：公共界面组件（`CommonUi`）、按压反馈（`PressFeedback`）、中文断行与取词（`TextWrapping`）、配色与主题（`Theme`）、时间常量、文件树工具（`FileTree`） |
 | `environment` | 环境与会话的模型、备份检查结果与导出任务类型；`data/` 后端接口与真实实现（`RealEnvironmentBackend`）、运行方式探测、环境记录、Termux 与 rootfs 安装器、备份探测/导入/导出、会话启动描述、系统文件提供器（DocumentsProvider）；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
 | `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是本地伪终端 `PtyProcess`（JNI `libztpty.so`）、进程级会话宿主 `SessionHost`/`RealSessions` 与前台服务 `TerminalSessionService` |

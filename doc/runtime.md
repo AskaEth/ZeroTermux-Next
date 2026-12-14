@@ -153,6 +153,18 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 - 上传证书的私钥封存在本机 Keystore 下，换机或重装后无法解密，随同步走只会带过去打不开的密文。
 - 权限模板目前先不同步：模板引用按 id 解析，同步模板而服务仍引用本机 id 会让引用悬空；等模板与服务引用一起设计同步格式后再纳入。
 
+## 本地网络服务
+
+`server/` 包是外部访问的传输层：MCP 端点与远程网页访问共用同一套 HTTP/1.1 与 WebSocket（RFC 6455）收发，不引第三方网络库。`data/` 存协议编解码（`Http`、`WebSocket`）、监听与路由（`SocketListener`、`McpHttpRoute`、`RemoteHttpRoute`、终端 WebSocket 泵）与 `AccessServer` 编排；包根是状态类型（`AccessServerStatus`）与 MCP 协议处理器的接缝（`McpEndpointHandler`）。
+
+两个监听按开关各自启停。MCP 走 HTTP：`/mcp/{段}` 对应一个服务，`Authorization: Bearer` 令牌认证，请求体与 `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name` 头交给 `mcp/data` 的请求处理器，进度通知走 SSE。远程访问走 HTTPS：证书来自 `remote/data/RemoteTls`——自动生成的私钥是 AndroidKeyStore 里不可导出的 RSA 密钥，上传证书的私钥是 `access` 存储里封存的 PKCS#8；请求交给 `remote/data/RemoteRequestHandler`，`/api/terminal/{会话}` 的 WebSocket 升级经 `RemoteBackend.attachTerminal` 接到 `terminal/` 的会话观察者扇出，非 `/api/` 请求由 `remote/data/RemoteAssets` 出 `assets/remote/` 的网页产物。
+
+绑定只发生在局域网。`LanAddresses` 合并两个来源：ConnectivityManager 里 Wi-Fi 与以太网网络的链路地址（含没有互联网的 Wi-Fi），以及接口名属于 LAN 前缀（wlan、ap、p2p、rndis、usb、bt-pan、eth、enx 等）的站点本地 IPv4——后者覆盖设备自己开热点、ConnectivityManager 不列为网络的情形；蜂窝、VPN、隧道、虚拟与回环接口一律不取。ConnectivityManager 的网络回调触发 `AccessServer.reconcile` 重读地址集重绑；没有可用地址时启用中的监听保持关闭，状态流以 `NoNetwork` 报告。每个监听在每个地址上各开一个 `ServerSocket`，每连接一个协程、keep-alive 复用；并发连接上限 64，HTTP 读超时 120 秒，请求行、头与体分别有上限，超限回 414/431/413。重绑先关旧套接字再开新的，地址集不变时不重建，所以网络切换期间客户端会整批断开重连。
+
+只要任一监听启用，`app/AccessServerService`（`specialUse` 前台服务）就常驻，通知列出启用中的服务与“停止”动作；停止把两个开关都关掉，监听随即关闭全部连接。`app/AccessServers` 是组合根：`MainActivity` 启动时调用 `ensureStarted`，让服务在进程被杀后随下次启动恢复。`AccessServer.status` 是给设置页的状态流，每个监听一条 `AccessListenerStatus`：`enabled` 是开关状态，`running` 表示正在接受连接，`port` 与 `addresses` 是配置端口和当前绑定的 LAN 地址，`connectedClients` 是存活连接数（按连接计，MCP 调用方与网页浏览器都不带可报告的身份），`lastConnectedAt` 是最近一次接受连接的 epoch 毫秒，`error` 只在启用中却无法运行时非空，取值 `NoNetwork`（没有可用网络）、`BindFailed`（所有候选地址拒绝绑定）、`NoCertificate`（远程访问缺证书或私钥）、`AcceptFailed`（绑定后接受循环死亡）。
+
+应用侧接口在 `app/` 包实现：`AppRemoteBackend` 把 `RemoteBackend` 接到环境后端快照、会话开关与 `SessionHost` 的观察者扇出（`RemoteSessionObserver` 只做 remote 类型与终端类型的映射）；`AppMcpEndpointHandler` 把 `McpEndpointCall`/`McpEndpointReply` 对接 `mcp/data/McpRequestHandler`。接口规格见 [remote-access.md](remote-access.md)。
+
 ## 下载站与清单
 
 - 应用只从下载站获取可下载的内容。插件和 rootfs 列在同一个清单 `catalog.json` 里，附签名 `catalog.json.sig`：一个清单、一个签名、一套下载与校验代码，应用和下载站都更简单。

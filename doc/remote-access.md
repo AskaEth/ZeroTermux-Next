@@ -60,7 +60,7 @@
 {"error": {"kind": "<错误类别>", ...}}
 ```
 
-`error.kind` 取值：`auth.required`（401）、`permission.denied`（403）、`not_found`（404）、`method.not_allowed`（405）、`request.malformed`（400，请求体不是接口要求的 JSON 形状）、`pairing.*`（见上表）、`environment.not_running`（409，环境不能开会话：未运行或文件未装完）、`session.unavailable`（409，会话或其环境在附加前消失）、`internal_error`（500，服务器内部或静态资源读取失败）。路径参数不是数字按 `not_found` 处理。
+`error.kind` 取值：`auth.required`（401）、`permission.denied`（403）、`not_found`（404）、`method.not_allowed`（405）、`request.malformed`（400，请求体不是接口要求的 JSON 形状）、`pairing.*`（见上表）、`environment.not_running`（409，环境不能开会话：未运行或文件未装完）、`session.unavailable`（503，会话或其环境在附加前消失）、`internal_error`（500，服务器内部或静态资源读取失败）。路径参数不是数字按 `not_found` 处理。
 
 ### `GET /api/environments`
 

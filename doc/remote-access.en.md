@@ -60,7 +60,7 @@ All responses are `application/json; charset=utf-8`. Errors share one envelope:
 {"error": {"kind": "<kind>", ...}}
 ```
 
-`error.kind` values: `auth.required` (401), `permission.denied` (403), `not_found` (404), `method.not_allowed` (405), `request.malformed` (400, body is not the JSON shape the endpoint takes), `pairing.*` (see the table above), `environment.not_running` (409, the environment cannot host a session: not running or files unfinished), `session.unavailable` (409, the session or its environment vanished before attach), `internal_error` (500, unexpected server or static asset read failure). Non-numeric path parameters count as `not_found`.
+`error.kind` values: `auth.required` (401), `permission.denied` (403), `not_found` (404), `method.not_allowed` (405), `request.malformed` (400, body is not the JSON shape the endpoint takes), `pairing.*` (see the table above), `environment.not_running` (409, the environment cannot host a session: not running or files unfinished), `session.unavailable` (503, the session or its environment vanished before attach), `internal_error` (500, unexpected server or static asset read failure). Non-numeric path parameters count as `not_found`.
 
 ### `GET /api/environments`
 
