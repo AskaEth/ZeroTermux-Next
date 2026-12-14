@@ -54,11 +54,14 @@ if (!appPath || !cssPath) {
 // 清除 PureLXC 样式表中未使用的规则与 CSS 变量，完整保留 xterm.js 样式与动态状态类。
 const rawCssAbsPath = resolve(outputRoot, cssPath);
 const rawCss = await readFile(rawCssAbsPath, "utf8");
+// PurgeCSS takes glob patterns, and globs only use forward slashes: a Windows
+// resolve() path matches no file, which silently strips every rule the pages use.
+const purgeContent = [
+  resolve(root, "index.html"),
+  resolve(root, "src/**/*.js"),
+].map((path) => path.replaceAll("\\", "/"));
 const purgeResults = await new PurgeCSS().purge({
-  content: [
-    resolve(root, "index.html"),
-    resolve(root, "src/**/*.js"),
-  ],
+  content: purgeContent,
   css: [{ raw: rawCss }],
   variables: true,
   keyframes: true,
