@@ -42,6 +42,21 @@ internal enum class ContributionKind {
 
     /** A tool the app's MCP service offers to connected clients. */
     McpTool,
+
+    /** An entry the person can put on the home page or the launcher. */
+    Shortcut,
+
+    /** A script the person can switch on to run after the phone boots. */
+    OnBoot,
+
+    /** Scripts run when an environment is created, starts or stops, or a session opens. */
+    Hook,
+
+    /** A status line under the terminal's top bar while a session is open. */
+    TerminalStatus,
+
+    /** Secrets the plugin asks the person to enter, sealed by the app. */
+    Secret,
 }
 
 /**
@@ -102,6 +117,11 @@ internal val ContributionKind.labelRes: Int
         ContributionKind.BackgroundTask -> R.string.plugin_kind_background_task
         ContributionKind.Service -> R.string.plugin_kind_service
         ContributionKind.McpTool -> R.string.plugin_kind_mcp_tool
+        ContributionKind.Shortcut -> R.string.plugin_kind_shortcut
+        ContributionKind.OnBoot -> R.string.plugin_kind_on_boot
+        ContributionKind.Hook -> R.string.plugin_kind_hook
+        ContributionKind.TerminalStatus -> R.string.plugin_kind_terminal_status
+        ContributionKind.Secret -> R.string.plugin_kind_secret
     }
 
 /** The "What it changes" text for one declared execution reach. */
@@ -185,6 +205,11 @@ private fun contributionKinds(contributions: PluginContributions): Set<Contribut
     if (contributions.backgroundTasks.isNotEmpty()) add(ContributionKind.BackgroundTask)
     if (contributions.services.isNotEmpty()) add(ContributionKind.Service)
     if (contributions.mcpTools.isNotEmpty()) add(ContributionKind.McpTool)
+    if (contributions.shortcuts.isNotEmpty()) add(ContributionKind.Shortcut)
+    if (contributions.onBoot.isNotEmpty()) add(ContributionKind.OnBoot)
+    if (contributions.hooks.isNotEmpty()) add(ContributionKind.Hook)
+    if (contributions.terminalStatus != null) add(ContributionKind.TerminalStatus)
+    if (contributions.secrets.isNotEmpty()) add(ContributionKind.Secret)
 }
 
 /**
