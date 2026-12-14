@@ -17,8 +17,16 @@ import dev.zerotermux.mcp.McpFileWrite
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.data.McpFileOps
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
+import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -60,7 +68,12 @@ internal class AppMcpFileOps(
         }
 
     override suspend fun read(environmentId: Long, path: String, maxBytes: Int): McpOpResult<McpFileContent> =
-        unsupported()
+        withContext(Dispatchers.IO) {
+            when (val target = resolve(environmentId, path)) {
+                is McpOpResult.Failed -> target
+                is McpOpResult.Ok -> readFile(target.value, maxBytes)
+            }
+        }
 
     override suspend fun write(environmentId: Long, path: String, content: McpFileWrite): McpOpResult<Unit> =
         unsupported()
@@ -127,6 +140,60 @@ internal class AppMcpFileOps(
         val file = resolveDocumentPath(home, normalized)
             ?: return McpOpResult.Failed(McpToolError.NotFound("path $path"))
         return McpOpResult.Ok(Target(home, file, normalized, path, normalized.isEmpty()))
+    }
+
+    private fun readFile(target: Target, maxBytes: Int): McpOpResult<McpFileContent> {
+        val file = target.file
+        if (!file.exists()) {
+            return McpOpResult.Failed(McpToolError.NotFound("path ${target.requestPath}"))
+        }
+        if (file.isDirectory) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.InvalidArgument, "the path is a directory"),
+            )
+        }
+        val sizeBytes = file.length()
+        val bytes = try {
+            file.inputStream().use { it.readUpTo(maxBytes) }
+        } catch (e: FileNotFoundException) {
+            // The file vanished between the existence check and the open.
+            return McpOpResult.Failed(McpToolError.NotFound("path ${target.requestPath}"))
+        } catch (e: IOException) {
+            return McpOpResult.Failed(McpToolError.Failed(McpFailReason.Io))
+        }
+        val truncated = sizeBytes > bytes.size
+        decodeUtf8(bytes)?.let { text ->
+            return McpOpResult.Ok(McpFileContent.Text(text, truncated, sizeBytes))
+        }
+        return McpOpResult.Ok(
+            McpFileContent.Base64(Base64.getEncoder().encodeToString(bytes), truncated, sizeBytes),
+        )
+    }
+
+    /** Reads at most [limit] bytes; the caller's cap keeps the allocation bounded. */
+    private fun InputStream.readUpTo(limit: Int): ByteArray {
+        val out = ByteArrayOutputStream(minOf(limit, 8192))
+        val buffer = ByteArray(minOf(limit, 64 * 1024))
+        var remaining = limit
+        while (remaining > 0) {
+            val read = read(buffer, 0, minOf(buffer.size, remaining))
+            if (read < 0) break
+            out.write(buffer, 0, read)
+            remaining -= read
+        }
+        return out.toByteArray()
+    }
+
+    /** The text when [bytes] is well-formed UTF-8; null sends the caller to Base64. */
+    private fun decodeUtf8(bytes: ByteArray): String? {
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        return try {
+            decoder.decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (e: CharacterCodingException) {
+            null
+        }
     }
 
     private fun childPath(parentPath: String, name: String): String =

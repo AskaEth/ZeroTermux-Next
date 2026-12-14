@@ -7,11 +7,14 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.defaultProfileId
 import dev.zerotermux.mcp.McpFailReason
+import dev.zerotermux.mcp.McpFileContent
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpToolError
 import java.io.File
 import java.nio.file.Files
+import java.util.Base64
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -151,6 +154,67 @@ class AppMcpFileOpsTest {
 
         assertReason(failed(ops().list(1, "a.txt")), McpFailReason.InvalidArgument)
         assertTrue(failed(ops().list(1, "missing")) is McpToolError.NotFound)
+    }
+
+    @Test
+    fun `read returns text content`() = runBlocking {
+        val home = home()
+        File(home, "note.txt").writeText("héllo→", Charsets.UTF_8)
+
+        val content = ok(ops().read(1, "note.txt", 1024))
+        assertTrue(content is McpFileContent.Text)
+        val text = content as McpFileContent.Text
+        assertEquals("héllo→", text.text)
+        assertFalse(text.truncated)
+        assertEquals(9, text.sizeBytes)
+    }
+
+    @Test
+    fun `read sends non UTF-8 bytes back as base64`() = runBlocking {
+        val home = home()
+        val bytes = byteArrayOf(0x00, 0xFF.toByte(), 0xFE.toByte(), 0x41)
+        File(home, "bin.dat").writeBytes(bytes)
+
+        val content = ok(ops().read(1, "bin.dat", 1024))
+        assertTrue(content is McpFileContent.Base64)
+        val base64 = content as McpFileContent.Base64
+        assertTrue(base64.data.isNotEmpty())
+        assertArrayEquals(bytes, Base64.getDecoder().decode(base64.data))
+        assertFalse(base64.truncated)
+        assertEquals(4, base64.sizeBytes)
+    }
+
+    @Test
+    fun `read truncates at the byte cap and reports the full size`() = runBlocking {
+        val home = home()
+        File(home, "big.txt").writeText("0123456789")
+
+        val content = ok(ops().read(1, "big.txt", 4))
+        val text = content as McpFileContent.Text
+        assertEquals("0123", text.text)
+        assertTrue(text.truncated)
+        assertEquals(10, text.sizeBytes)
+    }
+
+    @Test
+    fun `a cut inside a multibyte character falls back to base64`() = runBlocking {
+        val home = home()
+        // "é" is two UTF-8 bytes; a 2-byte cap keeps 'h' plus half of it.
+        File(home, "cut.txt").writeText("héllo", Charsets.UTF_8)
+
+        val content = ok(ops().read(1, "cut.txt", 2))
+        assertTrue(content is McpFileContent.Base64)
+        assertEquals(6, content.sizeBytes)
+        assertTrue(content.truncated)
+    }
+
+    @Test
+    fun `read of a directory is invalid and of a missing path is not found`() = runBlocking {
+        val home = home()
+        File(home, "dir").mkdir()
+
+        assertReason(failed(ops().read(1, "dir", 10)), McpFailReason.InvalidArgument)
+        assertTrue(failed(ops().read(1, "missing", 10)) is McpToolError.NotFound)
     }
 
     private fun symlink(link: File, target: File) {
