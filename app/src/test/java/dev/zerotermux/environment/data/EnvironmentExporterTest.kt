@@ -16,6 +16,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -240,7 +241,9 @@ class EnvironmentExporterTest {
         val exporter = exporter { FakeProcess(payload, eof = true, trickleMs = 5) }
         val out = File(filesDir, "progress.tar.xz")
         val seen = mutableListOf<Long>()
-        val collect = launch {
+        // Subscribed before the export starts and unconfined: a lazily started collector
+        // could miss the running states entirely.
+        val collect = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             exporter.states.collect { states ->
                 (states[99L] as? ExportJob.Running)?.packedBytes?.let { seen += it }
             }

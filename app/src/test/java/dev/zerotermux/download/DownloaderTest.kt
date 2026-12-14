@@ -4,6 +4,8 @@ import dev.zerotermux.download.data.SiteSelector
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -196,7 +198,10 @@ class DownloaderTest {
         val target = targetFile()
         val session = downloader.download(requestFor(data), target)
         val maxConnections = AtomicInteger(0)
-        val observed = launch {
+        // Subscribed before the download runs and observing each value as it is set: a lazily
+        // started collector on the test thread could miss every progress state on a busy
+        // machine and report 0.
+        val observed = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             session.progress.collect { progress ->
                 maxConnections.accumulateAndGet(progress.connectionCount) { a, b -> maxOf(a, b) }
             }
@@ -550,7 +555,8 @@ class DownloaderTest {
 
         val session = downloader.download(requestFor(data), target)
         val maxStreamSpeed = AtomicLong(0)
-        val collecting = launch {
+        // Subscribed up front and unconfined, so every progress state is seen (see above).
+        val collecting = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             session.progress.collect { progress ->
                 if (progress.connectionCount == 1) {
                     maxStreamSpeed.accumulateAndGet(progress.speedBytesPerSecond) { a, b ->
