@@ -6,9 +6,11 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.EnvironmentListing
+import dev.zerotermux.environment.data.RuntimeProfiles
 import dev.zerotermux.environment.data.SwitchingEnvironmentBackend
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.label
+import dev.zerotermux.environment.profileFor
 import dev.zerotermux.remote.RemoteBackend
 import dev.zerotermux.remote.RemoteEnvironment
 import dev.zerotermux.remote.RemoteFailureKind
@@ -18,6 +20,7 @@ import dev.zerotermux.remote.RemoteObserverEnd
 import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
 import dev.zerotermux.remote.RemoteTerminalSize
+import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.SessionObserver
 import dev.zerotermux.terminal.SessionObserverEnd
 import dev.zerotermux.terminal.TerminalSize
@@ -37,9 +40,10 @@ import kotlinx.coroutines.flow.stateIn
  * so mock data and the real backend answer remote requests identically — and terminal
  * observers attached through [SessionHost], the same fan-out the app surface reads.
  *
- * Sessions without a real process — mock sessions, or a session whose process could not
- * start — have no observer to attach and answer null, which the handler reports as
- * `session.unavailable`.
+ * Attaching works like the terminal page's own attach: a session record without a live
+ * process — created through the API or never opened — spawns its pty on first attach, and
+ * mock sessions or environments that cannot run a real process answer null, which the
+ * handler reports as `session.unavailable`.
  */
 internal class AppRemoteBackend(
     private val context: Context,
@@ -69,10 +73,22 @@ internal class AppRemoteBackend(
     override fun newSession(environmentId: Long): RemoteSession? =
         backend.newSession(environmentId, title = null)?.let(::sessionById)
 
-    override fun attachTerminal(sessionId: Long): RemoteTerminalObserver? =
-        sessions.transport(sessionId)
-            ?.attachObserver()
-            ?.let { RemoteSessionObserver(it, observerScope) }
+    override fun attachTerminal(sessionId: Long): RemoteTerminalObserver? {
+        sessions.transport(sessionId)?.attachObserver()?.let {
+            return RemoteSessionObserver(it, observerScope)
+        }
+        // No live transport yet: the record exists but its process was never spawned —
+        // the API creates records only, and the terminal page spawns on attach too.
+        val snapshot = backend.snapshot.value
+        val session = snapshot.terminals.firstOrNull { it.id == sessionId } ?: return null
+        val environment = snapshot.environments.firstOrNull { it.id == session.environmentId }
+            ?: return null
+        val profile = RuntimeProfiles.store(appContext, snapshot.showExamples)
+            .profiles.value.profileFor(environment)
+        val transport = sessions.transport(session, environment, profile) as? ObservableTransport
+            ?: return null
+        return RemoteSessionObserver(transport.attachObserver(), observerScope)
+    }
 
     private fun sessionById(id: Long): RemoteSession? =
         backend.snapshot.value.terminals.firstOrNull { it.id == id }?.toRemote()
