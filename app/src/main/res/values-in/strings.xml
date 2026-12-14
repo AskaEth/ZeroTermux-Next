@@ -984,6 +984,11 @@
     <string name="plugin_kind_page">Halaman</string>
     <string name="plugin_kind_service">Layanan yang berjalan bersama lingkungan</string>
     <string name="plugin_kind_mcp_tool">Alat MCP</string>
+    <string name="plugin_kind_shortcut">Entri untuk beranda dan peluncur</string>
+    <string name="plugin_kind_on_boot">Skrip yang berjalan saat perangkat dinyalakan</string>
+    <string name="plugin_kind_hook">Skrip yang berjalan saat lingkungan dibuat, dimulai, atau dihentikan, atau sesi dibuka</string>
+    <string name="plugin_kind_terminal_status">Baris status terminal</string>
+    <string name="plugin_kind_secret">Rahasia yang Anda masukkan</string>
     <string name="plugin_exec_modify_environment">Mengubah nama, konfigurasi runtime, dan shell login lingkungan</string>
     <string name="plugin_page_info">Tentang halaman ini</string>
     <string name="ai_address_hint_openai">https://service.example/v1</string>

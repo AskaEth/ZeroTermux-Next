@@ -984,6 +984,11 @@
     <string name="plugin_kind_page">ページ</string>
     <string name="plugin_kind_service">環境とともに動くサービス</string>
     <string name="plugin_kind_mcp_tool">MCP ツール</string>
+    <string name="plugin_kind_shortcut">ホームとランチャーのショートカット</string>
+    <string name="plugin_kind_on_boot">起動時に実行するスクリプト</string>
+    <string name="plugin_kind_hook">環境の作成・起動・停止時とセッションを開いたときに実行するスクリプト</string>
+    <string name="plugin_kind_terminal_status">ターミナルのステータス行</string>
+    <string name="plugin_kind_secret">入力するシークレット</string>
     <string name="plugin_exec_modify_environment">環境の名前、実行設定、ログインシェルを変更</string>
     <string name="plugin_page_info">このページについて</string>
     <string name="ai_address_hint_openai">https://service.example/v1</string>

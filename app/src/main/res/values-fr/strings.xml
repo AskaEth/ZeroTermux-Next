@@ -984,6 +984,11 @@
     <string name="plugin_kind_page">Pages</string>
     <string name="plugin_kind_service">Services qui tournent avec l’environnement</string>
     <string name="plugin_kind_mcp_tool">Outils MCP</string>
+    <string name="plugin_kind_shortcut">Entrées pour l\'écran d\'accueil et le lanceur</string>
+    <string name="plugin_kind_on_boot">Scripts exécutés au démarrage</string>
+    <string name="plugin_kind_hook">Scripts exécutés à la création, au démarrage ou à l\'arrêt des environnements, ou à l\'ouverture des sessions</string>
+    <string name="plugin_kind_terminal_status">Ligne d’état du terminal</string>
+    <string name="plugin_kind_secret">Secrets que vous saisissez</string>
     <string name="plugin_exec_modify_environment">Modifier le nom, la configuration d’exécution et le shell de connexion de l’environnement</string>
     <string name="plugin_page_info">À propos de cette page</string>
     <string name="ai_address_hint_openai">https://service.example/v1</string>

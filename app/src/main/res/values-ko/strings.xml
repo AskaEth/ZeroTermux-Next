@@ -984,6 +984,11 @@
     <string name="plugin_kind_page">페이지</string>
     <string name="plugin_kind_service">환경과 함께 실행되는 서비스</string>
     <string name="plugin_kind_mcp_tool">MCP 도구</string>
+    <string name="plugin_kind_shortcut">홈과 런처의 바로가기</string>
+    <string name="plugin_kind_on_boot">부팅 시 실행되는 스크립트</string>
+    <string name="plugin_kind_hook">환경 생성·시작·중지 및 세션 열기 시 실행되는 스크립트</string>
+    <string name="plugin_kind_terminal_status">터미널 상태 줄</string>
+    <string name="plugin_kind_secret">입력하는 비밀 값</string>
     <string name="plugin_exec_modify_environment">환경의 이름, 실행 구성, 로그인 셸 변경</string>
     <string name="plugin_page_info">이 페이지 정보</string>
     <string name="ai_address_hint_openai">https://service.example/v1</string>

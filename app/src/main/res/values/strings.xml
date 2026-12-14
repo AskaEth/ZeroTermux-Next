@@ -1125,6 +1125,11 @@
     <string name="plugin_kind_page">Pages</string>
     <string name="plugin_kind_service">Services that run with the environment</string>
     <string name="plugin_kind_mcp_tool">MCP tools</string>
+    <string name="plugin_kind_shortcut">Entry points for the home page and launcher</string>
+    <string name="plugin_kind_on_boot">Scripts that run on boot</string>
+    <string name="plugin_kind_hook">Scripts run when environments are created, start or stop, or sessions open</string>
+    <string name="plugin_kind_terminal_status">Terminal status line</string>
+    <string name="plugin_kind_secret">Secrets you enter</string>
     <string name="plugin_exec_modify_environment">Change the environment\'s name, runtime configuration and login shell</string>
     <string name="plugin_page_info">About this page</string>
     <string name="ai_address_hint_openai">https://service.example/v1</string>
