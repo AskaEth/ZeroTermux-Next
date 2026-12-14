@@ -312,6 +312,18 @@ internal fun CreateEnvironmentScreen(
     }
 
     fun startTransfer() {
+        // A Termux backup goes straight to its restore; there is no environment to create.
+        probedTermux?.let {
+            onImportTermux(it, name)
+            onExit()
+            return
+        }
+        // A bootstrap archive likewise goes straight to its file install.
+        probedBootstrap?.let {
+            onInstallBootstrap(it, name)
+            onExit()
+            return
+        }
         // The picked package can vanish while the catalog reloads; send the user back to
         // pick again rather than creating an environment with nothing to install.
         if (source == CreationSource.Cloud && chosenPackage == null) {
