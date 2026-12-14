@@ -57,6 +57,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -619,8 +621,15 @@ private fun Modifier.outOfUseWhile(outOfUse: Boolean, alpha: Float): Modifier {
         if (outOfUse) {
             Modifier
                 .pointerInput(Unit) {
+                    // Only the press and the release are taken, before the content sees them, so
+                    // nothing inside can be tapped; moves stay unconsumed, so a drag that starts
+                    // here still scrolls the page around it.
                     awaitPointerEventScope {
-                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { change ->
+                                if (change.changedToDownIgnoreConsumed() || change.changedToUpIgnoreConsumed()) change.consume()
+                            }
+                        }
                     }
                 }
                 .clearAndSetSemantics {}
