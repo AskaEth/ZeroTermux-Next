@@ -211,6 +211,14 @@ internal class PluginStore(
     @Volatile
     private var repairSession = repairMode
 
+    /** App-wired secret storage; a plugin's secrets drop when it is uninstalled. */
+    @Volatile
+    var secrets: PluginSecrets? = null
+
+    /** App-wired run records; a plugin's records clear when it is uninstalled. */
+    @Volatile
+    var runRecords: PluginRunRecords? = null
+
     /** Whether plugins are dormant for repair mode; the app layer's exit path checks it
      *  before running the work repair deferred, which a plain [exitRepair] cannot see. */
     val inRepair: Boolean get() = repairSession
@@ -356,6 +364,8 @@ internal class PluginStore(
                     if (PluginPackages.uninstall(pluginsRoot, id, dataRoot)) {
                         updateStates { it - id }
                         updateIntegrity { it - id }
+                        secrets?.deletePlugin(id)
+                        runRecords?.clear(id)
                     }
                     rescan()
                 }
