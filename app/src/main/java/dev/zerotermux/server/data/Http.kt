@@ -120,10 +120,35 @@ internal sealed interface HttpReply {
 /** A request the connection answers with an error status and then closes. */
 internal class HttpError(val status: Int) : Exception("HTTP $status")
 
-/** One accepted socket's HTTP loop; [route] sees complete requests only. */
+/**
+ * Request-body budgets. [MAX_BODY_BYTES] is the absolute ceiling a request head may
+ * announce — JSON-RPC file writes stay under it. [UNAUTHENTICATED_BODY_BYTES] is what
+ * the connection lets a route buffer for a request no credential authenticated:
+ * pairing requests fit, an advertised megabyte does not.
+ */
+internal object HttpLimits {
+    const val MAX_BODY_BYTES = 8L * 1024 * 1024
+    const val UNAUTHENTICATED_BODY_BYTES = 64L * 1024
+}
+
+/**
+ * Pulls the body [HttpRequestHead] announced, on demand. The route authenticates from
+ * the head first, then picks the budget: [read] answers at most [maxBytes] and throws
+ * [HttpError] 413 past it. Callable once per request; whatever the route leaves unread
+ * is drained by the connection inside the anonymous budget.
+ */
+internal fun interface HttpBodyReader {
+    suspend fun read(maxBytes: Long): ByteArray
+}
+
+/**
+ * One accepted socket's HTTP loop; [route] sees the request head first and pulls the
+ * body through [HttpBodyReader] only after authenticating, so an unverified request
+ * never buffers an advertised body.
+ */
 internal class HttpConnection(
     private val socket: Socket,
-    private val route: suspend (HttpRequest) -> HttpReply,
+    private val route: suspend (HttpRequestHead, HttpBodyReader) -> HttpReply,
 ) {
     suspend fun serve() {
         // One buffered stream shared by parser and WebSocket: anything the parser
@@ -135,16 +160,32 @@ internal class HttpConnection(
             while (true) {
                 val head = parser.readHead() ?: return
                 if (head.expectContinue) writeInterim100(output)
-                val body = parser.readBody(head)
-                val request = head.toRequest(body)
+                var bodyRead = false
+                val body = HttpBodyReader { maxBytes ->
+                    if (bodyRead) throw IllegalStateException("request body already read")
+                    bodyRead = true
+                    parser.readBody(head, maxBytes)
+                }
                 val reply = try {
-                    route(request)
+                    route(head, body)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: HttpError) {
-                    HttpReply.Fixed(e.status)
+                    // A body that hit its cap or a malformed frame leaves the stream
+                    // desynchronized; the outer handler answers once and closes.
+                    throw e
                 } catch (e: Exception) {
                     HttpReply.Fixed(500)
+                }
+                // A route that answered from the head alone leaves an announced body
+                // unread; consume it inside the anonymous budget so the next request on
+                // a keep-alive connection still parses at a frame boundary. Past the
+                // budget readBody throws to the outer handler, which closes. Upgrades
+                // leave HTTP entirely and never come back here.
+                if (reply !is HttpReply.Upgrade && !bodyRead &&
+                    (head.chunked || head.contentLength > 0)
+                ) {
+                    parser.readBody(head, HttpLimits.UNAUTHENTICATED_BODY_BYTES)
                 }
                 when (reply) {
                     is HttpReply.Upgrade -> {
@@ -173,10 +214,10 @@ internal class HttpConnection(
                         return
                     }
                     is HttpReply.Stream -> {
-                        writeStreamBegin(output, request, reply)
+                        writeStreamBegin(output, head, reply)
                         try {
                             // A HEAD answer carries the headers and the terminal chunk only.
-                            if (request.method == "HEAD") {
+                            if (head.method == "HEAD") {
                                 writeChunkEnd(output)
                             } else {
                                 reply.chunks.collect { chunk -> writeChunk(output, chunk) }
@@ -189,11 +230,11 @@ internal class HttpConnection(
                             // socket is not trustworthy either way.
                             return
                         }
-                        if (!request.keepAlive) return
+                        if (!head.keepAlive) return
                     }
                     is HttpReply.Fixed -> {
-                        writeFixed(output, request, reply)
-                        if (!request.keepAlive) return
+                        writeFixed(output, head, reply)
+                        if (!head.keepAlive) return
                     }
                 }
             }
@@ -216,13 +257,13 @@ internal class HttpConnection(
         output.flush()
     }
 
-    private fun writeFixed(output: OutputStream, request: HttpRequest, reply: HttpReply.Fixed) {
+    private fun writeFixed(output: OutputStream, head: HttpRequestHead, reply: HttpReply.Fixed) {
         val hasBody = reply.body != null && statusAllowsBody(reply.status)
         writeStatusLine(output, reply.status, reason(reply.status))
         writeHeaders(
             output,
             reply.headers,
-            request.keepAlive,
+            head.keepAlive,
             extra = if (statusAllowsBody(reply.status)) {
                 listOf("Content-Length" to (reply.body?.size ?: 0).toString())
             } else {
@@ -231,16 +272,16 @@ internal class HttpConnection(
         )
         output.write("\r\n".toByteArray(Charsets.ISO_8859_1))
         // HEAD answers carry the would-be length in Content-Length but no bytes.
-        if (hasBody && request.method != "HEAD") output.write(reply.body)
+        if (hasBody && head.method != "HEAD") output.write(reply.body)
         output.flush()
     }
 
-    private fun writeStreamBegin(output: OutputStream, request: HttpRequest, reply: HttpReply.Stream) {
+    private fun writeStreamBegin(output: OutputStream, head: HttpRequestHead, reply: HttpReply.Stream) {
         writeStatusLine(output, reply.status, reason(reply.status))
         writeHeaders(
             output,
             reply.headers,
-            request.keepAlive,
+            head.keepAlive,
             extra = listOf("Transfer-Encoding" to "chunked"),
         )
         output.write("\r\n".toByteArray(Charsets.ISO_8859_1))
@@ -404,7 +445,7 @@ internal class HttpParser(private val input: InputStream) {
         // Both framing headers at once is a request-smuggling shape; refuse it outright.
         if (chunked && contentLength >= 0) throw HttpError(400)
         if (transferEncodingSeen && !chunked) throw HttpError(501)
-        if (contentLength > MAX_BODY_BYTES) throw HttpError(413)
+        if (contentLength > HttpLimits.MAX_BODY_BYTES) throw HttpError(413)
 
         val expectContinue = headers.any { (name, value) ->
             name.equals("Expect", ignoreCase = true) && value.trim().equals("100-continue", ignoreCase = true)
@@ -421,10 +462,14 @@ internal class HttpParser(private val input: InputStream) {
         )
     }
 
-    /** Reads exactly the body [head] announced; empty when it announced none. */
-    suspend fun readBody(head: HttpRequestHead): ByteArray = when {
-        head.chunked -> readChunked()
-        head.contentLength > 0 -> readFixed(head.contentLength)
+    /**
+     * Reads exactly the body [head] announced, refusing more than [maxBytes] with 413.
+     * The buffer grows with bytes that actually arrive — a declared length is
+     * attacker-controlled and must not size an allocation up front.
+     */
+    suspend fun readBody(head: HttpRequestHead, maxBytes: Long = HttpLimits.MAX_BODY_BYTES): ByteArray = when {
+        head.chunked -> readChunked(maxBytes)
+        head.contentLength > 0 -> readFixed(head.contentLength, maxBytes)
         else -> ByteArray(0)
     }
 
@@ -434,14 +479,28 @@ internal class HttpParser(private val input: InputStream) {
         return head.toRequest(readBody(head))
     }
 
-    private fun readFixed(length: Long): ByteArray {
-        // The announced length is attacker-controlled; refuse anything the body
-        // budget cannot hold before it reaches ByteArray's Int-sized constructor.
+    private fun readFixed(length: Long, maxBytes: Long): ByteArray {
+        // The announced length is attacker-controlled; refuse anything the caller's
+        // budget cannot hold before allocating, then grow only with bytes that arrive.
         if (length < 0) throw HttpError(400)
-        if (length > MAX_BODY_BYTES) throw HttpError(413)
-        val out = ByteArray(length.toInt())
-        readFully(out)
-        return out
+        if (length > maxBytes) throw HttpError(413)
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(minOf(length, BODY_READ_CHUNK_BYTES.toLong()).toInt().coerceAtLeast(1))
+        var remaining = length
+        while (remaining > 0) {
+            val want = minOf(remaining, buffer.size.toLong()).toInt()
+            val read = try {
+                input.read(buffer, 0, want)
+            } catch (e: SocketTimeoutException) {
+                throw e
+            } catch (e: IOException) {
+                throw HttpError(400)
+            }
+            if (read < 0) throw HttpError(400)
+            out.write(buffer, 0, read)
+            remaining -= read
+        }
+        return out.toByteArray()
     }
 
     private fun readFully(out: ByteArray) {
@@ -459,7 +518,7 @@ internal class HttpParser(private val input: InputStream) {
         }
     }
 
-    private fun readChunked(): ByteArray {
+    private fun readChunked(maxBytes: Long): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         while (true) {
             val sizeLine = readLine(MAX_CHUNK_LINE_BYTES, eofAllowed = false)
@@ -469,7 +528,7 @@ internal class HttpParser(private val input: InputStream) {
             val size = hex.trim().toLongOrNull(16)?.takeIf { it >= 0 } ?: throw HttpError(400)
             // Subtract, never add: out.size() + size overflows for huge declared
             // chunks and would slip under the cap.
-            if (size > MAX_BODY_BYTES - out.size()) throw HttpError(413)
+            if (size > maxBytes - out.size()) throw HttpError(413)
             if (size == 0L) {
                 // Trailer section: read and ignore fields until the empty line.
                 var trailerBytes = 0
@@ -481,7 +540,7 @@ internal class HttpParser(private val input: InputStream) {
                     if (trailerBytes > MAX_TRAILER_BYTES) throw HttpError(431)
                 }
             }
-            val chunk = readFixed(size)
+            val chunk = readFixed(size, maxBytes)
             val crlf = ByteArray(2)
             readFully(crlf)
             if (crlf[0] != '\r'.code.toByte() || crlf[1] != '\n'.code.toByte()) {
@@ -538,7 +597,6 @@ internal class HttpParser(private val input: InputStream) {
         const val MAX_HEADER_BYTES = 32 * 1024
         const val MAX_TRAILER_BYTES = 8 * 1024
         const val MAX_CHUNK_LINE_BYTES = 1024
-        /** JSON-RPC bodies stay small; 8 MiB also covers base64 file writes with headroom. */
-        const val MAX_BODY_BYTES = 8L * 1024 * 1024
+        const val BODY_READ_CHUNK_BYTES = 16 * 1024
     }
 }

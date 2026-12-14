@@ -52,6 +52,25 @@ class McpHttpRouteTest {
             ),
         )
 
+    private fun head(
+        segment: String,
+        token: String?,
+        headers: List<Pair<String, String>> = emptyList(),
+    ): HttpRequestHead = HttpRequestHead(
+        method = "POST",
+        target = "/mcp/$segment",
+        path = "/mcp/$segment",
+        version = "HTTP/1.1",
+        headers = buildList {
+            if (token != null) add("Authorization" to "Bearer $token")
+            add("Content-Type" to "application/json")
+            addAll(headers)
+        },
+        contentLength = -1,
+        chunked = false,
+        expectContinue = false,
+    )
+
     private fun post(
         route: McpHttpRoute,
         segment: String,
@@ -59,20 +78,7 @@ class McpHttpRouteTest {
         body: String,
         headers: List<Pair<String, String>> = emptyList(),
     ): HttpReply = runBlocking {
-        route.route(
-            HttpRequest(
-                method = "POST",
-                target = "/mcp/$segment",
-                path = "/mcp/$segment",
-                version = "HTTP/1.1",
-                headers = buildList {
-                    if (token != null) add("Authorization" to "Bearer $token")
-                    add("Content-Type" to "application/json")
-                    addAll(headers)
-                },
-                body = body.toByteArray(Charsets.UTF_8),
-            ),
-        )
+        route.route(head(segment, token, headers)) { body.toByteArray(Charsets.UTF_8) }
     }
 
     private fun json(reply: HttpReply): JSONObject {
@@ -147,6 +153,26 @@ class McpHttpRouteTest {
         )
         assertTrue(reply is HttpReply.Fixed)
         assertEquals(401, (reply as HttpReply.Fixed).status)
+    }
+
+    @Test
+    fun rejectedRequestNeverReadsTheBody() {
+        val store = newStore()
+        val service = store.addService(
+            "claude",
+            ServicePermission.Custom(AccessPermission(fullAccess = true)),
+        )
+
+        var bodyReads = 0
+        val reply = runBlocking {
+            route(store).route(head(service.pathSegment, token = null)) {
+                bodyReads++
+                "{}".toByteArray(Charsets.UTF_8)
+            }
+        }
+        assertTrue(reply is HttpReply.Fixed)
+        assertEquals(401, (reply as HttpReply.Fixed).status)
+        assertEquals("an unauthenticated request must not pull its body", 0, bodyReads)
     }
 
     @Test

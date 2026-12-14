@@ -2,6 +2,7 @@ package dev.zerotermux.server.data
 
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +32,8 @@ class SocketListenerTest {
     }
 
     private fun newListener(
-        route: suspend (HttpRequest) -> HttpReply = { HttpReply.Fixed(200, body = OK_BODY) },
+        route: suspend (HttpRequestHead, HttpBodyReader) -> HttpReply =
+            { _, _ -> HttpReply.Fixed(200, body = OK_BODY) },
         onConnectionError: (Throwable) -> Unit = {},
     ): Int {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also(scopes::add)
@@ -87,8 +89,8 @@ class SocketListenerTest {
     fun escapedHandlerErrorClosesOnlyThatConnection() {
         val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
         val port = newListener(
-            route = { request ->
-                if (request.path == "/upgrade") {
+            route = { head, _ ->
+                if (head.path == "/upgrade") {
                     // An upgrade session's failure escapes serve() — serve only maps
                     // WsException to a close code, everything else is a bug.
                     HttpReply.Upgrade(
@@ -114,6 +116,52 @@ class SocketListenerTest {
 
         val ok = exchange(port, "GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
         assertTrue("listener did not survive: ${ok.take(80)}", ok.startsWith("HTTP/1.1 200"))
+    }
+
+    /** A route that only serves bodies to a bearer credential, like the real ones. */
+    private val bearerRoute: suspend (HttpRequestHead, HttpBodyReader) -> HttpReply =
+        { head, body ->
+            if (head.header("Authorization") == "Bearer good") {
+                HttpReply.Fixed(200, body = body.read(HttpLimits.MAX_BODY_BYTES))
+            } else {
+                HttpReply.Fixed(401)
+            }
+        }
+
+    @Test
+    fun unauthenticatedBodyIsCappedAtTheAnonymousBudget() {
+        val port = newListener(route = bearerRoute)
+        // Declares the full 8 MiB but sends none of it: the post-route drain hits the
+        // 64 KiB budget and answers 413 without buffering the advertised size.
+        val reply = exchange(
+            port,
+            "POST /x HTTP/1.1\r\nHost: t\r\nContent-Length: 8388608\r\n\r\n",
+        )
+        assertTrue("expected 413, got: ${reply.take(80)}", reply.startsWith("HTTP/1.1 413"))
+    }
+
+    @Test
+    fun unauthenticatedSmallBodyStillAnswers() {
+        val port = newListener(route = bearerRoute)
+        val reply = exchange(
+            port,
+            "POST /x HTTP/1.1\r\nHost: t\r\nContent-Length: 4\r\nConnection: close\r\n\r\npair",
+        )
+        assertTrue("expected 401, got: ${reply.take(80)}", reply.startsWith("HTTP/1.1 401"))
+    }
+
+    @Test
+    fun authenticatedLargeBodyStillReads() {
+        val port = newListener(route = bearerRoute)
+        val size = 1024 * 1024
+        val reply = exchange(
+            port,
+            "POST /x HTTP/1.1\r\nHost: t\r\nAuthorization: Bearer good\r\n" +
+                "Content-Length: $size\r\nConnection: close\r\n\r\n" +
+                "x".repeat(size),
+        )
+        assertTrue("expected 200, got: ${reply.take(80)}", reply.startsWith("HTTP/1.1 200"))
+        assertTrue(reply.contains("Content-Length: $size"))
     }
 
     private companion object {

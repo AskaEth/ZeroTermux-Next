@@ -19,18 +19,16 @@ internal class RemoteHttpRoute(
     private val handler: RemoteRequestHandler,
 ) {
 
-    suspend fun route(request: HttpRequest): HttpReply {
-        val remote = request.toRemoteRequest()
-        val upgrade = WebSocket.upgradeHeaders(request)
-        if (upgrade != null && isTerminalPath(request.path)) {
+    suspend fun route(head: HttpRequestHead, body: HttpBodyReader): HttpReply {
+        val upgrade = WebSocket.upgradeHeaders(head)
+        if (upgrade != null && isTerminalPath(head.path)) {
+            // attachTerminal only attaches a parseable id, so this is set here.
+            val sessionId = terminalSessionId(head.path)
+                ?: return errorReply(404, RemoteErrorKind.NOT_FOUND)
+            val remote = remoteRequest(head, ByteArray(0))
             return when (val attach = handler.attachTerminal(remote)) {
-                is RemoteTerminalAttach.Attached -> {
-                    // attachTerminal only attaches a parseable id, so this is set here.
-                    val sessionId = terminalSessionId(request.path)
-                        ?: return errorReply(404, RemoteErrorKind.NOT_FOUND)
-                    HttpReply.Upgrade(upgrade) { ws ->
-                        pumpTerminalSession(ws, attach.observer, sessionId)
-                    }
+                is RemoteTerminalAttach.Attached -> HttpReply.Upgrade(upgrade) { ws ->
+                    pumpTerminalSession(ws, attach.observer, sessionId)
                 }
                 RemoteTerminalAttach.Unauthenticated -> errorReply(401, RemoteErrorKind.AUTH_REQUIRED)
                 RemoteTerminalAttach.PermissionDenied -> errorReply(403, RemoteErrorKind.PERMISSION_DENIED)
@@ -38,7 +36,15 @@ internal class RemoteHttpRoute(
                 RemoteTerminalAttach.Unavailable -> errorReply(503, RemoteErrorKind.SESSION_UNAVAILABLE)
             }
         }
-        val response = handler.handle(remote)
+        // The credential lives in the headers, so the body budget is settled before
+        // the body is read: a paired browser gets the full limit, everyone else —
+        // including the anonymous pairing post — the small one.
+        val limit = if (handler.isPairedCredential(head.credential())) {
+            HttpLimits.MAX_BODY_BYTES
+        } else {
+            HttpLimits.UNAUTHENTICATED_BODY_BYTES
+        }
+        val response = handler.handle(remoteRequest(head, body.read(limit)))
         return HttpReply.Fixed(response.status, responseHeaders(response), responseBody(response))
     }
 
@@ -52,11 +58,11 @@ internal class RemoteHttpRoute(
     private fun terminalSessionId(path: String): Long? =
         path.split('/').filter(String::isNotEmpty).getOrNull(2)?.toLongOrNull()
 
-    private fun HttpRequest.toRemoteRequest(): RemoteRequest = RemoteRequest(
-        method = method,
-        path = path,
-        credential = credential(),
-        userAgent = header("User-Agent"),
+    private fun remoteRequest(head: HttpRequestHead, body: ByteArray): RemoteRequest = RemoteRequest(
+        method = head.method,
+        path = head.path,
+        credential = head.credential(),
+        userAgent = head.header("User-Agent"),
         body = if (body.isEmpty()) null else body.toString(Charsets.UTF_8),
     )
 
@@ -65,7 +71,7 @@ internal class RemoteHttpRoute(
      * non-browser clients send — and the `zt_remote` cookie the pairing response set covers
      * browsers. An unrecognized scheme or an empty token falls through to the cookie.
      */
-    private fun HttpRequest.credential(): String? {
+    private fun HttpRequestHead.credential(): String? {
         header("Authorization")?.let { value ->
             if (value.startsWith(BEARER_PREFIX, ignoreCase = true)) {
                 value.substring(BEARER_PREFIX.length).trim()

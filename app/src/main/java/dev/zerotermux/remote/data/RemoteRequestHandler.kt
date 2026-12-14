@@ -86,6 +86,17 @@ internal class RemoteRequestHandler(
             ?: RemoteTerminalAttach.Unavailable
     }
 
+    /**
+     * Whether [credential] — the opaque string the transport already extracted from the
+     * request headers — resolves to a paired browser. The HTTP layer asks before reading
+     * the body to size its budget; authentication itself still runs per request in
+     * [handle] and [attachTerminal], which also stamp the browser's last access.
+     */
+    fun isPairedCredential(credential: String?): Boolean {
+        val value = credential?.takeIf { it.isNotBlank() } ?: return false
+        return store.pairedBrowserForCredential(value) != null
+    }
+
     // --- pairing ------------------------------------------------------------
 
     private fun pair(request: RemoteRequest): RemoteResponse {

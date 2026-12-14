@@ -31,16 +31,16 @@ internal object WebSocket {
         )
 
     /**
-     * The 101 response headers when [request] is a well-formed WebSocket upgrade —
+     * The 101 response headers when [head] is a well-formed WebSocket upgrade —
      * GET, `Upgrade: websocket`, `Connection: upgrade`, a key and version 13 — or null
      * when it is not one. Callers route non-matches to ordinary HTTP handling.
      */
-    fun upgradeHeaders(request: HttpRequest): List<Pair<String, String>>? {
-        if (request.method != "GET") return null
-        val key = request.header("Sec-WebSocket-Key")?.takeIf { it.isNotBlank() } ?: return null
-        if (request.header("Sec-WebSocket-Version") != "13") return null
-        if (!request.headerValues("Upgrade").any { hasToken(it, "websocket") }) return null
-        if (!request.headerValues("Connection").any { hasToken(it, "upgrade") }) return null
+    fun upgradeHeaders(head: HttpRequestHead): List<Pair<String, String>>? {
+        if (head.method != "GET") return null
+        val key = head.header("Sec-WebSocket-Key")?.takeIf { it.isNotBlank() } ?: return null
+        if (head.header("Sec-WebSocket-Version") != "13") return null
+        if (!head.headerValues("Upgrade").any { hasToken(it, "websocket") }) return null
+        if (!head.headerValues("Connection").any { hasToken(it, "upgrade") }) return null
         return listOf(
             "Upgrade" to "websocket",
             "Connection" to "Upgrade",

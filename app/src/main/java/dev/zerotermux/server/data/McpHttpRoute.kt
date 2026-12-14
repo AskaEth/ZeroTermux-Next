@@ -31,32 +31,36 @@ internal class McpHttpRoute(
     private val handler: McpEndpointHandler,
 ) {
 
-    suspend fun route(request: HttpRequest): HttpReply {
-        val segments = request.path.split('/').filter(String::isNotEmpty)
+    suspend fun route(head: HttpRequestHead, body: HttpBodyReader): HttpReply {
+        val segments = head.path.split('/').filter(String::isNotEmpty)
         if (segments.size != 2 || segments[0] != MCP_ROOT) return notFound()
-        if (request.method != "POST") {
+        if (head.method != "POST") {
             return HttpReply.Fixed(405, listOf("Allow" to "POST"))
         }
         val service = store.serviceByPathSegment(segments[1])
             ?.takeIf { !it.disabled }
             ?: return notFound()
-        if (!authenticated(request, service.id)) return unauthorized()
+        // Authentication runs on the head alone; only a verified bearer pulls the
+        // body, at the full budget. Anything refused above leaves the read to the
+        // connection's anonymous drain.
+        if (!authenticated(head, service.id)) return unauthorized()
+        val request = head.toRequest(body.read(HttpLimits.MAX_BODY_BYTES))
         val reply = handler.handle(
             McpEndpointCall(
                 service = service,
                 permission = service.permission.resolve(templates()),
                 body = request.body.toString(Charsets.UTF_8),
-                protocolVersionHeader = request.header(HEADER_PROTOCOL_VERSION),
-                methodHeader = request.header(HEADER_METHOD),
-                nameHeader = request.header(HEADER_NAME),
+                protocolVersionHeader = head.header(HEADER_PROTOCOL_VERSION),
+                methodHeader = head.header(HEADER_METHOD),
+                nameHeader = head.header(HEADER_NAME),
             ),
         )
         return toReply(reply)
     }
 
     /** Constant-time bearer check against the service's sealed token; unreadable counts as no match. */
-    private fun authenticated(request: HttpRequest, serviceId: String): Boolean {
-        val header = request.header("Authorization") ?: return false
+    private fun authenticated(head: HttpRequestHead, serviceId: String): Boolean {
+        val header = head.header("Authorization") ?: return false
         if (!header.startsWith("Bearer ", ignoreCase = true)) return false
         val presented = header.substring(BEARER_PREFIX.length).trim()
         if (presented.isEmpty()) return false

@@ -47,7 +47,7 @@ internal data class ListenerRuntime(
  */
 internal class SocketListener(
     private val scope: CoroutineScope,
-    private val route: suspend (HttpRequest) -> HttpReply,
+    private val route: suspend (HttpRequestHead, HttpBodyReader) -> HttpReply,
     private val now: () -> Long = System::currentTimeMillis,
     /**
      * Where an exception that escapes [HttpConnection.serve] is reported. A bug in the
