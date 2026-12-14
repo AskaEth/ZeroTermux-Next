@@ -222,6 +222,8 @@ internal data class PanelContribution(
     val script: String,
     /** How panel.submit runs; panel.load always answers inside its own timeout. */
     val run: PluginRunMode = PluginRunMode.Background,
+    /** A note about the panel's content, opened from an info button beside its title. */
+    val info: LocalizedText? = null,
 )
 
 /**
@@ -235,6 +237,8 @@ internal data class PageContribution(
     val script: String,
     /** How ui.event submissions run; ui.load always answers inside its own timeout. */
     val run: PluginRunMode = PluginRunMode.Background,
+    /** A note about the page's content, opened from an info button beside its title. */
+    val info: LocalizedText? = null,
 )
 
 /**

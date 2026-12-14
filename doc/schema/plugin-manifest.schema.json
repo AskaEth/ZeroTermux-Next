@@ -215,7 +215,11 @@
                 "$ref": "#/$defs/packagePath"
               },
               "script": { "$ref": "#/$defs/packagePath" },
-              "run": { "$ref": "#/$defs/runMode" }
+              "run": { "$ref": "#/$defs/runMode" },
+              "info": {
+                "description": "Optional note about the content, opened from an info button beside the title.",
+                "$ref": "#/$defs/text"
+              }
             }
           }
         },
@@ -233,7 +237,11 @@
                 "$ref": "#/$defs/packagePath"
               },
               "script": { "$ref": "#/$defs/packagePath" },
-              "run": { "$ref": "#/$defs/runMode" }
+              "run": { "$ref": "#/$defs/runMode" },
+              "info": {
+                "description": "Optional note about the content, opened from an info button beside the title.",
+                "$ref": "#/$defs/text"
+              }
             }
           }
         },

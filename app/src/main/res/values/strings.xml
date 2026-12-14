@@ -1102,4 +1102,5 @@
     <string name="plugin_kind_service">Services that run with the environment</string>
     <string name="plugin_kind_mcp_tool">MCP tools</string>
     <string name="plugin_exec_modify_environment">Change the environment\'s name, runtime configuration and login shell</string>
+    <string name="plugin_page_info">About this page</string>
 </resources>

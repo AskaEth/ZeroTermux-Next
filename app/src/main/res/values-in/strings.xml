@@ -961,6 +961,7 @@
     <string name="plugin_kind_service">Layanan yang berjalan bersama lingkungan</string>
     <string name="plugin_kind_mcp_tool">Alat MCP</string>
     <string name="plugin_exec_modify_environment">Mengubah nama, konfigurasi runtime, dan shell login lingkungan</string>
+    <string name="plugin_page_info">Tentang halaman ini</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

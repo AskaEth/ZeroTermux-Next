@@ -557,6 +557,7 @@ private fun readPanels(contributes: JSONObject, problems: MutableList<ManifestPr
             schema = readPath(item, "schema", "$path.schema", problems),
             script = readPath(item, "script", "$path.script", problems),
             run = readRunMode(item, "$path.run", problems),
+            info = readOptionalText(item, "info", "$path.info", problems),
         )
     }
 }
@@ -585,6 +586,7 @@ private fun readPages(
             file = readPath(item, "file", "$path.file", problems),
             script = readPath(item, "script", "$path.script", problems),
             run = readRunMode(item, "$path.run", problems),
+            info = readOptionalText(item, "info", "$path.info", problems),
         )
     }
 }
@@ -911,6 +913,14 @@ private fun readText(
     }
     return LocalizedText(texts)
 }
+
+/** [readText] for a field that may be absent; present, it follows the same rules. */
+private fun readOptionalText(
+    parent: JSONObject,
+    key: String,
+    path: String,
+    problems: MutableList<ManifestProblem>,
+): LocalizedText? = if (isPresent(parent, key)) readText(parent, key, path, problems) else null
 
 private fun readPath(
     parent: JSONObject,
