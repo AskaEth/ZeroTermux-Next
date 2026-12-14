@@ -14,6 +14,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import dev.zerotermux.verify.runTestProcess
 
 class RuriLaunchTest {
 
@@ -570,11 +571,9 @@ class RuriLaunchTest {
         val marker = File(temporaryFolder.root, "guard-ran-${System.nanoTime()}")
         val script = ChrootLaunch.mountGuardScript(directory, mounts.path) +
             "touch ${ChrootLaunch.shellQuote(marker.path)}\n"
-        val process = ProcessBuilder("/bin/sh", "-c", script)
-            .redirectErrorStream(true)
-            .start()
-        process.waitFor()
-        return process.exitValue() to marker
+        val result = runTestProcess(listOf("/bin/sh", "-c", script), mergeStderr = true)
+            ?: error("/bin/sh did not start")
+        return result.exitCode to marker
     }
 
     private fun mountsFixture(text: String): File =

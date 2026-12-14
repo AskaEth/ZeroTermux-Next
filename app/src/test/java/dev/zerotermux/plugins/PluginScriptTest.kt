@@ -40,6 +40,7 @@ import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootNgLaunch
 import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.ZtLib
+import dev.zerotermux.verify.runTestProcess
 
 class PluginScriptTest {
 
@@ -1309,15 +1310,12 @@ class PluginScriptTest {
     }
 
     /** `kill -0` exits non-zero once the pid is gone; zombies still count as alive briefly. */
-    private fun processAlive(pid: String): Boolean = runCatching {
-        ProcessBuilder("kill", "-0", pid).start().waitFor() == 0
-    }.getOrDefault(false)
+    private fun processAlive(pid: String): Boolean =
+        runTestProcess(listOf("kill", "-0", pid))?.exitCode == 0
 
     /** Whether the spawn wrapper can put the engine in its own session on this host. */
-    private fun setsidAvailable(): Boolean = runCatching {
-        ProcessBuilder("sh", "-c", "command -v setsid >/dev/null 2>&1")
-            .start().waitFor() == 0
-    }.getOrDefault(false)
+    private fun setsidAvailable(): Boolean =
+        runTestProcess(listOf("sh", "-c", "command -v setsid >/dev/null 2>&1"))?.exitCode == 0
 
     /** The orphan's parent pid from /proc, or -1 where /proc is absent or the pid is gone. */
     private fun parentPid(pid: String): Long = runCatching {
@@ -1518,7 +1516,7 @@ class PluginScriptTest {
 
     private fun killPids(vararg pids: String) {
         pids.filter { it.isNotBlank() }.forEach {
-            ProcessBuilder("kill", "-9", it).start().waitFor()
+            runTestProcess(listOf("kill", "-9", it))
         }
     }
 

@@ -22,6 +22,7 @@ import java.security.KeyFactory
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECFieldFp
 import java.security.spec.X509EncodedKeySpec
+import java.time.Duration
 import java.util.Base64
 
 plugins {
@@ -695,6 +696,11 @@ val licenseAssets = fileTree("src/main/assets") {
 tasks.withType<Test>().configureEach {
     dependsOn(generateShippedDependencies)
     inputs.files(shippedDependenciesFile, licenseAssets)
+    // The whole suite's JUnit time sums to ~216 s (~3.6 min, 1993 tests) on the
+    // Linux CI runner; 12 minutes is ~3x that. A hung test must fail the task —
+    // on 2026-12-14 one waited 3h18m on a child process and blocked every queued
+    // CI run behind it.
+    timeout = Duration.ofMinutes(12)
 }
 
 abstract class GenerateUpstreamAssetsTask : DefaultTask() {

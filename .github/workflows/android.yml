@@ -16,6 +16,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Recent runs take 6-14 minutes (slowest observed 13.9 on 2026-12-11); 45 leaves
+    # >3x headroom for a cold cache while a hung check fails within the hour instead
+    # of holding the runner for GitHub's 6-hour default — a unit test once waited
+    # 3h18m on a child process and blocked every queued run.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 

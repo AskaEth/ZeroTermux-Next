@@ -12,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import dev.zerotermux.runtime.data.ChrootLaunch
+import dev.zerotermux.verify.runTestProcess
 
 /**
  * The chroot first-start hardlink restore: a link2symlink group on disk becomes real hard
@@ -56,9 +57,9 @@ class ChrootHardlinksTest {
     private fun runScript(rootfs: File, script: String = ChrootHardlinks.plan(rootfs)) {
         val file = File(temporaryFolder.root, "restore-${System.nanoTime()}.sh")
         file.writeText(script)
-        val process = ProcessBuilder("sh", file.absolutePath).redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().readText()
-        assertEquals("restore script failed: $output", 0, process.waitFor())
+        val result = runTestProcess(listOf("sh", file.absolutePath), mergeStderr = true)
+            ?: error("sh did not start")
+        assertEquals("restore script failed: ${result.stdout}", 0, result.exitCode)
     }
 
     private fun nlink(path: File): Int =
