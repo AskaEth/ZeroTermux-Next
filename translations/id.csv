@@ -948,10 +948,10 @@ ai_models_loading,,Loading models,正在获取模型列表,Memuat model,
 ai_command_output_lines,other,%d lines of output,%d 行输出,%d baris keluaran,
 plugin_apply_title,,Change terminal settings,更改终端设置,Ubah pengaturan terminal,
 plugin_apply_body,,%1$s will change these terminal settings:,%1$s 将更改以下终端设置：,%1$s akan mengubah pengaturan terminal berikut:,
-plugin_apply_colors,,"Colors: the plugin’s colors, replacing your custom colors",配色：改用插件提供的颜色，并替换你的自定义配色,"Warna: warna dari plugin, menggantikan warna kustom Anda",check
+plugin_apply_colors,,"Colors: the plugin's colors, replacing your custom colors",配色：改用插件提供的颜色，并替换你的自定义配色,"Warna: warna dari plugin, menggantikan warna kustom Anda",
 plugin_apply_font_size,,Font size: %1$d,字号：%1$d,Ukuran font: %1$d,
 plugin_apply_confirm,,Change,更改,Ubah,
-plugin_apply_keys,other,"Extra keys: the plugin’s layout, %d rows",扩展按键：改用插件提供的布局，共 %d 行,"Tombol tambahan: tata letak dari plugin, %d baris",check
+plugin_apply_keys,other,"Extra keys: the plugin's layout, %d rows",扩展按键：改用插件提供的布局，共 %d 行,"Tombol tambahan: tata letak dari plugin, %d baris",
 plugin_page_confirm,,Continue,继续,Lanjutkan,
 plugin_page_failed,,This page could not be opened.,无法打开此页面。,Halaman ini tidak dapat dibuka.,
 plugin_page_number_invalid,,Enter a number,请输入数字,Masukkan angka,
