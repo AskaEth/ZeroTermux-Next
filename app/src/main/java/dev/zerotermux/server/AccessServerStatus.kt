@@ -59,10 +59,4 @@ internal enum class AccessListenerError {
 
     /** The sockets bound but an accept loop died; the listener is half-dead until rebound. */
     AcceptFailed,
-
-    /**
-     * Transitional: the MCP protocol handler is not part of this build yet — it arrives
-     * with `r4-mcp-protocol-tools`. Once the app wires it this value is unreachable.
-     */
-    ProtocolUnavailable,
 }

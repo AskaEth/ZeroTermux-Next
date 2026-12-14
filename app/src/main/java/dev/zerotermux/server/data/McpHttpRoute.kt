@@ -16,9 +16,9 @@ import kotlinx.coroutines.flow.map
  * Bearer` token authenticates it — the store keeps tokens sealed and hands out plaintext
  * only here, compared in constant time — and a disabled or unknown segment answers 404 so
  * the endpoint's existence is not advertised. Everything after authentication goes to the
- * [McpEndpointHandler] seam: the protocol engine (`r4-mcp-protocol-tools`) owns JSON-RPC,
- * the `Mcp-*` header rules and the reply shape; this route only maps its verdicts onto
- * HTTP.
+ * [McpEndpointHandler] — the app's adapter over `mcp/data/McpRequestHandler`, which owns
+ * JSON-RPC, the `Mcp-*` header rules and the reply shape; this route only maps its
+ * verdicts onto HTTP.
  *
  * There is deliberately no `Origin` check: MCP clients are not browsers and carry no
  * ambient credential — the bearer token is required on every request, which a cross-origin
@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.map
 internal class McpHttpRoute(
     private val store: McpServiceStore,
     private val templates: () -> List<AccessTemplate>,
-    private val handler: McpEndpointHandler?,
+    private val handler: McpEndpointHandler,
 ) {
 
     suspend fun route(request: HttpRequest): HttpReply {
@@ -41,8 +41,7 @@ internal class McpHttpRoute(
             ?.takeIf { !it.disabled }
             ?: return notFound()
         if (!authenticated(request, service.id)) return unauthorized()
-        val endpoint = handler ?: return HttpReply.Fixed(503)
-        val reply = endpoint.handle(
+        val reply = handler.handle(
             McpEndpointCall(
                 service = service,
                 permission = service.permission.resolve(templates()),

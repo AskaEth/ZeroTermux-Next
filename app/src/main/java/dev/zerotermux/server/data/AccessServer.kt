@@ -44,7 +44,7 @@ internal class AccessServer(
     val remoteStore: RemoteAccessStore,
     val templateStore: AccessTemplateStore,
     private val remoteHandler: RemoteRequestHandler,
-    private val mcpHandler: McpEndpointHandler?,
+    private val mcpHandler: McpEndpointHandler,
     private val tlsProvider: () -> SSLContext?,
     private val lanSource: LanAddressSource,
     private val scope: CoroutineScope,
@@ -115,10 +115,6 @@ internal class AccessServer(
             !mcpSettings.enabled -> {
                 mcpListener.close()
                 null
-            }
-            mcpHandler == null -> {
-                mcpListener.close()
-                AccessListenerError.ProtocolUnavailable
             }
             lan.isEmpty() -> {
                 mcpListener.close()
@@ -210,15 +206,13 @@ internal class AccessServer(
         /**
          * The production wiring: the three access stores on their own preference files,
          * the remote request handler over the app's [RemoteBackend], the static web
-         * assets, the generated-certificate key source, and the real LAN watcher. The
-         * MCP protocol handler stays null until `r4-mcp-protocol-tools` lands — the
-         * listener then reports [AccessListenerError.ProtocolUnavailable] instead of
-         * binding a port that can only answer 503.
+         * assets, the generated-certificate key source, the MCP endpoint handler over
+         * the app's protocol engine, and the real LAN watcher.
          */
         fun create(
             context: Context,
             remoteBackend: RemoteBackend,
-            mcpHandler: McpEndpointHandler?,
+            mcpHandler: McpEndpointHandler,
             keyPairs: RemoteKeyPairSource = AndroidRemoteKeyPairs(),
         ): AccessServer {
             val app = context.applicationContext

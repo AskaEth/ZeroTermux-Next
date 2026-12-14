@@ -55,9 +55,9 @@ internal sealed interface McpEndpointReply {
 }
 
 /**
- * The seam between the MCP listener and the protocol engine. On this branch nothing
- * production-side implements it — the app wires `mcp/data/McpRequestHandler` through a
- * small adapter once `r4-mcp-protocol-tools` merges; tests substitute fakes.
+ * The seam between the MCP listener and the protocol engine. The app layer's
+ * `AppMcpEndpointHandler` implements it over `mcp/data/McpRequestHandler`; tests
+ * substitute fakes.
  */
 internal fun interface McpEndpointHandler {
     suspend fun handle(call: McpEndpointCall): McpEndpointReply

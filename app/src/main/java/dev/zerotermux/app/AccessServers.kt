@@ -18,9 +18,8 @@ import kotlinx.coroutines.launch
  * service's lifetime: while either listener is switched on the service runs and shows the
  * ongoing notification; when both are off it is stopped.
  *
- * The MCP protocol handler is still the seam's null: until `r4-mcp-protocol-tools` lands
- * the listener reports `ProtocolUnavailable` rather than serving a port that cannot
- * answer. Remote access is fully wired through [AppRemoteBackend].
+ * The MCP protocol handler is the app's `AppMcpEndpointHandler` over `mcp/data`'s
+ * request handler; remote access is fully wired through [AppRemoteBackend].
  */
 internal object AccessServers {
     @Volatile
@@ -36,7 +35,7 @@ internal object AccessServers {
         server ?: AccessServer.create(
             context = context.applicationContext,
             remoteBackend = AppRemoteBackend.create(context),
-            mcpHandler = null,
+            mcpHandler = AppMcpEndpointHandler.create(context),
         ).also { server = it }
     }
 
