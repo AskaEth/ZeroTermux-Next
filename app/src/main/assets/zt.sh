@@ -76,8 +76,15 @@ zt_fail() { printf '{"ok":false,"error":%s}\n' "$(zt_json_string "$1")"; }
 # Emits {"ok":true,"text":"<text>"} — the info response.
 zt_text() { printf '{"ok":true,"text":%s}\n' "$(zt_json_string "$1")"; }
 
-# Emits {"open":"<uri>"} — an event line asking the app to open a URI.
-zt_open() { printf '{"open":%s}\n' "$(zt_json_string "$1")"; }
+# Emits {"open":"<uri>"} when no host channel is active, or asks the host
+# channel to open the URI when $ZT_HOST_REQ/$ZT_HOST_RES are set.
+zt_open() {
+    if [ -n "${ZT_HOST_REQ:-}" ] && [ -n "${ZT_HOST_RES:-}" ]; then
+        _zt_host_call open "{\"uri\":$(zt_json_string "$1")}" >/dev/null
+    else
+        printf '{"open":%s}\n' "$(zt_json_string "$1")"
+    fi
+}
 
 # Prints the text of the first locale=<text> argument whose locale is $ZT_LOCALE,
 # then its language part, then "en". Prints nothing and returns 1 when none
@@ -235,4 +242,184 @@ zt_checked() {
         true|false) printf '{"ok":true,"checked":%s}\n' "$1" ;;
         *) return 1 ;;
     esac
+}
+
+# Host-call channel helpers (FIFO pairs at $ZT_HOST_REQ and $ZT_HOST_RES).
+# Every call writes one JSON line to $ZT_HOST_REQ and waits for the matching
+# response id on $ZT_HOST_RES; prints nothing on failure and returns non-zero.
+_zt_host_seq=0
+
+_zt_host_call() {
+    [ -n "${ZT_HOST_REQ:-}" ] && [ -n "${ZT_HOST_RES:-}" ] || return 1
+    _zt_host_seq=$(( _zt_host_seq + 1 ))
+    _zt_id="zt-$$-$_zt_host_seq"
+    _zt_req="{\"id\":\"$_zt_id\",\"call\":$(zt_json_string "$1"),\"args\":$2}"
+    printf '%s\n' "$_zt_req" > "$ZT_HOST_REQ" || return 1
+    while IFS= read -r _zt_res; do
+        case $_zt_res in
+            *"\"id\":\"$_zt_id\""*)
+                case $_zt_res in
+                    *"\"ok\":true"*)
+                        printf '%s\n' "$_zt_res"
+                        return 0 ;;
+                    *)
+                        return 1 ;;
+                esac ;;
+        esac
+    done < "$ZT_HOST_RES"
+    return 1
+}
+
+# Extracts the string value of JSON key $2 from response line $1 and unescapes
+# standard JSON string escapes using POSIX sh only.
+_zt_json_str_field() {
+    _zt_line=$1
+    _zt_key="\"$2\":\""
+    case $_zt_line in
+        *"$_zt_key"*) _zt_rest=${_zt_line#*"$_zt_key"} ;;
+        *) return 1 ;;
+    esac
+    _zt_out=''
+    while [ -n "$_zt_rest" ]; do
+        _zt_c=${_zt_rest%"${_zt_rest#?}"}
+        _zt_rest=${_zt_rest#?}
+        case "$_zt_c" in
+            '"')
+                printf '%s' "$_zt_out"
+                return 0 ;;
+            "$_zt_bk")
+                [ -n "$_zt_rest" ] || return 1
+                _zt_e=${_zt_rest%"${_zt_rest#?}"}
+                _zt_rest=${_zt_rest#?}
+                case "$_zt_e" in
+                    '"') _zt_out="$_zt_out\"" ;;
+                    "$_zt_bk") _zt_out="$_zt_out$_zt_bk" ;;
+                    '/') _zt_out="$_zt_out/" ;;
+                    'n') _zt_out="$_zt_out$_zt_nl" ;;
+                    'r') _zt_out="$_zt_out$_zt_cr" ;;
+                    't') _zt_out="$_zt_out$_zt_tab" ;;
+                    'b') _zt_out="$_zt_out$_zt_bs" ;;
+                    'f') _zt_out="$_zt_out$_zt_ff" ;;
+                    *) _zt_out="$_zt_out$_zt_e" ;;
+                esac ;;
+            *) _zt_out="$_zt_out$_zt_c" ;;
+        esac
+    done
+    return 1
+}
+
+# Posts a notification via the host channel: zt_notify <title> <body> [id]
+zt_notify() {
+    _zt_args="{\"title\":$(zt_json_string "$1"),\"body\":$(zt_json_string "$2")"
+    if [ $# -ge 3 ] && [ -n "$3" ]; then
+        _zt_args="$_zt_args,\"id\":$(zt_json_string "$3")"
+    fi
+    _zt_args="$_zt_args}"
+    _zt_host_call notify "$_zt_args" >/dev/null
+}
+
+# Prints the plain-text clipboard content to stdout.
+zt_clipboard_get() {
+    _zt_res=$(_zt_host_call clipboard.get '{}') || return 1
+    _zt_json_str_field "$_zt_res" text
+}
+
+# Sets the plain-text clipboard content: zt_clipboard_set <text>
+zt_clipboard_set() {
+    _zt_host_call clipboard.set "{\"text\":$(zt_json_string "$1")}" >/dev/null
+}
+
+# Shares text or a file under $ZT_PLUGIN_DATA:
+#   zt_share text=<text> [title=<title>]
+#   zt_share path=<path> [title=<title>]
+#   zt_share <text_or_existing_path> [title]
+zt_share() {
+    _zt_text=''
+    _zt_path=''
+    _zt_title=''
+    _zt_has_text=0
+    _zt_has_path=0
+    case ${1:-} in
+        text=*|path=*|title=*)
+            for _zt_arg in "$@"; do
+                case $_zt_arg in
+                    text=*) _zt_has_text=1; _zt_text=${_zt_arg#*=} ;;
+                    path=*) _zt_has_path=1; _zt_path=${_zt_arg#*=} ;;
+                    title=*) _zt_title=${_zt_arg#*=} ;;
+                    *) return 1 ;;
+                esac
+            done ;;
+        *)
+            [ $# -ge 1 ] || return 1
+            if [ -f "$1" ]; then
+                _zt_has_path=1
+                _zt_path=$1
+            else
+                _zt_has_text=1
+                _zt_text=$1
+            fi
+            [ $# -ge 2 ] && _zt_title=$2 ;;
+    esac
+    if [ "$_zt_has_path" -eq 1 ]; then
+        _zt_args="{\"path\":$(zt_json_string "$_zt_path")"
+    elif [ "$_zt_has_text" -eq 1 ]; then
+        _zt_args="{\"text\":$(zt_json_string "$_zt_text")"
+    else
+        return 1
+    fi
+    [ -n "$_zt_title" ] && _zt_args="$_zt_args,\"title\":$(zt_json_string "$_zt_title")"
+    _zt_args="$_zt_args}"
+    _zt_host_call share "$_zt_args" >/dev/null
+}
+
+# Opens the system file picker and prints the guest path inside $ZT_PLUGIN_DATA.
+# Returns 1 when the user cancels or the call fails.
+zt_pick_file() {
+    _zt_res=$(_zt_host_call pick-file '{}') || return 1
+    case $_zt_res in
+        *'"cancelled":true'*) return 1 ;;
+    esac
+    _zt_json_str_field "$_zt_res" path
+}
+
+# Opens the system "save as" picker for a file under $ZT_PLUGIN_DATA:
+#   zt_save_file <path> [name] [mimeType]
+# Returns 1 when the user cancels or the call fails.
+zt_save_file() {
+    [ $# -ge 1 ] && [ -n "$1" ] || return 1
+    _zt_args="{\"path\":$(zt_json_string "$1")"
+    if [ $# -ge 2 ] && [ -n "$2" ]; then
+        _zt_args="$_zt_args,\"name\":$(zt_json_string "$2")"
+    fi
+    if [ $# -ge 3 ] && [ -n "$3" ]; then
+        _zt_args="$_zt_args,\"mimeType\":$(zt_json_string "$3")"
+    fi
+    _zt_args="$_zt_args}"
+    _zt_res=$(_zt_host_call save-file "$_zt_args") || return 1
+    case $_zt_res in
+        *'"saved":true'*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Vibrates the device for <ms> milliseconds (1..60000).
+zt_vibrate() {
+    case ${1:-} in ''|*[!0-9]*) return 1 ;; esac
+    _zt_host_call vibrate "{\"ms\":$1}" >/dev/null
+}
+
+# Reads a named plugin secret from the host keystore and prints it to stdout.
+zt_secret() {
+    [ $# -ge 1 ] && [ -n "$1" ] || return 1
+    _zt_res=$(_zt_host_call secret.get "{\"name\":$(zt_json_string "$1")}") || return 1
+    _zt_json_str_field "$_zt_res" result
+}
+
+# Invokes a public operation exported by a declared dependency plugin:
+#   zt_call <plugin_id> <operation_id> [args_json]
+# Prints the raw JSON response line on success.
+zt_call() {
+    [ $# -ge 2 ] || return 1
+    _zt_call_args=${3:-'{}'}
+    _zt_host_call call "{\"plugin\":$(zt_json_string "$1"),\"operation\":$(zt_json_string "$2"),\"args\":$_zt_call_args}"
 }

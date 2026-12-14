@@ -39,6 +39,13 @@ internal interface PluginHostUi {
      * [PickedFile.storedName] is a single safe path segment inside [destDir].
      */
     suspend fun pickFile(destDir: File): PickedFile?
+
+    /**
+     * Shows the system "create document" picker and writes [file] (a readable file inside
+     * the plugin's data directory) to the location the person picks. Returns true when the
+     * file was written, or false when the person cancelled.
+     */
+    suspend fun saveFile(file: File, suggestedName: String?, mimeType: String?): Boolean
 }
 
 /** A file [PluginHostUi.pickFile] stored under the plugin's data directory. */

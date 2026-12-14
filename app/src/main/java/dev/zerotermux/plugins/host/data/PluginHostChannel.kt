@@ -29,6 +29,11 @@ import dev.zerotermux.plugins.host.PluginHostChannelConfig
 internal class PluginHostChannel(
     private val config: PluginHostChannelConfig,
     private val transport: HostTransport,
+    /**
+     * Runs once when [close] completes — the owner attaches whatever outlives the
+     * transport itself, like the FIFO channel directory [transport] cannot see.
+     */
+    private val onClosed: (() -> Unit)? = null,
 ) : Closeable {
 
     private val calls = PluginHostCalls(config)
@@ -116,6 +121,7 @@ internal class PluginHostChannel(
         if (!closed.compareAndSet(false, true)) return
         closeTransport()
         scope.cancel()
+        onClosed?.invoke()
     }
 
     /**

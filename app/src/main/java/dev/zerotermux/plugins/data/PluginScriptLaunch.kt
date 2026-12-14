@@ -1,6 +1,7 @@
 package dev.zerotermux.plugins.data
 
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.data.chrootOptions
 import dev.zerotermux.environment.data.environmentRootfsDir
@@ -85,6 +86,15 @@ internal object PluginScriptLaunch {
                     Files.setPosixFilePermissions(path, OWNER_RWX)
                 }
             }
+        }
+    }
+
+    /** The guest path where [pluginId]'s writable data directory appears inside [runtime]. */
+    fun guestDataDir(runtime: RuntimeKind, pluginId: String): String {
+        requireSafeId(pluginId)
+        return when (runtime) {
+            RuntimeKind.Termux -> "$TERMUX_PREFIX$GUEST_VAR_PLUGINS/$pluginId"
+            else -> "$GUEST_VAR_PLUGINS/$pluginId"
         }
     }
 

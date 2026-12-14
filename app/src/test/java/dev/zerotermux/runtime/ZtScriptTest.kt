@@ -212,4 +212,77 @@ class ZtScriptTest {
         assertEquals("tool result", lines[5].getString("content"))
         assertTrue(lines[6].getBoolean("checked"))
     }
+
+    @Test
+    fun hostChannelHelpersSpeakChannelProtocol() {
+        val dir = java.nio.file.Files.createTempDirectory("zt-host-sh").toFile()
+        try {
+            val reqFifo = java.io.File(dir, "req")
+            val resFifo = java.io.File(dir, "res")
+            val logFile = java.io.File(dir, "req.jsonl")
+            val ztSh = java.io.File("app/src/main/assets/zt.sh").let {
+                if (it.isFile) it else java.io.File("src/main/assets/zt.sh")
+            }
+            val out = sh(
+                """
+                mkfifo "${reqFifo.absolutePath}" "${resFifo.absolutePath}"
+                (
+                    exec 3<>"${reqFifo.absolutePath}"
+                    exec 4<>"${resFifo.absolutePath}"
+                    while IFS= read -r line <&3; do
+                        [ "${'$'}line" = "__STOP__" ] && break
+                        printf '%s\n' "${'$'}line" >> "${logFile.absolutePath}"
+                        id=${'$'}(printf '%s' "${'$'}line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+                        case "${'$'}line" in
+                            *'"call":"notify"'*) printf '{"id":"%s","ok":true,"result":{"id":"p:n1"}}\n' "${'$'}id" >&4 ;;
+                            *'"call":"clipboard.get"'*) printf '{"id":"%s","ok":true,"result":{"text":"hello\\nworld"}}\n' "${'$'}id" >&4 ;;
+                            *'"call":"clipboard.set"'*) printf '{"id":"%s","ok":true,"result":null}\n' "${'$'}id" >&4 ;;
+                            *'"call":"share"'*) printf '{"id":"%s","ok":true,"result":null}\n' "${'$'}id" >&4 ;;
+                            *'"call":"open"'*) printf '{"id":"%s","ok":true,"result":{"opened":true}}\n' "${'$'}id" >&4 ;;
+                            *'"call":"pick-file"'*) printf '{"id":"%s","ok":true,"result":{"path":"/var/lib/zerotermux/plugins/p/picked.txt","name":"picked.txt"}}\n' "${'$'}id" >&4 ;;
+                            *'"call":"save-file"'*) printf '{"id":"%s","ok":true,"result":{"saved":true}}\n' "${'$'}id" >&4 ;;
+                            *'"call":"vibrate"'*) printf '{"id":"%s","ok":true,"result":null}\n' "${'$'}id" >&4 ;;
+                            *'"call":"secret.get"'*) printf '{"id":"%s","ok":true,"result":"s3cr3t-val"}\n' "${'$'}id" >&4 ;;
+                            *'"call":"call"'*) printf '{"id":"%s","ok":true,"result":{"pong":1}}\n' "${'$'}id" >&4 ;;
+                        esac
+                    done
+                ) &
+                responder_pid=${'$'}!
+                . "${ztSh.absolutePath}"
+                export ZT_HOST_REQ="${reqFifo.absolutePath}"
+                export ZT_HOST_RES="${resFifo.absolutePath}"
+                zt_notify "Title" "Body" "n1"
+                CLIP=${'$'}(zt_clipboard_get)
+                zt_clipboard_set "abc"
+                zt_share text="hi" title="T"
+                zt_open "https://example.com"
+                PICKED=${'$'}(zt_pick_file)
+                zt_save_file "/var/lib/zerotermux/plugins/p/out.zip" "out.zip" "application/zip"
+                zt_vibrate 120
+                SEC=${'$'}(zt_secret api_key)
+                CALLRES=${'$'}(zt_call "dev.other.p" "ping" '{"x":1}')
+                printf '__STOP__\n' > "${reqFifo.absolutePath}"
+                wait "${'$'}responder_pid"
+                printf 'CLIP=%s\nPICKED=%s\nSEC=%s\nCALLRES=%s\n' "${'$'}CLIP" "${'$'}PICKED" "${'$'}SEC" "${'$'}CALLRES"
+                """.trimIndent(),
+            )
+            assertTrue("unexpected output: $out", "PICKED=/var/lib/zerotermux/plugins/p/picked.txt" in out)
+            assertTrue("unexpected output: $out", "SEC=s3cr3t-val" in out)
+            assertTrue("unexpected output: $out", "\"pong\":1" in out)
+            val reqLines = logFile.readLines().map { JSONObject(it) }
+            assertEquals(10, reqLines.size)
+            assertEquals("notify", reqLines[0].getString("call"))
+            assertEquals("clipboard.get", reqLines[1].getString("call"))
+            assertEquals("clipboard.set", reqLines[2].getString("call"))
+            assertEquals("share", reqLines[3].getString("call"))
+            assertEquals("open", reqLines[4].getString("call"))
+            assertEquals("pick-file", reqLines[5].getString("call"))
+            assertEquals("save-file", reqLines[6].getString("call"))
+            assertEquals("vibrate", reqLines[7].getString("call"))
+            assertEquals("secret.get", reqLines[8].getString("call"))
+            assertEquals("call", reqLines[9].getString("call"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
