@@ -983,7 +983,7 @@
     <string name="ai_chat_send">发送</string>
     <string name="ai_chat_open">打开对话</string>
     <string name="ai_context_percent">上下文 %1$d%%</string>
-    <string name="ai_context_tokens">上下文 %1$s 词元</string>
+    <string name="ai_context_tokens">上下文 %1$s Token</string>
     <string name="ai_context_title">上下文用量</string>
     <string name="ai_context_used">已用</string>
     <string name="ai_context_limit">上限</string>
@@ -992,7 +992,7 @@
     <string name="ai_usage_output">输出 %1$s</string>
     <string name="ai_usage_cache_read">缓存读取 %1$s</string>
     <string name="ai_usage_cache_write">缓存写入 %1$s</string>
-    <string name="ai_tokens">%1$s 词元</string>
+    <string name="ai_tokens">%1$s Token</string>
     <string name="ai_compact">压缩上下文</string>
     <string name="ai_compacting">正在压缩上下文</string>
     <string name="ai_compacted_mark">以上内容已压缩</string>
