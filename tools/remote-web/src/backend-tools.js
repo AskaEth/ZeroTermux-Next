@@ -164,6 +164,16 @@ export function createToolsBackend() {
       };
     },
 
+    // The create page's runtime rows, as the phone checks them on this device:
+    // { runtime: "proot" | "chroot-ng" | "chroot", support, managerName? } with support one of
+    // supported, checking, unasked, root_refused, root_failed, not_rooted, grant_required,
+    // device_unsupported; then { runtime: "plugin", ref, name, pluginName } per plugin runtime.
+    async environmentRuntimes() {
+      requireTool("environments/runtimes");
+      const result = await tool("environments/runtimes");
+      return result?.runtimes ?? [];
+    },
+
     async environmentCatalog() {
       requireTool("environments/catalog");
       const result = await tool("environments/catalog");
@@ -178,6 +188,7 @@ export function createToolsBackend() {
         name: spec.name,
         runtime: spec.runtime,
         profileId: spec.profileId,
+        pluginRuntime: spec.pluginRuntime,
         rootfsItemId: spec.rootfsItemId ?? spec.rootfsItemID,
       });
       return result?.environmentId;

@@ -48,6 +48,7 @@ export function createRestBackend() {
     },
 
     environmentCatalog: () => Promise.reject(unsupported("environments/catalog")),
+    environmentRuntimes: () => Promise.reject(unsupported("environments/runtimes")),
     createEnvironment: () => Promise.reject(unsupported("environments/create")),
     repairEnvironment: () => Promise.reject(unsupported("environments/repair")),
     installEnvironment: () => Promise.reject(unsupported("environments/install")),

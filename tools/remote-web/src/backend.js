@@ -107,8 +107,9 @@ export function normSession(raw) {
   return {
     ...raw,
     kind,
-    // REST sessions key on the numeric id; MCP sessions use a string workspace key.
-    key: kind === "ssh" ? String(raw.id ?? raw.sessionKey ?? "") : String(raw.id ?? numeric ?? ""),
+    // A transport that already names the session key keeps it; REST sessions key on
+    // the numeric id and MCP SSH sessions on their string session key.
+    key: String(raw.key ?? (kind === "ssh" ? raw.id ?? raw.sessionKey : raw.id ?? numeric) ?? ""),
     environmentId: raw.environmentId ?? null,
     sshHostId: raw.sshHostId ?? null,
     directory: raw.directory ?? null,

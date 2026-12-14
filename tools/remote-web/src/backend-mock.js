@@ -118,7 +118,12 @@ function seedState() {
       },
     ],
     sshKeys: [
-      { id: "key-laptop", name: "Laptop key", type: "ed25519", hasPassphrase: false, hasPin: false, usedBy: ["host-vps"] },
+      {
+        id: "key-laptop", name: "Laptop key", type: "ed25519", hasPassphrase: false, hasPin: false, usedBy: ["host-vps"],
+        publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockLaptopKeyForThePreviewOnly0123456789 zerotermux",
+        fingerprint: "SHA256:mockLaptopFingerprint0123456789abcdefABCDEF",
+      },
+      // A key whose public half is not stored: the detail page shows no public key block.
       { id: "key-old", name: "Old phone", type: "rsa", hasPassphrase: true, hasPin: false, usedBy: [] },
     ],
     plugins: [
@@ -457,6 +462,16 @@ export function createMockBackend(scenario = "normal") {
 
     async environmentCatalog() {
       return clone(state.catalog);
+    },
+
+    // A rooted phone whose root manager still needs a grant, with one plugin runtime.
+    async environmentRuntimes() {
+      return [
+        { runtime: "proot", support: "supported" },
+        { runtime: "chroot-ng", support: "supported" },
+        { runtime: "chroot", support: "grant_required", managerName: "Magisk" },
+        { runtime: "plugin", ref: "fedora-vm/qemu", name: "QEMU", pluginName: "Fedora VM" },
+      ];
     },
 
     async createEnvironment(spec) {
@@ -838,8 +853,7 @@ export function createMockBackend(scenario = "normal") {
       return `/api/environments/${encodeURIComponent(id)}/export`;
     },
 
-    async importEnvironmentFile(file) {
-      const name = (file?.name ?? "imported").replace(/\.[^.]+$/, "") || "Imported environment";
+    async importEnvironmentFile(file, { name }) {
       const created = env({
         id: Math.max(...state.environments.map((e) => e.id)) + 1,
         name, distribution: "Debian", runtime: "proot", status: "ready",
