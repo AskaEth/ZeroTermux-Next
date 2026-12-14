@@ -1,10 +1,12 @@
 package dev.zerotermux.runtime
 
 import java.io.File
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -19,6 +21,11 @@ class ZtScriptTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
+    private companion object {
+        /** Generous bound: the longest script here finishes in well under a second. */
+        const val SH_TIMEOUT_SECONDS = 60L
+    }
+
     /** src/main/assets/zt.sh, found by walking up from the test working directory. */
     private fun ztLib(): File {
         var dir = File(System.getProperty("user.dir")).absoluteFile
@@ -30,18 +37,36 @@ class ZtScriptTest {
         }
     }
 
-    /** Runs [script] with /bin/sh and ZT_PLUGIN_LIB pointing at the bundled zt.sh. */
+    /**
+     * Runs [script] with /bin/sh and ZT_PLUGIN_LIB pointing at the bundled zt.sh.
+     * Output goes to files, not pipes: a stuck script must fail the test, never hang
+     * the suite — a backgrounded child inheriting a pipe would hold readBytes() open
+     * past the script's own exit. stdin is closed up front so a script that reads it
+     * sees EOF instead of waiting on the test process.
+     */
     private fun sh(script: String): String {
         assumeTrue("/bin/sh is required", File("/bin/sh").canExecute())
         val file = temporaryFolder.newFile("zt-test.sh")
         file.writeText(script)
+        val outFile = temporaryFolder.newFile("zt-test.out")
+        val errFile = temporaryFolder.newFile("zt-test.err")
         val process = ProcessBuilder("/bin/sh", file.path)
+            .redirectOutput(outFile)
+            .redirectError(errFile)
             .apply { environment()["ZT_PLUGIN_LIB"] = ztLib().path }
             .start()
-        val out = process.inputStream.readBytes().toString(Charsets.UTF_8)
-        val err = process.errorStream.readBytes().toString(Charsets.UTF_8)
-        val code = process.waitFor()
-        assertEquals("script failed:\n$script\nstderr: $err", 0, code)
+        process.outputStream.close()
+        if (!process.waitFor(SH_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(5, TimeUnit.SECONDS)
+            fail(
+                "script did not finish in ${SH_TIMEOUT_SECONDS}s:\n$script\n" +
+                    "stdout so far:\n${outFile.readText()}\nstderr so far:\n${errFile.readText()}",
+            )
+        }
+        val out = outFile.readText()
+        val err = errFile.readText()
+        assertEquals("script failed:\n$script\nstderr: $err", 0, process.exitValue())
         return out
     }
 
