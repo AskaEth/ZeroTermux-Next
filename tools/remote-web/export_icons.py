@@ -2,8 +2,8 @@
 """Export Android VectorDrawable resources as inline SVG for the web pages.
 
 Reads app/src/main/res/drawable/*.xml and writes src/icons.gen.js, a JS module
-mapping each drawable name to an SVG string. #FF333333 fills — the placeholder
-the app tints at runtime — become currentColor so CSS controls the tint; real
+mapping each drawable name to an SVG string. #FF333333 and opaque black fills, the
+placeholders the app tints at runtime, become currentColor so CSS controls the tint; real
 colors (distribution logos, the launcher art) are kept. Group transforms map
 to SVG transform lists; aapt gradients become SVG linearGradients.
 """
@@ -22,8 +22,10 @@ OUT_FILE = Path(__file__).resolve().parent / "src" / "icons.gen.js"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 AAPT = "{http://schemas.android.com/aapt}"
 
-# The fill the app uses for icons it tints with the content color.
-TINT_PLACEHOLDER = "#FF333333"
+# Fills that only stand for "tint me": the app draws these icons through Icon(), which
+# replaces them with the content color. #FF333333 is this project's placeholder; opaque
+# black is the one Material icons ship with (ic_cloud_upload, ic_delete and others).
+TINT_PLACEHOLDERS = {"#FF333333", "#FF000000"}
 
 _grad_counter = 0
 
@@ -37,7 +39,7 @@ def color(value: str | None, *, stroke: bool = False) -> str | None:
     if value is None:
         return None
     value = value.strip().upper()
-    if value == TINT_PLACEHOLDER:
+    if value in TINT_PLACEHOLDERS:
         return "currentColor"
     # Android colors are #AARRGGBB; SVG wants #RRGGBB plus a separate alpha.
     if len(value) == 9 and value.startswith("#"):
