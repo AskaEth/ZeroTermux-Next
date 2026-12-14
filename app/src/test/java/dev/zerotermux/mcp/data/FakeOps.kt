@@ -28,6 +28,7 @@ import dev.zerotermux.mcp.McpPluginTool
 import dev.zerotermux.mcp.McpProgress
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpProtocol
+import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpRuntimeProfile
 import dev.zerotermux.mcp.McpSession
 import dev.zerotermux.mcp.McpSessionKind
@@ -232,6 +233,7 @@ internal open class FakeEnvironmentOps(
             ?: McpOpResult.Failed(McpToolError.NotFound("environment $id"))
     }
     override suspend fun catalog() = record("environments.catalog") { McpOpResult.Ok(catalogEntries) }
+    override suspend fun runtimes() = record("environments.runtimes") { McpOpResult.Ok(emptyList<McpRuntimeOption>()) }
     override suspend fun start(id: Long) = record("environments.start:$id") { McpOpResult.Ok(Unit) }
     override suspend fun stop(id: Long) = record("environments.stop:$id") { McpOpResult.Ok(Unit) }
     override suspend fun repair(id: Long) = record("environments.repair:$id") { McpOpResult.Ok(Unit) }

@@ -88,6 +88,18 @@ internal data class McpEnvironmentExport(
     val sizeBytes: Long,
 )
 
+/** One runtime choice `environments/runtimes` reports for the creation flow. */
+internal data class McpRuntimeOption(
+    val runtime: String,
+    /** Built-in runtimes only: the device check result in wire form. */
+    val support: String? = null,
+    val managerName: String? = null,
+    /** Plugin runtimes only: `<plugin id>/<runtime id>`. */
+    val ref: String? = null,
+    val name: String? = null,
+    val pluginName: String? = null,
+)
+
 /** `environments/create` parameters, already validated by the tool layer. */
 internal data class McpEnvironmentSpec(
     /** Distribution id, e.g. "debian"; "termux" creates the native environment. */
@@ -97,6 +109,8 @@ internal data class McpEnvironmentSpec(
     val profileId: String?,
     /** Catalog rootfs item to install from; null lets the app pick the default source. */
     val rootfsItemId: String?,
+    /** Plugin runtime reference (`<plugin id>/<runtime id>`) when [runtime] is Plugin. */
+    val pluginRuntime: String? = null,
 )
 
 /** `environments/edit` parameters; null fields stay unchanged. */

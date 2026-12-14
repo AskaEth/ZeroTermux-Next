@@ -23,7 +23,7 @@ import dev.zerotermux.plugins.LocalizedText
  * The catalog-style architecture id this arm64-only build corresponds to
  * (linuxcontainers naming); items not declaring it are not offered.
  */
-private const val DEVICE_ARCH = "arm64"
+internal const val DEVICE_ARCH = "arm64"
 
 /** Catalog text resolves against the app locale, falling back to English. */
 @Composable

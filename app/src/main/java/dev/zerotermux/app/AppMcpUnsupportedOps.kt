@@ -14,22 +14,18 @@ import dev.zerotermux.mcp.McpPluginCatalogState
 import dev.zerotermux.mcp.McpPluginInstallResult
 import dev.zerotermux.mcp.McpPluginRunOutcome
 import dev.zerotermux.mcp.McpPluginTool
+import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpRuntimeProfile
-import dev.zerotermux.mcp.McpSession
 import dev.zerotermux.mcp.McpSettingsPatch
 import dev.zerotermux.mcp.McpAppSettings
 import dev.zerotermux.mcp.McpSyncStatus
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.McpToolResult
-import dev.zerotermux.mcp.McpCommandResult
-import dev.zerotermux.mcp.McpCommandSource
-import dev.zerotermux.mcp.McpKeyStroke
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.data.McpEnvironmentOps
 import dev.zerotermux.mcp.data.McpPluginOps
 import dev.zerotermux.mcp.data.McpPluginToolProvider
 import dev.zerotermux.mcp.data.McpProfileOps
-import dev.zerotermux.mcp.data.McpSessionOps
 import dev.zerotermux.mcp.data.McpSettingsOps
 import dev.zerotermux.mcp.data.McpSyncOps
 import org.json.JSONObject
@@ -50,6 +46,7 @@ internal object AppMcpUnsupportedOps {
         override suspend fun list() = unsupported<List<McpEnvironment>>()
         override suspend fun details(id: Long) = unsupported<McpEnvironmentDetails>()
         override suspend fun catalog() = unsupported<List<McpCatalogEntry>>()
+        override suspend fun runtimes() = unsupported<List<McpRuntimeOption>>()
         override suspend fun start(id: Long) = unsupported<Unit>()
         override suspend fun stop(id: Long) = unsupported<Unit>()
         override suspend fun repair(id: Long) = unsupported<Unit>()
@@ -62,22 +59,6 @@ internal object AppMcpUnsupportedOps {
         override suspend fun clone(id: Long, name: String?) = unsupported<Long>()
         override suspend fun export(id: Long) = unsupported<McpEnvironmentExport>()
         override suspend fun import(source: McpImportSource) = unsupported<Long>()
-    }
-
-    val sessions = object : McpSessionOps {
-        override suspend fun list() = unsupported<List<McpSession>>()
-        override suspend fun open(environmentId: Long, title: String?) = unsupported<McpSession>()
-        override suspend fun close(sessionKey: String) = unsupported<Unit>()
-        override suspend fun screen(sessionKey: String) = unsupported<String>()
-        override suspend fun sendKeys(sessionKey: String, strokes: List<McpKeyStroke>) =
-            unsupported<Unit>()
-        override suspend fun runCommand(
-            sessionKey: String,
-            command: String,
-            timeoutMs: Long,
-            source: McpCommandSource,
-            progress: McpProgressSink?,
-        ) = unsupported<McpCommandResult>()
     }
 
     val plugins = object : McpPluginOps {

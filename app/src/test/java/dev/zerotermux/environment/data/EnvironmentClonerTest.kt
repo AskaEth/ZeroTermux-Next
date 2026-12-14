@@ -390,6 +390,22 @@ class EnvironmentClonerTest {
     }
 
     @Test
+    fun cloneUsesTheRequestedName() = runBlocking {
+        prootFiles()
+        val backend = FakeBackend(listOf(prootEnv()))
+        val cloner = cloner(
+            backend = backend,
+            launch = { FakeProcess(distroPayload(), eof = true) },
+        )
+
+        val result = cloner.clone(prootEnv(), " nightly ")
+
+        assertEquals(EnvironmentClone.Outcome.Cloned, result.outcome)
+        val clone = backend.snapshot.value.environments.single { it.id == result.environmentId }
+        assertEquals("nightly", clone.customName)
+    }
+
+    @Test
     fun termuxCloneRestoresThePrefixAndMarksItInstalled() = runBlocking {
         termuxFiles()
         val backend = FakeBackend(listOf(termuxEnvRecord()))

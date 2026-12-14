@@ -27,8 +27,8 @@ internal object AppMcpBackend {
     fun create(context: Context): McpBackend {
         val app = context.applicationContext
         return McpBackend(
-            environments = AppMcpUnsupportedOps.environments,
-            sessions = AppMcpUnsupportedOps.sessions,
+            environments = AppMcpEnvironmentOps.create(app),
+            sessions = AppMcpSessionOps.create(app),
             files = AppMcpFileOps.create(app),
             ssh = AppMcpSshOps.create(app),
             plugins = AppMcpUnsupportedOps.plugins,

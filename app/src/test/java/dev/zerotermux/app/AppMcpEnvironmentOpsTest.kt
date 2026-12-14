@@ -1,0 +1,438 @@
+package dev.zerotermux.app
+
+import dev.zerotermux.catalog.Catalog
+import dev.zerotermux.catalog.CatalogOrigin
+import dev.zerotermux.catalog.CatalogState
+import dev.zerotermux.catalog.RootfsFormat
+import dev.zerotermux.catalog.RootfsItem
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentClone
+import dev.zerotermux.environment.EnvironmentFailure
+import dev.zerotermux.environment.EnvironmentSnapshot
+import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.PluginRuntimeRef
+import dev.zerotermux.environment.RootfsInstall
+import dev.zerotermux.environment.RootfsSource
+import dev.zerotermux.environment.RuntimeChecks
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.RuntimeSupport
+import dev.zerotermux.environment.TerminalSession
+import dev.zerotermux.environment.data.EnvironmentBackend
+import dev.zerotermux.mcp.McpEnvironmentEdit
+import dev.zerotermux.mcp.McpEnvironmentSpec
+import dev.zerotermux.mcp.McpFailReason
+import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpRuntime
+import dev.zerotermux.mcp.McpToolError
+import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.PluginRuntimeContribution
+import dev.zerotermux.plugins.PluginServices
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The app-side MCP environment mapping: list and details read the backend snapshot verbatim. */
+class AppMcpEnvironmentOpsTest {
+
+    private val rootfs = RootfsSource(
+        itemId = "debian-trixie",
+        url = "debian.tar.zst",
+        sha256 = "abc",
+        size = 100,
+        chunkSize = null,
+        chunkSha256 = emptyList(),
+        format = "rootfs-tar",
+        compression = "zst",
+        distribution = "debian",
+        release = "trixie",
+        installedSize = 200,
+    )
+
+    private val environment = LinuxEnvironment(
+        id = 7,
+        distribution = Distribution.Debian,
+        runtime = RuntimeKind.ChrootNg,
+        storage = "1.2 GB",
+        status = EnvironmentStatus.Running,
+        customName = "work",
+        startedAt = 111L,
+        lastUsedAt = 222L,
+        declaredRuntimes = setOf(RuntimeKind.Chroot, RuntimeKind.PRoot),
+        profileId = "dev",
+        rootfs = rootfs,
+        install = RootfsInstall.Installing(RootfsInstall.Phase.Download),
+        failure = EnvironmentFailure.Install.Download,
+    )
+
+    private val backend = FakeBackend(
+        EnvironmentSnapshot(
+            environments = listOf(environment),
+            terminals = listOf(
+                TerminalSession(
+                    id = 42,
+                    environmentId = 7,
+                    number = 2,
+                    directory = "~",
+                    lastCommand = "ls",
+                    lastActiveAt = 333L,
+                    runningProgram = "htop",
+                    title = "build",
+                ),
+            ),
+        ),
+    )
+
+    private val rootfsItem = RootfsItem(
+        id = "debian-trixie",
+        origin = CatalogOrigin.Official,
+        version = "1",
+        url = "debian.tar.zst",
+        sha256 = "abc",
+        size = 100,
+        chunks = null,
+        sharedBy = null,
+        publishedAt = null,
+        runtimes = null,
+        name = LocalizedText(mapOf("en" to "Debian", "zh" to "Debian 中文")),
+        summary = LocalizedText(mapOf("en" to "Stable")),
+        distribution = "debian",
+        release = "trixie",
+        arch = listOf("arm64"),
+        format = RootfsFormat.RootfsTar,
+        compression = "zst",
+        installedSize = 200,
+        recommended = true,
+    )
+    private val catalogState = CatalogState.Ready(
+        Catalog(schema = 1, generatedAt = 1, items = listOf(rootfsItem), skipped = emptyList()),
+        cachedAt = null,
+    )
+    private val pluginContribution = PluginRuntimeContribution(
+        ref = PluginRuntimeRef(pluginId = "demo", runtimeId = "run"),
+        name = LocalizedText(mapOf("en" to "Run", "zh" to "运行")),
+        pluginName = LocalizedText(mapOf("en" to "Demo", "zh" to "演示")),
+    )
+    private val cloneCalls = mutableListOf<String>()
+    private var cloneResult = EnvironmentClone(7, 9, EnvironmentClone.Outcome.Cloned)
+    private val ops = AppMcpEnvironmentOps(
+        backend = backend,
+        distributionName = { it.name },
+        catalogState = { catalogState },
+        localeTag = "zh-CN",
+        runtimeChecks = {
+            RuntimeChecks(
+                chrootNg = RuntimeSupport.DeviceUnsupported,
+                chroot = RuntimeSupport.RootManagerGrantRequired("Magisk"),
+            )
+        },
+        pluginRuntimeContributions = { listOf(pluginContribution) },
+        cloneEnvironment = { environment, name ->
+            cloneCalls += "clone:${environment.id}:$name"
+            cloneResult
+        },
+    )
+
+    @Test
+    fun listMapsTheSharedEnvironmentSnapshot() = runBlocking {
+        val result = ops.list()
+        val list = (result as McpOpResult.Ok).value
+        assertEquals(1, list.size)
+        val item = list.single()
+        assertEquals(7L, item.id)
+        assertEquals("work", item.name)
+        assertEquals("debian", item.distribution)
+        assertEquals("chroot-ng", item.runtime)
+        assertEquals("running", item.status)
+        assertEquals("debian-trixie", item.rootfsItemId)
+        assertEquals("installing", item.install)
+        assertEquals("install_download", item.failure)
+        assertEquals(222L, item.lastUsedAt)
+        assertEquals(1, item.sessionCount)
+    }
+
+    @Test
+    fun detailsAddsShellsDeclaredRuntimesAndSessions() = runBlocking {
+        val result = ops.details(7)
+        val details = (result as McpOpResult.Ok).value
+        assertEquals(listOf("proot", "chroot"), details.declaredRuntimes)
+        assertEquals("/bin/sh", details.loginShell)
+        assertEquals(listOf("/bin/sh", "/bin/bash"), details.availableShells)
+        assertTrue(details.exportable)
+        assertEquals(111L, details.startedAt)
+        val session = details.sessions.single()
+        assertEquals("42", session.id)
+        assertEquals(2, session.number)
+        assertEquals("build", session.title)
+        assertEquals("htop", session.runningProgram)
+    }
+
+    @Test
+    fun detailsUnknownEnvironmentIsNotFound() = runBlocking {
+        val result = ops.details(99)
+        val error = (result as McpOpResult.Failed).error
+        assertEquals(McpToolError.NotFound("environment 99"), error)
+    }
+
+    @Test
+    fun catalogMapsReadyRootfsEntriesInTheInterfaceLanguage() = runBlocking {
+        val result = ops.catalog()
+        val entry = (result as McpOpResult.Ok).value.single()
+        assertEquals("debian-trixie", entry.id)
+        assertEquals("Debian 中文", entry.name)
+        assertEquals("Stable", entry.summary)
+        assertEquals("debian", entry.distribution)
+        assertEquals("trixie", entry.release)
+        assertEquals(100L, entry.sizeBytes)
+        assertEquals(200L, entry.installedSizeBytes)
+        assertTrue(entry.recommended)
+        assertEquals("official", entry.origin)
+    }
+
+    @Test
+    fun startAndStopUseTheSharedBackend() = runBlocking {
+        assertTrue(ops.start(7) is McpOpResult.Ok)
+        assertTrue(ops.stop(7) is McpOpResult.Ok)
+        assertEquals(listOf("start:7", "stop:7"), backend.calls)
+    }
+
+    @Test
+    fun startUnknownEnvironmentIsNotFound() = runBlocking {
+        val result = ops.start(99)
+        assertEquals(McpToolError.NotFound("environment 99"), (result as McpOpResult.Failed).error)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
+    fun runtimesUseTheDeviceChecksAndEnabledPluginContributions() = runBlocking {
+        val runtimes = (ops.runtimes() as McpOpResult.Ok).value
+        assertEquals(listOf("proot", "chroot-ng", "chroot", "plugin"), runtimes.map { it.runtime })
+        assertEquals("supported", runtimes[0].support)
+        assertEquals("device_unsupported", runtimes[1].support)
+        assertEquals("grant_required", runtimes[2].support)
+        assertEquals("Magisk", runtimes[2].managerName)
+        assertEquals("demo/run", runtimes[3].ref)
+        assertEquals("运行", runtimes[3].name)
+        assertEquals("演示", runtimes[3].pluginName)
+    }
+
+    @Test
+    fun createPassesTheCatalogSourceAndChosenRuntimeToTheBackend() = runBlocking {
+        val result = ops.create(
+            McpEnvironmentSpec(
+                distribution = "debian",
+                name = "mine",
+                runtime = McpRuntime.ChrootNg,
+                profileId = "dev",
+                rootfsItemId = "debian-trixie",
+            ),
+        )
+        assertEquals(8L, (result as McpOpResult.Ok).value)
+        assertEquals(
+            listOf("create:Debian:mine:ChrootNg::dev:debian-trixie:"),
+            backend.calls,
+        )
+    }
+
+    @Test
+    fun createDefaultsToTheFirstRunnableRuntimeAndAcceptsPluginRuntime() = runBlocking {
+        val created = ops.create(
+            McpEnvironmentSpec(
+                distribution = "debian",
+                name = null,
+                runtime = null,
+                profileId = null,
+                rootfsItemId = null,
+            ),
+        )
+        assertEquals(8L, (created as McpOpResult.Ok).value)
+        val plugin = ops.create(
+            McpEnvironmentSpec(
+                distribution = "debian",
+                name = "plugin-env",
+                runtime = McpRuntime.Plugin,
+                profileId = null,
+                rootfsItemId = "debian-trixie",
+                pluginRuntime = "demo/run",
+            ),
+        )
+        assertEquals(8L, (plugin as McpOpResult.Ok).value)
+        assertEquals(
+            listOf(
+                "create:Debian:Debian:PRoot:::debian-trixie:",
+                "create:Debian:plugin-env:Plugin:::debian-trixie:demo/run",
+            ),
+            backend.calls,
+        )
+    }
+
+    @Test
+    fun createRejectsAnUnknownPluginRuntime() = runBlocking {
+        val result = ops.create(
+            McpEnvironmentSpec(
+                distribution = "debian",
+                name = null,
+                runtime = McpRuntime.Plugin,
+                profileId = null,
+                rootfsItemId = null,
+                pluginRuntime = "demo/missing",
+            ),
+        )
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.InvalidArgument, error.reason)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
+    fun installAndCancelInstallUseTheSharedBackend() = runBlocking {
+        assertTrue(ops.install(7) is McpOpResult.Ok)
+        assertTrue(ops.cancelInstall(7) is McpOpResult.Ok)
+        assertEquals(listOf("install:7", "cancelInstall:7"), backend.calls)
+    }
+
+    @Test
+    fun installUnknownEnvironmentIsNotFound() = runBlocking {
+        val result = ops.install(99)
+        assertEquals(McpToolError.NotFound("environment 99"), (result as McpOpResult.Failed).error)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
+    fun editAppliesRuntimeNameAndProfileThroughTheBackend() = runBlocking {
+        val result = ops.edit(
+            7,
+            McpEnvironmentEdit(
+                name = "renamed",
+                runtime = McpRuntime.PRoot,
+                profileId = "",
+            ),
+        )
+        assertTrue(result is McpOpResult.Ok)
+        assertEquals(
+            listOf("setRuntime:7:PRoot", "rename:7:renamed", "setProfile:7:null"),
+            backend.calls,
+        )
+    }
+
+    @Test
+    fun editRejectsBlankNameAndUnsupportedRuntimeFamily() = runBlocking {
+        val blank = ops.edit(7, McpEnvironmentEdit(name = " ", runtime = null, profileId = null))
+        assertEquals(McpFailReason.InvalidArgument, ((blank as McpOpResult.Failed).error as McpToolError.Failed).reason)
+
+        val termux = ops.edit(7, McpEnvironmentEdit(name = null, runtime = McpRuntime.Termux, profileId = null))
+        val error = (termux as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Unsupported, error.reason)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
+    fun repairDeleteAndDeleteAllUseTheSharedBackend() = runBlocking {
+        assertTrue(ops.repair(7) is McpOpResult.Ok)
+        assertTrue(ops.delete(7) is McpOpResult.Ok)
+        assertTrue(ops.deleteAll(setOf(7)) is McpOpResult.Ok)
+        assertEquals(listOf("repair:7", "delete:7", "deleteAll:7"), backend.calls)
+    }
+
+    @Test
+    fun deleteUnknownEnvironmentIsNotFound() = runBlocking {
+        val result = ops.delete(99)
+        assertEquals(McpToolError.NotFound("environment 99"), (result as McpOpResult.Failed).error)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
+    fun cloneReturnsTheNewEnvironmentId() = runBlocking {
+        val result = ops.clone(7, "copy")
+        assertEquals(9L, (result as McpOpResult.Ok).value)
+        assertEquals(listOf("clone:7:copy"), cloneCalls)
+    }
+
+    @Test
+    fun cloneThatNeedsAStopReportsBusy() = runBlocking {
+        cloneResult = EnvironmentClone(7, null, EnvironmentClone.Outcome.NeedsStop)
+        val result = ops.clone(7, null)
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Busy, error.reason)
+        assertEquals(listOf("clone:7:null"), cloneCalls)
+    }
+
+    @Test
+    fun notYetImplementedOperationsKeepTheUnsupportedAnswer() = runBlocking {
+        val result = ops.export(7)
+        val error = (result as McpOpResult.Failed).error
+        assertTrue(error is McpToolError.Failed)
+        assertEquals(McpFailReason.Unsupported, (error as McpToolError.Failed).reason)
+    }
+
+    private class FakeBackend(
+        snapshot: EnvironmentSnapshot,
+    ) : EnvironmentBackend {
+        val calls = mutableListOf<String>()
+        override val snapshot: StateFlow<EnvironmentSnapshot> = MutableStateFlow(snapshot)
+        override val pluginServices: PluginServices? get() = null
+        override suspend fun start(id: Long) {
+            calls += "start:$id"
+        }
+        override fun stop(id: Long) {
+            calls += "stop:$id"
+        }
+        override fun repair(id: Long) {
+            calls += "repair:$id"
+        }
+        override fun openSession(id: Long): Long? = null
+        override fun newSession(id: Long, title: String?): Long? = null
+        override fun closeSession(sessionId: Long) = Unit
+        override fun touchSession(sessionId: Long) = Unit
+        override suspend fun sessionRunningProgram(sessionId: Long): String? = null
+        override fun createEnvironment(
+            distribution: Distribution,
+            name: String,
+            runtime: RuntimeKind,
+            declaredRuntimes: Set<RuntimeKind>?,
+            profileId: String?,
+            rootfs: RootfsSource?,
+            pluginRuntime: PluginRuntimeRef?,
+        ): Long {
+            calls += "create:${distribution.name}:$name:$runtime:" +
+                "${declaredRuntimes?.joinToString(",") { it.name }.orEmpty()}:" +
+                "${profileId.orEmpty()}:${rootfs?.itemId.orEmpty()}:" +
+                pluginRuntime?.let { "${it.pluginId}/${it.runtimeId}" }.orEmpty()
+            return 8
+        }
+        override fun addTermuxEnvironment(): Long = 0
+        override fun cloneEnvironment(source: LinuxEnvironment, name: String): Long? = null
+        override fun rename(id: Long, name: String) {
+            calls += "rename:$id:$name"
+        }
+        override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean {
+            calls += "setRuntime:$id:$runtime"
+            return true
+        }
+        override fun setProfile(id: Long, profileId: String?) {
+            calls += "setProfile:$id:${profileId ?: "null"}"
+        }
+        override fun forgetProfile(profileId: String) = Unit
+        override suspend fun delete(id: Long): Boolean {
+            calls += "delete:$id"
+            return true
+        }
+        override suspend fun deleteAll(ids: Set<Long>): Boolean {
+            calls += "deleteAll:${ids.sorted().joinToString(",")}"
+            return true
+        }
+        override suspend fun cancelInstall(id: Long) {
+            calls += "cancelInstall:$id"
+        }
+        override fun install(id: Long) {
+            calls += "install:$id"
+        }
+        override fun resumeInstalls() = Unit
+        override suspend fun availableShells(id: Long): List<String>? = listOf("/bin/sh", "/bin/bash")
+        override suspend fun loginShell(id: Long): String? = "/bin/sh"
+        override suspend fun setLoginShell(id: Long, shell: String): Boolean = false
+    }
+}
