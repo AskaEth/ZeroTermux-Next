@@ -6,6 +6,9 @@ import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.plugins.data.SavedPluginState
 import dev.zerotermux.plugins.data.decodeKeyLayout
 import dev.zerotermux.plugins.data.encodeKeyLayout
+import dev.zerotermux.plugins.deps.PluginDepNode
+import dev.zerotermux.plugins.deps.PluginDependency
+import dev.zerotermux.plugins.deps.UnmetDependencyReason
 import dev.zerotermux.sync.SyncPluginEntry
 import java.io.File
 import java.nio.file.FileSystems
@@ -118,11 +121,12 @@ class PluginStoreTest {
         version: String,
         minAppVersion: Int = 1,
         contributes: String = "",
+        dependencies: String = "",
     ): String = """
         {"schema":2,"id":"dev.example.test","version":"$version","minAppVersion":$minAppVersion,
          "name":{"en":"Test $version"},"summary":{"en":"Test plugin"},
          "description":{"en":"A test plugin"},"developer":"Tester","license":"MIT",
-         "source":"https://example.com/test"$contributes}
+         "source":"https://example.com/test"$contributes$dependencies}
     """.trimIndent()
 
     private fun pluginZip(
@@ -130,11 +134,12 @@ class PluginStoreTest {
         contributes: String = "",
         files: Map<String, String> = emptyMap(),
         minAppVersion: Int = 1,
+        dependencies: String = "",
     ): File {
         val file = File(temporaryFolder.root, "plugin-${zipCounter++}.ztplugin")
         ZipOutputStream(file.outputStream()).use { zip ->
             zip.putNextEntry(ZipEntry("plugin.json"))
-            zip.write(manifestJson(version, minAppVersion, contributes).toByteArray())
+            zip.write(manifestJson(version, minAppVersion, contributes, dependencies).toByteArray())
             zip.closeEntry()
             for ((name, content) in files) {
                 zip.putNextEntry(ZipEntry(name))
@@ -349,6 +354,99 @@ class PluginStoreTest {
         val rejected = store.importPackage(notAZip)
         assertTrue(rejected is PluginImportResult.Rejected)
         assertEquals(PluginRejectReason.NotAZip, (rejected as PluginImportResult.Rejected).reason)
+    }
+
+    @Test
+    fun importRejectsMissingDependencyAndLeavesDiskClean() = runBlocking {
+        val store = newStore()
+        store.refresh()
+
+        // A dependency neither installed plugins nor the download manifest can supply
+        // blocks the install before anything touches disk.
+        val result = store.importPackage(
+            pluginZip(
+                "1.0.0",
+                dependencies = ""","dependencies":[{"id":"dev.example.ghost","minVersion":"1.0.0"}]""",
+            ),
+        )
+        assertTrue(result is PluginImportResult.DependenciesUnmet)
+        val unmet = (result as PluginImportResult.DependenciesUnmet).unmet
+        assertEquals("dev.example.ghost", unmet.single().dependency.pluginId)
+        assertEquals(UnmetDependencyReason.NotFound, unmet.single().reason)
+        assertTrue(store.plugins.value.isEmpty())
+        assertTrue(pluginsRoot.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun importRejectsDependencyBelowMinimumVersion() = runBlocking {
+        val store = newStore()
+        store.refresh()
+
+        // The manifest offers the dependency but only below the declared minimum.
+        val result = store.importPackage(
+            pluginZip(
+                "1.0.0",
+                dependencies = ""","dependencies":[{"id":"dev.example.dep","minVersion":"2.0.0"}]""",
+            ),
+            catalog = listOf(PluginDepNode("dev.example.dep", "1.0.0")),
+        )
+        assertTrue(result is PluginImportResult.DependenciesUnmet)
+        val unmet = (result as PluginImportResult.DependenciesUnmet).unmet
+        assertEquals("dev.example.dep", unmet.single().dependency.pluginId)
+        assertEquals(UnmetDependencyReason.VersionTooLow("1.0.0"), unmet.single().reason)
+        assertTrue(store.plugins.value.isEmpty())
+        assertTrue(pluginsRoot.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun importRejectsCircularDependencyChain() = runBlocking {
+        val store = newStore()
+        store.refresh()
+
+        // The catalog copy of dev.example.dep declares a dependency back on the
+        // package being installed, so no install order exists.
+        val result = store.importPackage(
+            pluginZip(
+                "1.0.0",
+                dependencies = ""","dependencies":[{"id":"dev.example.dep","minVersion":"1.0.0"}]""",
+            ),
+            catalog = listOf(
+                PluginDepNode(
+                    "dev.example.dep",
+                    "1.0.0",
+                    listOf(PluginDependency("dev.example.test", "1.0.0")),
+                ),
+            ),
+        )
+        assertTrue(result is PluginImportResult.DependenciesUnmet)
+        val unmet = (result as PluginImportResult.DependenciesUnmet).unmet
+        assertEquals(
+            UnmetDependencyReason.Circular(
+                listOf("dev.example.test", "dev.example.dep", "dev.example.test"),
+            ),
+            unmet.single().reason,
+        )
+        assertTrue(store.plugins.value.isEmpty())
+        assertTrue(pluginsRoot.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun importInstallsWhenCatalogSatisfiesDependencies() = runBlocking {
+        val store = newStore()
+        store.refresh()
+
+        // A catalog-satisfiable dependency does not block the import; installing the
+        // dependency packages themselves is the confirm flow's job, so the target
+        // lands while the dependency stays absent.
+        val result = store.importPackage(
+            pluginZip(
+                "1.0.0",
+                dependencies = ""","dependencies":[{"id":"dev.example.dep","minVersion":"1.0.0"}]""",
+            ),
+            catalog = listOf(PluginDepNode("dev.example.dep", "1.0.0")),
+        )
+        assertTrue(result is PluginImportResult.Installed)
+        assertEquals(listOf("dev.example.test"), store.plugins.value.map { it.id })
     }
 
     @Test

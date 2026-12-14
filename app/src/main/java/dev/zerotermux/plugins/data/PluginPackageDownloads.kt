@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Downloads the `.ztplugin` packages catalog entries point at (doc/runtime.md, Download site
@@ -102,6 +103,44 @@ internal class PluginPackageDownloads(
         _states.update { it - pluginId }
     }
 
+    /**
+     * Downloads [request] for a caller that awaits the outcome — the dependency installs a
+     * confirmed `.ztplugin` import runs go through this rather than [start], whose
+     * [PluginDownloadState.Ready] hand-off belongs to the confirm page and must never see
+     * these packages. The file lands under `deps/` so it cannot collide with a market
+     * download of the same plugin, and its partial download still resumes on a later
+     * attempt. The result is the same [PluginDownloadState] [start] would publish, with
+     * [PluginDownloadState.Ready.installScope] unused; [onProgress] reports bytes like the
+     * Downloading state does. A [DownloadResult.Cancelled] maps to
+     * [PluginDownloadFailure.Failed]: the dependency pass has no cancel channel of its
+     * own, so a stopped fetch is just a failed one.
+     */
+    suspend fun download(
+        request: PluginPackageRequest,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): PluginDownloadState {
+        val (siteList, path) = resolveDownloadTarget(request.url, sites)
+            ?: return PluginDownloadState.Failed(PluginDownloadFailure.Unreachable)
+        if (siteList.isEmpty()) return PluginDownloadState.Failed(PluginDownloadFailure.Unreachable)
+        val depsDir = File(downloadDir, DEPS_DIR)
+        depsDir.mkdirs()
+        val target = File(depsDir, "${request.pluginId}.ztplugin")
+        val download = DownloadRequest(path, request.sha256, request.size, request.chunks)
+        val result = withContext(dispatcher) { fetch(siteList, download, target, onProgress) }
+        return when (result) {
+            is DownloadResult.Success ->
+                PluginDownloadState.Ready(result.file, request.installScope)
+            is DownloadResult.Cancelled -> PluginDownloadState.Failed(PluginDownloadFailure.Failed)
+            is DownloadResult.ChecksumMismatch ->
+                PluginDownloadState.Failed(PluginDownloadFailure.Verify)
+            is DownloadResult.InsufficientSpace ->
+                PluginDownloadState.Failed(PluginDownloadFailure.Space)
+            is DownloadResult.NoProgress ->
+                PluginDownloadState.Failed(PluginDownloadFailure.NoProgress)
+            is DownloadResult.IoError -> PluginDownloadState.Failed(PluginDownloadFailure.Failed)
+        }
+    }
+
     private fun fail(pluginId: String, kind: PluginDownloadFailure) {
         _states.update { it + (pluginId to PluginDownloadState.Failed(kind)) }
     }
@@ -111,5 +150,10 @@ internal class PluginPackageDownloads(
             val current = states[pluginId] as? PluginDownloadState.Downloading ?: return@update states
             states + (pluginId to current.copy(downloadedBytes = downloaded, totalBytes = total))
         }
+    }
+
+    private companion object {
+        /** Subdirectory [download] writes dependency packages into, apart from market downloads. */
+        const val DEPS_DIR = "deps"
     }
 }
