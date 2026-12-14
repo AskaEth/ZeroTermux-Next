@@ -257,7 +257,7 @@ class ZtScriptTest {
                     while IFS= read -r line <&3; do
                         [ "${'$'}line" = "__STOP__" ] && break
                         printf '%s\n' "${'$'}line" >> "${logFile.absolutePath}"
-                        id=${'$'}(printf '%s' "${'$'}line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+                        id=${'$'}(printf '%s' "${'$'}line" | sed -n 's/^{\"id\":\"\([^"]*\)".*/\1/p')
                         case "${'$'}line" in
                             *'"call":"notify"'*) printf '{"id":"%s","ok":true,"result":{"id":"p:n1"}}\n' "${'$'}id" >&4 ;;
                             *'"call":"clipboard.get"'*) printf '{"id":"%s","ok":true,"result":{"text":"hello\\nworld"}}\n' "${'$'}id" >&4 ;;
