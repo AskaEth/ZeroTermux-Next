@@ -15,6 +15,7 @@ import dev.zerotermux.plugins.PluginSessionContext
 import dev.zerotermux.plugins.PluginTerminalApply
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.PluginTerminalContext
+import dev.zerotermux.plugins.PluginTerminalStatusLine
 import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.ScriptFailure
 import dev.zerotermux.plugins.ScriptFailureKind
@@ -48,13 +49,19 @@ internal object PluginScriptProtocol {
      * likewise have none because their callers decide.
      */
     fun defaultTimeoutMs(kind: PluginKind): Long? = when (kind) {
-        PluginKind.Info -> 10_000L
+        PluginKind.Info,
+        PluginKind.HookEnvironmentCreated,
+        PluginKind.HookEnvironmentBeforeStart,
+        PluginKind.HookEnvironmentStarted,
+        PluginKind.HookEnvironmentBeforeStop,
+        PluginKind.HookSessionOpened -> 10_000L
         PluginKind.PanelLoad, PluginKind.UiLoad, PluginKind.DataLoad -> 30_000L
         PluginKind.Action, PluginKind.PanelSubmit,
         PluginKind.RuntimeCreate, PluginKind.RuntimeStart, PluginKind.RuntimeStop,
         PluginKind.RuntimeStatus, PluginKind.TaskRun,
         PluginKind.ServiceStart, PluginKind.ServiceStop,
-        PluginKind.UiEvent, PluginKind.McpCall -> null
+        PluginKind.UiEvent, PluginKind.McpCall,
+        PluginKind.TerminalStatus, PluginKind.Call -> null
     }
 
     /**
@@ -98,6 +105,11 @@ internal object PluginScriptProtocol {
         .put("colorScheme", colorSchemeJson(context.colorScheme))
         .put("extraKeys", keyRowsJson(context.extraKeys))
         .put("fontSize", context.fontSize)
+        .apply {
+            context.cursorBlink?.let { put("cursorBlink", it) }
+            context.scrollbackLines?.let { put("scrollbackLines", it) }
+            context.bellVibrate?.let { put("bellVibrate", it) }
+        }
 
     private fun colorSchemeJson(colors: PluginTerminalColors): JSONObject {
         val scheme = JSONObject()
@@ -119,6 +131,44 @@ internal object PluginScriptProtocol {
     private fun sessionContextJson(context: PluginSessionContext): JSONObject = JSONObject()
         .put("title", context.title ?: JSONObject.NULL)
         .put("environmentId", context.environmentId)
+
+    /** Encodes a [PluginResponse] back into JSON for debug run records. */
+    fun encodeResponse(response: PluginResponse): String {
+        val obj = JSONObject().put("ok", response.ok)
+        response.error?.let { obj.put("error", it) }
+        response.text?.let { obj.put("text", it) }
+        response.message?.let { obj.put("message", it) }
+        response.values?.let { obj.put("values", JSONObject.wrap(it)) }
+        response.items?.let { obj.put("items", JSONObject.wrap(it)) }
+        response.options?.let { obj.put("options", JSONObject.wrap(it)) }
+        response.command?.let { obj.put("command", it) }
+        response.state?.let { obj.put("state", it) }
+        response.open?.let { obj.put("open", it) }
+        response.page?.let { obj.put("page", it) }
+        response.close?.let { obj.put("close", it) }
+        response.content?.let { obj.put("content", JSONObject.wrap(it)) }
+        response.data?.let { obj.put("data", JSONObject.wrap(it)) }
+        response.checked?.let { obj.put("checked", it) }
+        return obj.toString()
+    }
+
+    /**
+     * Decodes one `{"status": ..., "action": ...}` line emitted by a resident
+     * `terminalStatus` script, or null when the line is not a valid status update.
+     */
+    fun decodeTerminalStatus(line: String): PluginTerminalStatusLine? {
+        val obj = when (val parsed = parseJsonDocument(line)) {
+            is JsonDocument.Parsed -> parsed.value as? JSONObject ?: return null
+            is JsonDocument.Invalid -> return null
+        }
+        val status = obj.opt("status") as? String ?: return null
+        val action = when (val raw = obj.opt("action")) {
+            null, JSONObject.NULL -> null
+            is String -> raw.takeIf { it.isNotEmpty() }
+            else -> return null
+        }
+        return PluginTerminalStatusLine(status = status, action = action)
+    }
 
     /**
      * Folds the script's standard output — one JSON object per line — into the call's
@@ -277,6 +327,17 @@ internal object PluginScriptProtocol {
             "ZT_ROOT" to if (environment.root) "1" else "0",
             // The terminal/session context as flat scalars; structured parts stay JSON-only.
             "ZT_TERMINAL_FONT_SIZE" to (request.terminal?.fontSize?.toString() ?: ""),
+            "ZT_TERMINAL_CURSOR_BLINK" to when (request.terminal?.cursorBlink) {
+                true -> "1"
+                false -> "0"
+                null -> ""
+            },
+            "ZT_TERMINAL_SCROLLBACK_LINES" to (request.terminal?.scrollbackLines?.toString() ?: ""),
+            "ZT_TERMINAL_BELL_VIBRATE" to when (request.terminal?.bellVibrate) {
+                true -> "1"
+                false -> "0"
+                null -> ""
+            },
             "ZT_SESSION" to if (request.session != null) "1" else "0",
             "ZT_SESSION_TITLE" to (request.session?.title ?: ""),
             "ZT_SESSION_ENV_ID" to (request.session?.environmentId?.toString() ?: ""),

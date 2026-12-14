@@ -48,6 +48,16 @@ internal enum class PluginKind(val wireName: String) {
     DataLoad("data.load"),
     /** Answer one tool call a plugin contributes to the MCP server. */
     McpCall("mcp.call"),
+    /** Environment and session lifecycle hooks. */
+    HookEnvironmentCreated("hook.environment.created"),
+    HookEnvironmentBeforeStart("hook.environment.beforeStart"),
+    HookEnvironmentStarted("hook.environment.started"),
+    HookEnvironmentBeforeStop("hook.environment.beforeStop"),
+    HookSessionOpened("hook.session.opened"),
+    /** Persistent status line script for an open terminal session. */
+    TerminalStatus("terminalStatus"),
+    /** Public operation invoked by another plugin over the host channel. */
+    Call("call"),
 }
 
 /** The environment a script runs in, sent as the request's "environment". */
@@ -73,6 +83,18 @@ internal data class PluginTerminalContext(
     val extraKeys: List<List<String>>,
     /** The terminal font size in sp. */
     val fontSize: Int,
+    /** Whether the terminal cursor blinks; null when unknown. */
+    val cursorBlink: Boolean? = null,
+    /** Maximum lines kept in terminal scrollback; null when unknown. */
+    val scrollbackLines: Int? = null,
+    /** Whether the terminal vibrates on bell; null when unknown. */
+    val bellVibrate: Boolean? = null,
+)
+
+/** One status line emitted by a plugin's `terminalStatus` script while a session is open. */
+internal data class PluginTerminalStatusLine(
+    val status: String,
+    val action: String? = null,
 )
 
 /**
