@@ -961,6 +961,7 @@
     <string name="plugin_kind_service">환경과 함께 실행되는 서비스</string>
     <string name="plugin_kind_mcp_tool">MCP 도구</string>
     <string name="plugin_exec_modify_environment">환경의 이름, 실행 구성, 로그인 셸 변경</string>
+    <string name="plugin_page_info">이 페이지 정보</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>

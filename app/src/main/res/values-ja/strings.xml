@@ -961,6 +961,7 @@
     <string name="plugin_kind_service">環境とともに動くサービス</string>
     <string name="plugin_kind_mcp_tool">MCP ツール</string>
     <string name="plugin_exec_modify_environment">環境の名前、実行設定、ログインシェルを変更</string>
+    <string name="plugin_page_info">このページについて</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>

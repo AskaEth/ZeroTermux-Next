@@ -179,6 +179,8 @@ The page file's format, every component's fields and the actions are covered in 
 ]
 ```
 
+Pages and panels may also carry an optional `info` (a text object): the app shows an info button beside the title that opens this note. Use it for one sentence about the whole page, such as where its data comes from; leave it out when there is nothing to say.
+
 `pages` and `panels` share one id namespace: `terminalActions`, `environmentActions`, `settings`, page keys in key additions and `page` actions inside pages may all point at either, but within one plugin a page id must not equal a panel id.
 
 ### Environment info rows `infoRows`

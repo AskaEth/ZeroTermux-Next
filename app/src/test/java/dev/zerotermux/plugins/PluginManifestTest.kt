@@ -1361,8 +1361,8 @@ class PluginManifestTest {
         assertEquals(PluginRunMode.Session, page.run)
         assertEquals("dashboard", m.settings)
         assertTrue(m.hasScriptContributions)
-        // Pages count as the Panel kind until a dedicated kind exists.
-        assertTrue(ContributionKind.Panel in declaredChanges(m).ui)
+        assertTrue(ContributionKind.Page in declaredChanges(m).ui)
+        assertNull(page.info)
 
         // `panel` references resolve against pages as well as panels.
         val toPage = manifestWithPages()
@@ -1373,6 +1373,22 @@ class PluginManifestTest {
         val actionResult = parse(toPage)
         check(actionResult is ManifestResult.Success) { "expected Success, got $actionResult" }
         assertEquals("dashboard", actionResult.manifest.contributions.terminalActions[0].panel)
+    }
+
+    @Test
+    fun pagesAndPanelsCarryAnOptionalInfoNote() {
+        val document = manifestWithPages()
+        firstOf(document, "pages").put("info", JSONObject().put("en", "Names come from each provider."))
+        firstOf(document, "panels").put("info", JSONObject().put("en", "About this panel."))
+        val result = parse(document)
+        check(result is ManifestResult.Success) { "expected a valid manifest, got $result" }
+        assertEquals("Names come from each provider.", result.manifest.contributions.pages.single().info?.resolve("en"))
+        assertEquals("About this panel.", result.manifest.contributions.panels[0].info?.resolve("en"))
+
+        // Present, it follows the text object rules: English is required.
+        val noEnglish = manifestWithPages()
+        firstOf(noEnglish, "pages").put("info", JSONObject().put("zh", "说明"))
+        assertProblems(parse(noEnglish), ProblemKind.InvalidText to "contributes.pages[0].info.en")
     }
 
     @Test

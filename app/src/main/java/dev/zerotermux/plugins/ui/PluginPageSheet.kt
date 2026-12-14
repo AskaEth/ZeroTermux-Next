@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,8 +59,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
+import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
+import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
@@ -343,6 +346,10 @@ private class PageEntry(val target: PluginUiTarget) {
         is PluginUiTarget.Page -> target.contribution.title
         is PluginUiTarget.Panel -> target.contribution.title
     }
+    val info: LocalizedText? = when (target) {
+        is PluginUiTarget.Page -> target.contribution.info
+        is PluginUiTarget.Panel -> target.contribution.info
+    }
 
     var state by mutableStateOf<PageState>(PageState.Loading)
     var values by mutableStateOf<Map<String, Any?>>(emptyMap())
@@ -407,7 +414,7 @@ private fun PageBody(
             Modifier.fillMaxWidth().padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(entry.title.resolve(), style = MaterialTheme.typography.titleMedium, modifier = Inset)
+            PageTitle(entry)
             PageStatus(entry, onReport)
         }
         // Rows (info, switches, choices, list rows) bring the list item's own inset; everything
@@ -441,6 +448,36 @@ private fun PageBody(
 }
 
 /** Under the title: the script at work (status and progress), else the latest message. */
+/**
+ * The page's title; a page that declares `info` gets an info button right after it, and the
+ * note opens in a dialog, so a fact about the whole page does not take a row in it.
+ */
+@Composable
+private fun PageTitle(entry: PageEntry) {
+    val info = entry.info
+    if (info == null) {
+        Text(entry.title.resolve(), style = MaterialTheme.typography.titleMedium, modifier = Inset)
+        return
+    }
+    var showInfo by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(entry.title.resolve(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+        ActionIconButton(onClick = { showInfo = true }) {
+            AppIcon(R.drawable.ic_info, description = stringResource(R.string.plugin_page_info))
+        }
+    }
+    if (showInfo) {
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text(entry.title.resolve()) },
+            text = { Text(info.resolve()) },
+            confirmButton = {
+                ActionTextButton(onClick = { showInfo = false }) { Text(stringResource(R.string.close)) }
+            },
+        )
+    }
+}
+
 @Composable
 private fun PageStatus(entry: PageEntry, onReport: ((String) -> Unit)?) {
     val work = entry.work

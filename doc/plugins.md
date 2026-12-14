@@ -179,6 +179,8 @@
 ]
 ```
 
+页面与面板都可以带可选的 `info`（文本对象）：应用在标题旁显示一个信息按钮，点开显示这段说明。适合写关于整页内容的一句话，例如数据的来源；不需要时不写。
+
 `pages` 与 `panels` 共用同一个 id 空间：`terminalActions`、`environmentActions`、`settings`、追加按键的 `page` 键和页面内 `page` 动作都可以指向任一方，但同一插件里页面 id 不能与面板 id 相同。
 
 ### 环境信息行 `infoRows`
