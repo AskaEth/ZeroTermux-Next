@@ -107,6 +107,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.plugins.PluginSecretRow
 import dev.zerotermux.plugins.PluginSecretState
+import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.deps.PluginDependencyResolution
+import dev.zerotermux.plugins.deps.RuntimeDependencyReason
+import dev.zerotermux.plugins.deps.UnmetDependencyReason
 
 /** Which card the market's top bar asked for; the market shows none until one is chosen. */
 internal enum class PluginMarketCard { Install, Upload }
@@ -409,9 +413,17 @@ internal fun PluginDetail(
     onPin: (String) -> Unit = {},
     onShowOnHome: (String, Boolean) -> Unit = { _, _ -> },
     onBoot: (String, Boolean) -> Unit = { _, _ -> },
+    /** Plugin names by id, installed and offered, so dependency rows can name what they need. */
+    pluginNames: Map<String, LocalizedText> = emptyMap(),
+    /** Installed plugins that would stop working if this one were uninstalled, by name. */
+    uninstallAffects: List<String> = emptyList(),
+    /** Installed plugins that would stop working if this one were turned off, by name. */
+    disableAffects: List<String> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val name = entry.name.resolve()
+    var confirmDisable by rememberSaveable { mutableStateOf(false) }
+    val dependencyBlocked = entry.installed?.dependencyBlocked == true
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
     var editingSecret by rememberSaveable { mutableStateOf<String?>(null) }
     var choosingTargets by rememberSaveable { mutableStateOf(false) }
@@ -554,11 +566,15 @@ internal fun PluginDetail(
                                     )
                                 }
                                 // A tampered plugin cannot be switched back on; reinstalling is the way out.
-                                if (!tampered) {
+                                // A tampered plugin cannot be switched back on, nor one whose
+                                // dependencies are unmet: the dependency section says what to fix.
+                                if (!tampered && !dependencyBlocked) {
                                     SwitchRow(
                                         label = stringResource(R.string.plugin_enabled),
                                         checked = shown.enabled,
-                                        onChecked = onEnabled,
+                                        onChecked = { on ->
+                                            if (!on && disableAffects.isNotEmpty()) confirmDisable = true else onEnabled(on)
+                                        },
                                     )
                                 }
                             }
@@ -580,6 +596,28 @@ internal fun PluginDetail(
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                     )
+                }
+            }
+        }
+        entry.installed?.let { installed ->
+            if (installed.manifest.dependencies.isNotEmpty()) {
+                item {
+                    DetailSection(stringResource(R.string.plugin_dependencies)) {
+                        installed.manifest.dependencies.forEach { dependency ->
+                            val issue = installed.dependencyIssues.firstOrNull { it.dependency == dependency }
+                            DependencyLine(
+                                name = pluginNames[dependency.pluginId]?.resolve() ?: dependency.pluginId,
+                                status = when (issue?.reason) {
+                                    null -> stringResource(R.string.plugin_dep_met)
+                                    RuntimeDependencyReason.NotInstalled -> stringResource(R.string.plugin_dep_not_installed)
+                                    RuntimeDependencyReason.VersionTooLow ->
+                                        stringResource(R.string.plugin_dep_needs_version, dependency.minVersion)
+                                    RuntimeDependencyReason.DependencyInactive -> stringResource(R.string.plugin_dep_inactive)
+                                },
+                                problem = issue != null,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -744,11 +782,48 @@ internal fun PluginDetail(
             onDismiss = { editingSecret = null },
         )
     }
+    if (confirmDisable) {
+        AlertDialog(
+            onDismissRequest = { confirmDisable = false },
+            title = { Text(stringResource(R.string.plugin_disable_confirm, name)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.plugin_disable_affects,
+                        disableAffects.joinToString(stringResource(R.string.list_separator)) { keepTogether(it) },
+                    ),
+                )
+            },
+            dismissButton = {
+                ActionTextButton(onClick = { confirmDisable = false }) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                ActionTextButton(
+                    onClick = {
+                        confirmDisable = false
+                        onEnabled(false)
+                    },
+                ) { Text(stringResource(R.string.plugin_disable)) }
+            },
+        )
+    }
     if (confirmUninstall) {
         AlertDialog(
             onDismissRequest = { confirmUninstall = false },
             title = { Text(stringResource(R.string.uninstall_confirm, name)) },
-            text = { Text(stringResource(R.string.uninstall_body)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.uninstall_body))
+                    if (uninstallAffects.isNotEmpty()) {
+                        Text(
+                            stringResource(
+                                R.string.plugin_uninstall_affects,
+                                uninstallAffects.joinToString(stringResource(R.string.list_separator)) { keepTogether(it) },
+                            ),
+                        )
+                    }
+                }
+            },
             dismissButton = {
                 ActionTextButton(onClick = { confirmUninstall = false }) { Text(stringResource(R.string.cancel)) }
             },
@@ -817,6 +892,10 @@ internal fun PluginImportErrorDialog(result: PluginImportResult, onDismiss: () -
 internal fun PluginImportConfirm(
     inspection: PluginInspection?,
     busy: Boolean,
+    /** Plugin names by id, installed and offered, so dependency rows can name what they need. */
+    pluginNames: Map<String, LocalizedText> = emptyMap(),
+    /** Installed plugin versions by id. */
+    installedVersions: Map<String, String> = emptyMap(),
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
@@ -954,9 +1033,17 @@ internal fun PluginImportConfirm(
                         )
                     }
                 }
+                val resolution = result.dependencyResolution
+                if (manifest.dependencies.isNotEmpty() && resolution != null) {
+                    item {
+                        DependencyPlan(manifest.id, manifest.dependencies.map { it.pluginId }, resolution, pluginNames, installedVersions)
+                    }
+                }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                        // Dependencies nothing can supply make the install impossible; the
+                        // rows above say which, so the button does not appear at all.
+                        if (resolution?.satisfied != false) Button(
                             onClick = onConfirm,
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth(),
@@ -1185,4 +1272,66 @@ private fun PluginSecretDialog(
             }
         },
     )
+}
+
+/**
+ * What installing this plugin does about its dependencies: each one already installed, each
+ * plugin that comes along from the download site (transitive ones too), and each that
+ * nothing can supply, in the error color with the reason.
+ */
+@Composable
+private fun DependencyPlan(
+    targetId: String,
+    declared: List<String>,
+    resolution: PluginDependencyResolution,
+    names: Map<String, LocalizedText>,
+    installedVersions: Map<String, String>,
+) {
+    @Composable
+    fun nameOf(id: String) = names[id]?.resolve() ?: id
+    val incoming = resolution.installs.filter { it.id != targetId }
+    val unmetIds = resolution.unmet.mapTo(HashSet()) { it.dependency.pluginId }
+    val incomingIds = incoming.mapTo(HashSet()) { it.id }
+    DetailSection(stringResource(R.string.plugin_dependencies)) {
+        declared.filter { it !in incomingIds && it !in unmetIds }.forEach { id ->
+            DependencyLine(
+                nameOf(id),
+                installedVersions[id]?.let { stringResource(R.string.plugin_dep_installed, it) }
+                    ?: stringResource(R.string.plugin_dep_met),
+                problem = false,
+            )
+        }
+        incoming.forEach { node ->
+            DependencyLine(nameOf(node.id), stringResource(R.string.plugin_dep_will_install, node.version), problem = false)
+        }
+        resolution.unmet.forEach { unmet ->
+            DependencyLine(
+                nameOf(unmet.dependency.pluginId),
+                when (val reason = unmet.reason) {
+                    UnmetDependencyReason.NotFound -> stringResource(R.string.plugin_dep_not_found)
+                    is UnmetDependencyReason.NotInCatalog -> stringResource(
+                        R.string.plugin_dep_not_offered, unmet.dependency.minVersion, reason.installedVersion,
+                    )
+                    is UnmetDependencyReason.VersionTooLow -> stringResource(
+                        R.string.plugin_dep_offered_too_low, unmet.dependency.minVersion, reason.availableVersion,
+                    )
+                    is UnmetDependencyReason.Circular -> stringResource(R.string.plugin_dep_circular)
+                },
+                problem = true,
+            )
+        }
+    }
+}
+
+/** One dependency: the plugin's name, and below it what state it is in. */
+@Composable
+private fun DependencyLine(name: String, status: String, problem: Boolean) {
+    Column {
+        Text(name, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            status,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

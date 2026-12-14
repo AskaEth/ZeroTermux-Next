@@ -288,6 +288,12 @@ internal fun ZeroTermuxApp(
     // list, then the mock examples while the master switch is on.
     val catalogPluginItems = (catalogState as? CatalogState.Ready)
         ?.catalog?.items?.filterIsInstance<PluginItem>().orEmpty()
+    // Dependency rows name plugins by what the person sees: installed ones by their own
+    // manifest, offered ones by the catalog's.
+    val pluginNames = remember(catalogPluginItems, realPlugins) {
+        catalogPluginItems.associate { it.id to it.manifest.name } +
+            realPlugins.associate { it.id to it.manifest.name }
+    }
     val pluginEntries = pluginMarketEntries(
         catalogPluginItems,
         realPlugins,
@@ -1390,6 +1396,8 @@ internal fun ZeroTermuxApp(
                         PluginImportConfirm(
                             inspection = pluginInspection,
                             busy = pluginImportBusy,
+                            pluginNames = pluginNames,
+                            installedVersions = realPlugins.associate { it.id to it.manifest.version },
                             onConfirm = ::confirmPluginImport,
                             onCancel = ::closePage,
                             modifier = modifier,
@@ -1447,6 +1455,13 @@ internal fun ZeroTermuxApp(
                             },
                             onShowOnHome = model::setPluginEntryOnHome,
                             onBoot = model::setPluginBootEnabled,
+                            pluginNames = pluginNames,
+                            uninstallAffects = remember(realPlugins, entry.id) {
+                                model.plugins.affectedByUninstall(entry.id).map { it.pluginId }
+                            }.map { pluginNames[it]?.resolve() ?: it },
+                            disableAffects = remember(realPlugins, entry.id) {
+                                model.plugins.affectedByDisable(entry.id).map { it.pluginId }
+                            }.map { pluginNames[it]?.resolve() ?: it },
                             modifier = modifier,
                         )
                     }
