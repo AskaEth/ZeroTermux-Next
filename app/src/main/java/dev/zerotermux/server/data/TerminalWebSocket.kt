@@ -56,7 +56,7 @@ internal suspend fun pumpTerminalSession(
         } catch (e: IOException) {
             clientClosed.set(true)
         }
-        if (!clientClosed) {
+        if (!clientClosed.get()) {
             try {
                 exitStatusWithin(observer)?.let { ws.sendText(exitJson(it)) }
                 endJson(observer.endReason.value)?.let { ws.sendText(it) }

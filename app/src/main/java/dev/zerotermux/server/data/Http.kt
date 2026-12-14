@@ -151,7 +151,9 @@ internal class HttpConnection(
                         writeStatusLine(output, 101, "Switching Protocols")
                         // The handshake's own headers — Upgrade, Connection,
                         // Sec-WebSocket-Accept — must pass through unfiltered.
-                        writeHeaders(output, reply.headers, request.keepAlive = false, filterBlocked = false)
+                        // keepAlive stays true so no "Connection: close" is appended —
+                        // the route's own "Connection: Upgrade" is the last word here.
+                        writeHeaders(output, reply.headers, keepAlive = true, filterBlocked = false)
                         output.write("\r\n".toByteArray(Charsets.ISO_8859_1))
                         output.flush()
                         // The socket's read timeout is an HTTP-phase guard; a WebSocket

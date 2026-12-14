@@ -1,7 +1,7 @@
 package dev.zerotermux.server.data
 
 import dev.zerotermux.access.AccessTemplate
-import dev.zerotermux.access.AccessSecretException
+import dev.zerotermux.access.data.AccessSecretException
 import dev.zerotermux.access.data.McpServiceStore
 import dev.zerotermux.access.resolve
 import dev.zerotermux.server.McpEndpointCall

@@ -136,7 +136,7 @@ internal class SocketListener(
 
     private fun newServerSocket(sslContext: SSLContext?): ServerSocket =
         if (sslContext != null) {
-            (sslContext.socketFactory.createServerSocket() as SSLServerSocket).apply {
+            (sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
                 // TLS 1.2+ only; the certificate's key type decides what 1.3 can sign.
                 enabledProtocols = arrayOf("TLSv1.3", "TLSv1.2")
             }
