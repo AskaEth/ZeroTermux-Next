@@ -530,4 +530,68 @@ class PluginEntryPlanTest {
             (entries[1].resolution as PluginEntryResolution.Invalid).reason,
         )
     }
+
+    // -- bootOffers ------------------------------------------------------------
+
+    @Test
+    fun `bootOffers lists every onBoot contribution per applicable environment`() {
+        val p = bootPlugin(
+            onBoot = listOf(
+                bootContribution("sync", script = "scripts/sync.sh", title = "Sync"),
+                bootContribution("cache", script = "scripts/cache.sh"),
+            ),
+        )
+        val offers = PluginEntryPlan.bootOffers(
+            listOf(p), listOf(env(10), env(11)), canHost, noProfile,
+        )
+        assertEquals(
+            setOf(
+                PluginEntryTarget.Boot("a.dev.one", 10L, "sync"),
+                PluginEntryTarget.Boot("a.dev.one", 11L, "sync"),
+                PluginEntryTarget.Boot("a.dev.one", 10L, "cache"),
+                PluginEntryTarget.Boot("a.dev.one", 11L, "cache"),
+            ),
+            offers.map { it.target }.toSet(),
+        )
+        val sync = offers.first {
+            it.target.environmentId == 10L && it.target.contributionId == "sync"
+        }
+        assertEquals("Sync", sync.title.resolve("en"))
+        assertEquals(10L, sync.environment.id)
+        // No contribution title: the plugin name stands in, like PluginEntryLaunch.Boot.
+        val cache = offers.first { it.target.contributionId == "cache" }
+        assertEquals("a.dev.one", cache.title.resolve("en"))
+    }
+
+    @Test
+    fun `bootOffers needs an enabled plugin declaring background`() {
+        val noCap = bootPlugin(capabilities = emptySet())
+        val off = bootPlugin(enabled = false)
+        val offers = PluginEntryPlan.bootOffers(
+            listOf(noCap, off), listOf(env()), canHost, noProfile,
+        )
+        assertTrue(offers.isEmpty())
+    }
+
+    @Test
+    fun `bootOffers skips environments the plugin cannot script in`() {
+        val scoped = bootPlugin(environments = setOf(99L))
+        val offers = PluginEntryPlan.bootOffers(
+            listOf(scoped), listOf(env(10), env(99)), canHost, noProfile,
+        )
+        assertEquals(listOf(99L), offers.map { it.target.environmentId })
+        val noHost = PluginEntryPlan.bootOffers(
+            listOf(bootPlugin()), listOf(env()), { false }, noProfile,
+        )
+        assertTrue(noHost.isEmpty())
+    }
+
+    @Test
+    fun `bootOffers dedupes repeated contribution ids`() {
+        val p = bootPlugin(
+            onBoot = listOf(bootContribution("boot"), bootContribution("boot")),
+        )
+        val offers = PluginEntryPlan.bootOffers(listOf(p), listOf(env()), canHost, noProfile)
+        assertEquals(1, offers.size)
+    }
 }

@@ -226,6 +226,10 @@ internal class PluginStore(
     @Volatile
     var runRecords: PluginRunRecords? = null
 
+    /** App-wired entry-point cleanup; a plugin's pins, boot toggles and home rows drop on uninstall. */
+    @Volatile
+    var entryCleanup: (String) -> Unit = {}
+
     /** Whether plugins are dormant for repair mode; the app layer's exit path checks it
      *  before running the work repair deferred, which a plain [exitRepair] cannot see. */
     val inRepair: Boolean get() = repairSession
@@ -373,6 +377,7 @@ internal class PluginStore(
                         updateIntegrity { it - id }
                         secrets?.deletePlugin(id)
                         runRecords?.clear(id)
+                        entryCleanup(id)
                     }
                     rescan()
                 }

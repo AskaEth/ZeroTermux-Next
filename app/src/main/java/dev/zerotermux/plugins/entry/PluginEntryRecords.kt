@@ -43,6 +43,27 @@ internal data class PluginEntryRecords(
     fun withHome(keys: List<String>): PluginEntryRecords =
         copy(home = keys.distinct())
 
+    /**
+     * Drops every pin, boot toggle and home row whose target names [pluginId] — the
+     * uninstall cleanup: a removed plugin's entries can never resolve again.
+     */
+    fun withoutPlugin(pluginId: String): PluginEntryRecords =
+        dropTargets { it.pluginId == pluginId }
+
+    /** Same cleanup for [environmentId]: a deleted environment's entries go with it. */
+    fun withoutEnvironment(environmentId: Long): PluginEntryRecords =
+        dropTargets { it.environmentId == environmentId }
+
+    private fun dropTargets(matches: (PluginEntryTarget) -> Boolean): PluginEntryRecords {
+        fun keyMatches(key: String): Boolean =
+            PluginEntryTarget.parse(key)?.let(matches) ?: false
+        return copy(
+            pins = pins.filterValues { !matches(it.target) },
+            bootEnabled = bootEnabled.filterTo(HashSet()) { !keyMatches(it) },
+            home = home.filterNot(::keyMatches),
+        )
+    }
+
     companion object {
         val EMPTY = PluginEntryRecords()
 

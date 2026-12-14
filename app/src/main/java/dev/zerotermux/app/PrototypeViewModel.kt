@@ -93,17 +93,25 @@ import dev.zerotermux.plugins.TerminalPluginStatus
 import dev.zerotermux.plugins.components
 import dev.zerotermux.plugins.data.AndroidPluginSecrets
 import dev.zerotermux.plugins.data.PluginBoot
+import dev.zerotermux.plugins.data.PluginEntryHome
+import dev.zerotermux.plugins.data.PluginEntryPinResult
 import dev.zerotermux.plugins.data.PluginEntryRunner
+import dev.zerotermux.plugins.data.PluginEntryShortcuts
+import dev.zerotermux.plugins.data.PluginEntryStore
 import dev.zerotermux.plugins.data.PluginEntrySupport
 import dev.zerotermux.plugins.data.PluginRunRecords
 import dev.zerotermux.plugins.data.PluginSecretSealer
 import dev.zerotermux.plugins.data.PluginSecrets
 import dev.zerotermux.plugins.data.PluginTerminalStatusManager
 import dev.zerotermux.plugins.deps.PluginDepNode
+import dev.zerotermux.plugins.entry.PluginBootOffer
 import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
 import dev.zerotermux.plugins.entry.PluginEntryLaunch
+import dev.zerotermux.plugins.entry.PluginEntryOffer
+import dev.zerotermux.plugins.entry.PluginEntryPlan
 import dev.zerotermux.plugins.entry.PluginEntryResolution
 import dev.zerotermux.plugins.entry.PluginEntryTarget
+import dev.zerotermux.plugins.entry.PluginHomeEntry
 import dev.zerotermux.plugins.data.PluginCatalog
 import dev.zerotermux.plugins.data.PluginDirs
 import dev.zerotermux.plugins.data.PluginHosts
@@ -352,6 +360,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch { plugins.cursorBlink.collect { workspace.applyCursorBlink() } }
         plugins.secrets = pluginSecrets
         plugins.runRecords = pluginRunRecords
+        plugins.entryCleanup = { id -> PluginEntryStore.dropPlugin(application, id) }
+        // The entry-point flows below read the process-wide stores; starting them here
+        // keeps them live even before MainActivity's own ensureStarted calls.
+        PluginEntryStore.init(application)
+        PluginEntryHome.ensureStarted(application)
         PluginHosts.secrets = pluginSecrets
         PluginHosts.hostUi = pluginHostUi
         PluginHosts.profileProvider = { env -> profiles.profiles.value.profileFor(env) }
@@ -1033,6 +1046,112 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         }
     }
 
+    // -- plugin entry points ---------------------------------------------------
+
+    /**
+     * The plugin, environment and profile lists every entry flow resolves against,
+     * collected once so the offer lists never disagree about what is installed or
+     * runnable. [PluginEntrySupport.environmentFlow] already filters out changes
+     * resolution cannot see, like session status flips.
+     */
+    private val pluginEntryInputs = combine(
+        PluginEntrySupport.pluginsFlow(application),
+        PluginEntrySupport.environmentFlow(application),
+        PluginEntrySupport.profilesFlow(application),
+    ) { plugins, environments, profiles -> PluginEntryInputs(plugins, environments, profiles) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            PluginEntryInputs(
+                plugins = PluginEntrySupport.plugins(application),
+                environments = PluginEntrySupport.environments(application),
+                profiles = PluginEntrySupport.profiles(application),
+            ),
+        )
+
+    /** Runnable entry targets the "add to desktop" and home pickers may offer. */
+    val pluginEntryOffers: StateFlow<List<PluginEntryOffer>> = pluginEntryInputs
+        .map { pluginEntryOffersOf(it) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            pluginEntryOffersOf(pluginEntryInputs.value),
+        )
+
+    /** `onBoot` scripts toggleable per environment; only `background` plugins offer them. */
+    val pluginBootOffers: StateFlow<List<PluginBootOffer>> = pluginEntryInputs
+        .map { pluginBootOffersOf(it) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            pluginBootOffersOf(pluginEntryInputs.value),
+        )
+
+    /** The stored boot-enabled target keys; [setPluginBootEnabled] mutates them. */
+    val pluginBootEnabled: StateFlow<Set<String>> = PluginEntryStore.bootEnabled
+
+    /** The target keys behind the confirmed launcher pins. */
+    val pluginPinnedKeys: StateFlow<Set<String>> = PluginEntryStore.pins
+        .map { pins -> pins.values.mapTo(HashSet()) { it.target.key } }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            PluginEntryStore.pins.value.values.mapTo(HashSet()) { it.target.key },
+        )
+
+    /** Whether this device's launcher can pin shortcuts at all. */
+    val canPinPluginShortcuts: Boolean = PluginEntryShortcuts.canPin(application)
+
+    /** What the last [pinPluginEntry] produced; the page clears it once shown. */
+    val pluginPinResult = MutableStateFlow<PluginEntryPinResult?>(null)
+
+    /** The stored home keys in the user's order. */
+    val pluginHomeKeys: StateFlow<List<String>> = PluginEntryStore.home
+
+    /** Home rows resolved against live state; rows that went stale stay listed with their reason. */
+    val pluginHomeEntries: StateFlow<List<PluginHomeEntry>> = PluginEntryHome.entries
+
+    /** [PluginEntryPlan.offered] over the shared inputs. */
+    private fun pluginEntryOffersOf(inputs: PluginEntryInputs): List<PluginEntryOffer> =
+        PluginEntryPlan.offered(
+            plugins = inputs.plugins,
+            environments = inputs.environments,
+            canHostScripts = { PluginEntrySupport.canHostScripts(getApplication(), it) },
+            profileFor = { inputs.profiles.profileFor(it) },
+        )
+
+    /** [PluginEntryPlan.bootOffers] over the shared inputs. */
+    private fun pluginBootOffersOf(inputs: PluginEntryInputs): List<PluginBootOffer> =
+        PluginEntryPlan.bootOffers(
+            plugins = inputs.plugins,
+            environments = inputs.environments,
+            canHostScripts = { PluginEntrySupport.canHostScripts(getApplication(), it) },
+            profileFor = { inputs.profiles.profileFor(it) },
+        )
+
+    /** Toggles [key]'s boot flag; only boot-target keys are stored. */
+    fun setPluginBootEnabled(key: String, enabled: Boolean) {
+        PluginEntryStore.setBootEnabled(getApplication(), key, enabled)
+    }
+
+    /**
+     * Asks the launcher to pin [offer]'s target; the outcome lands on
+     * [pluginPinResult] for the page to show once.
+     */
+    fun pinPluginEntry(offer: PluginEntryOffer) {
+        viewModelScope.launch {
+            pluginPinResult.value = PluginEntryShortcuts.pin(
+                getApplication(), offer.target, offer.shortcut,
+            )
+        }
+    }
+
+    /** Adds [key] to the home list's end, or removes it when [shown] is false. */
+    fun setPluginEntryOnHome(key: String, shown: Boolean) {
+        if (shown) PluginEntryStore.addHome(getApplication(), key)
+        else PluginEntryStore.removeHome(getApplication(), key)
+    }
+
     /** The detail page's task switch; the scheduler reads the same process-wide store. */
     fun setPluginTaskStopped(pluginId: String, taskId: String, stopped: Boolean) {
         PluginTasks.setTaskStopped(getApplication(), pluginId, taskId, stopped)
@@ -1626,6 +1745,13 @@ internal sealed interface PluginPickResult {
     data class Ready(val file: File) : PluginPickResult
     data object Failed : PluginPickResult
 }
+
+/** The plugin, environment and profile snapshot the entry flows resolve against. */
+private data class PluginEntryInputs(
+    val plugins: List<InstalledPlugin>,
+    val environments: List<LinuxEnvironment>,
+    val profiles: List<RuntimeProfile>,
+)
 
 /**
  * What a dispatched plugin entry still needs the interface to present: the panel

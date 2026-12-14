@@ -284,6 +284,18 @@ class PluginStoreTest {
     }
 
     @Test
+    fun uninstallDropsThePluginEntryRecords() = runBlocking {
+        val store = newStore()
+        store.refresh()
+        store.importPackage(pluginZip("1.0.0"))
+        val dropped = mutableListOf<String>()
+        store.entryCleanup = { dropped += it }
+
+        withTimeout(5_000) { store.uninstall("dev.example.test").join() }
+        assertEquals(listOf("dev.example.test"), dropped)
+    }
+
+    @Test
     fun uninstallKeepsStateWhenPackageSurvives() = runBlocking {
         assumeTrue(posix)
         val store = newStore()
@@ -305,11 +317,14 @@ class PluginStoreTest {
             PosixFilePermission.OWNER_EXECUTE,
         )
         Files.setPosixFilePermissions(pluginsRoot.toPath(), ownerReadExecute)
+        val dropped = mutableListOf<String>()
+        store.entryCleanup = { dropped += it }
         try {
             store.uninstall("dev.example.test").join()
         } finally {
             Files.setPosixFilePermissions(pluginsRoot.toPath(), ownerAll)
         }
+        assertTrue(dropped.isEmpty())
 
         // Only the top directory's own unlink can fail now — the delete restores owner
         // bits inside the tree — so what survives is an emptied package directory, kept

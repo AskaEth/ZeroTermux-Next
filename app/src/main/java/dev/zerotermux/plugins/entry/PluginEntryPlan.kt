@@ -109,6 +109,18 @@ internal data class PluginHomeEntry(val target: PluginEntryTarget, val resolutio
 internal data class PluginBootEntry(val target: PluginEntryTarget.Boot, val launch: PluginEntryLaunch.Boot)
 
 /**
+ * One boot entry the interface may offer as a toggle: an `onBoot` contribution
+ * bound to one environment it applies to. [title] is the contribution's own
+ * text, or the plugin name's when it declares none — the same fallback
+ * [PluginEntryLaunch.Boot] resolves to.
+ */
+internal data class PluginBootOffer(
+    val target: PluginEntryTarget.Boot,
+    val title: LocalizedText,
+    val environment: LinuxEnvironment,
+)
+
+/**
  * The pure decisions behind plugin entry points: which stored or offered targets still
  * resolve, and which boot targets are due. No Android types — [canHostScripts] and
  * [profileFor] arrive as predicates so unit tests drive every branch directly; the data
@@ -222,6 +234,46 @@ internal object PluginEntryPlan {
             }
             PluginBootEntry(target, launch)
         }
+    }
+
+    /**
+     * Every boot entry the interface may offer as a toggle: one per `onBoot`
+     * contribution of each enabled plugin declaring the `background` capability —
+     * the manifest's `onBoot` contract requires it because a boot run outlives any
+     * screen — times each environment the plugin's scripts apply to and that can
+     * host them. Unlike [offered] these are declared targets, not stored state:
+     * the toggle itself lives in the entry records.
+     */
+    fun bootOffers(
+        plugins: List<InstalledPlugin>,
+        environments: List<LinuxEnvironment>,
+        canHostScripts: (LinuxEnvironment) -> Boolean,
+        profileFor: (LinuxEnvironment) -> RuntimeProfile?,
+    ): List<PluginBootOffer> {
+        val seen = HashSet<String>()
+        return plugins.asSequence()
+            .filter { it.enabled }
+            .filter { PluginCapability.Background in it.manifest.capabilities }
+            .flatMap { plugin ->
+                plugin.manifest.contributions.onBoot.asSequence().flatMap { contribution ->
+                    environments.asSequence().mapNotNull { environment ->
+                        if (!environmentApplies(
+                                plugin, environment, profileFor(environment), canHostScripts,
+                            )
+                        ) {
+                            return@mapNotNull null
+                        }
+                        val target = PluginEntryTarget.Boot(plugin.id, environment.id, contribution.id)
+                        if (!seen.add(target.key)) return@mapNotNull null
+                        PluginBootOffer(
+                            target = target,
+                            title = contribution.title ?: plugin.manifest.name,
+                            environment = environment,
+                        )
+                    }
+                }
+            }
+            .toList()
     }
 
     // -- resolution pieces ----------------------------------------------------
