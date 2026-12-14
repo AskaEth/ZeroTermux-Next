@@ -497,6 +497,15 @@
     <string name="plugin_script_kill">Proses plugin tidak dapat dihentikan.</string>
     <string name="plugin_script_unsupported">Plugin ini tidak dapat berjalan di sini.</string>
     <string name="plugin_tasks">Tugas latar belakang</string>
+    <string name="plugin_secrets">Rahasia</string>
+    <string name="plugin_secret_saved">Disimpan</string>
+    <string name="plugin_secret_not_set">Belum diatur</string>
+    <string name="plugin_secret_enter_again">Masukkan lagi</string>
+    <string name="plugin_secret_value">Rahasia</string>
+    <string name="plugin_secret_unreadable">Rahasia tersimpan tidak dapat dibaca. Masukkan lagi.</string>
+    <string name="plugin_secret_show">Tampilkan rahasia</string>
+    <string name="plugin_secret_hide">Sembunyikan rahasia</string>
+    <string name="plugin_secret_clear">Hapus</string>
     <string name="plugin_task_schedule">Setiap %1$d menit</string>
     <string name="plugin_task_stopped">Dihentikan</string>
     <string name="plugin_task_never_run">Belum pernah dijalankan</string>

@@ -1372,6 +1372,10 @@ internal fun ZeroTermuxApp(
                         )
                     }
                     Page.PluginDetail -> pluginEntries.find { it.id == key.itemId }?.let { entry ->
+                        val secretsRevision by model.pluginSecretsRevision.collectAsStateWithLifecycle()
+                        val secretRows = remember(entry.installed, secretsRevision) {
+                            entry.installed?.let(model::pluginSecretRows).orEmpty()
+                        }
                         PluginDetail(
                             entry = entry,
                             install = installedPlugins[entry.id],
@@ -1388,6 +1392,9 @@ internal fun ZeroTermuxApp(
                             onTaskStop = { taskId, stopped ->
                                 model.setPluginTaskStopped(entry.id, taskId, stopped)
                             },
+                            secrets = secretRows,
+                            onSaveSecret = { name, value -> model.savePluginSecret(entry.id, name, value) },
+                            onClearSecret = { name -> model.clearPluginSecret(entry.id, name) },
                             modifier = modifier,
                         )
                     }

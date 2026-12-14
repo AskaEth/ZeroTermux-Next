@@ -63,6 +63,8 @@ import dev.zerotermux.environment.data.safUriInsideEnvironment
 import dev.zerotermux.environment.label
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.PluginSecretRow
+import dev.zerotermux.plugins.PluginSecretState
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
@@ -1155,6 +1157,38 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     /** The detail page's task switch; the scheduler reads the same process-wide store. */
     fun setPluginTaskStopped(pluginId: String, taskId: String, stopped: Boolean) {
         PluginTasks.setTaskStopped(getApplication(), pluginId, taskId, stopped)
+    }
+
+    /** Bumped on every secret write so the detail page re-reads which secrets are set. */
+    val pluginSecretsRevision = MutableStateFlow(0)
+
+    /** The installed plugin's declared secrets with the state of each stored value. */
+    fun pluginSecretRows(plugin: InstalledPlugin): List<PluginSecretRow> {
+        val declared = plugin.manifest.contributions.secrets
+        if (declared.isEmpty()) return emptyList()
+        val saved = pluginSecrets.names(plugin.id)
+        val unreadable = pluginSecrets.unreadable(plugin.id)
+        return declared.map { secret ->
+            PluginSecretRow(
+                name = secret.name,
+                description = secret.description,
+                state = when (secret.name) {
+                    in saved -> PluginSecretState.Saved
+                    in unreadable -> PluginSecretState.Unreadable
+                    else -> PluginSecretState.NotSet
+                },
+            )
+        }
+    }
+
+    fun savePluginSecret(pluginId: String, name: String, value: String) {
+        pluginSecrets.write(pluginId, name, value)
+        pluginSecretsRevision.value++
+    }
+
+    fun clearPluginSecret(pluginId: String, name: String) {
+        pluginSecrets.delete(pluginId, name)
+        pluginSecretsRevision.value++
     }
 
     /** A batch export in flight or finished; [BatchExport.exported] stays null while it runs. */

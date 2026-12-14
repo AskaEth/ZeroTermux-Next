@@ -288,7 +288,7 @@ Scripts run sequentially in applicable environments after the device boots, when
 
 ### Secrets `secrets`
 
-Declares named secrets (API keys, passwords) the plugin asks the user to enter. Values are sealed in the Android Keystore, isolated per plugin, and deleted on uninstall; scripts read them only via the host channel's `secret.get` (`zt_secret`), never via environment variables or logs.
+Declares named secrets (API keys, passwords) the plugin asks the user to enter. Values are sealed in the Android Keystore, isolated per plugin, and deleted on uninstall; scripts read them only via the host channel's `secret.get` (`zt_secret`), never via environment variables or logs. People enter each one in the "Secrets" section of the plugin's detail page, where `description` is the row's label, so say which service the secret belongs to.
 
 ```json
 "secrets": [
@@ -952,6 +952,7 @@ Once installed:
 - `infoRows` appear on the environment details page and run when the page loads.
 - Runtimes contributed through `runtimes` appear on the environment creation page; once the plugin is disabled or uninstalled their environments show the runtime as unavailable.
 - `backgroundTasks` appear on the plugin page: each task's schedule, last run time and result, with a switch to stop them one by one.
+- `secrets` appear in the "Secrets" section of the plugin page: each row says whether a value is saved and opens a dialog to enter or clear it.
 - Panels open from `terminalActions`, `environmentActions`, or `settings`, and are drawn with the app's own form and list components.
 
 Scripts only run in environments whose files are really on the device and whose runtime can host them (Termux, PRoot, chroot-ng, chroot, and plugin-provided runtimes — their sessions and scripts launch through the same PRoot); example environments and SSH sessions never run plugin scripts. To debug a script, run the protocol by hand as above first, then read the failure reason shown in the interface (timeout, too much output, exit code, and unreadable response each have their own message).

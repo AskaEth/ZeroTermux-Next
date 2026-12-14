@@ -99,6 +99,14 @@ import dev.zerotermux.common.FACT_SEPARATOR
 import dev.zerotermux.common.formatTransferRate
 import dev.zerotermux.common.rememberTransferRate
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import dev.zerotermux.common.ActionIconButton
+import dev.zerotermux.plugins.PluginSecretRow
+import dev.zerotermux.plugins.PluginSecretState
 
 /** Which card the market's top bar asked for; the market shows none until one is chosen. */
 internal enum class PluginMarketCard { Install, Upload }
@@ -386,10 +394,17 @@ internal fun PluginDetail(
     tasks: List<PluginTaskInfo> = emptyList(),
     /** Stops or resumes one task; the schedule follows on the next reconcile. */
     onTaskStop: (String, Boolean) -> Unit = { _, _ -> },
+    /** The secrets the installed plugin declares, with whether each has a usable value. */
+    secrets: List<PluginSecretRow> = emptyList(),
+    /** Stores a typed value under the secret's name, replacing any earlier one. */
+    onSaveSecret: (String, String) -> Unit = { _, _ -> },
+    /** Removes the secret's stored value. */
+    onClearSecret: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val name = entry.name.resolve()
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
+    var editingSecret by rememberSaveable { mutableStateOf<String?>(null) }
     var choosingTargets by rememberSaveable { mutableStateOf(false) }
     val targets = environments.filter { entry.appliesTo(it) }
     // A plugin that only contributes data files ignores environment scope, so offering
@@ -597,6 +612,26 @@ internal fun PluginDetail(
                 }
             }
         }
+        if (install != null && secrets.isNotEmpty()) {
+            item {
+                DetailSection(stringResource(R.string.plugin_secrets)) {
+                    secrets.forEach { secret ->
+                        AppActionRow(
+                            label = secret.description.resolve(),
+                            value = stringResource(
+                                when (secret.state) {
+                                    PluginSecretState.Saved -> R.string.plugin_secret_saved
+                                    PluginSecretState.NotSet -> R.string.plugin_secret_not_set
+                                    PluginSecretState.Unreadable -> R.string.plugin_secret_enter_again
+                                },
+                            ),
+                            valueColor = if (secret.state == PluginSecretState.Unreadable) colors.error else null,
+                            onClick = { editingSecret = secret.name },
+                        )
+                    }
+                }
+            }
+        }
         item {
             DetailSection(stringResource(R.string.plugin_about)) {
                 Text(entry.about.resolve(), style = MaterialTheme.typography.bodyMedium)
@@ -679,6 +714,20 @@ internal fun PluginDetail(
                     },
                 ) { Text(stringResource(if (install == null) R.string.install else R.string.save)) }
             },
+        )
+    }
+    secrets.firstOrNull { it.name == editingSecret }?.let { secret ->
+        PluginSecretDialog(
+            secret = secret,
+            onSave = { value ->
+                editingSecret = null
+                onSaveSecret(secret.name, value)
+            },
+            onClear = {
+                editingSecret = null
+                onClearSecret(secret.name)
+            },
+            onDismiss = { editingSecret = null },
         )
     }
     if (confirmUninstall) {
@@ -995,4 +1044,64 @@ private fun InfoLine(label: String, value: String, link: Boolean = false) {
             color = if (link) MaterialTheme.colorScheme.primary else Color.Unspecified,
         )
     }
+}
+
+/**
+ * Enters one plugin secret. A saved value is never shown again: the field keeps dots as its
+ * placeholder and typing replaces the value, the same as the sync token and the AI key.
+ */
+@Composable
+private fun PluginSecretDialog(
+    secret: PluginSecretRow,
+    onSave: (String) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var value by rememberSaveable(secret.name) { mutableStateOf("") }
+    var shown by rememberSaveable(secret.name) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(secret.description.resolve()) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.plugin_secret_value)) },
+                placeholder = if (secret.state == PluginSecretState.Saved) { { Text("••••••••••••") } } else null,
+                isError = secret.state == PluginSecretState.Unreadable,
+                supportingText = if (secret.state == PluginSecretState.Unreadable) {
+                    { Text(stringResource(R.string.plugin_secret_unreadable)) }
+                } else {
+                    null
+                },
+                singleLine = true,
+                visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                trailingIcon = {
+                    ActionIconButton(onClick = { shown = !shown }) {
+                        AppIcon(
+                            if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                            description = stringResource(if (shown) R.string.plugin_secret_hide else R.string.plugin_secret_show),
+                        )
+                    }
+                },
+            )
+        },
+        dismissButton = {
+            Row {
+                if (secret.state != PluginSecretState.NotSet) {
+                    ActionTextButton(onClick = onClear, contentColor = MaterialTheme.colorScheme.error) {
+                        Text(stringResource(R.string.plugin_secret_clear))
+                    }
+                }
+                ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            }
+        },
+        confirmButton = {
+            ActionTextButton(enabled = value.isNotEmpty(), onClick = { onSave(value) }) {
+                Text(stringResource(R.string.save))
+            }
+        },
+    )
 }

@@ -497,6 +497,15 @@
     <string name="plugin_script_kill">Les processus du plugin n\'ont pas pu être arrêtés.</string>
     <string name="plugin_script_unsupported">Ce plugin ne peut pas s\'exécuter ici.</string>
     <string name="plugin_tasks">Tâches en arrière-plan</string>
+    <string name="plugin_secrets">Secrets</string>
+    <string name="plugin_secret_saved">Enregistré</string>
+    <string name="plugin_secret_not_set">Non défini</string>
+    <string name="plugin_secret_enter_again">À saisir de nouveau</string>
+    <string name="plugin_secret_value">Secret</string>
+    <string name="plugin_secret_unreadable">Le secret enregistré ne peut pas être lu. Saisissez-le de nouveau.</string>
+    <string name="plugin_secret_show">Afficher le secret</string>
+    <string name="plugin_secret_hide">Masquer le secret</string>
+    <string name="plugin_secret_clear">Effacer</string>
     <string name="plugin_task_schedule">Toutes les %1$d minutes</string>
     <string name="plugin_task_stopped">Arrêtée</string>
     <string name="plugin_task_never_run">Jamais exécutée</string>

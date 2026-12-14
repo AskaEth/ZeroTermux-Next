@@ -174,11 +174,20 @@ internal fun AppActionRow(
         val stackValue = maxWidth < 320.dp || density.fontScale >= 1.4f || valueOverflowsRow
         val valueContent: (@Composable () -> Unit)? = value?.let { status ->
             {
-                Text(
-                    status,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = valueColor ?: colors.onSurfaceVariant,
-                )
+                // A value that changes in place (Not set to Saved, a new choice) cross-fades.
+                AnimatedContent(
+                    targetState = status,
+                    transitionSpec = {
+                        fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS))
+                    },
+                    label = "row value",
+                ) { shown ->
+                    Text(
+                        shown,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = valueColor ?: colors.onSurfaceVariant,
+                    )
+                }
             }
         }
         val detailContent: (@Composable () -> Unit)? = when {
