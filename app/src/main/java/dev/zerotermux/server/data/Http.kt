@@ -435,6 +435,10 @@ internal class HttpParser(private val input: InputStream) {
     }
 
     private fun readFixed(length: Long): ByteArray {
+        // The announced length is attacker-controlled; refuse anything the body
+        // budget cannot hold before it reaches ByteArray's Int-sized constructor.
+        if (length < 0) throw HttpError(400)
+        if (length > MAX_BODY_BYTES) throw HttpError(413)
         val out = ByteArray(length.toInt())
         readFully(out)
         return out
@@ -463,7 +467,9 @@ internal class HttpParser(private val input: InputStream) {
             val semi = sizeLine.indexOf(';')
             val hex = if (semi >= 0) sizeLine.substring(0, semi) else sizeLine
             val size = hex.trim().toLongOrNull(16)?.takeIf { it >= 0 } ?: throw HttpError(400)
-            if (out.size() + size > MAX_BODY_BYTES) throw HttpError(413)
+            // Subtract, never add: out.size() + size overflows for huge declared
+            // chunks and would slip under the cap.
+            if (size > MAX_BODY_BYTES - out.size()) throw HttpError(413)
             if (size == 0L) {
                 // Trailer section: read and ignore fields until the empty line.
                 var trailerBytes = 0

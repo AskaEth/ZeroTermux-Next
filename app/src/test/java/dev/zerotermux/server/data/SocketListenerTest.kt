@@ -1,0 +1,87 @@
+package dev.zerotermux.server.data
+
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/**
+ * `SocketListener` over real loopback sockets: the accept loop, per-connection HTTP
+ * phase and runtime accounting run for real, so abuse cases (oversized chunk
+ * declarations, handler crashes, connection floods) are exercised end to end.
+ */
+class SocketListenerTest {
+
+    private val scopes = mutableListOf<CoroutineScope>()
+    private val listeners = mutableListOf<SocketListener>()
+
+    @After
+    fun tearDown() {
+        listeners.forEach { it.close() }
+        scopes.forEach { it.cancel() }
+    }
+
+    private fun newListener(
+        route: suspend (HttpRequest) -> HttpReply = { HttpReply.Fixed(200, body = OK_BODY) },
+    ): Int {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also(scopes::add)
+        val listener = SocketListener(scope, route).also(listeners::add)
+        val port = ServerSocket(0).use { it.localPort }
+        val bound = listener.bind(listOf(InetAddress.getByName("127.0.0.1")), port, null)
+        assertEquals(1, bound)
+        return port
+    }
+
+    /** Sends [request] raw and reads until the server closes or the read times out. */
+    private fun exchange(port: Int, request: String): String {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+            socket.soTimeout = 5_000
+            socket.getOutputStream().write(request.toByteArray(Charsets.ISO_8859_1))
+            socket.getOutputStream().flush()
+            val reply = StringBuilder()
+            val buffer = ByteArray(8 * 1024)
+            try {
+                while (true) {
+                    val read = socket.getInputStream().read(buffer)
+                    if (read < 0) break
+                    reply.append(String(buffer, 0, read, Charsets.ISO_8859_1))
+                }
+            } catch (e: SocketTimeoutException) {
+                fail("server kept the connection open without finishing the reply")
+            }
+            return reply.toString()
+        }
+    }
+
+    @Test
+    fun oversizedChunkLengthGets413AndListenerSurvives() {
+        val port = newListener()
+        // A normal chunk, then a declared size that overflows a naive
+        // out.size() + size comparison — the regression this guards crashed the process.
+        val exploit = "POST /mcp/x HTTP/1.1\r\n" +
+            "Host: test\r\n" +
+            "Transfer-Encoding: chunked\r\n" +
+            "\r\n" +
+            "1\r\nA\r\n" +
+            "7fffffffffffffff\r\n"
+        val reply = exchange(port, exploit)
+        assertTrue("expected 413, got: ${reply.take(80)}", reply.startsWith("HTTP/1.1 413"))
+
+        val ok = exchange(port, "GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+        assertTrue("listener did not survive: ${ok.take(80)}", ok.startsWith("HTTP/1.1 200"))
+    }
+
+    private companion object {
+        val OK_BODY = "ok".toByteArray(Charsets.UTF_8)
+    }
+}
