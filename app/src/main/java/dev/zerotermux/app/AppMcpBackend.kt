@@ -25,7 +25,7 @@ internal object AppMcpBackend {
         get() = confirmations.pending
 
     fun create(context: Context): McpBackend = McpBackend(
-        environments = AppMcpUnsupportedOps.environments,
+        environments = AppMcpEnvironmentOps.create(context),
         sessions = AppMcpUnsupportedOps.sessions,
         files = AppMcpUnsupportedOps.files,
         ssh = AppMcpUnsupportedOps.ssh,
