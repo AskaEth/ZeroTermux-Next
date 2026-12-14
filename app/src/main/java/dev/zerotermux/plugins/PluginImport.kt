@@ -1,6 +1,7 @@
 package dev.zerotermux.plugins
 
 import dev.zerotermux.plugins.deps.PluginDependencyResolution
+import dev.zerotermux.plugins.deps.UnmetDependency
 
 /**
  * What importing a `.ztplugin` file produced, phrased for the interface: the data layer maps
@@ -18,6 +19,13 @@ internal sealed interface PluginImportResult {
 
     /** The manifest requires a newer app than this build. */
     data class NeedsNewerApp(val minAppVersion: Int) : PluginImportResult
+
+    /**
+     * A dependency the manifest declares cannot be satisfied — missing, too old, not in the
+     * download catalog, or part of a cycle — so nothing was installed; [unmet] lists every
+     * failing edge for the interface to word.
+     */
+    data class DependenciesUnmet(val unmet: List<UnmetDependency>) : PluginImportResult
 }
 
 /**

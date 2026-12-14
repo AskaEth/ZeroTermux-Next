@@ -792,6 +792,9 @@ internal fun pluginImportErrorText(result: PluginImportResult): String = when (r
     }
     is PluginImportResult.NeedsNewerApp -> stringResource(R.string.plugin_import_needs_newer)
     is PluginImportResult.Installed -> ""
+    // The confirm page words each unmet dependency edge itself once the dependency
+    // install section lands; until then the failure keeps the generic sentence.
+    is PluginImportResult.DependenciesUnmet -> stringResource(R.string.plugin_import_failed)
 }
 
 /** The failure half of a `.ztplugin` import; success navigates to the plugin page instead. */

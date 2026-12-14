@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins.data
 
+import dev.zerotermux.plugins.deps.PluginDepNode
 import dev.zerotermux.plugins.deps.RuntimeDependencyReason
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -80,7 +81,10 @@ class PluginRuntimeWireupTest {
                 "1.0.0",
                 """[{"id": "dev.example.provider", "minVersion": "1.0.0"}]""",
             )
-            store.importPackage(appPkg)
+            store.importPackage(
+                appPkg,
+                catalog = listOf(PluginDepNode("dev.example.provider", "1.0.0")),
+            )
 
             val blocked = store.plugins.value.first { it.id == "dev.example.consumer" }
             assertFalse(blocked.enabled)

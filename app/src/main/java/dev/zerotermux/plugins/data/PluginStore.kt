@@ -453,9 +453,36 @@ internal class PluginStore(
      * Checks and installs a `.ztplugin` file picked through the system file picker. An
      * update keeps the plugin's enabled and scope choices; a new plugin starts enabled
      * and applying everywhere.
+     *
+     * [catalog] is the download manifest's dependency nodes, the same input
+     * [inspectPackage] takes: dependencies are re-resolved before anything touches disk
+     * and an unsatisfiable package is rejected with
+     * [PluginImportResult.DependenciesUnmet]. Satisfied dependencies are this method's
+     * caller's job — the confirm flow installs them first — so a package whose catalog
+     * can supply its dependencies still installs with them absent.
      */
-    suspend fun importPackage(file: File): PluginImportResult = withContext(Dispatchers.IO) {
+    suspend fun importPackage(
+        file: File,
+        catalog: List<PluginDepNode> = emptyList(),
+    ): PluginImportResult = withContext(Dispatchers.IO) {
         ready.await()
+        val inspected = PluginPackages.inspect(file, ::parseManifest)
+        if (inspected is PluginPackages.PackageResult.Success) {
+            val resolution = resolvePluginDependencies(
+                target = PluginDepNode(
+                    inspected.manifest.id,
+                    inspected.manifest.version,
+                    inspected.manifest.dependencies,
+                ),
+                installed = _plugins.value.map {
+                    PluginDepNode(it.id, it.manifest.version, it.manifest.dependencies)
+                },
+                catalog = catalog,
+            )
+            if (!resolution.satisfied) {
+                return@withContext PluginImportResult.DependenciesUnmet(resolution.unmet)
+            }
+        }
         when (val result = PluginPackages.install(file, pluginsRoot, ::parseManifest)) {
             is PluginPackages.PackageResult.Success -> {
                 val pluginDir = File(pluginsRoot, result.manifest.id)
