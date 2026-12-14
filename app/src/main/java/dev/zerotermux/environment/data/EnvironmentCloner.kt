@@ -114,7 +114,8 @@ internal class EnvironmentCloner(
         exporter.canExport(environment, displayNameOf(environment))
 
     /** Clones one environment; the batch bar drives [cloneAll] for its selection. */
-    suspend fun clone(environment: LinuxEnvironment): EnvironmentClone = cloneOne(environment)
+    suspend fun clone(environment: LinuxEnvironment, name: String? = null): EnvironmentClone =
+        cloneOne(environment, name)
 
     /**
      * Clones [environments] one at a time, in order; the results align with the input.
@@ -190,7 +191,10 @@ internal class EnvironmentCloner(
         }
     }
 
-    private suspend fun cloneOne(env: LinuxEnvironment): EnvironmentClone {
+    private suspend fun cloneOne(
+        env: LinuxEnvironment,
+        requestedName: String? = null,
+    ): EnvironmentClone {
         val srcId = env.id
         val source = backend.snapshot.value.environments.find { it.id == srcId }
             ?: return EnvironmentClone(srcId, null, EnvironmentClone.Outcome.Unsupported)
@@ -212,7 +216,7 @@ internal class EnvironmentCloner(
         _activeJobs.update { it + 1 }
         startService()
         try {
-            return withContext(dispatcher) { cloneSteps(source, handle) }
+            return withContext(dispatcher) { cloneSteps(source, handle, requestedName) }
         } finally {
             jobs.remove(srcId, handle)
             handle.done.complete(Unit)
@@ -220,7 +224,11 @@ internal class EnvironmentCloner(
         }
     }
 
-    private suspend fun cloneSteps(source: LinuxEnvironment, handle: CloneHandle): EnvironmentClone {
+    private suspend fun cloneSteps(
+        source: LinuxEnvironment,
+        handle: CloneHandle,
+        requestedName: String?,
+    ): EnvironmentClone {
         val srcId = source.id
         val displayName = displayNameOf(source)
         // canExport is the clone's feasibility check — the same plan export would run,
@@ -243,7 +251,7 @@ internal class EnvironmentCloner(
             )
             return EnvironmentClone(srcId, null, EnvironmentClone.Outcome.NoSpace)
         }
-        val newId = backend.cloneEnvironment(source, cloneName(displayName))
+        val newId = backend.cloneEnvironment(source, cloneName(displayName, requestedName))
             ?: run {
                 setState(srcId, CloneJob.Failed(CloneJob.Reason.Io, detail = "source record is gone"))
                 return EnvironmentClone(srcId, null, EnvironmentClone.Outcome.IoFailed)
@@ -480,11 +488,12 @@ internal class EnvironmentCloner(
     }
 
     /**
-     * The new environment's name: the source's display name through the same duplicate
-     * rule environment creation uses — free as-is, else "name (2)", "name (3)", …
+     * The new environment's name: the requested name or the source's display name through
+     * the same duplicate rule environment creation uses — free as-is, else "name (2)",
+     * "name (3)", …
      */
-    private fun cloneName(displayName: String): String {
-        val base = displayName.plainText()
+    private fun cloneName(displayName: String, requestedName: String?): String {
+        val base = requestedName?.plainText()?.trim()?.ifBlank { null } ?: displayName.plainText()
         val taken = backend.snapshot.value.environments
             .map { displayNameOf(it).plainText() }
             .toSet()

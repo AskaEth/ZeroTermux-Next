@@ -6,6 +6,7 @@ import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.RootfsFormat
 import dev.zerotermux.catalog.RootfsItem
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentClone
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.EnvironmentStatus
@@ -18,6 +19,7 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.EnvironmentBackend
+import dev.zerotermux.mcp.McpEnvironmentEdit
 import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
@@ -115,6 +117,8 @@ class AppMcpEnvironmentOpsTest {
         name = LocalizedText(mapOf("en" to "Run", "zh" to "运行")),
         pluginName = LocalizedText(mapOf("en" to "Demo", "zh" to "演示")),
     )
+    private val cloneCalls = mutableListOf<String>()
+    private var cloneResult = EnvironmentClone(7, 9, EnvironmentClone.Outcome.Cloned)
     private val ops = AppMcpEnvironmentOps(
         backend = backend,
         distributionName = { it.name },
@@ -127,6 +131,10 @@ class AppMcpEnvironmentOpsTest {
             )
         },
         pluginRuntimeContributions = { listOf(pluginContribution) },
+        cloneEnvironment = { environment, name ->
+            cloneCalls += "clone:${environment.id}:$name"
+            cloneResult
+        },
     )
 
     @Test
@@ -294,8 +302,67 @@ class AppMcpEnvironmentOpsTest {
     }
 
     @Test
+    fun editAppliesRuntimeNameAndProfileThroughTheBackend() = runBlocking {
+        val result = ops.edit(
+            7,
+            McpEnvironmentEdit(
+                name = "renamed",
+                runtime = McpRuntime.PRoot,
+                profileId = "",
+            ),
+        )
+        assertTrue(result is McpOpResult.Ok)
+        assertEquals(
+            listOf("setRuntime:7:PRoot", "rename:7:renamed", "setProfile:7:null"),
+            backend.calls,
+        )
+    }
+
+    @Test
+    fun editRejectsBlankNameAndUnsupportedRuntimeFamily() = runBlocking {
+        val blank = ops.edit(7, McpEnvironmentEdit(name = " ", runtime = null, profileId = null))
+        assertEquals(McpFailReason.InvalidArgument, ((blank as McpOpResult.Failed).error as McpToolError.Failed).reason)
+
+        val termux = ops.edit(7, McpEnvironmentEdit(name = null, runtime = McpRuntime.Termux, profileId = null))
+        val error = (termux as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Unsupported, error.reason)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
+    fun repairDeleteAndDeleteAllUseTheSharedBackend() = runBlocking {
+        assertTrue(ops.repair(7) is McpOpResult.Ok)
+        assertTrue(ops.delete(7) is McpOpResult.Ok)
+        assertTrue(ops.deleteAll(setOf(7)) is McpOpResult.Ok)
+        assertEquals(listOf("repair:7", "delete:7", "deleteAll:7"), backend.calls)
+    }
+
+    @Test
+    fun deleteUnknownEnvironmentIsNotFound() = runBlocking {
+        val result = ops.delete(99)
+        assertEquals(McpToolError.NotFound("environment 99"), (result as McpOpResult.Failed).error)
+        assertEquals(emptyList<String>(), backend.calls)
+    }
+
+    @Test
+    fun cloneReturnsTheNewEnvironmentId() = runBlocking {
+        val result = ops.clone(7, "copy")
+        assertEquals(9L, (result as McpOpResult.Ok).value)
+        assertEquals(listOf("clone:7:copy"), cloneCalls)
+    }
+
+    @Test
+    fun cloneThatNeedsAStopReportsBusy() = runBlocking {
+        cloneResult = EnvironmentClone(7, null, EnvironmentClone.Outcome.NeedsStop)
+        val result = ops.clone(7, null)
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Busy, error.reason)
+        assertEquals(listOf("clone:7:null"), cloneCalls)
+    }
+
+    @Test
     fun notYetImplementedOperationsKeepTheUnsupportedAnswer() = runBlocking {
-        val result = ops.repair(7)
+        val result = ops.export(7)
         val error = (result as McpOpResult.Failed).error
         assertTrue(error is McpToolError.Failed)
         assertEquals(McpFailReason.Unsupported, (error as McpToolError.Failed).reason)
@@ -313,7 +380,9 @@ class AppMcpEnvironmentOpsTest {
         override fun stop(id: Long) {
             calls += "stop:$id"
         }
-        override fun repair(id: Long) = Unit
+        override fun repair(id: Long) {
+            calls += "repair:$id"
+        }
         override fun openSession(id: Long): Long? = null
         override fun newSession(id: Long, title: String?): Long? = null
         override fun closeSession(sessionId: Long) = Unit
@@ -336,12 +405,25 @@ class AppMcpEnvironmentOpsTest {
         }
         override fun addTermuxEnvironment(): Long = 0
         override fun cloneEnvironment(source: LinuxEnvironment, name: String): Long? = null
-        override fun rename(id: Long, name: String) = Unit
-        override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean = false
-        override fun setProfile(id: Long, profileId: String?) = Unit
+        override fun rename(id: Long, name: String) {
+            calls += "rename:$id:$name"
+        }
+        override fun setRuntime(id: Long, runtime: RuntimeKind): Boolean {
+            calls += "setRuntime:$id:$runtime"
+            return true
+        }
+        override fun setProfile(id: Long, profileId: String?) {
+            calls += "setProfile:$id:${profileId ?: "null"}"
+        }
         override fun forgetProfile(profileId: String) = Unit
-        override suspend fun delete(id: Long): Boolean = false
-        override suspend fun deleteAll(ids: Set<Long>): Boolean = false
+        override suspend fun delete(id: Long): Boolean {
+            calls += "delete:$id"
+            return true
+        }
+        override suspend fun deleteAll(ids: Set<Long>): Boolean {
+            calls += "deleteAll:${ids.sorted().joinToString(",")}"
+            return true
+        }
         override suspend fun cancelInstall(id: Long) {
             calls += "cancelInstall:$id"
         }

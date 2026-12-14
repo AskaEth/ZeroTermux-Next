@@ -7,6 +7,7 @@ import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.RootfsItem
 import dev.zerotermux.catalog.data.CatalogRepositories
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentClone
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
@@ -19,6 +20,7 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.allows
 import dev.zerotermux.environment.data.EnvironmentBackend
+import dev.zerotermux.environment.data.EnvironmentClones
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.RuntimeProbes
 import dev.zerotermux.environment.defaultRuntime
@@ -54,6 +56,7 @@ internal class AppMcpEnvironmentOps(
     private val localeTag: String,
     private val runtimeChecks: suspend () -> RuntimeChecks,
     private val pluginRuntimeContributions: () -> List<PluginRuntimeContribution>,
+    private val cloneEnvironment: suspend (LinuxEnvironment, String?) -> EnvironmentClone,
 ) : McpEnvironmentOps {
 
     override suspend fun list(): McpOpResult<List<McpEnvironment>> {
@@ -137,8 +140,11 @@ internal class AppMcpEnvironmentOps(
         return McpOpResult.Ok(Unit)
     }
 
-    override suspend fun repair(id: Long): McpOpResult<Unit> =
-        AppMcpUnsupportedOps.environments.repair(id)
+    override suspend fun repair(id: Long): McpOpResult<Unit> {
+        environment(id) ?: return notFound(id)
+        backend.repair(id)
+        return McpOpResult.Ok(Unit)
+    }
 
     override suspend fun create(spec: McpEnvironmentSpec): McpOpResult<Long> {
         val distribution = distributionOfId(spec.distribution)
@@ -230,17 +236,72 @@ internal class AppMcpEnvironmentOps(
         return McpOpResult.Ok(Unit)
     }
 
-    override suspend fun edit(id: Long, edit: McpEnvironmentEdit): McpOpResult<Unit> =
-        AppMcpUnsupportedOps.environments.edit(id, edit)
+    override suspend fun edit(id: Long, edit: McpEnvironmentEdit): McpOpResult<Unit> {
+        val environment = environment(id) ?: return notFound(id)
+        if (edit.name != null && edit.name.isBlank()) return invalid("name must not be blank")
+        val targetRuntime = edit.runtime?.let { runtime ->
+            when (runtime) {
+                McpRuntime.Avf -> RuntimeKind.Avf
+                McpRuntime.PRoot -> RuntimeKind.PRoot
+                McpRuntime.ChrootNg -> RuntimeKind.ChrootNg
+                McpRuntime.Chroot -> RuntimeKind.Chroot
+                McpRuntime.Termux -> RuntimeKind.Termux
+                McpRuntime.Plugin -> RuntimeKind.Plugin
+            }
+        }
+        if (targetRuntime != null && targetRuntime != environment.runtime) {
+            if (!targetRuntime.rootfs || !environment.runtime.rootfs) {
+                return McpOpResult.Failed(
+                    McpToolError.Failed(McpFailReason.Unsupported, "runtime cannot be changed"),
+                )
+            }
+            if (!backend.setRuntime(id, targetRuntime)) {
+                return McpOpResult.Failed(
+                    McpToolError.Failed(McpFailReason.Unavailable, "runtime could not be changed"),
+                )
+            }
+        }
+        edit.name?.let { backend.rename(id, it) }
+        edit.profileId?.let { profileId -> backend.setProfile(id, profileId.takeIf { it.isNotEmpty() }) }
+        return McpOpResult.Ok(Unit)
+    }
 
-    override suspend fun delete(id: Long): McpOpResult<Unit> =
-        AppMcpUnsupportedOps.environments.delete(id)
+    override suspend fun delete(id: Long): McpOpResult<Unit> {
+        environment(id) ?: return notFound(id)
+        if (!backend.delete(id)) return deleteFailed()
+        return McpOpResult.Ok(Unit)
+    }
 
-    override suspend fun deleteAll(ids: Set<Long>): McpOpResult<Unit> =
-        AppMcpUnsupportedOps.environments.deleteAll(ids)
+    override suspend fun deleteAll(ids: Set<Long>): McpOpResult<Unit> {
+        if (ids.isEmpty()) return invalid("environmentIds must not be empty")
+        ids.firstOrNull { environment(it) == null }?.let { return notFound(it) }
+        if (!backend.deleteAll(ids)) return deleteFailed()
+        return McpOpResult.Ok(Unit)
+    }
 
-    override suspend fun clone(id: Long, name: String?): McpOpResult<Long> =
-        AppMcpUnsupportedOps.environments.clone(id, name)
+    override suspend fun clone(id: Long, name: String?): McpOpResult<Long> {
+        val environment = environment(id) ?: return notFound(id)
+        val result = cloneEnvironment(environment, name?.trim()?.takeIf { it.isNotEmpty() })
+        return when (result.outcome) {
+            EnvironmentClone.Outcome.Cloned -> result.environmentId?.let { McpOpResult.Ok(it) }
+                ?: McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unknown, "clone finished without an environment id"))
+            EnvironmentClone.Outcome.NeedsStop -> McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Busy, "stop the environment before cloning it"),
+            )
+            EnvironmentClone.Outcome.Unsupported -> McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Unsupported),
+            )
+            EnvironmentClone.Outcome.NoSpace -> McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Io, "not enough free space"),
+            )
+            EnvironmentClone.Outcome.IoFailed -> McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Io, "clone failed"),
+            )
+            EnvironmentClone.Outcome.Cancelled -> McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Unknown, "clone was cancelled"),
+            )
+        }
+    }
 
     override suspend fun export(id: Long): McpOpResult<McpEnvironmentExport> =
         AppMcpUnsupportedOps.environments.export(id)
@@ -287,6 +348,9 @@ internal class AppMcpEnvironmentOps(
     private fun <T> invalid(detail: String): McpOpResult<T> =
         McpOpResult.Failed(McpToolError.Failed(McpFailReason.InvalidArgument, detail))
 
+    private fun <T> deleteFailed(): McpOpResult<T> =
+        McpOpResult.Failed(McpToolError.Failed(McpFailReason.Io, "environment could not be deleted"))
+
     private fun <T> notFound(id: Long): McpOpResult<T> =
         McpOpResult.Failed(McpToolError.NotFound("environment $id"))
 
@@ -302,6 +366,9 @@ internal class AppMcpEnvironmentOps(
                 runtimeChecks = { RuntimeProbes.probe(app).checksNow() },
                 pluginRuntimeContributions = {
                     PluginHosts.store(app).plugins.value.runtimeContributions(enabledOnly = true)
+                },
+                cloneEnvironment = { environment, name ->
+                    EnvironmentClones.cloner(app).clone(environment, name)
                 },
             )
         }
