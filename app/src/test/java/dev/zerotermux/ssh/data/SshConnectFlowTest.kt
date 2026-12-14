@@ -16,12 +16,15 @@ import dev.zerotermux.terminal.TerminalTransport
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -428,8 +431,14 @@ class SshConnectFlowTest {
                 FakeSession()
             },
         )
-        val collector = launch {
-            flow.state.collect { if (it.step == AuthStep.Passphrase) prompts += it.keyName }
+        // Subscribed before anything happens and run in the emitting thread: a lazily started
+        // collector on this runBlocking thread could miss the passphrase step entirely, since
+        // StateFlow conflates states it has not been scheduled to see.
+        val collector = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            // One entry per prompt shown: a prompt's state can be republished with other fields changed.
+            flow.state.map { it.step to it.keyName }.distinctUntilChanged().collect { (step, keyName) ->
+                if (step == AuthStep.Passphrase) prompts += keyName
+            }
         }
         try {
             awaitStep(flow, AuthStep.HostKeyNew).let { flow.trustHostKey() }
