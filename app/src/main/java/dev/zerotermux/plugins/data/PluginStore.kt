@@ -22,6 +22,13 @@ import dev.zerotermux.plugins.PluginKeyLayoutEntry
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRejectDetail
 import dev.zerotermux.plugins.PluginRejectReason
+import dev.zerotermux.plugins.deps.InstalledDepNode
+import dev.zerotermux.plugins.deps.PluginDepNode
+import dev.zerotermux.plugins.deps.PluginDependencyImpact
+import dev.zerotermux.plugins.deps.evaluatePluginDependencies
+import dev.zerotermux.plugins.deps.pluginsAffectedByDisable
+import dev.zerotermux.plugins.deps.pluginsAffectedByUninstall
+import dev.zerotermux.plugins.deps.resolvePluginDependencies
 import dev.zerotermux.plugins.PluginRequires
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.TERMUX_CONFIG_LAYOUT_KEY
@@ -388,17 +395,53 @@ internal class PluginStore(
      * Checks a `.ztplugin` file without installing it; the confirm page shows the manifest
      * and what the update would change before [importPackage] runs.
      */
-    suspend fun inspectPackage(file: File): PluginInspection = withContext(Dispatchers.IO) {
+    suspend fun inspectPackage(
+        file: File,
+        catalog: List<PluginDepNode> = emptyList(),
+    ): PluginInspection = withContext(Dispatchers.IO) {
         ready.await()
         when (val inspected = PluginPackages.inspect(file, ::parseManifest)) {
-            is PluginPackages.PackageResult.Success -> PluginInspection.Ready(
-                manifest = inspected.manifest,
-                existing = _plugins.value.firstOrNull { it.id == inspected.manifest.id },
-            )
+            is PluginPackages.PackageResult.Success -> {
+                val installedNodes = _plugins.value.map {
+                    PluginDepNode(it.id, it.manifest.version, it.manifest.dependencies)
+                }
+                val resolution = resolvePluginDependencies(
+                    target = PluginDepNode(
+                        inspected.manifest.id,
+                        inspected.manifest.version,
+                        inspected.manifest.dependencies,
+                    ),
+                    installed = installedNodes,
+                    catalog = catalog,
+                )
+                PluginInspection.Ready(
+                    manifest = inspected.manifest,
+                    existing = _plugins.value.firstOrNull { it.id == inspected.manifest.id },
+                    dependencyResolution = resolution,
+                )
+            }
             is PluginPackages.PackageResult.NewerAppRequired ->
                 PluginInspection.NeedsNewerApp(inspected.minAppVersion)
             else -> PluginInspection.Rejected(inspected.rejectReason, inspected.rejectDetail)
         }
+    }
+
+    /** Currently active plugins that depend on [id] and would become inactive if it were uninstalled. */
+    fun affectedByUninstall(id: String): List<PluginDependencyImpact> =
+        pluginsAffectedByUninstall(installedDepNodes(), id)
+
+    /** Currently active plugins that depend on [id] and would become inactive if it were disabled. */
+    fun affectedByDisable(id: String): List<PluginDependencyImpact> =
+        pluginsAffectedByDisable(installedDepNodes(), id)
+
+    private fun installedDepNodes(): List<InstalledDepNode> = diskPlugins.map { disk ->
+        val saved = savedStates[disk.manifest.id]
+        InstalledDepNode(
+            id = disk.manifest.id,
+            version = disk.manifest.version,
+            dependencies = disk.manifest.dependencies,
+            runnable = (saved?.enabled ?: true) && !disk.tampered && !disk.outdatedSchema,
+        )
     }
 
     /**
@@ -574,15 +617,19 @@ internal class PluginStore(
             _keyLayouts.value = emptyList()
             return
         }
+        val depEvaluation = evaluatePluginDependencies(installedDepNodes())
         val plugins = diskPlugins.map { disk ->
             val saved = savedStates[disk.manifest.id]
+            val issues = depEvaluation.issues[disk.manifest.id].orEmpty()
+            val depActive = disk.manifest.id in depEvaluation.active
             InstalledPlugin(
                 manifest = disk.manifest,
                 previousVersion = disk.previousVersion,
-                enabled = (saved?.enabled ?: true) && !disk.tampered && !disk.outdatedSchema,
+                enabled = (saved?.enabled ?: true) && !disk.tampered && !disk.outdatedSchema && depActive,
                 environments = saved?.environments,
                 tampered = disk.tampered,
                 outdatedSchema = disk.outdatedSchema,
+                dependencyIssues = issues,
             )
         }
         _plugins.value = plugins

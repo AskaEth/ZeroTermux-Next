@@ -4,6 +4,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.plugins.deps.PluginDependencyIssue
 
 /**
  * A plugin installed from a `.ztplugin` file: the manifest of its current version plus the
@@ -24,8 +25,11 @@ internal data class InstalledPlugin(
      * stays disabled until a schema-2 package replaces it — the detail page's "needs update".
      */
     val outdatedSchema: Boolean = false,
+    /** Unmet runtime dependencies blocking this plugin; non-empty keeps [enabled] false. */
+    val dependencyIssues: List<PluginDependencyIssue> = emptyList(),
 ) {
     val id: String get() = manifest.id
+    val dependencyBlocked: Boolean get() = dependencyIssues.isNotEmpty()
     val install: PluginInstall get() = PluginInstall(manifest.version, enabled, environments)
 
     /**
