@@ -7,7 +7,7 @@ import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.RuntimeProfiles
-import dev.zerotermux.environment.data.SwitchingEnvironmentBackend
+import dev.zerotermux.environment.data.RealEnvironmentBackend
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.label
 import dev.zerotermux.environment.profileFor
@@ -36,18 +36,17 @@ import kotlinx.coroutines.flow.stateIn
 
 /**
  * The app's [RemoteBackend]: the remote request handler's view of environments and
- * sessions, read off the one [SwitchingEnvironmentBackend] snapshot the UI also shows —
- * so mock data and the real backend answer remote requests identically — and terminal
- * observers attached through [SessionHost], the same fan-out the app surface reads.
+ * sessions, read off the one [RealEnvironmentBackend] snapshot the UI also shows, and
+ * terminal observers attached through [SessionHost], the same fan-out the app surface reads.
  *
  * Attaching works like the terminal page's own attach: a session record without a live
- * process — created through the API or never opened — spawns its pty on first attach, and
- * mock sessions or environments that cannot run a real process answer null, which the
- * handler reports as `session.unavailable`.
+ * process (created through the API or never opened) spawns its pty on first attach, and
+ * environments that cannot run a process answer null, which the handler reports as
+ * `session.unavailable`.
  */
 internal class AppRemoteBackend(
     private val context: Context,
-    private val backend: SwitchingEnvironmentBackend,
+    private val backend: RealEnvironmentBackend,
     private val sessions: SessionHost,
     private val observerScope: CoroutineScope,
 ) : RemoteBackend {
@@ -83,7 +82,7 @@ internal class AppRemoteBackend(
         val session = snapshot.terminals.firstOrNull { it.id == sessionId } ?: return null
         val environment = snapshot.environments.firstOrNull { it.id == session.environmentId }
             ?: return null
-        val profile = RuntimeProfiles.store(appContext, snapshot.showExamples)
+        val profile = RuntimeProfiles.store(appContext)
             .profiles.value.profileFor(environment)
         val transport = sessions.transport(session, environment, profile) as? ObservableTransport
             ?: return null
