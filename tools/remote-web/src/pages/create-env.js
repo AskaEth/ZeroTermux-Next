@@ -4,15 +4,15 @@
 // and install progress live on the environment detail page after creation.
 
 import {
-  h, appIcon, centeredList, groupHeading, sectionHeading, textButton,
-  textInput, field, choiceRow, switchRow, segmented, toast, emptyPanel,
+  h, actionRow, appIcon, centeredList, groupHeading, sectionHeading,
+  textInput, field, choiceRow, segmented, filledButton, toast, emptyPanel,
 } from "../ui.js";
 import { t, facts, formatBytes } from "../i18n.js";
 import { store } from "../store.js";
 import { can, supports } from "../backend.js";
 import { navigate } from "../router.js";
 import { setTopbarTitle, setTopbarActions, renderShell } from "../shell.js";
-import { mountPage, distributionIcon, distributionLabel, runtimeLabel } from "./common.js";
+import { mountPage, distributionIcon, distributionLabel, runtimeChoice, loggedFallback } from "./common.js";
 
 const backend = () => store.backend;
 
@@ -22,7 +22,6 @@ const ORIGIN_FILTERS = [
   { key: "community", label: () => t("origin_community") },
 ];
 
-const RUNTIME_CHOICES = ["avf", "proot", "chroot-ng", "termux"];
 
 export function createEnvPage() {
   mountPage(async () => {
@@ -35,22 +34,25 @@ export function createEnvPage() {
     setTopbarTitle(t("create_environment_title"));
     setTopbarActions(null);
     renderShell();
-    const [catalog, envs] = await Promise.all([
-      supports(b, "environments/catalog") ? b.environmentCatalog().catch(() => []) : Promise.resolve([]),
-      b.listEnvironments().catch(() => []),
+    // The runtimes come from the device, as on the phone: AVF, chroot and plugin runtimes
+    // only appear where they can run.
+    const [catalog, envs, runtimes] = await Promise.all([
+      supports(b, "environments/catalog") ? b.environmentCatalog().catch(loggedFallback([])) : Promise.resolve([]),
+      b.listEnvironments().catch(loggedFallback([])),
+      supports(b, "environments/runtimes") ? b.environmentRuntimes() : Promise.resolve([]),
     ]);
-    return wizard({ catalog: Array.isArray(catalog) ? catalog : catalog?.entries ?? [], envs });
+    return wizard({ catalog: Array.isArray(catalog) ? catalog : catalog?.entries ?? [], envs, runtimes });
   });
 }
 
-function wizard({ catalog, envs }) {
+function wizard({ catalog, envs, runtimes }) {
   let stage = "sources";
   let selected = null;
   let originFilter = 0;
   let query = "";
   let name = "";
-  let runtime = "proot";
-  let importTermux = false;
+  const firstAvailable = () => runtimes.find((r) => runtimeChoice(r).available) ?? null;
+  let runtime = firstAvailable();
   let busy = false;
 
   const page = h("div", { class: "zt-page zt-create" });
@@ -104,25 +106,19 @@ function wizard({ catalog, envs }) {
   function renderSources() {
     setTopbarTitle(t("create_environment_title"));
     body.append(centeredList([
-      groupHeading(t("new_environment")),
+      groupHeading(t("create_environment_title")),
       h("div", { class: "zt-group" },
         action(t("from_cloud"), t("from_cloud_body"), "ic_cloud_download", () => go("cloud")),
-        action(t("from_local"), t("from_local_body"), "ic_file_import", () => go("local")),
+        supports(backend(), "environments/import-upload")
+          ? action(t("from_local"), t("from_local_body"), "ic_file_import", () => go("local"))
+          : null,
         action(t("termux_default_environment"), t("termux_default_body"), "ic_terminal", () =>
           create({ distribution: "termux", name: "Termux", runtime: "termux" }))),
     ]));
   }
 
   function action(label, supporting, iconName, onClick) {
-    const row = h("div", { class: "zt-row zt-action-row", role: "button", tabindex: 0 },
-      h("span", { class: "zt-row-icon" }, appIcon(iconName)),
-      h("span", { class: "zt-row-main" },
-        h("span", { class: "zt-row-label", text: label }),
-        h("span", { class: "zt-row-support", text: supporting })),
-      h("span", { class: "zt-row-chevron" }, appIcon("ic_chevron")));
-    row.addEventListener("click", onClick);
-    row.addEventListener("keydown", (e) => { if (e.key === "Enter") onClick(); });
-    return row;
+    return actionRow({ label, supporting, iconName, onClick });
   }
 
   // --- cloud catalog ----------------------------------------------------------
@@ -161,7 +157,7 @@ function wizard({ catalog, envs }) {
       list.append(emptyPanel({
         iconName: "ic_search",
         title: t("catalog_empty"),
-        message: t("catalog_empty_body"),
+        message: t("catalog_empty"),
       }));
       return;
     }
@@ -175,7 +171,7 @@ function wizard({ catalog, envs }) {
   function catalogRow(entry, first, last) {
     const size = entry.sizeBytes != null ? formatBytes(entry.sizeBytes) : null;
     const row = h("div", {
-      class: `zt-env-row ${first ? "is-first" : ""} ${last ? "is-last" : ""}`,
+      class: `zt-env-row zt-catalog-row ${first ? "is-first" : ""} ${last ? "is-last" : ""}`,
       role: "button", tabindex: 0,
     },
       distributionIcon(entry.distribution),
@@ -190,12 +186,8 @@ function wizard({ catalog, envs }) {
     row.addEventListener("click", () => {
       selected = entry;
       name = uniqueName(entry.name ?? distributionLabel(entry.distribution));
-      runtime = "proot";
-      importTermux = false;
+      runtime = firstAvailable();
       go("review");
-    });
-    row.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") row.click();
     });
     return h("div", { class: "zt-env-row-wrap" }, row);
   }
@@ -203,46 +195,49 @@ function wizard({ catalog, envs }) {
   // --- local file ---------------------------------------------------------------
   function renderLocal() {
     setTopbarTitle(t("from_local"));
-    const fileInput = h("input", { type: "file", class: "zt-file-input", attrs: { "aria-label": t("choose_file") } });
-    const status = h("p", { class: "zt-connect-status" });
-    const nameInput = textInput({ placeholder: t("environment_name"), value: name });
-    nameInput.addEventListener("input", () => { name = nameInput.value; });
+    // The browser's own file control stays hidden; the page shows the phone's button and,
+    // once a file is picked, the file itself.
+    const fileInput = h("input", { type: "file", class: "zt-file-input", attrs: { "aria-hidden": "true", tabindex: -1 } });
+    const chosen = h("div", { class: "zt-env-row-meta" });
+    const nameInput = textInput({ value: name, attrs: { autocomplete: "off" } });
     let picked = null;
+    const importButton = filledButton(t("start_import"), async () => {
+      importButton.disabled = true;
+      try {
+        const id = await backend().importEnvironmentFile(picked, { name: uniqueName(name.trim()) });
+        toast(t("environment_created"));
+        navigate(`/environments/${encodeURIComponent(id)}`);
+      } catch (error) {
+        toast(error?.message || t("err_generic"), { error: true });
+        syncImport();
+      }
+    }, { disabled: true });
+    const syncImport = () => { importButton.disabled = busy || !picked || !name.trim(); };
+    nameInput.addEventListener("input", () => { name = nameInput.value; syncImport(); });
 
     fileInput.addEventListener("change", () => {
       picked = fileInput.files?.[0] ?? null;
-      status.textContent = picked ? facts(picked.name, formatBytes(picked.size)) : "";
-      status.className = picked ? "zt-connect-status" : "zt-connect-status is-error";
+      chosen.textContent = picked ? facts(picked.name, formatBytes(picked.size)) : "";
+      // A picked backup names the environment after itself until the user types one.
+      if (picked && !name.trim()) {
+        name = picked.name.replace(/\.(tar\.(gz|xz|zst)|tgz|zip|ztbackup)$/i, "");
+        nameInput.value = name;
+      }
+      syncImport();
     });
 
     body.append(centeredList([
-      groupHeading(t("from_local")),
       h("div", { class: "zt-group" },
         h("div", { class: "zt-row" },
           h("span", { class: "zt-row-icon" }, appIcon("ic_file_import")),
           h("span", { class: "zt-row-main" },
             h("span", { class: "zt-row-label", text: t("choose_rootfs_file") }),
-            h("span", { class: "zt-row-support", text: t("from_local_body") })),
-          h("label", { class: "zt-file-button" },
-            t("choose_file"), fileInput)),
-        status,
+            h("span", { class: "zt-row-support", text: t("from_local_body") }),
+            chosen),
+          filledButton(t("choose_file"), () => fileInput.click()),
+          fileInput),
         field({ label: t("environment_name") }, nameInput),
-        h("div", { class: "zt-create-actions" },
-          textButton(t("cancel"), () => go("sources"), { tone: "muted" }),
-          textButton(t("start_import"), async () => {
-            if (!picked) {
-              status.textContent = t("choose_file_first");
-              status.className = "zt-connect-status is-error";
-              return;
-            }
-            try {
-              const id = await backend().importEnvironmentFile(picked);
-              toast(t("environment_created"));
-              navigate(`/environments/${encodeURIComponent(id)}`);
-            } catch (error) {
-              toast(error?.message || t("err_generic"), { error: true });
-            }
-          }, { tone: "primary", disabled: busy }))),
+        h("div", { class: "zt-create-actions" }, importButton)),
     ]));
   }
 
@@ -255,35 +250,39 @@ function wizard({ catalog, envs }) {
 
     const sizeBits = [
       entry?.sizeBytes != null ? t("preview_download_size", formatBytes(entry.sizeBytes)) : null,
-      entry?.installedSizeBytes != null ? t("installed_size", formatBytes(entry.installedSizeBytes)) : null,
+      entry?.installedSizeBytes != null ? t("install_size", formatBytes(entry.installedSizeBytes)) : null,
     ].filter(Boolean);
 
-    const summaryRow = h("div", { class: "zt-env-row is-first" },
+    const summaryRow = h("div", { class: "zt-env-row zt-catalog-row is-first" },
       distributionIcon(entry?.distribution),
       h("div", { class: "zt-env-row-main" },
         h("div", { class: "zt-env-row-name", text: entry?.name ?? distributionLabel(entry?.distribution) }),
         h("div", { class: "zt-env-row-meta", text: facts(entry?.release, sizeBits.join(" · ") || null) })));
 
     const runtimeGroup = h("div", { class: "zt-group is-choices" },
-      ...RUNTIME_CHOICES.map((rt) => choiceRow({
-        label: runtimeLabel(rt),
-        supporting: rt === "termux" ? t("runtime_termux_body") : null,
-        selected: runtime === rt,
-        onClick: () => { runtime = rt; render(); },
-      })));
+      ...runtimes.map((rt) => {
+        const c = runtimeChoice(rt);
+        return choiceRow({
+          label: c.label,
+          supporting: c.supporting,
+          tag: c.tag,
+          selected: runtime === rt,
+          disabled: !c.available,
+          onClick: () => { runtime = rt; render(); },
+        });
+      }));
 
     const actions = h("div", { class: "zt-create-actions" },
-      textButton(t("back"), () => go("cloud"), { tone: "muted" }),
-      textButton(t("start_download"), () => {
+      filledButton(t("start_download"), () => {
         const finalName = uniqueName(name.trim() || entry?.name || distributionLabel(entry?.distribution));
         create({
           distribution: entry?.distribution ?? entry?.id,
           name: finalName,
-          runtime,
+          runtime: runtime?.runtime,
+          pluginRuntime: runtime?.ref,
           rootfsItemId: entry?.id,
-          importTermuxHome: importTermux || undefined,
         });
-      }, { tone: "primary", disabled: busy || !name.trim() }));
+      }, { disabled: busy || !name.trim() || !runtime }));
 
     body.append(centeredList([
       groupHeading(entry?.name ?? distributionLabel(entry?.distribution)),
@@ -292,12 +291,6 @@ function wizard({ catalog, envs }) {
         field({ label: t("environment_name") }, nameInput),
         sectionHeading(t("runtime_method"), { small: true }),
         runtimeGroup,
-        switchRow({
-          label: t("import_termux_along"),
-          supporting: t("import_termux_along_body"),
-          checked: importTermux,
-          onChange: (v) => { importTermux = v; },
-        }),
         actions),
     ]));
   }

@@ -11,7 +11,8 @@ import { can, supports } from "../backend.js";
 import { navigate } from "../router.js";
 import {
   mountPage, environmentState, environmentMetadata,
-  runtimeLabel, distributionIcon, failureMessage,
+  runtimeLabel, runtimeChoice, distributionIcon, failureMessage, environmentActionAllowed,
+  loggedFallback,
 } from "./common.js";
 import { pluginAppliesToEnv } from "./plugins.js";
 
@@ -22,8 +23,8 @@ export function envDetailPage(params) {
   mountPage(async () => {
     const [env, sessions, plugins] = await Promise.all([
       backend().environmentDetails(id),
-      can(backend(), "sessions") ? backend().listSessions().catch(() => []) : Promise.resolve([]),
-      can(backend(), "plugins") ? backend().listPlugins().catch(() => []) : Promise.resolve([]),
+      can(backend(), "sessions") ? backend().listSessions().catch(loggedFallback([])) : Promise.resolve([]),
+      can(backend(), "plugins") ? backend().listPlugins().catch(loggedFallback([])) : Promise.resolve([]),
     ]);
     if (!env) {
       const err = new Error(t("err_not_found"));
@@ -138,9 +139,9 @@ function view(env, sessions, allPlugins) {
 
   // runtime switch: the phone offers it for rootfs environments with declared
   // alternatives; chroot transitions confirm first.
-  const switchable = env.declaredRuntimes?.length > 1 ||
-    ["proot", "chroot-ng", "chroot"].includes(env.runtime);
-  if (switchable && env.status !== "starting" && envOperate && supports(b, "environments/edit")) {
+  const switchable = ["proot", "chroot-ng", "chroot"].includes(env.runtime);
+  if (switchable && env.status !== "starting" && envOperate &&
+      supports(b, "environments/edit") && supports(b, "environments/runtimes")) {
     manage.append(actionRow({
       label: t("runtime_method"),
       value: runtimeLabel(env.runtime, { pluginName: env.runtimeName }),
@@ -190,6 +191,7 @@ function primaryButton(env, sessionCount) {
   let action = null;
   const b = backend();
   if (install?.state === "installing" || env.status === "starting") return null;
+  if (!environmentActionAllowed(env)) return null;
   if (install?.state === "failed") {
     label = t("retry");
     action = () => run(() => b.installEnvironment(env.id));
@@ -214,7 +216,13 @@ function primaryButton(env, sessionCount) {
     action = () => run(() => b.startEnvironment(env.id));
   }
   if (!label) return null;
-  const btn = h("button", { class: "button button-primary", type: "button" }, label);
+  // The phone's FilledTonalButton with the same icon its home row uses for this label.
+  const iconName = {
+    [t("start")]: "ic_play",
+    [t("resume_session")]: "ic_terminal",
+    [t("continue_install")]: "ic_cloud_download",
+  }[label];
+  const btn = h("button", { class: "zt-tonal-button", type: "button" }, iconName ? appIcon(iconName) : null, label);
   btn.addEventListener("click", action);
   return btn;
 }
@@ -234,7 +242,7 @@ function refreshAfterMutation() {
 }
 
 async function stopDialog(env) {
-  const sessions = await backend().listSessions().catch(() => []);
+  const sessions = await backend().listSessions().catch(loggedFallback([]));
   const count = sessions.filter((s) => s.environmentId === env.id).length;
   await confirmDialog({
     title: t("stop_confirmation", env.name),
@@ -363,7 +371,7 @@ async function editDialog(env) {
     body: () => {
       const input = textInput({ value: previous, attrs: { "aria-label": t("environment_name") } });
       input.addEventListener("input", () => { name = input.value; });
-      return h("div", { class: "zt-dialog-body" }, field({ label: t("environment_name"), children: input }));
+      return h("div", { class: "zt-dialog-body" }, field({ label: t("environment_name") }, input));
     },
     actions: [
       { label: t("cancel"), onClick: () => false },
@@ -384,14 +392,15 @@ async function editDialog(env) {
   });
 }
 
-const RUNTIME_CHOICES = ["proot", "chroot-ng", "chroot"];
-
 async function runtimeDialog(env) {
   const b = backend();
-  const runtimes = env.declaredRuntimes?.length
-    ? RUNTIME_CHOICES.filter((rt) => env.declaredRuntimes.includes(rt) || env.declaredRuntimes.includes(rt === "chroot-ng" ? "chrootNg" : rt))
-    : RUNTIME_CHOICES;
-  const choices = runtimes.length ? runtimes : RUNTIME_CHOICES;
+  // Same rows as the create page: the device's checks, minus runtimes the environment's
+  // package leaves out (the phone shows those as not supported for this environment).
+  // Plugin runtimes are chosen when creating, not switched to.
+  const declared = (env.declaredRuntimes ?? []).map((rt) => (rt === "chrootNg" ? "chroot-ng" : rt));
+  const options = (await b.environmentRuntimes())
+    .filter((o) => o.runtime !== "plugin")
+    .map((o) => (declared.length && !declared.includes(o.runtime) ? { ...o, support: "device_unsupported" } : o));
   let selected = env.runtime;
   const chrootInvolved = (rt) => rt === "chroot" || env.runtime === "chroot";
   const stopsFirst = env.status === "running";
@@ -399,7 +408,7 @@ async function runtimeDialog(env) {
   const confirmSwitch = async (rt) => {
     if (chrootInvolved(rt)) {
       const ok = await confirmDialog({
-        title: t("runtime_switch_title", runtimeLabel(rt)),
+        title: t("runtime_switch_title", runtimeLabel(rt, { short: true })),
         body: t(rt !== "chroot" ? "runtime_from_chroot_body" : "runtime_to_chroot_body"),
         confirmLabel: stopsFirst ? t("runtime_switch_stop_confirm") : t("runtime_switch_confirm"),
       });
@@ -414,29 +423,48 @@ async function runtimeDialog(env) {
     }
   };
 
-  await dialog({
+  const list = h("div", { class: "zt-choice-list", role: "radiogroup" });
+  let saveButton = null;
+  const drawList = () => {
+    list.replaceChildren(...options.map((o) => {
+      const c = runtimeChoice(o);
+      return choiceRow({
+        label: c.label,
+        supporting: c.supporting,
+        tag: c.tag,
+        selected: selected === o.runtime,
+        // The environment's current runtime stays shown as chosen even where the device check fails.
+        disabled: !c.available && o.runtime !== env.runtime,
+        onClick: () => { selected = o.runtime; drawList(); syncSave(); },
+      });
+    }));
+  };
+  const syncSave = () => {
+    if (!saveButton) return;
+    saveButton.disabled = selected === env.runtime;
+    saveButton.textContent = stopsFirst ? t("stop_and_save") : t("save");
+  };
+  drawList();
+
+  const shown = dialog({
     title: t("runtime_method"),
     wide: true,
-    body: (close) => h("div", { class: "zt-dialog-body zt-choice-list", role: "radiogroup" },
-      choices.map((rt) => choiceRow({
-        label: runtimeLabel(rt),
-        supporting: t(`runtime_${rt === "chroot-ng" ? "chroot_ng" : rt}_body`),
-        selected: selected === rt,
-        onClick: () => { selected = rt; },
-      }))),
+    body: list,
     actions: [
-      { label: t("cancel"), onClick: () => false },
+      { label: t("cancel") },
       {
-        label: stopsFirst && selected !== env.runtime ? t("stop_and_save") : t("save"),
+        label: t(stopsFirst ? "stop_and_save" : "save"),
         primary: true,
+        disabled: true,
         onClick: () => {
-          if (selected === env.runtime) return false;
           confirmSwitch(selected);
           return true;
         },
       },
     ],
   });
+  saveButton = document.getElementById("dialogRegion")?.lastElementChild?.querySelector(".dialog-actions .button-primary") ?? null;
+  await shown;
 }
 
 async function profileDialog(env) {

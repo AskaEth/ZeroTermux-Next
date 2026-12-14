@@ -11,7 +11,7 @@ import { store } from "../store.js";
 import { supports } from "../backend.js";
 import { navigate } from "../router.js";
 import { setTopbarTitle, setTopbarActions, renderShell } from "../shell.js";
-import { mountPage, sshHostIcon, sshEndpoint } from "./common.js";
+import { mountPage, sshHostIcon, sshEndpoint, loggedFallback } from "./common.js";
 
 const backend = () => store.backend;
 
@@ -76,14 +76,15 @@ function connectView(host) {
         card.append(
           h("div", { class: "zt-connect-head" }, appIcon("ic_key", "zt-icon is-large"),
             h("div", { class: "zt-connect-title" },
-              h("strong", { text: state.changed ? t("ssh_hostkey_changed_title") : t("ssh_hostkey_title") }),
-              h("span", { class: "zt-env-row-meta", text: state.changed ? t("ssh_hostkey_changed_body") : t("ssh_hostkey_body") }))),
+              h("strong", { text: state.changed ? t("ssh_host_key_changed") : t("ssh_host_key_new") }),
+              h("span", { class: "zt-env-row-meta", text: state.changed ? t("ssh_host_key_changed_body") : t("ssh_host_key_new_body") }))),
           h("div", { class: "zt-connect-facts" },
             fact(t("ssh_hostkey_algorithm"), key.algorithm ?? "—"),
-            fact(t("ssh_hostkey_fingerprint"), key.fingerprint ?? "—")),
+            fact(t("ssh_fingerprint"), key.fingerprint ?? "—")),
+          // Same buttons as the phone: a changed key reads "Don't connect" / "Trust new key".
           h("div", { class: "zt-connect-actions" },
-            textButton(t("cancel"), () => step({ cancel: true }), { tone: "muted" }),
-            textButton(t("ssh_trust_hostkey"), () => step({ trustHostKey: true }), { tone: "primary" })));
+            textButton(t(state.changed ? "ssh_host_key_dont_connect" : "cancel"), () => step({ cancel: true }), { tone: "muted" }),
+            textButton(t(state.changed ? "ssh_host_key_replace" : "ssh_host_key_trust"), () => step({ trustHostKey: true }), { tone: state.changed ? "danger" : "primary" })));
         break;
       }
 
@@ -109,7 +110,7 @@ function connectView(host) {
         card.append(
           h("div", { class: "zt-connect-head" }, appIcon("ic_info", "zt-icon is-large"),
             h("div", { class: "zt-connect-title" },
-              h("strong", { text: t("ssh_connect_failed") }),
+              h("strong", { text: t("ssh_auth_failed") }),
               h("span", { class: "zt-env-row-meta", text: state.failureMessage ?? failureText(state.failure) }))),
           h("div", { class: "zt-connect-actions" },
             textButton(t("cancel"), () => navigate("/environments"), { tone: "muted" }),
@@ -121,7 +122,7 @@ function connectView(host) {
           h("div", { class: "zt-connect-head" }, appIcon("ic_info", "zt-icon is-large"),
             h("div", { class: "zt-connect-title" },
               h("strong", { text: t("ssh_timed_out") }),
-              h("span", { class: "zt-env-row-meta", text: t("ssh_timed_out_body") }))),
+              h("span", { class: "zt-env-row-meta", text: t("ssh_auth_ended_body") }))),
           h("div", { class: "zt-connect-actions" },
             textButton(t("cancel"), () => navigate("/environments"), { tone: "muted" }),
             textButton(t("retry"), () => step({}), { tone: "primary" })));
@@ -142,26 +143,26 @@ function connectView(host) {
       h("span", { class: "zt-info-value zt-mono", text: value }));
   }
 
+  // The phone's failure sentences; like the phone, a failure without a kind reads as
+  // "could not connect". A kind this page does not know is a contract mismatch.
   function failureText(kind) {
+    if (kind == null) return t("ssh_auth_failed_connect");
     const map = {
-      auth_failed: "ssh_auth_failed",
-      hostkey_refused: "ssh_hostkey_refused",
+      auth_failed: "ssh_auth_failed_auth",
+      hostkey_refused: "ssh_auth_failed_hostkey",
       permission_denied: "err_permission_denied",
-      connect: "ssh_unreachable",
-      session: "ssh_session_failed",
+      connect: "ssh_auth_failed_connect",
+      session: "ssh_auth_failed_session",
     };
-    const key = map[String(kind ?? "").toLowerCase()];
-    return key ? t(key) : t("ssh_connect_failed");
+    const key = map[String(kind).toLowerCase()];
+    if (!key) throw new Error(`unknown SSH failure: ${kind}`);
+    return t(key);
   }
 
   async function ensureKeys() {
     if (keys.length) return;
-    try {
-      keys = await backend().listSshKeys();
-      chosenKeyId = keys[0]?.id ?? null;
-    } catch (_) {
-      keys = [];
-    }
+    keys = await backend().listSshKeys().catch(loggedFallback([]));
+    chosenKeyId = keys[0]?.id ?? null;
   }
 
   function renderAuth() {
@@ -174,16 +175,17 @@ function connectView(host) {
       h("div", { class: "zt-connect-head" }, appIcon("ic_key", "zt-icon is-large"),
         h("div", { class: "zt-connect-title" },
           h("strong", { text: authTitle(state.step) }),
-          h("span", { class: "zt-env-row-meta", text: facts(prompt.user, prompt.host) }))));
+          h("span", { class: "zt-env-row-meta", text: authBody(state.step, prompt) }))));
 
+    // The phone names what was wrong for each kind of secret.
     if (wrong) {
-      body.append(h("p", { class: "zt-pair-error", text: t("ssh_wrong_secret") }));
+      const wrongKey = state.step === "passphrase" ? "ssh_passphrase_wrong" : "ssh_password_wrong";
+      body.append(h("p", { class: "zt-pair-error", text: t(wrongKey) }));
     }
 
-    if (state.step === "password" || state.step === "passphrase" || state.step === "pin") {
+    if (state.step === "password" || state.step === "passphrase") {
       const input = textInput({
-        type: state.step === "pin" ? "password" : state.step,
-        placeholder: t(state.step === "password" ? "ssh_password_placeholder" : state.step === "passphrase" ? "ssh_passphrase_placeholder" : "ssh_pin_placeholder"),
+        type: "password",
         attrs: { autocomplete: "off" },
       });
       input.classList.add("zt-connect-input");
@@ -194,7 +196,7 @@ function connectView(host) {
       };
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
       body.append(
-        field({ label: t(state.step === "password" ? "password" : state.step === "passphrase" ? "passphrase" : "pin") }, input),
+        field({ label: t(state.step === "password" ? "ssh_auth_password" : "ssh_passphrase_label") }, input),
         h("div", { class: "zt-connect-actions" },
           textButton(t("cancel"), () => step({ cancel: true }), { tone: "muted" }),
           textButton(t("ssh_sign_in"), submit, { tone: "primary" })));
@@ -206,7 +208,7 @@ function connectView(host) {
       for (const key of keys) {
         picker.append(choiceRow({
           label: key.name,
-          supporting: `${key.type}${key.hasPassphrase ? ` · ${t("has_passphrase")}` : ""}`,
+          supporting: `${key.type}${key.hasPassphrase ? ` · ${t("ssh_key_has_passphrase")}` : ""}`,
           selected: key.id === chosenKeyId,
           onClick: () => { chosenKeyId = key.id; render(); },
         }));
@@ -224,22 +226,33 @@ function connectView(host) {
     // Skip-secret escape hatch the phone offers on auth steps.
     if (["password", "passphrase"].includes(state.step)) {
       body.append(h("div", { class: "zt-connect-actions is-secondary" },
-        textButton(t("ssh_try_other_method"), () => step({ skipSecret: true }), { tone: "muted" })));
+        textButton(t("ssh_change_method"), () => step({ skipSecret: true }), { tone: "muted" })));
     }
     card.append(body);
   }
 
   function authTitle(stepName) {
+    // Titles the phone's sign-in dialog uses; security keys have no real implementation yet.
     const map = {
       password: "ssh_auth_password",
-      passphrase: "ssh_auth_passphrase",
+      passphrase: "ssh_passphrase_prompt",
       connectkey: "ssh_auth_key",
-      pin: "ssh_auth_pin",
-      touch: "ssh_auth_touch",
       signingin: "ssh_signing_in",
-      questions: "ssh_auth_questions",
+      questions: "ssh_questions_title",
     };
-    return t(map[String(stepName ?? "").toLowerCase()] ?? "ssh_authenticating");
+    const key = map[String(stepName ?? "signingin").toLowerCase()];
+    if (!key) throw new Error(`unknown SSH sign-in step: ${stepName}`);
+    return t(key);
+  }
+
+  // Same sentence the phone shows under the title for each step.
+  function authBody(stepName, prompt) {
+    switch (String(stepName ?? "").toLowerCase()) {
+      case "password": return t("ssh_password_body", prompt.user ?? "");
+      case "passphrase": return t("ssh_passphrase_body", keys.find((k) => k.id === chosenKeyId)?.name ?? "");
+      case "questions": return t("ssh_auth_questions_body");
+      default: return facts(prompt.user, prompt.host);
+    }
   }
 
   function renderQuestions() {
@@ -252,7 +265,7 @@ function connectView(host) {
     card.append(
       h("div", { class: "zt-connect-head" }, appIcon("ic_info", "zt-icon is-large"),
         h("div", { class: "zt-connect-title" },
-          h("strong", { text: t("ssh_auth_questions") }),
+          h("strong", { text: t("ssh_questions_title") }),
           h("span", { class: "zt-env-row-meta", text: t("ssh_auth_questions_body") }))),
       h("div", { class: "zt-connect-form" }, inputs),
       h("div", { class: "zt-connect-actions" },

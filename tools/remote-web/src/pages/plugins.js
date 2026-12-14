@@ -12,7 +12,7 @@ import { store } from "../store.js";
 import { can, supports } from "../backend.js";
 import { navigate } from "../router.js";
 import { setTopbarTitle, setTopbarActions, renderShell } from "../shell.js";
-import { mountPage, distributionIcon } from "./common.js";
+import { mountPage, distributionIcon, loggedFallback } from "./common.js";
 
 const backend = () => store.backend;
 const REPOSITORY_URL = "https://github.com/ixcmstudio/ZeroTermux-Plugin";
@@ -156,18 +156,47 @@ export function pluginsPage() {
   mountPage(async () => {
     const b = backend();
     const [catalog, installed, envs] = await Promise.all([
-      can(b, "plugins") ? b.pluginCatalog().catch(() => null) : Promise.resolve(null),
-      can(b, "plugins") ? b.listPlugins().catch(() => []) : Promise.resolve([]),
-      can(b, "environments") ? b.listEnvironments().catch(() => []) : Promise.resolve([]),
+      can(b, "plugins") ? b.pluginCatalog().catch(loggedFallback(null)) : Promise.resolve(null),
+      can(b, "plugins") ? b.listPlugins().catch(loggedFallback([])) : Promise.resolve([]),
+      can(b, "environments") ? b.listEnvironments().catch(loggedFallback([])) : Promise.resolve([]),
     ]);
     return marketView({ catalog, installed, envs });
   });
 }
 
+// Which top-bar card is open; like the phone, none until one is chosen, and the same
+// button closes it again. Kept across re-renders of the market.
+let openMarketCard = null;
+
 function marketView({ catalog, installed, envs }) {
   setTopbarTitle(null);
-  setTopbarActions(null);
+  const cardSlots = new Map();
+  const toggleCard = (id) => {
+    openMarketCard = openMarketCard === id ? null : id;
+    cardSlots.forEach((slot, key) => slot.classList.toggle("is-open", key === openMarketCard));
+    toggles.forEach((btn, key) => btn.setAttribute("aria-pressed", String(key === openMarketCard)));
+  };
+  const toggles = new Map();
+  const toggleButton = (id, iconName, label) => {
+    const btn = h("button", {
+      class: "icon-button", type: "button",
+      attrs: { "aria-label": label, "aria-pressed": String(openMarketCard === id), title: label },
+    }, appIcon(iconName));
+    btn.addEventListener("click", () => toggleCard(id));
+    toggles.set(id, btn);
+    return btn;
+  };
+  const actions = h("div", { class: "zt-topbar-actions-inner" });
+  if (supports(backend(), "plugins/install-file")) actions.append(toggleButton("install", "ic_add", t("plugin_add")));
+  actions.append(toggleButton("upload", "ic_cloud_upload", t("plugin_upload")));
+  setTopbarActions(actions);
   renderShell();
+  // A card folds open under the top bar instead of always taking the first screen.
+  const cardSlot = (id, card) => {
+    const slot = h("div", { class: `zt-market-slot ${openMarketCard === id ? "is-open" : ""}` }, h("div", {}, card));
+    cardSlots.set(id, slot);
+    return slot;
+  };
 
   const state = catalog?.state ?? "ready";
   const entries = catalog?.entries ?? [];
@@ -239,7 +268,7 @@ function marketView({ catalog, installed, envs }) {
 
   // Top-bar cards: install from file (browser upload) and upload steps.
   if (supports(backend(), "plugins/install-file")) {
-    children.push(marketCard({
+    children.push(cardSlot("install", marketCard({
       iconName: "ic_file_import",
       title: t("plugin_install_from_file"),
       body: t("plugin_install_from_file_body"),
@@ -258,9 +287,9 @@ function marketView({ catalog, installed, envs }) {
         });
         input.click();
       },
-    }));
+    })));
   }
-  children.push(marketCard({
+  children.push(cardSlot("upload", marketCard({
     iconName: "ic_cloud_upload",
     title: t("plugin_upload"),
     body: t("plugin_upload_body"),
@@ -271,7 +300,7 @@ function marketView({ catalog, installed, envs }) {
         h("a", { class: "zt-link", href: REPOSITORY_URL, target: "_blank", rel: "noopener", text: t("plugin_open_repository") })),
       actions: [{ label: t("close") }],
     }),
-  }));
+  })));
 
   // Catalog state lines.
   if (state === "unreachable" || state === "failed" || catalog == null && can(backend(), "plugins")) {
@@ -279,7 +308,7 @@ function marketView({ catalog, installed, envs }) {
       h("span", { text: t("catalog_unreachable") }),
       textButton(t("retry"), () => pluginsPage(), { tone: "muted" })));
   } else if (state === "loading") {
-    children.push(h("div", { class: "zt-plugin-catalog-note" }, h("span", { class: "zt-spinner" }), h("span", { text: t("loading") })));
+    children.push(h("div", { class: "zt-plugin-catalog-note" }, h("span", { class: "zt-spinner" }), h("span", { text: t("plugin_panel_loading") })));
   } else if (catalog?.cachedAt) {
     children.push(h("p", {
       class: "zt-plugin-catalog-note",
@@ -303,7 +332,6 @@ function marketCard({ iconName, title, body, onClick }) {
       h("span", { class: "zt-row-support", text: body })),
     h("span", { class: "zt-row-chevron" }, appIcon("ic_chevron")));
   card.addEventListener("click", onClick);
-  card.addEventListener("keydown", (e) => { if (e.key === "Enter") onClick(); });
   return card;
 }
 
@@ -333,7 +361,6 @@ function pluginRow(entry, install, last) {
     h("span", { class: "zt-row-trail" },
       status ? h("span", { class: `zt-plugin-status ${updatable ? "is-update" : ""}`, text: status }) : null));
   row.addEventListener("click", () => navigate(`/plugins/${encodeURIComponent(entry.id)}`));
-  row.addEventListener("keydown", (e) => { if (e.key === "Enter") navigate(`/plugins/${encodeURIComponent(entry.id)}`); });
   return h("div", { class: "zt-plugin-row-wrap" }, row);
 }
 
@@ -344,10 +371,13 @@ export function pluginDetailPage(params) {
     const b = backend();
     const id = decodeURIComponent(params.id);
     const [catalog, installed, envs, contributions] = await Promise.all([
-      can(b, "plugins") ? b.pluginCatalog().catch(() => null) : Promise.resolve(null),
-      can(b, "plugins") ? b.listPlugins().catch(() => []) : Promise.resolve([]),
-      can(b, "environments") ? b.listEnvironments().catch(() => []) : Promise.resolve([]),
-      supports(b, "plugins/ui") ? b.pluginContributions().catch(() => null) : Promise.resolve(null),
+      can(b, "plugins") ? b.pluginCatalog().catch(loggedFallback(null)) : Promise.resolve(null),
+      can(b, "plugins") ? b.listPlugins().catch(loggedFallback([])) : Promise.resolve([]),
+      can(b, "environments") ? b.listEnvironments().catch(loggedFallback([])) : Promise.resolve([]),
+      supports(b, "plugins/ui")
+        // The page still opens without contributions; the failure goes to the console, not lost.
+        ? Promise.resolve().then(() => b.pluginContributions()).catch((error) => { console.error(error); return null; })
+        : Promise.resolve(null),
     ]);
     const entry = (catalog?.entries ?? []).find((e) => e.id === id)
       ?? installed.find((p) => p.id === id);
@@ -365,6 +395,8 @@ function detailView(entry, envs, reload) {
   setTopbarActions(null);
   renderShell();
   const b = backend();
+  // Installing, switching and removing need manage rights; without them the page only informs.
+  const manage = can(b, "plugins", "manage");
   const install = entry.installed;
   const tampered = install?.tampered === true;
   const name = localized(entry.name);
@@ -409,8 +441,19 @@ function detailView(entry, envs, reload) {
     }
   }
 
+  function installedNames() {
+    const chosen = install.environments;
+    return chosen == null
+      ? t("all_environments")
+      : envs.filter((e) => chosen.includes(e.id)).map((e) => e.name).join(t("list_separator"));
+  }
+
   function renderInstallState() {
     actionBox.replaceChildren();
+    if (!manage) {
+      if (install && scopeMatters && isReal) actionBox.append(actionRow({ label: t("plugin_installed_in"), value: installedNames(), trailing: h("span") }));
+      return;
+    }
     if (!install) {
       const btn = h("button", { class: "button button-primary zt-plugin-install-btn", type: "button", text: t("install") });
       btn.disabled = needsChoice && targets.length === 0;
@@ -427,12 +470,8 @@ function detailView(entry, envs, reload) {
       actionBox.append(btn);
     }
     if (scopeMatters && isReal) {
-      const chosen = install.environments;
-      const names = chosen == null
-        ? t("all_environments")
-        : envs.filter((e) => chosen.includes(e.id)).map((e) => e.name).join(t("list_separator"));
       actionBox.append(actionRow({
-        label: t("plugin_installed_in"), value: names,
+        label: t("plugin_installed_in"), value: installedNames(),
         onClick: () => scopeDialog(entry, envs, targets, install, reload),
       }));
     }
@@ -511,7 +550,7 @@ function detailView(entry, envs, reload) {
     ...(entry.pluginPanels ?? []).map((p) => ({ id: p.id, title: p.title })),
   ];
   if (uiTargets.length) {
-    section(t("plugin_pages"), h("div", { class: "zt-row-group" },
+    section(t("plugin_kind_page"), h("div", { class: "zt-row-group" },
       uiTargets.map((p) => actionRow({
         label: localized(p.title) || p.id,
         iconName: "ic_plugins",
@@ -519,7 +558,7 @@ function detailView(entry, envs, reload) {
       }))));
   }
 
-  if (install) {
+  if (install && manage) {
     children.push(h("div", { class: "zt-plugin-manage" },
       install.previousVersion && supports(b, "plugins/rollback")
         ? actionRow({
@@ -1114,7 +1153,7 @@ function renderComponent(entry, component, values, setValue, blocked, listsEmpty
         attrs: c.multiline ? { rows: "3" } : {},
       });
       input.addEventListener("input", () => setValue(c.id, input.value));
-      return field({ label: localized(c.label), children: input });
+      return field({ label: localized(c.label) }, input);
     }
     case "number": {
       const input = textInput({
@@ -1250,7 +1289,8 @@ export const pluginsRoute = {
 };
 
 export const pluginDetailRoute = {
-  title: (params) => params?.id ?? t("plugins"),
+  // Same title as the phone; the plugin's id is an internal name and never shown.
+  title: () => t("plugin_details"),
   parent: "/plugins",
   render: pluginDetailPage,
 };

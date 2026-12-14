@@ -21,7 +21,7 @@ import { setTopbarTitle, setTopbarActions, renderShell } from "../shell.js";
 import { appearance, onAppearanceChange } from "../theme.js";
 import { resolveColors, xtermTheme } from "../term-theme.js";
 import { onPageLeave } from "../lifecycle.js";
-import { mountPage, sshEndpoint } from "./common.js";
+import { mountPage, sshEndpoint, loggedFallback } from "./common.js";
 
 const backend = () => store.backend;
 const WIDE = () => window.matchMedia("(min-width: 840px)").matches;
@@ -216,20 +216,20 @@ function aiEntryNode(entry) {
           entry.output?.length ? h("pre", { class: "zt-ai-step-output zt-mono", text: entry.output.join("\n") }) : null));
     }
     case "compacted":
-      return h("div", { class: "zt-ai-divider", text: t("ai_context_compacted") });
+      return h("div", { class: "zt-ai-divider", text: t("ai_compacted_mark") });
     case "model":
       return h("div", { class: "zt-ai-divider", text: t("ai_model_switched", entry.model ?? "") });
     case "failed":
       return h("div", { class: "zt-ai-msg is-failed" },
-        h("div", { class: "zt-ai-bubble", text: entry.failure ?? t("ai_failed") }));
+        h("div", { class: "zt-ai-bubble", text: entry.failure ?? t("ai_fail_unexpected") }));
     default:
       return null;
   }
 }
 
 function aiStatusText(chat) {
-  if (chat?.status === "awaiting") return t("ai_awaiting_approval");
-  if (chat?.status === "thinking") return t("ai_thinking");
+  if (chat?.status === "awaiting") return t("ai_waiting_confirmation");
+  if (chat?.status === "thinking") return t("ai_agent_thinking");
   if (chat?.status === "compacting") return t("ai_compacting");
   return "";
 }
@@ -251,7 +251,7 @@ async function openAiPanel(sessionKey, { onClose } = {}) {
   let models = [];
   try {
     chat = await backend().aiChatHistory(sessionKey);
-    models = await backend().aiModels().catch(() => []);
+    models = await backend().aiModels().catch(loggedFallback([]));
   } catch (_) {
     // A history failure still opens the panel with an empty transcript.
   }
@@ -262,16 +262,16 @@ async function openAiPanel(sessionKey, { onClose } = {}) {
   const input = h("input", {
     class: "field-input zt-ai-input",
     type: "text",
-    placeholder: t("ai_message_placeholder"),
-    attrs: { "aria-label": t("ai_message_placeholder") },
+    placeholder: t("ai_chat_hint"),
+    attrs: { "aria-label": t("ai_chat_hint") },
   });
-  const sendBtn = textButton(t("send"), null, { tone: "primary" });
+  const sendBtn = textButton(t("ai_chat_send"), null, { tone: "primary" });
   const offInvalidate = onInvalidate("ai", refresh);
 
   function renderTranscript() {
     transcript.replaceChildren(
       ...(chat.entries ?? []).map(aiEntryNode).filter(Boolean),
-      chat.entries?.length ? null : h("div", { class: "zt-ai-empty", text: t("ai_empty_hint") }));
+      chat.entries?.length ? null : h("div", { class: "zt-ai-empty", text: t("ai_enable_body") }));
     transcript.scrollTop = transcript.scrollHeight;
   }
 
@@ -283,12 +283,12 @@ async function openAiPanel(sessionKey, { onClose } = {}) {
         h("div", { class: "zt-ai-awaiting-card" },
           h("div", { class: "zt-ai-step-head" },
             appIcon("ic_ai", "zt-icon is-small"),
-            h("span", { class: "zt-ai-awaiting-title", text: t("ai_awaiting_approval") })),
+            h("span", { class: "zt-ai-awaiting-title", text: t("ai_waiting_confirmation") })),
           h("code", { class: "zt-mono zt-ai-awaiting-cmd", text: step.command ?? "" }),
           step.description ? h("div", { class: "zt-ai-step-desc", text: step.description }) : null,
           h("div", { class: "zt-ai-awaiting-actions" },
-            textButton(t("ai_deny"), () => answer(false), { tone: "muted" }),
-            textButton(t("ai_approve"), () => answer(true), { tone: "primary" }))));
+            textButton(t("ai_skip"), () => answer(false), { tone: "muted" }),
+            textButton(t("ai_run"), () => answer(true), { tone: "primary" }))));
     }
   }
 
@@ -339,9 +339,9 @@ async function openAiPanel(sessionKey, { onClose } = {}) {
     class: "zt-ai-model", type: "button",
     text: settings.connection.model ?? settings.connection.format ?? "",
   });
-  const panel = h("div", { class: "zt-ai-panel", role: "complementary", attrs: { "aria-label": t("ai_panel_title") } },
+  const panel = h("div", { class: "zt-ai-panel", role: "complementary", attrs: { "aria-label": t("ai_assistant") } },
     h("div", { class: "zt-ai-head" },
-      h("span", { class: "zt-ai-title" }, appIcon("ic_ai"), h("span", { text: t("ai_panel_title") })),
+      h("span", { class: "zt-ai-title" }, appIcon("ic_ai"), h("span", { text: t("ai_assistant") })),
       modelChip,
       (() => {
         const closeBtn = h("button", { class: "icon-button", type: "button", attrs: { "aria-label": t("close") } }, appIcon("ic_close"));
@@ -407,7 +407,7 @@ function fromPath(queryFrom) {
 async function openSessionSwitcher(params) {
   const b = backend();
   const sessionKey = params.key;
-  const sessions = await b.listSessions().catch(() => []);
+  const sessions = await b.listSessions().catch(loggedFallback([]));
   const current = sessions.find((s) => s.key === sessionKey);
   const siblings = sessions
     .filter((s) => current?.kind === "ssh"
@@ -417,10 +417,10 @@ async function openSessionSwitcher(params) {
 
   let heading = t("sessions");
   if (current?.kind === "environment" && can(b, "environments")) {
-    const env = (await b.listEnvironments().catch(() => [])).find((e) => e.id === current.environmentId);
+    const env = (await b.listEnvironments().catch(loggedFallback([]))).find((e) => e.id === current.environmentId);
     if (env) heading = facts(env.name, t("session_number", current.number));
   } else if (current?.kind === "ssh" && can(b, "ssh")) {
-    const host = (await b.listSshHosts().catch(() => [])).find((x) => x.id === current.sshHostId);
+    const host = (await b.listSshHosts().catch(loggedFallback([]))).find((x) => x.id === current.sshHostId);
     if (host) heading = facts(host.name || sshEndpoint(host), t("session_number", current.number));
   }
 
@@ -435,7 +435,6 @@ async function openSessionSwitcher(params) {
       s.key === sessionKey ? appIcon("ic_check", "zt-icon is-small") : null);
     const open = () => navigate(`/terminal/${encodeURIComponent(s.key)}?from=${encodeURIComponent(from)}`);
     row.addEventListener("click", open);
-    row.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
     list.append(row);
   }
   if (!siblings.length) list.append(h("div", { class: "zt-empty-body", text: t("no_sessions") }));
@@ -466,15 +465,15 @@ async function loadTermuxConfigReport(envId) {
     const report = await backend().loadTermuxConfig(envId);
     if (!report) return;
     const applied = [
-      report.keysFrom ? t("termux_keys_loaded", report.keysFrom) : null,
-      report.colorsFrom ? t("termux_colors_loaded", report.colorsFrom) : null,
+      report.keysFrom ? t("termux_config_keys_applied", report.keysFrom) : null,
+      report.colorsFrom ? t("termux_config_colors_applied", report.colorsFrom) : null,
     ].filter(Boolean);
     await dialog({
-      title: t("termux_config_loaded_title"),
+      title: t("termux_config_loaded"),
       body: h("div", { class: "zt-dialog-body" },
         applied.length
           ? h("ul", { class: "zt-dialog-list" }, applied.map((x) => h("li", { text: x })))
-          : h("p", { class: "zt-dialog-text", text: t("termux_config_empty") }),
+          : h("p", { class: "zt-dialog-text", text: t("termux_config_nothing") }),
         report.skipped?.length ? h("p", { class: "zt-dialog-text", text: t("termux_config_skipped", report.skipped.length) }) : null,
         report.errors?.length ? h("p", { class: "zt-dialog-text is-danger", text: t("termux_config_errors", report.errors.length) }) : null),
       actions: [{ label: t("close"), onClick: () => false }],
@@ -494,7 +493,7 @@ async function chooseLoginShell(envId) {
       body: () => h("div", { class: "zt-dialog-body" },
         shells.options.map((path) => choiceRow({
           label: path,
-          supporting: path === shells.current ? t("current") : null,
+          supporting: path === shells.current ? t("plugin_item_current") : null,
           selected: path === shells.current,
           onClick: async () => {
             try {
@@ -527,10 +526,10 @@ function terminalPage(params) {
     }
     const [env, host, aiAvailable] = await Promise.all([
       session.kind === "environment" && session.environmentId != null && can(b, "environments")
-        ? b.environmentDetails(session.environmentId).catch(() => null)
+        ? b.environmentDetails(session.environmentId).catch(loggedFallback(null))
         : Promise.resolve(null),
       session.kind === "ssh" && can(b, "ssh")
-        ? b.listSshHosts().then((hosts) => hosts.find((x) => x.id === session.sshHostId) ?? null).catch(() => null)
+        ? b.listSshHosts().then((hosts) => hosts.find((x) => x.id === session.sshHostId) ?? null).catch(loggedFallback(null))
         : Promise.resolve(null),
       supports(b, "ai/chat")
         ? b.aiRead().then((s) => s?.enabled === true && s?.connection != null).catch(() => false)
@@ -552,7 +551,7 @@ function buildTopbarActions(params, session) {
   if (aiReady) {
     const aiBtn = h("button", {
       class: "icon-button", type: "button",
-      attrs: { "aria-label": t("ai_panel_title") },
+      attrs: { "aria-label": t("ai_assistant") },
     }, appIcon("ic_ai"));
     aiBtn.addEventListener("click", () => {
       openAiPanel(params.key);
@@ -566,7 +565,7 @@ function buildTopbarActions(params, session) {
   sessionsBtn.addEventListener("click", () => openSessionSwitcher(params));
   const moreBtn = h("button", {
     class: "icon-button", type: "button",
-    attrs: { "aria-label": t("more") },
+    attrs: { "aria-label": t("more_options") },
   }, appIcon("ic_more_vert"));
   moreBtn.addEventListener("click", () => openTerminalMenu(params, session));
   wrap.append(sessionsBtn, moreBtn);
@@ -577,7 +576,7 @@ async function openTerminalMenu(params, session) {
   const b = backend();
   const items = [];
   if (aiReady) {
-    items.push({ label: t("ai_panel_title"), iconName: "ic_ai", onClick: () => openAiPanel(params.key) });
+    items.push({ label: t("ai_assistant"), iconName: "ic_ai", onClick: () => openAiPanel(params.key) });
   }
   items.push({
     label: t("paste"), iconName: "ic_paste",
@@ -608,7 +607,7 @@ async function openTerminalMenu(params, session) {
           label: action.title,
           iconName: "ic_plugins",
           onClick: () => b.runPlugin(action.pluginId, action.contributionId ?? action.id, envId ?? null, {})
-            .then(() => toast(t("plugin_action_done")))
+            .then(() => toast(t("plugin_done")))
             .catch((e) => toast(e?.message || t("err_generic"), { error: true })),
         });
       }
@@ -770,14 +769,14 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
       setStatus("");
     },
     onExit(status) {
-      term.write(`\r\n\x1b[90m[${t("process_exited", status ?? "?")} — ${t("close_session").toLowerCase()}]\x1b[0m\r\n`);
+      term.write(`\r\n\x1b[90m[${t("process_exited", status ?? "?")}]\x1b[0m\r\n`);
       showEnded("exit");
     },
     onEnd(reason) {
       if (reason === "overflowed") {
         // The server dropped only this observer; a fresh attach replays the
         // snapshot, so reconnect silently after a beat.
-        setStatus(t("term_reconnecting"), { tone: "is-warn" });
+        setStatus(t("ssh_reconnecting"), { tone: "is-warn" });
         scheduleReconnect();
       } else {
         showEnded("session_ended");
@@ -785,12 +784,12 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
     },
     onClose() {
       if (ended) return;
-      setStatus(t("term_reconnecting"), { tone: "is-warn", action: reconnectButton() });
+      setStatus(t("ssh_reconnecting"), { tone: "is-warn", action: reconnectButton() });
       scheduleReconnect();
     },
     onError() {
       if (ended) return;
-      setStatus(t("term_reconnecting"), { tone: "is-warn", action: reconnectButton() });
+      setStatus(t("ssh_reconnecting"), { tone: "is-warn", action: reconnectButton() });
       scheduleReconnect();
     },
   };
@@ -800,7 +799,7 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
   }
 
   function reconnectButton() {
-    return textButton(t("reconnect"), () => {
+    return textButton(t("ssh_reconnect"), () => {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
       reconnectAttempts = 0;
@@ -832,7 +831,7 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
     }
     transportRef.current = tr;
     lastTransport = tr;
-    setStatus(isMock ? "" : t("term_connecting"));
+    setStatus(isMock ? "" : t("ssh_connecting"));
     fitAndResize(tr);
   }
 

@@ -5,7 +5,7 @@
 
 import {
   h, appIcon, centeredList, groupHeading, actionRow, textButton,
-  dialog, confirmDialog, toast, sectionHeading,
+  dialog, confirmDialog, toast, sectionHeading, field, textInput,
 } from "../ui.js";
 import { t, tp, relativeTime, formatBytes } from "../i18n.js";
 import { store } from "../store.js";
@@ -14,6 +14,7 @@ import { navigate } from "../router.js";
 import { setTopbarActions, setTopbarTitle, renderShell } from "../shell.js";
 import {
   mountPage, emptyView, environmentRow, sshHostRow, distributionIcon,
+  loggedFallback, environmentActionAllowed,
 } from "./common.js";
 
 const backend = () => store.backend;
@@ -42,10 +43,10 @@ function render() {
     const [envs, sessions, hosts, settings, catalog] = await Promise.all([
       can(backend(), "environments") ? backend().listEnvironments() : Promise.resolve([]),
       can(backend(), "sessions") ? backend().listSessions() : Promise.resolve([]),
-      can(backend(), "ssh") ? backend().listSshHosts().catch(() => []) : Promise.resolve([]),
-      backend().readSettings?.().catch(() => null) ?? Promise.resolve(null),
+      can(backend(), "ssh") ? backend().listSshHosts().catch(loggedFallback([])) : Promise.resolve([]),
+      backend().readSettings?.().catch(loggedFallback(null)) ?? Promise.resolve(null),
       can(backend(), "environments")
-        ? backend().environmentCatalog?.().catch(() => null) ?? Promise.resolve(null)
+        ? backend().environmentCatalog?.().catch(loggedFallback(null)) ?? Promise.resolve(null)
         : Promise.resolve(null),
     ]);
     return homeView({ envs, sessions, hosts, settings, catalog });
@@ -134,7 +135,7 @@ function homeView({ envs, sessions, hosts, settings, catalog }) {
         selected: selecting ? selectedEnvIds.has(String(env.id)) : null,
         onSelect: () => toggle("env", env.id),
         onDetails: () => navigate(`/environments/${env.id}`),
-        onPrimary: () => primaryAction(env, sessions),
+        onPrimary: environmentActionAllowed(env) ? () => primaryAction(env, sessions) : null,
         first: index === 0,
         last: index === orderedEnvs.length - 1,
       }));
@@ -143,8 +144,9 @@ function homeView({ envs, sessions, hosts, settings, catalog }) {
         now,
         selected: selecting ? selectedHostIds.has(String(host.id)) : null,
         onSelect: () => toggle("ssh", host.id),
-        onEdit: () => navigate("/settings/ssh-keys"),
-        onConnect: () => connectHost(host),
+        // Only what this user may do: editing saves the host, connecting opens a session.
+        onEdit: can(backend(), "ssh", "operate") && supports(backend(), "ssh/save") ? () => sshHostDialog(host) : null,
+        onConnect: can(backend(), "ssh", "operate") && supports(backend(), "ssh/connect") ? () => connectHost(host) : null,
         first: index === 0,
         last: index === orderedHosts.length - 1,
       }));
@@ -156,7 +158,8 @@ function homeView({ envs, sessions, hosts, settings, catalog }) {
       const built = items();
       if (!built.length) continue;
       children.push(groupHeading(heading));
-      children.push(...built);
+      // One rounded surface per group, like the phone's Surface(shape = 20.dp).
+      children.push(h("div", { class: "zt-row-group" }, built));
     }
 
     if (!selecting && orderedEnvs.length === 0 && orderedHosts.length === 0) {
@@ -164,7 +167,7 @@ function homeView({ envs, sessions, hosts, settings, catalog }) {
         iconName: "ic_layers",
         title: t("home_empty_title"),
         message: t("home_empty_body"),
-        action: textButton(t("add"), openAdd, { tone: "primary" }),
+        action: canAdd() ? textButton(t("add"), openAdd, { tone: "primary" }) : null,
       }));
     }
   }
@@ -185,24 +188,37 @@ function homeView({ envs, sessions, hosts, settings, catalog }) {
   return page;
 }
 
+/** What Add may offer this user; Add itself appears only when there is something. */
+function addChoices() {
+  const b = backend();
+  return {
+    environment: can(b, "environments", "manage") && supports(b, "environments/create"),
+    sshHost: can(b, "ssh", "operate") && supports(b, "ssh/save"),
+  };
+}
+
+function canAdd() {
+  const choices = addChoices();
+  return choices.environment || choices.sshHost;
+}
+
 function addButton(enabled) {
-  if (!enabled) return null;
-  const btn = h("button", {
-    class: "icon-button", type: "button",
-    attrs: { "aria-label": t("add") },
-  }, appIcon("ic_add"));
-  btn.addEventListener("click", openAdd);
-  return btn;
+  if (!enabled || !canAdd()) return null;
+  // The page's main action sits right of the title with its text, as on the phone.
+  return textButton(t("add"), openAdd, { tone: "primary", iconName: "ic_add" });
 }
 
 function openAdd() {
+  const choices = addChoices();
   dialog({
     title: t("add"),
     wide: true,
     body: h("div", { class: "zt-dialog-body" },
-      actionRow({ label: t("add_environment"), iconName: "ic_layers", onClick: () => { closeAllDialogs(); navigate("/environments/new"); } }),
-      can(backend(), "ssh")
-        ? actionRow({ label: t("add_ssh_host"), iconName: "ic_terminal", onClick: () => { closeAllDialogs(); navigate("/settings/ssh-keys"); } })
+      choices.environment
+        ? actionRow({ label: t("add_environment"), iconName: "ic_layers", onClick: () => { closeAllDialogs(); navigate("/environments/new"); } })
+        : null,
+      choices.sshHost
+        ? actionRow({ label: t("add_ssh_host"), iconName: "ic_add", onClick: () => { closeAllDialogs(); sshHostDialog(null); } })
         : null),
     actions: [{ label: t("cancel"), onClick: () => false }],
   });
@@ -466,3 +482,69 @@ export const homePage = {
   parent: null,
   render,
 };
+
+/**
+ * Adds or edits an SSH host with the phone's fields: name (optional), address, user
+ * name and port. Saving or deleting needs the transport's ssh/save and ssh/delete.
+ */
+function sshHostDialog(host) {
+  const b = backend();
+  const draft = {
+    name: host?.name ?? "",
+    address: host?.address ?? "",
+    username: host?.username ?? "",
+    port: String(host?.port ?? 22),
+  };
+  const input = (key, label, attrs = {}) =>
+    field({ label }, textInput({ value: draft[key], attrs, onInput: (v) => { draft[key] = v; syncSave(); } }));
+  const portValid = () => /^\d+$/.test(draft.port) && Number(draft.port) >= 1 && Number(draft.port) <= 65535;
+  const valid = () => Boolean(draft.address.trim() && draft.username.trim() && portValid());
+  // Save follows the fields, like the phone: it is only enabled once the host can be saved.
+  let saveButton = null;
+  const syncSave = () => { if (saveButton) saveButton.disabled = !valid(); };
+  const actions = [{ label: t("cancel") }];
+  if (host && supports(b, "ssh/delete")) {
+    actions.unshift({
+      label: t("ssh_host_delete"),
+      danger: true,
+      onClick: () => {
+        confirmDialog({
+          title: t("ssh_host_delete_title", host.name || host.address),
+          body: t("ssh_host_delete_body"),
+          confirmLabel: t("ssh_host_delete"),
+          danger: true,
+          onConfirm: () => b.deleteSshHost(host.id).then(() => render()).catch((e) => toast(e?.message || t("err_generic"), { error: true })),
+        });
+        return true;
+      },
+    });
+  }
+  if (supports(b, "ssh/save")) {
+    actions.push({
+      label: t("save"),
+      primary: true,
+      disabled: !valid(),
+      onClick: () => {
+        b.saveSshHost({
+          ...(host ?? {}),
+          name: draft.name.trim(),
+          address: draft.address.trim(),
+          username: draft.username.trim(),
+          port: Number(draft.port),
+        }).then(() => render()).catch((e) => toast(e?.message || t("err_generic"), { error: true }));
+        return true;
+      },
+    });
+  }
+  dialog({
+    title: host ? t("edit_ssh_host") : t("add_ssh_host"),
+    body: h("div", { class: "zt-dialog-body" },
+      input("name", t("ssh_host_name")),
+      input("address", t("ssh_address"), { autocomplete: "off", spellcheck: "false" }),
+      input("username", t("ssh_username"), { autocomplete: "off", spellcheck: "false" }),
+      input("port", t("ssh_port"), { inputmode: "numeric" })),
+    actions,
+  });
+  // The dialog is mounted synchronously; its primary button is Save.
+  saveButton = document.getElementById("dialogRegion")?.lastElementChild?.querySelector(".dialog-actions .button-primary") ?? null;
+}

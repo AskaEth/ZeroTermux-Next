@@ -14,6 +14,7 @@ import { navigate } from "../router.js";
 import { setTopbarTitle, setTopbarActions, renderShell } from "../shell.js";
 import {
   mountPage, emptyView, distributionIcon, sshHostIcon, sshEndpoint,
+  loggedFallback,
 } from "./common.js";
 
 const backend = () => store.backend;
@@ -43,8 +44,8 @@ export function sessionsPage() {
     const b = backend();
     const [sessions, envs, hosts] = await Promise.all([
       can(b, "sessions") ? b.listSessions() : Promise.resolve([]),
-      can(b, "environments") ? b.listEnvironments().catch(() => []) : Promise.resolve([]),
-      can(b, "ssh") ? b.listSshHosts().catch(() => []) : Promise.resolve([]),
+      can(b, "environments") ? b.listEnvironments().catch(loggedFallback([])) : Promise.resolve([]),
+      can(b, "ssh") ? b.listSshHosts().catch(loggedFallback([])) : Promise.resolve([]),
     ]);
     // AI sessions: the phone partitions by chat state; the web asks the same
     // question through aiChatHistory when the transport offers it.
@@ -131,17 +132,19 @@ function view({ local, sshSessions, aiKeys, envById, hostById }) {
   for (const [heading, group] of groups) {
     if (!group.length) continue;
     children.push(groupHeading(heading));
-    children.push(...group.map(localRow).filter(Boolean));
+    children.push(h("div", { class: "zt-row-group" }, group.map(localRow).filter(Boolean)));
   }
 
   if (sshSessions.length) {
     children.push(groupHeading(t("my_ssh_sessions")));
+    const sshGroup = h("div", { class: "zt-row-group" });
+    children.push(sshGroup);
     for (const s of sshSessions) {
       const host = hostById.get(s.sshHostId);
       if (!host) continue;
       const key = selKey(s);
       const selected = selecting ? selection.has(key) : null;
-      const name = facts(host.name, t("session_number", s.number));
+      const name = facts(host.name || sshEndpoint(host), t("session_number", s.number));
       const row = h("div", {
         class: `zt-session-row zt-ssh-session ${selected === true ? "is-selected" : ""}`,
         role: "button", tabindex: 0,
@@ -155,13 +158,13 @@ function view({ local, sshSessions, aiKeys, envById, hostById }) {
       row.append(
         sshHostIcon(host, { size: 40 }),
         h("div", { class: "zt-env-row-main" },
-          h("div", { class: "zt-env-row-name", text: name || sshEndpoint(host) }),
+          h("div", { class: "zt-env-row-name", text: name }),
           h("div", { class: "zt-env-row-meta zt-mono", text: sshEndpoint(host) }),
           h("div", { class: "zt-env-row-meta", text: relativeTime(s.lastActiveAt ?? s.openedAt, now) })),
         h("div", { class: "zt-env-row-trail" },
           selected === null ? closeButton(s) : mark));
       bindRow(row, key, selected, () => navigate(`/terminal/${encodeURIComponent(s.key)}`));
-      children.push(h("div", { class: "zt-session-row-wrap" }, row));
+      sshGroup.append(h("div", { class: "zt-session-row-wrap" }, row));
     }
   }
 
@@ -191,13 +194,15 @@ function aiLine(s) {
     h("span", { text: s.connection === "ai" ? t("ai_session_idle") : t("ai_sessions") }));
 }
 
+/** Closing a session needs operate rights on sessions and the transport's sessions/close. */
+function canClose() {
+  return can(backend(), "sessions", "operate") && supports(backend(), "sessions/close");
+}
+
 function bindRow(row, key, selected, onOpen) {
   if (selected === null) {
     row.addEventListener("click", onOpen);
-    row.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") onOpen();
-    });
-    if (supports(backend(), "sessions/close")) {
+    if (canClose()) {
       row.addEventListener("contextmenu", (e) => { e.preventDefault(); toggle(key); });
       let timer = null;
       row.addEventListener("pointerdown", () => { timer = setTimeout(() => toggle(key), 550); });
@@ -210,7 +215,7 @@ function bindRow(row, key, selected, onOpen) {
 }
 
 function closeButton(s) {
-  if (!supports(backend(), "sessions/close")) return h("span", { class: "zt-select-space" });
+  if (!canClose()) return h("span", { class: "zt-select-space" });
   const btn = h("button", {
     class: "icon-button zt-row-close", type: "button",
     attrs: { "aria-label": t("close_session") },
