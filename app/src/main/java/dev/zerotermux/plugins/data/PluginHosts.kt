@@ -42,7 +42,7 @@ internal object PluginHosts {
     fun runRecords(context: Context): PluginRunRecords = records ?: synchronized(this) {
         records ?: PluginRunRecords(
             context.applicationContext,
-            recordBodies = BuildConfig.SAMPLE_TOOLS,
+            recordBodies = BuildConfig.DEBUG_TOOLS,
         ).also { records = it }
     }
 }
