@@ -33,6 +33,7 @@ import dev.zerotermux.plugins.TERMUX_CONFIG_LAYOUT_KEY
 import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.sync.SyncPluginEntry
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,12 +83,31 @@ internal class PluginStore(
     @Volatile
     private var diskPlugins: List<DiskPlugin> = emptyList()
 
+    private val statesResult = state.readStates()
+    private val integrityResult = state.readIntegrity()
+
     @Volatile
-    private var savedStates: Map<String, SavedPluginState> = state.readStates()
+    private var savedStates: Map<String, SavedPluginState> =
+        (statesResult as? PluginStates.Loaded)?.states.orEmpty()
 
     /** Install-time content hashes by plugin id and version directory name. */
     @Volatile
-    private var integrity: Map<String, Map<String, String>> = state.readIntegrity()
+    private var integrity: Map<String, Map<String, String>> =
+        (integrityResult as? PluginIntegrityRecords.Loaded)?.records.orEmpty()
+
+    /**
+     * Stored plugin data that could not be decoded at startup. While a kind is listed
+     * here its writes stay frozen — persisting the in-memory map would overwrite bytes
+     * this session could not read — and the interface reports the failure instead of
+     * showing defaults as if nothing were wrong.
+     */
+    private val _storeFailures = MutableStateFlow(
+        setOfNotNull(
+            PluginStoreFailure.StatesUnreadable.takeIf { statesResult is PluginStates.Unreadable },
+            PluginStoreFailure.IntegrityUnreadable.takeIf { integrityResult is PluginIntegrityRecords.Unreadable },
+        ),
+    )
+    val storeFailures = _storeFailures.asStateFlow()
 
     // savedStates is read on any thread but rewritten as a whole; the lock keeps the
     // read-modify-write sequences below from dropping each other's updates.
@@ -404,13 +424,27 @@ internal class PluginStore(
                 // Installed files lose their write bits and get a content hash, so plugin
                 // scripts cannot quietly rewrite the manifest and files the app trusts;
                 // a later scan disables the plugin when they differ.
-                val hash = runCatching {
+                var sealFailure: Exception? = null
+                val hash = try {
                     PluginIntegrity.seal(versionDir)
                     PluginIntegrity.contentHash(versionDir)
-                }.getOrNull()
+                } catch (e: Exception) {
+                    sealFailure = e
+                    null
+                }
                 if (hash == null) {
-                    // Sealing or hashing failed: restore the previous install, or remove
-                    // a fresh one, rather than leave unrecorded writable files behind.
+                    // Sealing or hashing failed — seal throws, contentHash answers null
+                    // for a tree it cannot read completely. Either way the install is
+                    // rolled back rather than left unrecorded and writable; the log says
+                    // which step failed because Rejected(IoError) cannot.
+                    // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
+                    runCatching {
+                        Log.w(
+                            TAG,
+                            "plugin ${result.manifest.id} ${result.manifest.version} could not be sealed for install",
+                            sealFailure,
+                        )
+                    }
                     if (!PluginPackages.rollback(pluginsRoot, result.manifest.id)) {
                         PluginPackages.uninstall(pluginsRoot, result.manifest.id, dataRoot)
                     }
@@ -497,7 +531,11 @@ internal class PluginStore(
     }
 
     private fun rescan() {
-        reconcileIntegrity()
+        // While the integrity records are unreadable there is no trusted baseline to
+        // reconcile against; baselining now would bless whatever happens to be on disk.
+        if (PluginStoreFailure.IntegrityUnreadable !in _storeFailures.value) {
+            reconcileIntegrity()
+        }
         diskPlugins = scanPlugins()
         publish()
     }
@@ -550,7 +588,9 @@ internal class PluginStore(
             val next = transform(integrity)
             if (next != integrity) {
                 integrity = next
-                state.writeIntegrity(next)
+                if (PluginStoreFailure.IntegrityUnreadable !in _storeFailures.value) {
+                    state.writeIntegrity(next)
+                }
             }
         }
     }
@@ -607,7 +647,9 @@ internal class PluginStore(
             val next = transform(savedStates)
             if (next != savedStates) {
                 savedStates = next
-                state.writeStates(next)
+                if (PluginStoreFailure.StatesUnreadable !in _storeFailures.value) {
+                    state.writeStates(next)
+                }
             }
         }
     }
@@ -618,8 +660,18 @@ internal class PluginStore(
     private fun scanPlugins(): List<DiskPlugin> {
         val dirs = pluginsRoot.listFiles { file -> file.isDirectory } ?: return emptyList()
         return dirs.mapNotNull { dir ->
-            // A corrupt install must not take the whole scan down with it.
-            runCatching { scanPluginDir(dir) }.getOrNull()
+            // A corrupt install must not take the whole scan down with it, but the
+            // failure is logged: a plugin dropping out of the list unexplained is the
+            // same silence the scan guard used to produce.
+            try {
+                scanPluginDir(dir)
+            } catch (e: Exception) {
+                // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
+                runCatching {
+                    Log.w(TAG, "plugin ${dir.name} could not be scanned", e)
+                }
+                null
+            }
         }.sortedBy { it.manifest.id }
     }
 
@@ -643,8 +695,14 @@ internal class PluginStore(
             // the plugin silently disappearing. A schema-1 manifest is not damage: it is
             // simply a version this app no longer runs, so it reports outdatedSchema and
             // stays disabled until a schema-2 package replaces it. Plugins without
-            // integrity records were never installed through the app.
-            if (recorded.isNullOrEmpty()) return null
+            // integrity records were never installed through the app — unless the
+            // records themselves are unreadable, in which case "no record" proves
+            // nothing and the plugin is surfaced as unverified instead of dropped.
+            if (recorded.isNullOrEmpty() &&
+                PluginStoreFailure.IntegrityUnreadable !in _storeFailures.value
+            ) {
+                return null
+            }
             val outdated = json != null && isSchemaOneManifest(json)
             runCatching {
                 Log.w(
@@ -733,7 +791,15 @@ internal class PluginStore(
         // this is the step that reads files.
         val file = File(versionDir, path)
         if (!file.toPath().normalize().startsWith(versionDir.toPath())) return null
-        return runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull()
+        return try {
+            file.takeIf { it.isFile }?.readText()
+        } catch (e: IOException) {
+            // A missing file and an unreadable one both drop the contribution, but only
+            // the second is a failure worth a log line.
+            // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
+            runCatching { Log.w(TAG, "plugin data file '$path' could not be read", e) }
+            null
+        }
     }
 
     /** Updates confirmed by surviving a restart lose their rollback copy here. */

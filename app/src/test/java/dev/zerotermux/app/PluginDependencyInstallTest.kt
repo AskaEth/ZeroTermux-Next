@@ -13,8 +13,10 @@ import dev.zerotermux.plugins.PluginImportResult
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRejectReason
 import dev.zerotermux.plugins.PluginRequires
+import dev.zerotermux.plugins.data.PluginIntegrityRecords
 import dev.zerotermux.plugins.data.PluginPackageDownloads
 import dev.zerotermux.plugins.data.PluginStateStore
+import dev.zerotermux.plugins.data.PluginStates
 import dev.zerotermux.plugins.data.PluginStore
 import dev.zerotermux.plugins.data.SavedPluginState
 import dev.zerotermux.plugins.deps.PluginDependency
@@ -56,9 +58,9 @@ class PluginDependencyInstallTest {
     private class MemoryStateStore : PluginStateStore {
         private var states = emptyMap<String, SavedPluginState>()
         private var integrity = emptyMap<String, Map<String, String>>()
-        override fun readStates() = states
+        override fun readStates() = PluginStates.Loaded(states)
         override fun writeStates(states: Map<String, SavedPluginState>) { this.states = states }
-        override fun readIntegrity() = integrity
+        override fun readIntegrity() = PluginIntegrityRecords.Loaded(integrity)
         override fun writeIntegrity(integrity: Map<String, Map<String, String>>) { this.integrity = integrity }
         override fun readSelection(key: String): String? = null
         override fun writeSelection(key: String, value: String?) = Unit

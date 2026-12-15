@@ -38,6 +38,13 @@ class PluginRunsTest {
         finishedAt = result?.let { 1_700_000_060_000 },
     )
 
+    /** Decodes [raw] expecting [PluginRunRecordCodec.Decoded.Loaded]; drops the log. */
+    private fun decodeLoaded(raw: String?): Map<String, PluginRun> {
+        val decoded = PluginRunRecordCodec.decode(raw) { _, _, _ -> }
+        assertTrue(decoded is PluginRunRecordCodec.Decoded.Loaded)
+        return (decoded as PluginRunRecordCodec.Decoded.Loaded).runs
+    }
+
     @Test
     fun codecRoundTripsEveryFieldAndResult() {
         val results = listOf(
@@ -55,7 +62,7 @@ class PluginRunsTest {
                 state = PluginRunState.Finished(result),
                 result = result,
             )
-            val decoded = PluginRunRecordCodec.decode(PluginRunRecordCodec.encode(mapOf("run-1" to original)))
+            val decoded = decodeLoaded(PluginRunRecordCodec.encode(mapOf("run-1" to original)))
             assertEquals(mapOf("run-1" to original), decoded)
         }
     }
@@ -68,7 +75,7 @@ class PluginRunsTest {
             mode = PluginRunMode.Session,
             result = PluginRunResult.SessionEnded(3),
         )
-        val decoded = PluginRunRecordCodec.decode(PluginRunRecordCodec.encode(mapOf("run-2" to session)))
+        val decoded = decodeLoaded(PluginRunRecordCodec.encode(mapOf("run-2" to session)))
         val restored = decoded.getValue("run-2")
         assertEquals(PluginRunMode.Session, restored.mode)
         assertEquals(42L, restored.sessionId)
@@ -85,7 +92,7 @@ class PluginRunsTest {
                 "run-4" to run("run-4", state = PluginRunState.Finished(PluginRunResult.Cancelled)),
             ),
         )
-        val decoded = PluginRunRecordCodec.decode(raw)
+        val decoded = decodeLoaded(raw)
         assertEquals(
             PluginRunResult.Interrupted,
             (decoded.getValue("run-3").state as PluginRunState.Finished).result,
@@ -98,9 +105,42 @@ class PluginRunsTest {
 
     @Test
     fun codecDecodesCorruptDataToEmpty() {
-        assertTrue(PluginRunRecordCodec.decode(null).isEmpty())
-        assertTrue(PluginRunRecordCodec.decode("not json").isEmpty())
-        assertTrue(PluginRunRecordCodec.decode("{}").isEmpty())
+        // null is "no records saved"; anything that is not a JSON array is unreadable —
+        // answering it with an empty map would let the next save write "[]" over it.
+        assertTrue(decodeLoaded(null).isEmpty())
+        assertEquals(
+            PluginRunRecordCodec.Decoded.Unreadable,
+            PluginRunRecordCodec.decode("not json") { _, _, _ -> },
+        )
+        assertEquals(
+            PluginRunRecordCodec.Decoded.Unreadable,
+            PluginRunRecordCodec.decode("{}") { _, _, _ -> },
+        )
+    }
+
+    @Test
+    fun codecSkipsOnlyTheCorruptRecord() {
+        // One undecodable entry must not take the readable records down with it, and the
+        // skip is logged instead of silent.
+        val good = JSONArray(
+            PluginRunRecordCodec.encode(mapOf("run-1" to run("run-1"))),
+        ).getJSONObject(0)
+        val raw = JSONArray()
+            .put(JSONObject().put("id", "run-bad"))
+            .put(good)
+            .toString()
+        val logs = mutableListOf<String>()
+        val decoded = PluginRunRecordCodec.decode(raw) { _, message, _ -> logs.add(message) }
+        assertTrue(decoded is PluginRunRecordCodec.Decoded.Loaded)
+        assertEquals(setOf("run-1"), (decoded as PluginRunRecordCodec.Decoded.Loaded).runs.keys)
+        assertEquals(1, logs.size)
+    }
+
+    @Test
+    fun codecLogsUnreadableValue() {
+        val logs = mutableListOf<String>()
+        PluginRunRecordCodec.decode("not json") { _, message, _ -> logs.add(message) }
+        assertEquals(1, logs.size)
     }
 
     @Test
@@ -118,7 +158,7 @@ class PluginRunsTest {
                 .put("startedAt", 1L)
                 .put("result", JSONObject().put("type", "succeeded")),
         ).toString()
-        val restored = PluginRunRecordCodec.decode(raw).getValue("run-5")
+        val restored = decodeLoaded(raw).getValue("run-5")
         assertNull(restored.title)
         assertEquals(PluginRunProgress.Unknown, restored.progress)
         assertNull(restored.status)

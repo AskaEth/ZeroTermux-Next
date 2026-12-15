@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins.data
 
+import android.util.Log
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.PluginDataFileKind
@@ -30,6 +31,7 @@ import java.util.zip.ZipFile
  */
 internal object PluginPackages {
 
+    private const val TAG = "PluginPackages"
     private const val MANIFEST_ENTRY = "plugin.json"
     private const val CURRENT_FILE = "current"
     private const val PREVIOUS_FILE = "previous"
@@ -630,7 +632,17 @@ internal object PluginPackages {
         try {
             Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
         } catch (e: Exception) {
-            runCatching { Files.move(replaced, target, StandardCopyOption.ATOMIC_MOVE) }
+            try {
+                Files.move(replaced, target, StandardCopyOption.ATOMIC_MOVE)
+            } catch (restore: Exception) {
+                // The install error still propagates, but a failed restore leaves the
+                // previous version stranded as `.replaced-`: log it so the lost rollback
+                // target is explainable instead of silent.
+                // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
+                runCatching {
+                    Log.w(TAG, "plugin version ${target.fileName} could not be restored after a failed install", restore)
+                }
+            }
             throw e
         }
         // Janitorial only: the new version is already in place, a leftover is pruned later.

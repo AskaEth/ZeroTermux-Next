@@ -479,8 +479,15 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             val versionDir = File(pluginsRoot, plugin.id).resolve(plugin.manifest.version)
             val file = File(versionDir, panel.schema)
             if (!file.toPath().normalize().startsWith(versionDir.toPath())) return@withContext null
-            runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull()
-                ?.let(PluginDataFiles::parsePanelSchema)
+            val text = try {
+                file.takeIf { it.isFile }?.readText()
+            } catch (e: IOException) {
+                // The caller reports a missing or invalid schema the same way; the log
+                // keeps "the file is there but unreadable" distinguishable from both.
+                Log.w(TAG, "plugin=${plugin.id} panel schema '${panel.schema}' could not be read", e)
+                null
+            } ?: return@withContext null
+            text.let(PluginDataFiles::parsePanelSchema)
         }
 
     /**
