@@ -1,6 +1,7 @@
 package dev.zerotermux.server.data
 
 import android.util.Log
+import java.io.Closeable
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -57,8 +58,7 @@ internal class SocketListener(
      * Logcat; tests inject a recorder.
      */
     private val onConnectionError: (Throwable) -> Unit = { error ->
-        // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
-        runCatching { Log.e(TAG, "connection failed", error) }
+        Log.e(TAG, "connection failed", error)
     },
     /** Head+body budget per request; tests shrink it to watch stalled reads die. */
     private val requestTimeoutMs: Long = REQUEST_TIMEOUT_MS,
@@ -138,9 +138,9 @@ internal class SocketListener(
     private fun closeLocked() {
         acceptJobs.forEach { it.cancel() }
         acceptJobs = emptyList()
-        servers.forEach { runCatching { it.close() } }
+        servers.forEach(::closeQuietly)
         servers = emptyList()
-        clients.forEach { runCatching { it.close() } }
+        clients.forEach(::closeQuietly)
         clients.clear()
         clientsPerAddress.clear()
         bound = false
@@ -189,7 +189,7 @@ internal class SocketListener(
                 if (clients.size >= MAX_CLIENTS || perAddress >= MAX_CLIENTS_PER_ADDRESS) {
                     // Accept-then-close keeps the backlog honest without letting a
                     // scanner pin memory.
-                    runCatching { client.close() }
+                    closeQuietly(client)
                     false
                 } else {
                     clients += client
@@ -232,9 +232,18 @@ internal class SocketListener(
                     if (removed) {
                         _runtime.update { it.copy(connectedClients = it.connectedClients - 1) }
                     }
-                    runCatching { client.close() }
+                    closeQuietly(client)
                 }
             }
+        }
+    }
+
+    private fun closeQuietly(closeable: Closeable) {
+        try {
+            closeable.close()
+        } catch (_: IOException) {
+            // Closing a listener or client socket on shutdown/rejection can fail if the
+            // peer already reset or the descriptor was closed concurrently; safe to ignore.
         }
     }
 

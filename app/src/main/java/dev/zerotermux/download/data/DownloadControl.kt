@@ -53,7 +53,7 @@ internal class DownloadControl(
 
     /** Terminal events drop every connection, whenever it was opened. */
     fun closeConnections() {
-        connections.keys.forEach { runCatching { it.disconnect() } }
+        connections.keys.forEach { it.disconnect() }
     }
 
     /**
@@ -64,7 +64,7 @@ internal class DownloadControl(
     fun closeStaleConnections() {
         val current = epoch.get()
         connections.forEach { (conn, openedEpoch) ->
-            if (openedEpoch < current) runCatching { conn.disconnect() }
+            if (openedEpoch < current) conn.disconnect()
         }
     }
 
