@@ -1,6 +1,7 @@
 package dev.zerotermux.download
 
 import java.net.URI
+import java.net.URISyntaxException
 
 /**
  * How a download url resolves: [SitePath] is a path relative to the site root, fetched
@@ -21,7 +22,11 @@ internal sealed interface DownloadUrl {
  * verbatim, so query strings survive the split exactly as before.
  */
 internal fun parseDownloadUrl(url: String): DownloadUrl? {
-    val uri = runCatching { URI(url) }.getOrNull() ?: return null
+    val uri = try {
+        URI(url)
+    } catch (_: URISyntaxException) {
+        return null
+    }
     val scheme = uri.scheme?.lowercase()
     if (scheme != null) {
         if (scheme != "http" && scheme != "https") return null
