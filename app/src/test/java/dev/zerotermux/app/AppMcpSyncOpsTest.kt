@@ -68,8 +68,22 @@ class AppMcpSyncOpsTest {
     private fun <T> ok(result: McpOpResult<T>): T =
         (result as? McpOpResult.Ok)?.value ?: error("expected Ok, got $result")
 
+    /**
+     * [SyncService.init] collects the engine status forever on the scope it is given, and
+     * runBlocking waits on every child of its own scope — a test that hands it `this`
+     * without cancelling would wait on that collector forever.
+     */
+    private fun <T> runSyncTest(block: suspend CoroutineScope.() -> T): T =
+        runBlocking {
+            try {
+                block()
+            } finally {
+                coroutineContext.cancelChildren()
+            }
+        }
+
     @Test
-    fun `status before any configuration reports unconfigured`() = runBlocking {
+    fun `status before any configuration reports unconfigured`() = runSyncTest {
         val ops = AppMcpSyncOps(service(this))
 
         val status = ok(ops.status())
@@ -83,7 +97,7 @@ class AppMcpSyncOpsTest {
     }
 
     @Test
-    fun `status reports the configured target without secrets`() = runBlocking {
+    fun `status reports the configured target without secrets`() = runSyncTest {
         val ops = AppMcpSyncOps(service(this))
         settings.save(
             SyncConfiguration(
@@ -107,7 +121,7 @@ class AppMcpSyncOpsTest {
     }
 
     @Test
-    fun `status maps every sync method to its wire word`() = runBlocking {
+    fun `status maps every sync method to its wire word`() = runSyncTest {
         val ops = AppMcpSyncOps(service(this))
 
         mapOf(
@@ -121,7 +135,7 @@ class AppMcpSyncOpsTest {
     }
 
     @Test
-    fun `status reports the last finished run's bookkeeping`() = runBlocking {
+    fun `status reports the last finished run's bookkeeping`() = runSyncTest {
         val ops = AppMcpSyncOps(service(this))
         settings.save(SyncConfiguration(SyncMethod.WebDav, "https://dav.example.com"))
 
@@ -143,26 +157,22 @@ class AppMcpSyncOpsTest {
     }
 
     @Test(timeout = 30_000)
-    fun `status reports a run in flight`() = runBlocking {
+    fun `status reports a run in flight`() = runSyncTest {
         settings.save(SyncConfiguration(SyncMethod.Sftp, "sync.example.com"))
         val service = service(this) { _, _ ->
             CompletableDeferred<SshClientSession>().await()
         }
-        try {
-            service.syncNow()
-            service.status.first { it.running }
+        service.syncNow()
+        service.status.first { it.running }
 
-            val status = ok(AppMcpSyncOps(service).status())
+        val status = ok(AppMcpSyncOps(service).status())
 
-            assertTrue(status.running)
-            assertTrue(status.configured)
-        } finally {
-            coroutineContext.cancelChildren()
-        }
+        assertTrue(status.running)
+        assertTrue(status.configured)
     }
 
     @Test
-    fun `syncNow when unconfigured settles immediately`() = runBlocking {
+    fun `syncNow when unconfigured settles immediately`() = runSyncTest {
         val ops = AppMcpSyncOps(service(this))
 
         val status = ok(ops.syncNow())
@@ -173,35 +183,27 @@ class AppMcpSyncOpsTest {
     }
 
     @Test(timeout = 30_000)
-    fun `syncNow when SFTP connect fails settles with failed outcome`() = runBlocking {
+    fun `syncNow when SFTP connect fails settles with failed outcome`() = runSyncTest {
         settings.save(SyncConfiguration(SyncMethod.Sftp, "sync.example.com"))
         val service = service(this) { _, _ ->
             throw SshConnectException(SshConnectException.Kind.Connect, "offline")
         }
-        try {
-            val status = ok(AppMcpSyncOps(service).syncNow())
+        val status = ok(AppMcpSyncOps(service).syncNow())
 
-            assertFalse(status.running)
-            assertTrue(status.outcome?.startsWith("failed:") == true)
-        } finally {
-            coroutineContext.cancelChildren()
-        }
+        assertFalse(status.running)
+        assertTrue(status.outcome?.startsWith("failed:") == true)
     }
 
     @Test(timeout = 30_000)
-    fun `syncNow when SFTP asks for password parks and returns running status`() = runBlocking {
+    fun `syncNow when SFTP asks for password parks and returns running status`() = runSyncTest {
         settings.save(SyncConfiguration(SyncMethod.Sftp, "sync.example.com"))
         val service = service(this) { callbacks, _ ->
             callbacks.password()
             CompletableDeferred<SshClientSession>().await()
         }
-        try {
-            val status = ok(AppMcpSyncOps(service).syncNow())
+        val status = ok(AppMcpSyncOps(service).syncNow())
 
-            assertTrue(status.running)
-            assertTrue(status.configured)
-        } finally {
-            coroutineContext.cancelChildren()
-        }
+        assertTrue(status.running)
+        assertTrue(status.configured)
     }
 }
