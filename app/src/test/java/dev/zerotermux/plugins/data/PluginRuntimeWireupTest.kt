@@ -65,9 +65,9 @@ class PluginRuntimeWireupTest {
             val stateStore = object : PluginStateStore {
                 private var states = emptyMap<String, SavedPluginState>()
                 private var integrity = emptyMap<String, Map<String, String>>()
-                override fun readStates() = states
+                override fun readStates() = PluginStates.Loaded(states)
                 override fun writeStates(states: Map<String, SavedPluginState>) { this.states = states }
-                override fun readIntegrity() = integrity
+                override fun readIntegrity() = PluginIntegrityRecords.Loaded(integrity)
                 override fun writeIntegrity(integrity: Map<String, Map<String, String>>) { this.integrity = integrity }
                 override fun readSelection(key: String): String? = null
                 override fun writeSelection(key: String, value: String?) = Unit

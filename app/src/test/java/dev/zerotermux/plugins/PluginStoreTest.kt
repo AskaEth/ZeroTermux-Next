@@ -1,8 +1,11 @@
 package dev.zerotermux.plugins
 
 import dev.zerotermux.common.RepairMode
+import dev.zerotermux.plugins.data.PluginIntegrityRecords
 import dev.zerotermux.plugins.data.PluginStateStore
+import dev.zerotermux.plugins.data.PluginStates
 import dev.zerotermux.plugins.data.PluginStore
+import dev.zerotermux.plugins.data.PluginStoreFailure
 import dev.zerotermux.plugins.data.SavedPluginState
 import dev.zerotermux.plugins.data.decodeKeyLayout
 import dev.zerotermux.plugins.data.encodeKeyLayout
@@ -96,15 +99,27 @@ class PluginStoreTest {
     private class MemoryPluginStateStore : PluginStateStore {
         var states = mutableMapOf<String, SavedPluginState>()
         var integrity = mutableMapOf<String, Map<String, String>>()
+        var statesUnreadable = false
+        var integrityUnreadable = false
         val selections = mutableMapOf<String, String>()
         val toggles = mutableMapOf<String, Boolean>()
+        var stateWrites = 0
+        var integrityWrites = 0
 
-        override fun readStates(): Map<String, SavedPluginState> = states.toMap()
+        override fun readStates(): PluginStates =
+            if (statesUnreadable) PluginStates.Unreadable else PluginStates.Loaded(states.toMap())
         override fun writeStates(states: Map<String, SavedPluginState>) {
+            stateWrites++
             this.states = states.toMutableMap()
         }
-        override fun readIntegrity(): Map<String, Map<String, String>> = integrity.toMap()
+        override fun readIntegrity(): PluginIntegrityRecords =
+            if (integrityUnreadable) {
+                PluginIntegrityRecords.Unreadable
+            } else {
+                PluginIntegrityRecords.Loaded(integrity.mapValues { it.value.toMap() })
+            }
         override fun writeIntegrity(integrity: Map<String, Map<String, String>>) {
+            integrityWrites++
             this.integrity = integrity.mapValues { it.value.toMap() }.toMutableMap()
         }
         override fun readSelection(key: String): String? = selections[key]
@@ -238,6 +253,40 @@ class PluginStoreTest {
         store.disableAll()
         assertTrue(store.plugins.value.none { it.enabled })
         assertTrue(store.installed.value.values.none { it.enabled })
+    }
+
+    @Test
+    fun unreadableStatesFreezeWritesAndReportFailure() = runBlocking {
+        pluginsRoot = File(temporaryFolder.root, "plugins")
+        dataRoot = File(temporaryFolder.root, "plugin-data")
+        states = MemoryPluginStateStore().apply { statesUnreadable = true }
+        val store = PluginStore(pluginsRoot, dataRoot, states)
+        store.refresh()
+
+        val result = store.importPackage(pluginZip("1.0.0"))
+        assertTrue(result is PluginImportResult.Installed)
+
+        // The session still sees the install, but persisting the state map would write
+        // "{}"-plus-one-entry over the unreadable stored choices, so the write is frozen.
+        assertEquals(0, states.stateWrites)
+        assertEquals(setOf(PluginStoreFailure.StatesUnreadable), store.storeFailures.value)
+    }
+
+    @Test
+    fun unreadableIntegrityFreezesWritesAndReportFailure() = runBlocking {
+        pluginsRoot = File(temporaryFolder.root, "plugins")
+        dataRoot = File(temporaryFolder.root, "plugin-data")
+        states = MemoryPluginStateStore().apply { integrityUnreadable = true }
+        val store = PluginStore(pluginsRoot, dataRoot, states)
+        store.refresh()
+
+        val result = store.importPackage(pluginZip("1.0.0"))
+        assertTrue(result is PluginImportResult.Installed)
+
+        // Same freeze for the install-time hashes: writing the in-memory map back would
+        // replace the unreadable records and switch off every plugin's tamper check.
+        assertEquals(0, states.integrityWrites)
+        assertEquals(setOf(PluginStoreFailure.IntegrityUnreadable), store.storeFailures.value)
     }
 
     @Test

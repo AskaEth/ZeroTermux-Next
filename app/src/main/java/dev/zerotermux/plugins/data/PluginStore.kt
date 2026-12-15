@@ -82,12 +82,31 @@ internal class PluginStore(
     @Volatile
     private var diskPlugins: List<DiskPlugin> = emptyList()
 
+    private val statesResult = state.readStates()
+    private val integrityResult = state.readIntegrity()
+
     @Volatile
-    private var savedStates: Map<String, SavedPluginState> = state.readStates()
+    private var savedStates: Map<String, SavedPluginState> =
+        (statesResult as? PluginStates.Loaded)?.states.orEmpty()
 
     /** Install-time content hashes by plugin id and version directory name. */
     @Volatile
-    private var integrity: Map<String, Map<String, String>> = state.readIntegrity()
+    private var integrity: Map<String, Map<String, String>> =
+        (integrityResult as? PluginIntegrityRecords.Loaded)?.records.orEmpty()
+
+    /**
+     * Stored plugin data that could not be decoded at startup. While a kind is listed
+     * here its writes stay frozen — persisting the in-memory map would overwrite bytes
+     * this session could not read — and the interface reports the failure instead of
+     * showing defaults as if nothing were wrong.
+     */
+    private val _storeFailures = MutableStateFlow(
+        setOfNotNull(
+            PluginStoreFailure.StatesUnreadable.takeIf { statesResult is PluginStates.Unreadable },
+            PluginStoreFailure.IntegrityUnreadable.takeIf { integrityResult is PluginIntegrityRecords.Unreadable },
+        ),
+    )
+    val storeFailures = _storeFailures.asStateFlow()
 
     // savedStates is read on any thread but rewritten as a whole; the lock keeps the
     // read-modify-write sequences below from dropping each other's updates.
@@ -497,7 +516,11 @@ internal class PluginStore(
     }
 
     private fun rescan() {
-        reconcileIntegrity()
+        // While the integrity records are unreadable there is no trusted baseline to
+        // reconcile against; baselining now would bless whatever happens to be on disk.
+        if (PluginStoreFailure.IntegrityUnreadable !in _storeFailures.value) {
+            reconcileIntegrity()
+        }
         diskPlugins = scanPlugins()
         publish()
     }
@@ -550,7 +573,9 @@ internal class PluginStore(
             val next = transform(integrity)
             if (next != integrity) {
                 integrity = next
-                state.writeIntegrity(next)
+                if (PluginStoreFailure.IntegrityUnreadable !in _storeFailures.value) {
+                    state.writeIntegrity(next)
+                }
             }
         }
     }
@@ -607,7 +632,9 @@ internal class PluginStore(
             val next = transform(savedStates)
             if (next != savedStates) {
                 savedStates = next
-                state.writeStates(next)
+                if (PluginStoreFailure.StatesUnreadable !in _storeFailures.value) {
+                    state.writeStates(next)
+                }
             }
         }
     }
@@ -643,8 +670,14 @@ internal class PluginStore(
             // the plugin silently disappearing. A schema-1 manifest is not damage: it is
             // simply a version this app no longer runs, so it reports outdatedSchema and
             // stays disabled until a schema-2 package replaces it. Plugins without
-            // integrity records were never installed through the app.
-            if (recorded.isNullOrEmpty()) return null
+            // integrity records were never installed through the app — unless the
+            // records themselves are unreadable, in which case "no record" proves
+            // nothing and the plugin is surfaced as unverified instead of dropped.
+            if (recorded.isNullOrEmpty() &&
+                PluginStoreFailure.IntegrityUnreadable !in _storeFailures.value
+            ) {
+                return null
+            }
             val outdated = json != null && isSchemaOneManifest(json)
             runCatching {
                 Log.w(
