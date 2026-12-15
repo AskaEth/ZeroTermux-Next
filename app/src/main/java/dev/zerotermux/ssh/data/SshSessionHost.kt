@@ -339,7 +339,7 @@ internal class SshSessionHost(
                 null
             } catch (e: Exception) {
                 // Anything that is not a connect failure the retry policy knows about.
-                runCatching { Log.w(TAG, "ssh reconnect attempt $attempt failed unexpectedly", e) }
+                Log.w(TAG, "ssh reconnect attempt $attempt failed unexpectedly", e)
                 lastFailure = e
                 null
             } ?: continue
@@ -356,9 +356,7 @@ internal class SshSessionHost(
             }
             return
         }
-        runCatching {
-            Log.w(TAG, "ssh session ${entry.id} stopped reconnecting", lastFailure)
-        }
+        Log.w(TAG, "ssh session ${entry.id} stopped reconnecting", lastFailure)
         setConnection(entry, SshConnection.Disconnected)
     }
 
@@ -387,7 +385,7 @@ internal class SshSessionHost(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    runCatching { Log.w(TAG, "ssh channel open failed for session ${entry.id}", e) }
+                    Log.w(TAG, "ssh channel open failed for session ${entry.id}", e)
                     if (attempt == CHANNEL_ATTEMPTS - 1) {
                         coroutineContext.ensureActive()
                         setConnection(entry, SshConnection.Disconnected)
