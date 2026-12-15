@@ -437,14 +437,11 @@ internal class PluginStore(
                     // for a tree it cannot read completely. Either way the install is
                     // rolled back rather than left unrecorded and writable; the log says
                     // which step failed because Rejected(IoError) cannot.
-                    // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
-                    runCatching {
-                        Log.w(
-                            TAG,
-                            "plugin ${result.manifest.id} ${result.manifest.version} could not be sealed for install",
-                            sealFailure,
-                        )
-                    }
+                    Log.w(
+                        TAG,
+                        "plugin ${result.manifest.id} ${result.manifest.version} could not be sealed for install",
+                        sealFailure,
+                    )
                     if (!PluginPackages.rollback(pluginsRoot, result.manifest.id)) {
                         PluginPackages.uninstall(pluginsRoot, result.manifest.id, dataRoot)
                     }
@@ -666,10 +663,7 @@ internal class PluginStore(
             try {
                 scanPluginDir(dir)
             } catch (e: Exception) {
-                // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
-                runCatching {
-                    Log.w(TAG, "plugin ${dir.name} could not be scanned", e)
-                }
+                Log.w(TAG, "plugin ${dir.name} could not be scanned", e)
                 null
             }
         }.sortedBy { it.manifest.id }
@@ -679,8 +673,14 @@ internal class PluginStore(
         val id = dir.name
         if (!SAFE_ID.matches(id)) return null
         val versionDir = currentVersionDir(dir) ?: return null
-        val json = File(versionDir, MANIFEST_FILE).takeIf { it.isFile }
-            ?.let { runCatching { it.readText() }.getOrNull() }
+        val json = File(versionDir, MANIFEST_FILE).takeIf { it.isFile }?.let { file ->
+            try {
+                file.readText()
+            } catch (e: IOException) {
+                Log.w(TAG, "plugin $id ${versionDir.name} manifest could not be read", e)
+                null
+            }
+        }
         val manifest = json
             ?.let(::parseManifest)
             ?.let { (it as? ManifestResult.Success)?.manifest }
@@ -704,13 +704,11 @@ internal class PluginStore(
                 return null
             }
             val outdated = json != null && isSchemaOneManifest(json)
-            runCatching {
-                Log.w(
-                    TAG,
-                    "plugin $id ${versionDir.name} manifest unreadable" +
-                        if (outdated) " (schema 1); keeping it disabled" else "; keeping it disabled",
-                )
-            }
+            Log.w(
+                TAG,
+                "plugin $id ${versionDir.name} manifest unreadable" +
+                    if (outdated) " (schema 1); keeping it disabled" else "; keeping it disabled",
+            )
             return DiskPlugin(
                 manifest = unreadableManifest(id, versionDir.name),
                 previousVersion = previous,
@@ -731,10 +729,7 @@ internal class PluginStore(
             else -> false
         }
         if (tampered) {
-            // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
-            runCatching {
-                Log.w(TAG, "plugin $id ${versionDir.name} changed after install; keeping it disabled")
-            }
+            Log.w(TAG, "plugin $id ${versionDir.name} changed after install; keeping it disabled")
         }
         return DiskPlugin(
             manifest = manifest,
@@ -796,8 +791,7 @@ internal class PluginStore(
         } catch (e: IOException) {
             // A missing file and an unreadable one both drop the contribution, but only
             // the second is a failure worth a log line.
-            // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
-            runCatching { Log.w(TAG, "plugin data file '$path' could not be read", e) }
+            Log.w(TAG, "plugin data file '$path' could not be read", e)
             null
         }
     }
@@ -815,20 +809,21 @@ internal class PluginStore(
             // still lands in the log so a plugin author can see all of them at once.
             // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
             if (result is ManifestResult.Failure) {
-                runCatching {
-                    result.problems.forEach { problem ->
-                        Log.w(TAG, "plugin manifest ${problem.kind} at '${problem.path}'")
-                    }
+                result.problems.forEach { problem ->
+                    Log.w(TAG, "plugin manifest ${problem.kind} at '${problem.path}'")
                 }
             }
         }
 
     /** The version directory the `current` pointer names, when the name is safe and it exists. */
-    private fun currentVersionDir(dir: File): File? = runCatching {
+    private fun currentVersionDir(dir: File): File? = try {
         File(dir, CURRENT_FILE).takeIf { it.isFile }
             ?.readText()?.trim()?.takeIf(::isSafeVersionDir)?.let { File(dir, it) }
             ?.takeIf { it.isDirectory }
-    }.getOrNull()
+    } catch (e: IOException) {
+        Log.w(TAG, "plugin ${dir.name} current pointer could not be read", e)
+        null
+    }
 
     /**
      * Whether [dir]'s current version still has a manifest that parses for plugin [id];
@@ -836,9 +831,12 @@ internal class PluginStore(
      */
     private fun hasValidManifest(dir: File, id: String): Boolean {
         val versionDir = currentVersionDir(dir) ?: return false
-        val json = runCatching {
+        val json = try {
             File(versionDir, MANIFEST_FILE).takeIf { it.isFile }?.readText()
-        }.getOrNull() ?: return false
+        } catch (e: IOException) {
+            Log.w(TAG, "plugin $id ${versionDir.name} manifest could not be read", e)
+            null
+        } ?: return false
         val manifest = (parseManifest(json) as? ManifestResult.Success)?.manifest ?: return false
         return manifest.id == id
     }
