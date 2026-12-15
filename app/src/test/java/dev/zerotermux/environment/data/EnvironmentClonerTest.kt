@@ -313,6 +313,7 @@ class EnvironmentClonerTest {
             copyPluginScope = onPluginScope,
             setupRootfs = setupRootfs,
             freeSpace = freeSpace,
+            measureBytes = { directorySizeBytes(it, emptySet(), ::jvmFileStat) },
             dispatcher = Dispatchers.IO,
         )
     }

@@ -30,14 +30,14 @@ class EnvironmentSizesTest {
         val linked = runCatching {
             java.nio.file.Files.createSymbolicLink(File(root, "link").toPath(), outside.toPath())
         }.isSuccess
-        val size = directorySizeBytes(root)
+        val size = directorySizeBytes(root, fileStat = ::jvmFileStat)
         if (linked) {
             // 150 real bytes + the link's own path-length bytes; the target's 4096 never counts.
             assertTrue(size in 150 until 1000)
         } else {
             assertEquals(150L, size)
         }
-        assertEquals(0L, directorySizeBytes(File(root, "missing")))
+        assertEquals(0L, directorySizeBytes(File(root, "missing"), fileStat = ::jvmFileStat))
     }
 
     @Test
@@ -52,7 +52,12 @@ class EnvironmentSizesTest {
         // A path listed in the mount table is a mount point: what sits inside
         // belongs to the mounted filesystem — a live /sdcard bind once added
         // gigabytes of shared storage to a running environment's reported size.
-        assertEquals(150L, directorySizeBytes(root, setOf(mounted.canonicalPath)))
+        // A real mount is on another device; the test tree is one device, so the
+        // mount's stat reports a different st_dev.
+        val stat = { file: File ->
+            jvmFileStat(file)?.let { if (file.canonicalPath == mounted.canonicalPath) it.copy(dev = it.dev + 1) else it }
+        }
+        assertEquals(150L, directorySizeBytes(root, setOf(mounted.canonicalPath), stat))
     }
 
     @Test
@@ -65,8 +70,8 @@ class EnvironmentSizesTest {
 
         // Only mount points under the walked root bound the walk — unrelated
         // mounts, and an unreadable mount table, keep the old behavior.
-        assertEquals(4146L, directorySizeBytes(root, emptySet()))
-        assertEquals(4146L, directorySizeBytes(root, setOf("/proc", "/sys")))
+        assertEquals(4146L, directorySizeBytes(root, emptySet(), ::jvmFileStat))
+        assertEquals(4146L, directorySizeBytes(root, setOf("/proc", "/sys"), ::jvmFileStat))
     }
 
     @Test
@@ -131,7 +136,7 @@ class EnvironmentSizesTest {
         assumeTrue("filesystem refuses raw-byte names", mintRawByteTree(root))
         // badname-\xff\xfe holds one byte; "link" points at it, so the link's own size is
         // the target path's 10 bytes while the target's content never counts.
-        assertEquals(11L, directorySizeBytes(root))
+        assertEquals(11L, directorySizeBytes(root, fileStat = ::jvmFileStat))
         assertEquals(2, listDirEntries(root.toPath()).size)
     }
 

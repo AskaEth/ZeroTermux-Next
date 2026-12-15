@@ -79,6 +79,8 @@ internal class EnvironmentCloner(
     private val copyPluginScope: (Long, Long) -> Unit,
     private val setupRootfs: (File, LinuxEnvironment) -> Unit,
     private val freeSpace: () -> Long = { filesDir.usableSpace },
+    // On the device this walks with Os.stat; unit tests swap in the JVM stat, which Os.stat is not.
+    private val measureBytes: (File) -> Long = ::directorySizeBytes,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** Where one source environment's clone stands; terminal states stay until the next clone. */
@@ -480,10 +482,10 @@ internal class EnvironmentCloner(
     private fun cloneSizeEstimate(source: LinuxEnvironment): Long = when (source.runtime) {
         // usr/ and home/ are the tops the Termux export packs; tcache and the installer's
         // own termux/ directory never leave the source.
-        RuntimeKind.Termux -> directorySizeBytes(termuxPrefixDir(filesDir, source.id)) +
-            directorySizeBytes(termuxHomeDir(filesDir, source.id))
+        RuntimeKind.Termux -> measureBytes(termuxPrefixDir(filesDir, source.id)) +
+            measureBytes(termuxHomeDir(filesDir, source.id))
         RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot, RuntimeKind.Plugin ->
-            directorySizeBytes(environmentRootfsDir(filesDir, source))
+            measureBytes(environmentRootfsDir(filesDir, source))
         RuntimeKind.Avf -> 0L
     }
 
