@@ -164,6 +164,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             val spec = launchSpec(session, environment, profile) ?: return null
             PtyProcess.start(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
         } catch (e: Exception) {
+            Log.w(TAG, "session ${session.id} could not start its process", e)
             return FailedTransport
         }
         register(session.id, process, environment.id)
