@@ -3,6 +3,7 @@ package dev.zerotermux.environment.data
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
@@ -28,9 +29,12 @@ import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.report.sanitizeReportText
+import java.io.Closeable
 import java.io.File
+import java.io.FileOutputStream
 import java.io.FilterOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -144,7 +148,7 @@ internal class EnvironmentExporter(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "export plan check failed for environment ${environment.id}", e) }
+            Log.w(TAG, "export plan check failed for environment ${environment.id}", e)
             false
         }
 
@@ -169,7 +173,7 @@ internal class EnvironmentExporter(
         val handle = JobHandle()
         if (jobs.putIfAbsent(id, handle) != null) {
             if (!deleteOutput()) {
-                runCatching { Log.w(TAG, "could not remove export destination for environment $id") }
+                Log.w(TAG, "could not remove export destination for environment $id")
             }
             return false
         }
@@ -219,7 +223,7 @@ internal class EnvironmentExporter(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "export plan failed for environment ${environment.id}", e) }
+            Log.w(TAG, "export plan failed for environment ${environment.id}", e)
             null
         } ?: return ExportJob.Failed(ExportJob.Reason.Unsupported)
         try {
@@ -232,7 +236,7 @@ internal class EnvironmentExporter(
             return ExportJob.Failed(ExportJob.Reason.Pack, detail = detail)
         } finally {
             plan.cleanup()
-            runCatching { out.close() }
+            closeQuietly(out, "export output")
         }
     }
 
@@ -246,7 +250,7 @@ internal class EnvironmentExporter(
         val plan = try {
             exportPlan(environment, displayName)
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "export plan failed for environment ${environment.id}", e) }
+            Log.w(TAG, "export plan failed for environment ${environment.id}", e)
             null
         } ?: run {
             setState(id, ExportJob.Failed(ExportJob.Reason.Unsupported))
@@ -255,7 +259,7 @@ internal class EnvironmentExporter(
         val out = try {
             openOutput()
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "export destination could not be opened for environment $id", e) }
+            Log.w(TAG, "export destination could not be opened for environment $id", e)
             null
         }
         if (out == null) {
@@ -283,7 +287,7 @@ internal class EnvironmentExporter(
             return false
         } finally {
             plan.cleanup()
-            runCatching { out.close() }
+            closeQuietly(out, "export output")
         }
     }
 
@@ -316,11 +320,15 @@ internal class EnvironmentExporter(
         // su specs carry their tar command on stdin; feed it before the packer can block on it.
         process.feedStdinScript(plan.spec)
         val input = process.inputStream
-        val error = runCatching { process.errorStream }.getOrNull()
+        val error: InputStream? = process.errorStream
         val errorJob = error?.let {
             scope.launch(dispatcher) {
-                runCatching {
-                    it.buffered().use { s -> s.copyTo(java.io.FileOutputStream(stderr)) }
+                try {
+                    it.buffered().use { s ->
+                        FileOutputStream(stderr).use { errOut -> s.copyTo(errOut) }
+                    }
+                } catch (e: IOException) {
+                    Log.w(TAG, "Failed to drain export stderr for environment $id", e)
                 }
             }
         }
@@ -404,8 +412,8 @@ internal class EnvironmentExporter(
             process.destroy()
             -1
         } finally {
-            runCatching { input.close() }
-            runCatching { errorJob?.join() }
+            closeQuietly(input, "export process stdout")
+            errorJob?.join()
         }
         if (handle.cancelled) {
             return ExportJob.Failed(ExportJob.Reason.Cancelled)
@@ -431,7 +439,21 @@ internal class EnvironmentExporter(
         private val scratch: List<File>,
     ) {
         fun cleanup() {
-            scratch.forEach { runCatching { deleteTree(it.toPath()) } }
+            scratch.forEach { dir ->
+                try {
+                    deleteTree(dir.toPath())
+                } catch (e: IOException) {
+                    Log.w(TAG, "Failed to clean up export scratch ${dir.path}", e)
+                }
+            }
+        }
+    }
+
+    private fun closeQuietly(stream: Closeable, description: String) {
+        try {
+            stream.close()
+        } catch (e: IOException) {
+            Log.w(TAG, "Failed to close $description", e)
         }
     }
 
@@ -448,17 +470,13 @@ internal class EnvironmentExporter(
             }
         } catch (e: Exception) {
             // A plan that dies mid-build is a refusal too; its manifest must not stay.
-            runCatching {
-                File(filesDir, "environments/${environment.id}/$MANIFEST_NAME").delete()
-            }
+            File(filesDir, "environments/${environment.id}/$MANIFEST_NAME").delete()
             throw e
         }
         if (plan == null) {
             // The plans write their manifest before every refusal is known; a plan that
             // never launches must not leave it behind in the environment directory.
-            runCatching {
-                File(filesDir, "environments/${environment.id}/$MANIFEST_NAME").delete()
-            }
+            File(filesDir, "environments/${environment.id}/$MANIFEST_NAME").delete()
         }
         return plan
     }
@@ -750,7 +768,12 @@ internal fun chrootExportScript(
  * which reads the same mount view tar packs through.
  */
 internal fun procMounts(): String? =
-    runCatching { File("/proc/mounts").readText() }.getOrNull()
+    try {
+        File("/proc/mounts").readText()
+    } catch (e: IOException) {
+        Log.w("EnvironmentExporter", "Failed to read /proc/mounts", e)
+        null
+    }
 
 /**
  * awk program turning socket paths into literal tar `-X` patterns: every fnmatch
@@ -844,9 +867,11 @@ internal object EnvironmentExports {
             filesDir = app.filesDir,
             paths = paths,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            appVersion = runCatching {
-                app.packageManager.getPackageInfo(app.packageName, 0).versionName
-            }.getOrNull().orEmpty(),
+            appVersion = try {
+                app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+            } catch (_: PackageManager.NameNotFoundException) {
+                ""
+            },
             deviceArch = deviceArch(),
             chrootNgPackable = {
                 probe.checksNow().chrootNg == RuntimeSupport.Supported
