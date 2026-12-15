@@ -2,6 +2,7 @@ package dev.zerotermux.environment.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.system.ErrnoException
 import android.system.Os
 import android.util.Log
 import androidx.core.content.edit
@@ -59,6 +60,7 @@ import dev.zerotermux.runtime.feedStdinScript
 import dev.zerotermux.terminal.data.RealSessions
 import dev.zerotermux.terminal.data.SessionHost
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -1984,13 +1986,16 @@ private class LaunchProgress(
 /** Unique progress paths inside the spec's working directory; null when they cannot be made. */
 private fun launchProgressFiles(spec: LaunchSpec): LaunchProgress? {
     val dir = File(spec.workingDirectory)
-    return runCatching {
+    return try {
         LaunchProgress(
             File.createTempFile("zt-launch-meta-", ".txt", dir),
             File.createTempFile("zt-launch-table-", ".txt", dir),
             File.createTempFile("zt-launch-tmp-", ".txt", dir),
         )
-    }.getOrNull()
+    } catch (e: IOException) {
+        Log.w(RealEnvironmentBackend.TAG, "Failed to create launch progress files in ${dir.absolutePath}", e)
+        null
+    }
 }
 
 /**
@@ -2095,9 +2100,11 @@ internal suspend fun awaitLaunchProgress(
         if (process.waitFor(pollMs, TimeUnit.MILLISECONDS)) return true
         val now = System.currentTimeMillis()
         if (rootPid < 0) {
-            val meta = runCatching {
+            val meta = try {
                 metaFile.takeIf { it.isFile }?.readText()?.trim()
-            }.getOrNull()
+            } catch (_: IOException) {
+                null
+            }
             val fields = meta?.split(' ')
             if (fields != null && fields.size >= 2) {
                 rootPid = fields[0].toLongOrNull() ?: -1L
@@ -2105,11 +2112,13 @@ internal suspend fun awaitLaunchProgress(
             }
         }
         if (rootPid > 0 && watcherPid > 0) {
-            val jiffies = runCatching {
+            val jiffies = try {
                 tableFile.takeIf { it.isFile }?.readText()?.let {
                     launchProgressJiffies(it, rootPid, watcherPid)
                 }
-            }.getOrNull()
+            } catch (_: IOException) {
+                null
+            }
             if (jiffies != null && jiffies != lastJiffies) {
                 lastJiffies = jiffies
                 deadline = now + timeoutMs
@@ -2187,9 +2196,14 @@ internal fun pluginScriptSessionAllowed(
  * Writes an empty marker file into [dir], creating it; false when the write fails so the
  * caller fails the operation honestly instead of losing the record that it already ran.
  */
-internal fun writeStateMarker(dir: File, name: String): Boolean = runCatching {
-    File(dir, name).apply { parentFile?.mkdirs() }.writeText("")
-}.isSuccess
+internal fun writeStateMarker(dir: File, name: String): Boolean =
+    try {
+        File(dir, name).apply { parentFile?.mkdirs() }.writeText("")
+        true
+    } catch (e: IOException) {
+        Log.w(RealEnvironmentBackend.TAG, "Failed to write state marker ${dir.absolutePath}/$name", e)
+        false
+    }
 
 /**
  * Total bytes under [root], without following symlinks — the same rule the documents provider
@@ -2273,12 +2287,10 @@ internal fun directorySizeBytes(
         }
     }
     if (unreadable > 0) {
-        runCatching {
-            Log.w(
-                RealEnvironmentBackend.TAG,
-                "environment size walk could not measure $unreadable entries under ${root.absolutePath}",
-            )
-        }
+        Log.w(
+            RealEnvironmentBackend.TAG,
+            "environment size walk could not measure $unreadable entries under ${root.absolutePath}",
+        )
     }
     return total
 }
@@ -2289,10 +2301,13 @@ internal fun directorySizeBytes(
  */
 internal data class FileStat(val dev: Long, val ino: Long, val links: Long, val size: Long)
 
-private fun posixFileStat(file: File): FileStat? = runCatching {
-    val st = Os.stat(file.absolutePath)
-    FileStat(st.st_dev, st.st_ino, st.st_nlink, st.st_size)
-}.getOrNull()
+private fun posixFileStat(file: File): FileStat? =
+    try {
+        val st = Os.stat(file.absolutePath)
+        FileStat(st.st_dev, st.st_ino, st.st_nlink, st.st_size)
+    } catch (_: ErrnoException) {
+        null
+    }
 
 /**
  * Canonical paths of every mount point visible to this process, read from the mount table.
@@ -2300,18 +2315,25 @@ private fun posixFileStat(file: File): FileStat? = runCatching {
  * what sits inside belongs to the mounted filesystem, not to the environment. Paths with
  * spaces arrive octal-escaped (\040) and are unescaped before resolving.
  */
-internal fun procMountPoints(): Set<String> = runCatching {
-    File("/proc/self/mounts").useLines { lines ->
-        lines.mapNotNullTo(HashSet()) { line ->
-            val point = line.substringAfter(' ').substringBefore(' ')
-            if (point.isEmpty()) {
-                null
-            } else {
-                runCatching { File(unescapeMountPath(point)).canonicalPath }.getOrNull()
+internal fun procMountPoints(): Set<String> =
+    try {
+        File("/proc/self/mounts").useLines { lines ->
+            lines.mapNotNullTo(HashSet()) { line ->
+                val point = line.substringAfter(' ').substringBefore(' ')
+                if (point.isEmpty()) {
+                    null
+                } else {
+                    try {
+                        File(unescapeMountPath(point)).canonicalPath
+                    } catch (_: IOException) {
+                        null
+                    }
+                }
             }
         }
+    } catch (_: IOException) {
+        emptySet()
     }
-}.getOrDefault(emptySet())
 
 private val MOUNT_ESCAPE = Regex("\\\\([0-7]{3})")
 
@@ -2339,10 +2361,16 @@ internal suspend fun prepareEnvironmentDelete(
 private fun linkSize(path: Path): Long? =
     // Files.size has no LinkOption overload on Android; lstat's st_size of a link is
     // the byte length of the path it points at.
-    runCatching {
+    try {
         Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
             .size()
-    }.getOrNull()
+    } catch (_: IOException) {
+        null
+    }
 
 private fun fileSize(path: Path): Long? =
-    runCatching { Files.size(path) }.getOrNull()
+    try {
+        Files.size(path)
+    } catch (_: IOException) {
+        null
+    }
