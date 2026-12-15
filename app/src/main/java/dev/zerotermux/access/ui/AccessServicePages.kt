@@ -516,6 +516,11 @@ internal fun RemoteAccessPage(
     /** Retires the open code when the dialog closes without pairing. */
     onCancelPairing: () -> Unit,
     onEnabled: (Boolean) -> Unit,
+    /**
+     * Issues a new self-signed certificate. Offered always, because it is the only way out of
+     * an expired certificate or one whose key the Keystore can no longer open.
+     */
+    onRegenerateCertificate: () -> Unit,
     onPermission: () -> Unit,
     onRemoveBrowser: (PairedBrowser) -> Unit,
     onRemoveAllBrowsers: () -> Unit,
@@ -525,6 +530,7 @@ internal fun RemoteAccessPage(
 ) {
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     var removingAll by rememberSaveable { mutableStateOf(false) }
+    var regenerating by rememberSaveable { mutableStateOf(false) }
     // The code lives only in memory on the server, so it is not saved across recreation:
     // a restored dialog would show a code that no longer works.
     var pairing by remember { mutableStateOf<PairingCode?>(null) }
@@ -589,6 +595,15 @@ internal fun RemoteAccessPage(
                 }
             }
         }
+        if (config.certificate != null) {
+            item(key = "certificate-regenerate") {
+                AppActionRow(
+                    stringResource(R.string.remote_access_certificate_regenerate),
+                    onClick = { regenerating = true },
+                    icon = R.drawable.ic_security_key,
+                )
+            }
+        }
         item(key = "permission") {
             AppActionRow(
                 label = stringResource(R.string.access_permission),
@@ -621,6 +636,19 @@ internal fun RemoteAccessPage(
                 )
             }
         }
+    }
+    if (regenerating) {
+        AlertDialog(
+            onDismissRequest = { regenerating = false },
+            title = { Text(stringResource(R.string.remote_access_certificate_regenerate)) },
+            text = { Text(stringResource(R.string.remote_access_certificate_regenerate_body)) },
+            confirmButton = {
+                ActionTextButton(onClick = { regenerating = false; onRegenerateCertificate() }) {
+                    Text(stringResource(R.string.remote_access_certificate_regenerate_confirm))
+                }
+            },
+            dismissButton = { ActionTextButton(onClick = { regenerating = false }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
     pairing?.let { code ->
         PairingDialog(
