@@ -52,7 +52,11 @@ internal suspend fun fetchDownload(
             session.cancel()
             // Let the workers drain before the caller reports itself stopped, so nothing
             // keeps writing after the download directory has been removed.
-            runCatching { withContext(NonCancellable) { session.await() } }
+            try {
+                withContext(NonCancellable) { session.await() }
+            } catch (_: CancellationException) {
+                // The downloader itself was cancelled; the outer CancellationException is rethrown.
+            }
             throw e
         } finally {
             progress.cancel()
