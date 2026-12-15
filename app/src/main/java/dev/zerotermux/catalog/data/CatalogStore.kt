@@ -1,9 +1,11 @@
 package dev.zerotermux.catalog.data
 
 import java.io.File
+import java.io.IOException
 import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
@@ -11,6 +13,7 @@ import java.security.spec.ECFieldFp
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import dev.zerotermux.BuildConfig
 import dev.zerotermux.catalog.BootstrapItem
@@ -80,7 +83,7 @@ internal object CatalogStore {
      * by value, so a P-256 key or any other curve is refused before the signature is checked.
      */
     fun verifySignature(catalogBytes: ByteArray, signatureBase64: String, publicKeyBase64: String): Boolean =
-        runCatching {
+        try {
             val key = KeyFactory.getInstance("EC").generatePublic(
                 X509EncodedKeySpec(Base64.getMimeDecoder().decode(publicKeyBase64.trim())),
             ) as? ECPublicKey
@@ -93,7 +96,11 @@ internal object CatalogStore {
                     verify(Base64.getMimeDecoder().decode(signatureBase64.trim()))
                 }
             }
-        }.getOrDefault(false)
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: GeneralSecurityException) {
+            false
+        }
 
     /** secp384r1 (NIST P-384) domain parameters; a catalog key must match all of them. */
     private val P384_FIELD_P = BigInteger(
@@ -151,7 +158,11 @@ internal object CatalogStore {
      * version differs from the entry's, are skipped.
      */
     fun parse(catalogBytes: ByteArray): Catalog? {
-        val root = runCatching { JSONObject(String(catalogBytes, Charsets.UTF_8)) }.getOrNull() ?: return null
+        val root = try {
+            JSONObject(String(catalogBytes, Charsets.UTF_8))
+        } catch (_: JSONException) {
+            return null
+        }
         val schema = root.opt("schema")
         if (!isSchemaOne(schema)) return null
         // Rollback protection needs a timestamp: a catalog without one is not trusted,
@@ -188,11 +199,13 @@ internal object CatalogStore {
         if (catalogBytes.size > MAX_CATALOG_BYTES) return false
         if (!verifySignature(catalogBytes, signatureBase64, publicKeyBase64)) return false
         // One line of standard Base64 keeps the record's first line unambiguous.
-        val signature = runCatching {
+        val signature = try {
             Base64.getEncoder().encodeToString(
                 Base64.getMimeDecoder().decode(signatureBase64.trim()),
             ).toByteArray(Charsets.UTF_8)
-        }.getOrNull() ?: return false
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
         val record = signature + byteArrayOf('\n'.code.toByte()) + catalogBytes
         return writeFileAtomic(cacheDir, CACHE_FILE, record)
     }
@@ -205,7 +218,11 @@ internal object CatalogStore {
     fun readCache(cacheDir: File, publicKeyBase64: String): CachedCatalog? {
         val file = File(cacheDir, CACHE_FILE)
         if (!file.isFile || file.length() > MAX_CATALOG_BYTES + MAX_SIGNATURE_BYTES) return null
-        val record = runCatching { file.readBytes() }.getOrNull() ?: return null
+        val record = try {
+            file.readBytes()
+        } catch (_: IOException) {
+            return null
+        }
         val separator = record.indexOf('\n'.code.toByte())
         if (separator <= 0 || separator > MAX_SIGNATURE_BYTES) return null
         val signature = String(record, 0, separator, Charsets.UTF_8)
@@ -225,8 +242,12 @@ internal object CatalogStore {
     fun readBaseline(cacheDir: File): Long {
         val file = File(cacheDir, BASELINE_FILE)
         if (!file.isFile || file.length() > MAX_BASELINE_CHARS) return 0L
-        return runCatching { file.readText(Charsets.UTF_8).trim().toLongOrNull() }
-            .getOrNull()?.takeIf { it >= 0 } ?: 0L
+        val text = try {
+            file.readText(Charsets.UTF_8)
+        } catch (_: IOException) {
+            return 0L
+        }
+        return text.trim().toLongOrNull()?.takeIf { it >= 0 } ?: 0L
     }
 
     /**
@@ -241,7 +262,7 @@ internal object CatalogStore {
     }
 
     /** Writes [bytes] to [dir]/[name] atomically; readers see the old file or the new one. */
-    private fun writeFileAtomic(dir: File, name: String, bytes: ByteArray): Boolean = runCatching {
+    private fun writeFileAtomic(dir: File, name: String, bytes: ByteArray): Boolean = try {
         dir.mkdirs()
         val temporary = File(dir, "$name.tmp")
         try {
@@ -254,10 +275,15 @@ internal object CatalogStore {
                 StandardCopyOption.REPLACE_EXISTING,
                 StandardCopyOption.ATOMIC_MOVE,
             )
+            true
         } finally {
             temporary.delete()
         }
-    }.isSuccess
+    } catch (_: IOException) {
+        false
+    } catch (_: UnsupportedOperationException) {
+        false
+    }
 
     /** Plugin items whose version is newer than the installed one; uninstalled plugins are not updates. */
     fun availableUpdates(items: List<CatalogItem>, installed: Map<String, String>): List<PluginItem> =
