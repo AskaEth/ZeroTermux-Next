@@ -357,18 +357,18 @@ internal class SshConnector(
                     }
                 }
                 if (read == null) {
-                    runCatching { Log.w(TAG, "os-release read timed out") }
+                    Log.w(TAG, "os-release read timed out")
                     return null
                 }
                 if (overflow) {
-                    runCatching { Log.w(TAG, "os-release output exceeded the read cap") }
+                    Log.w(TAG, "os-release output exceeded the read cap")
                     return null
                 }
                 return parseOsRelease(text.toString())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                runCatching { Log.w(TAG, "os-release read failed", e) }
+                Log.w(TAG, "os-release read failed", e)
                 return null
             } finally {
                 session.close()
