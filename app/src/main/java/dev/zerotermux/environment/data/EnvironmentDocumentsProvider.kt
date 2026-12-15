@@ -218,8 +218,11 @@ internal class EnvironmentDocumentsProvider : DocumentsProvider() {
         // bare not-found naming the source instead of the offending parent.
         if (isInsideRoot(source.file, targetParent.file)) throw FileNotFoundException(targetParentDocumentId)
         val desired = File(targetParent.file, source.file.name)
-        val alreadyThere = runCatching { desired.canonicalFile == source.file.canonicalFile }
-            .getOrDefault(false)
+        val alreadyThere = try {
+            desired.canonicalFile == source.file.canonicalFile
+        } catch (_: IOException) {
+            false
+        }
         if (alreadyThere) return sourceDocumentId
         val target = uniqueChild(targetParent.file, source.file.name)
         if (!source.file.renameTo(target)) throw FileNotFoundException(sourceDocumentId)
@@ -412,15 +415,19 @@ internal fun safUriInsideEnvironment(
     uri: Uri,
     environmentId: Long,
     tree: Boolean,
-): Boolean = runCatching {
-    if (uri.authority != context.packageName + AUTHORITY_SUFFIX) return@runCatching false
-    val documentId = if (tree) {
-        DocumentsContract.getTreeDocumentId(uri)
-    } else {
-        DocumentsContract.getDocumentId(uri)
+): Boolean {
+    if (uri.authority != context.packageName + AUTHORITY_SUFFIX) return false
+    val documentId = try {
+        if (tree) {
+            DocumentsContract.getTreeDocumentId(uri)
+        } else {
+            DocumentsContract.getDocumentId(uri)
+        }
+    } catch (_: IllegalArgumentException) {
+        return false
     }
-    parseDocumentId(documentId)?.first == environmentId
-}.getOrDefault(false)
+    return parseDocumentId(documentId)?.first == environmentId
+}
 
 private fun childPath(parentPath: String, name: String): String =
     if (parentPath.isEmpty()) name else "$parentPath/$name"
@@ -442,11 +449,12 @@ internal fun resolveDocumentPath(root: File, relativePath: String): File? {
 }
 
 /** Whether [file]'s canonical location stays inside [root]; symlinks that leave are rejected. */
-internal fun isInsideRoot(root: File, file: File): Boolean {
-    val rootPath = runCatching { root.canonicalFile.toPath() }.getOrNull() ?: return false
-    val filePath = runCatching { file.canonicalFile.toPath() }.getOrNull() ?: return false
-    return filePath.startsWith(rootPath)
-}
+internal fun isInsideRoot(root: File, file: File): Boolean =
+    try {
+        file.canonicalFile.toPath().startsWith(root.canonicalFile.toPath())
+    } catch (_: IOException) {
+        false
+    }
 
 /**
  * The host directory a document root exposes for [environment]: its guest home mapped back

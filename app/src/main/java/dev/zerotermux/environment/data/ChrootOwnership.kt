@@ -4,6 +4,7 @@ import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootLaunch
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import org.json.JSONArray
@@ -115,7 +116,11 @@ internal object ChrootOwnership {
      * strand the app outside its own rootfs.
      */
     fun planRestore(rootfsDir: File, entries: List<Entry>): RestorePlan {
-        val root = runCatching { rootfsDir.canonicalFile }.getOrNull() ?: rootfsDir.absoluteFile
+        val root = try {
+            rootfsDir.canonicalFile
+        } catch (_: IOException) {
+            rootfsDir.absoluteFile
+        }
         val kept = mutableListOf<CheckedEntry>()
         val dropped = mutableListOf<Entry>()
         entries.forEach { entry ->
@@ -147,9 +152,11 @@ internal object ChrootOwnership {
             dir = dir.parentFile
         }
         val parent = file.parentFile ?: return null
-        val resolved = runCatching {
+        val resolved = try {
             parent.canonicalFile.resolve(file.name).toPath()
-        }.getOrNull() ?: return null
+        } catch (_: IOException) {
+            return null
+        }
         if (resolved == root.toPath() || !resolved.startsWith(root.toPath())) return null
         val path = file.toPath()
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return null

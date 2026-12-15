@@ -2,6 +2,7 @@ package dev.zerotermux.environment
 
 import java.io.Serializable
 import java.net.InetAddress
+import java.net.UnknownHostException
 
 /** A host directory made visible inside the environment. */
 internal data class DirectoryBind(val host: String, val guest: String, val readOnly: Boolean = false) : Serializable
@@ -74,5 +75,10 @@ private fun isDnsServerAddress(token: String): Boolean {
     val candidate = DNS_SERVER_CANDIDATE.matches(token) ||
         (IPV6_CANDIDATE.matches(token) && ':' in token)
     if (!candidate) return false
-    return runCatching { InetAddress.getByName(token) }.getOrNull() != null
+    return try {
+        InetAddress.getByName(token)
+        true
+    } catch (_: UnknownHostException) {
+        false
+    }
 }

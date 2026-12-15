@@ -52,6 +52,7 @@ class RuntimeProfileTest {
         assertNull(parseDnsServers("1.1.1.1, dns.google"))
         assertNull(parseDnsServers("nameserver 1.1.1.1"))
         assertNull(parseDnsServers("999.999.999.999"))
+        assertNull(parseDnsServers("2001::1::2"))
         assertNull(parseDnsServers("1.1.1.1;rm -rf /"))
         // Whitespace inside a token cannot occur after splitting, but a token the
         // splitter cannot produce must still never validate.

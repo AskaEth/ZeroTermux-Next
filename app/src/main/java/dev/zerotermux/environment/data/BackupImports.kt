@@ -423,14 +423,8 @@ internal class BackupImports(
         }
     }
 
-    /**
-     * Logcat is best-effort: the android.jar stubs unit tests run against throw here, and
-     * a logging failure must never keep an import's own failure state from being recorded.
-     */
     private fun logWarn(message: String, error: Throwable? = null) {
-        runCatching {
-            if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error)
-        }
+        if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error)
     }
 
     private companion object {

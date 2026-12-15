@@ -563,7 +563,11 @@ private suspend fun runTermuxSecondStage(paths: RuntimePaths, id: Long): Boolean
         } finally {
             if (process.isAlive) {
                 process.destroyForcibly()
-                runCatching { process.waitFor(10, TimeUnit.SECONDS) }
+                try {
+                    process.waitFor(10, TimeUnit.SECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
             }
         }
     }
@@ -594,14 +598,8 @@ private const val SECOND_STAGE_POLL_MS = 200L
 private const val RESTORED_MARKER = "restored"
 private const val TAG = "TermuxInstaller"
 
-/**
- * Logcat is best-effort: the android.jar stubs unit tests run against throw here, and a
- * logging failure must never keep an install's own failure state from being recorded.
- */
 private fun logWarn(message: String, error: Throwable? = null) {
-    runCatching {
-        if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error)
-    }
+    if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error)
 }
 
 /**

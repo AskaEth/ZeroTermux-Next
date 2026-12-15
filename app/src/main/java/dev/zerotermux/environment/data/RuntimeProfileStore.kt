@@ -2,11 +2,14 @@ package dev.zerotermux.environment.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.core.content.edit
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import dev.zerotermux.environment.DirectoryBind
 import dev.zerotermux.environment.ROOTFS_RUNTIMES
@@ -19,6 +22,10 @@ import dev.zerotermux.environment.defaultProfileId
  * edits to it are saved like any other.
  */
 internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
+    private val damagedState = MutableStateFlow(false)
+    /** True when persisted profile bytes exist but are not valid JSON; kept untouched until reset or replaced. */
+    val damaged: StateFlow<Boolean> = damagedState.asStateFlow()
+
     private val state = MutableStateFlow(withDefaults(readSaved()))
     val profiles = state.asStateFlow()
 
@@ -53,11 +60,24 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
     /**
      * Replaces the profiles with the synced [json]; the remote list wins wholesale, unreadable
      * entries are skipped and every runtime's default profile is re-ensured afterwards.
+     * Throws [JSONException] when [json] itself is not a JSON array.
      */
     fun importJson(json: String) {
-        val data = runCatching { JSONArray(json) }.getOrNull() ?: return
+        val data = try {
+            JSONArray(json)
+        } catch (e: JSONException) {
+            Log.w(TAG, "Failed to parse imported runtime profiles", e)
+            throw e
+        }
         val imported = (0 until data.length()).mapNotNull { data.optJSONObject(it)?.toProfile() }
+        damagedState.value = false
         state.value = withDefaults(imported)
+        persist()
+    }
+
+    /** Clears the damaged flag and overwrites the unreadable stored bytes with current profiles. */
+    fun resetDamaged() {
+        damagedState.value = false
         persist()
     }
 
@@ -68,14 +88,26 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
         } + saved.filterNot { profile -> ROOTFS_RUNTIMES.any { defaultProfileId(it) == profile.id } }
 
     private fun persist() {
+        if (damagedState.value) return
         val data = JSONArray()
         state.value.forEach { data.put(it.toJson()) }
         preferences.edit { putString("profiles", data.toString()) }
     }
 
     private fun readSaved(): List<RuntimeProfile> {
-        val data = runCatching { JSONArray(preferences.getString("profiles", "[]")) }.getOrNull() ?: return emptyList()
+        val raw = preferences.getString("profiles", null) ?: return emptyList()
+        val data = try {
+            JSONArray(raw)
+        } catch (e: JSONException) {
+            Log.w(TAG, "Saved runtime profiles are damaged", e)
+            damagedState.value = true
+            return emptyList()
+        }
         return (0 until data.length()).mapNotNull { index -> data.optJSONObject(index)?.toProfile() }
+    }
+
+    private companion object {
+        const val TAG = "RuntimeProfileStore"
     }
 
 }

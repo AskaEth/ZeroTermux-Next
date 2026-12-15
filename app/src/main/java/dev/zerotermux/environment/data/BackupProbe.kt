@@ -14,9 +14,10 @@ import dev.zerotermux.runtime.data.TERMUX_USR_ENTRY
 import dev.zerotermux.runtime.data.TermuxBootstrap
 import dev.zerotermux.runtime.data.agreedElfArchitecture
 import dev.zerotermux.runtime.data.inspectBackup
+import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
-import java.io.BufferedInputStream
+import java.io.IOException
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
@@ -106,7 +107,11 @@ internal object BackupProbe {
                 }
             }
         } catch (e: Exception) {
-            runCatching { raw.close() }
+            try {
+                raw.close()
+            } catch (closeError: IOException) {
+                e.addSuppressed(closeError)
+            }
             throw e
         }
         return TarArchiveInputStream(BufferedInputStream(inflated), Charsets.UTF_8.name())
@@ -144,7 +149,7 @@ internal object BackupProbe {
             return BackupInspection.Unsupported
         } catch (e: Exception) {
             // A file that cannot be opened or read mid-scan is damaged, not "not a backup".
-            runCatching { Log.w(TAG, "backup probe could not scan the archive", e) }
+            Log.w(TAG, "backup probe could not scan the archive", e)
             return BackupInspection.Unreadable
         } ?: return BackupInspection.Unsupported
         return classify(scan, compression, file.length(), deviceArch)
@@ -162,7 +167,7 @@ internal object BackupProbe {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "backup probe could not scan the archive for an embedded rootfs", e) }
+            Log.w(TAG, "backup probe could not scan the archive for an embedded rootfs", e)
             return null
         } ?: return null
         val inspection = inspectBackup(
@@ -349,7 +354,11 @@ internal object BackupProbe {
         } catch (e: CancellationException) {
             throw e
         } finally {
-            runCatching { tar.close() }
+            try {
+                tar.close()
+            } catch (e: IOException) {
+                Log.w(TAG, "Failed to close backup probe stream", e)
+            }
         }
     }
 
