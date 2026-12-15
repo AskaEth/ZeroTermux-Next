@@ -15,19 +15,12 @@ import dev.zerotermux.mcp.McpPluginInstallResult
 import dev.zerotermux.mcp.McpPluginRunOutcome
 import dev.zerotermux.mcp.McpPluginTool
 import dev.zerotermux.mcp.McpRuntimeOption
-import dev.zerotermux.mcp.McpRuntimeProfile
-import dev.zerotermux.mcp.McpSettingsPatch
-import dev.zerotermux.mcp.McpAppSettings
-import dev.zerotermux.mcp.McpSyncStatus
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.McpToolResult
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.data.McpEnvironmentOps
 import dev.zerotermux.mcp.data.McpPluginOps
 import dev.zerotermux.mcp.data.McpPluginToolProvider
-import dev.zerotermux.mcp.data.McpProfileOps
-import dev.zerotermux.mcp.data.McpSettingsOps
-import dev.zerotermux.mcp.data.McpSyncOps
 import org.json.JSONObject
 
 /**
@@ -75,21 +68,6 @@ internal object AppMcpUnsupportedOps {
             values: JSONObject?,
             progress: McpProgressSink?,
         ) = unsupported<McpPluginRunOutcome>()
-    }
-
-    val sync = object : McpSyncOps {
-        override suspend fun status() = unsupported<McpSyncStatus>()
-        override suspend fun syncNow() = unsupported<McpSyncStatus>()
-    }
-
-    val profiles = object : McpProfileOps {
-        override suspend fun list() = unsupported<List<McpRuntimeProfile>>()
-        override suspend fun save(profile: McpRuntimeProfile) = unsupported<Unit>()
-    }
-
-    val settings = object : McpSettingsOps {
-        override suspend fun read() = unsupported<McpAppSettings>()
-        override suspend fun modify(patch: McpSettingsPatch) = unsupported<McpAppSettings>()
     }
 
     val pluginTools = object : McpPluginToolProvider {
