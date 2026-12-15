@@ -98,17 +98,17 @@ internal class RealAi(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "model list request failed", e) }
+            Log.w(TAG, "model list request failed", e)
             return emptyList()
         }
         AiApi.failureFor(format, response)?.let { failure ->
-            runCatching { Log.w(TAG, "model list request failed: $failure (HTTP ${response.status})") }
+            Log.w(TAG, "model list request failed: $failure (HTTP ${response.status})")
             return emptyList()
         }
         return try {
             AiApi.modelIds(format, response.body)
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "model list response could not be read", e) }
+            Log.w(TAG, "model list response could not be read", e)
             emptyList()
         }
     }
@@ -269,7 +269,7 @@ internal class RealAi(
     private fun storedKey(): StoredKey = try {
         keys.apiKey()?.let(StoredKey::Present) ?: StoredKey.Missing
     } catch (e: AiKeyUnreadable) {
-        runCatching { Log.w(TAG, "stored AI API key cannot be opened", e) }
+        Log.w(TAG, "stored AI API key cannot be opened", e)
         StoredKey.Unreadable
     }
 
