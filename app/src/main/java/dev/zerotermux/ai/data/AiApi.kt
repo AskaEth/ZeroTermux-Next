@@ -179,7 +179,11 @@ internal object AiApi {
      */
     fun failureFor(format: AiFormat, response: AiHttpResponse): AiFailure? {
         if (response.status in 200..299) return null
-        val error = runCatching { JSONObject(response.body).optJSONObject("error") }.getOrNull()
+        val error = try {
+            JSONObject(response.body).optJSONObject("error")
+        } catch (_: JSONException) {
+            null
+        }
         return failureKind(format, response.status, error)
     }
 
@@ -208,8 +212,7 @@ internal object AiApi {
      */
     fun chatText(format: AiFormat, response: AiHttpResponse): String {
         failureFor(format, response)?.let { throw AiHttpException(it) }
-        val json = runCatching { JSONObject(response.body) }.getOrNull()
-            ?: throw AiHttpException(AiFailure.Malformed)
+        val json = parseJsonObject(response.body)
         val text = when (format) {
             AiFormat.OpenAi -> {
                 val choice = json.optJSONArray("choices")?.optJSONObject(0)
@@ -242,8 +245,7 @@ internal object AiApi {
 
     /** The `id`s of a model-list response; throws [AiHttpException] when the body is not that shape. */
     fun modelIds(format: AiFormat, body: String): List<String> {
-        val json = runCatching { JSONObject(body) }.getOrNull()
-            ?: throw AiHttpException(AiFailure.Malformed)
+        val json = parseJsonObject(body)
         val data = json.optJSONArray("data") ?: throw AiHttpException(AiFailure.Malformed)
         return (0 until data.length()).mapNotNull {
             data.optJSONObject(it)?.optString("id")?.takeIf(String::isNotBlank)
@@ -255,11 +257,7 @@ internal object AiApi {
      * length (Anthropic). Models without the field are simply absent from the map.
      */
     fun modelLimits(format: AiFormat, body: String): Map<String, Int> {
-        val json = try {
-            JSONObject(body)
-        } catch (e: JSONException) {
-            throw AiHttpException(AiFailure.Malformed)
-        }
+        val json = parseJsonObject(body)
         val data = json.optJSONArray("data") ?: throw AiHttpException(AiFailure.Malformed)
         val limits = LinkedHashMap<String, Int>()
         for (i in 0 until data.length()) {
@@ -269,6 +267,12 @@ internal object AiApi {
             if (limit > 0) limits[id] = limit
         }
         return limits
+    }
+
+    private fun parseJsonObject(body: String): JSONObject = try {
+        JSONObject(body)
+    } catch (_: JSONException) {
+        throw AiHttpException(AiFailure.Malformed)
     }
 
     /** `max_input_tokens` of a single-model response; null when absent or unreadable. */
