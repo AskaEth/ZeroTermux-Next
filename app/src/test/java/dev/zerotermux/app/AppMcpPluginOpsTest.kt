@@ -427,15 +427,10 @@ class AppMcpPluginOpsTest {
     fun `run validates plugin state, environment, scope and contribution before launching`() = runBlocking {
         val env = LinuxEnvironment(
             id = 7L,
-            name = "debian",
             distribution = Distribution.Debian,
-            release = "trixie",
             runtime = RuntimeKind.PRoot,
+            storage = "1 GB",
             status = EnvironmentStatus.Stopped,
-            sizeBytes = 0L,
-            sessions = 0,
-            pinned = false,
-            profileId = null,
         )
         val actionManifest = pluginManifest(
             id = "dev.example.tools",

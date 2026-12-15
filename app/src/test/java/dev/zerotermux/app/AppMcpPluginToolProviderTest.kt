@@ -29,15 +29,10 @@ class AppMcpPluginToolProviderTest {
 
     private fun env(id: Long, status: EnvironmentStatus = EnvironmentStatus.Stopped) = LinuxEnvironment(
         id = id,
-        name = "env-$id",
         distribution = Distribution.Debian,
-        release = "trixie",
         runtime = RuntimeKind.PRoot,
+        storage = "1 GB",
         status = status,
-        sizeBytes = 0L,
-        sessions = 0,
-        pinned = false,
-        profileId = null,
     )
 
     private fun plugin(
@@ -59,6 +54,7 @@ class AppMcpPluginToolProviderTest {
             license = "MIT",
             sourceUrl = "https://example.com",
             environments = null,
+            capabilities = emptySet(),
             requires = PluginRequires(),
             contributions = PluginContributions(mcpTools = mcpTools),
         ),
