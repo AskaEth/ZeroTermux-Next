@@ -387,7 +387,7 @@ internal object McpToolCatalog {
             target = { ctx -> ctx.args.lng("environmentId")?.let { AccessTarget.Environment(it) } ?: AccessTarget.None },
             call = { ctx ->
                 val id = ctx.args.lng("environmentId") ?: return@McpTool invalid("environmentId is required")
-                ctx.backend.environments.export(id).toResult(
+                ctx.backend.environments.export(id, ctx.progress).toResult(
                     text = { "Exported ${it.fileName} (${it.sizeBytes} bytes)" },
                     structured = { it.toJson() },
                 )
@@ -407,7 +407,7 @@ internal object McpToolCatalog {
             call = { ctx ->
                 val path = ctx.args.str("path")?.takeIf { it.isNotBlank() }
                     ?: return@McpTool invalid("path is required")
-                ctx.backend.environments.import(McpImportSource(path)).toResult(
+                ctx.backend.environments.import(McpImportSource(path), ctx.progress).toResult(
                     text = { "Imported environment $it" },
                     structured = { JSONObject().put("environmentId", it) },
                 )

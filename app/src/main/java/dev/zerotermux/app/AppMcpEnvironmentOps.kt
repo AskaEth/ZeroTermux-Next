@@ -6,10 +6,13 @@ import dev.zerotermux.catalog.CatalogOrigin
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.RootfsItem
 import dev.zerotermux.catalog.data.CatalogRepositories
+import dev.zerotermux.common.plainText
+import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentClone
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.ROOTFS_RUNTIMES
@@ -19,13 +22,22 @@ import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.allows
+import dev.zerotermux.environment.backupFilename
+import dev.zerotermux.environment.data.BackupImportJobs
+import dev.zerotermux.environment.data.BackupProbe
 import dev.zerotermux.environment.data.EnvironmentBackend
 import dev.zerotermux.environment.data.EnvironmentClones
+import dev.zerotermux.environment.data.EnvironmentExporter
+import dev.zerotermux.environment.data.EnvironmentExports
 import dev.zerotermux.environment.data.EnvironmentListing
+import dev.zerotermux.environment.data.PickedBackups
 import dev.zerotermux.environment.data.RuntimeProbes
+import dev.zerotermux.environment.data.TermuxInstalls
 import dev.zerotermux.environment.defaultRuntime
 import dev.zerotermux.environment.distributionOfId
+import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.label
+import dev.zerotermux.environment.toSource
 import dev.zerotermux.mcp.McpCatalogEntry
 import dev.zerotermux.mcp.McpEnvironment
 import dev.zerotermux.mcp.McpEnvironmentDetails
@@ -35,6 +47,8 @@ import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpProgress
+import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpRuntime
 import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpSessionRef
@@ -43,6 +57,19 @@ import dev.zerotermux.mcp.data.McpEnvironmentOps
 import dev.zerotermux.plugins.PluginRuntimeContribution
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.runtimeContributions
+import dev.zerotermux.runtime.ElfArchitecture
+import dev.zerotermux.runtime.data.TermuxBootstrap
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * The environment operations MCP exposes, read from and applied to the same
@@ -57,7 +84,16 @@ internal class AppMcpEnvironmentOps(
     private val runtimeChecks: suspend () -> RuntimeChecks,
     private val pluginRuntimeContributions: () -> List<PluginRuntimeContribution>,
     private val cloneEnvironment: suspend (LinuxEnvironment, String?) -> EnvironmentClone,
+    private val filesDir: File,
+    private val exporter: EnvironmentExporter,
+    private val deviceArch: () -> ElfArchitecture,
+    private val pinnedBootstrap: () -> TermuxBootstrap.Release?,
+    private val restoreTermuxBackup: (id: Long, archive: File, compression: String) -> Unit,
+    private val installBootstrapArchive: (id: Long, archive: File) -> Unit,
 ) : McpEnvironmentOps {
+
+    /** Serializes export calls so two of them cannot stage the same package path. */
+    private val exportMutex = Mutex()
 
     override suspend fun list(): McpOpResult<List<McpEnvironment>> {
         val snapshot = backend.snapshot.value
@@ -303,11 +339,217 @@ internal class AppMcpEnvironmentOps(
         }
     }
 
-    override suspend fun export(id: Long): McpOpResult<McpEnvironmentExport> =
-        AppMcpUnsupportedOps.environments.export(id)
+    override suspend fun export(id: Long, progress: McpProgressSink?): McpOpResult<McpEnvironmentExport> {
+        val environment = environment(id) ?: return notFound(id)
+        // A live filesystem cannot be packed consistently; the batch export skips the
+        // same states before it even creates a document.
+        if (environment.status == EnvironmentStatus.Running ||
+            environment.status == EnvironmentStatus.Starting
+        ) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Busy, "stop the environment before exporting it"),
+            )
+        }
+        if (exporter.exporting(id)) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Busy, "an export of this environment is already running"),
+            )
+        }
+        val displayName = environment.customName ?: distributionName(environment.distribution)
+        // Two calls can both pass the check above before either registers its job;
+        // the lock serializes them so the loser's deleteOutput cannot unlink the
+        // winner's staged package while it is still being written.
+        return exportMutex.withLock {
+            if (exporter.exporting(id)) {
+                return@withLock McpOpResult.Failed(
+                    McpToolError.Failed(McpFailReason.Busy, "an export of this environment is already running"),
+                )
+            }
+            // canExport runs the same plan export() would, so an unpackable environment is
+            // refused before the staged file is even created.
+            if (!withContext(Dispatchers.IO) { exporter.canExport(environment, displayName) }) {
+                return@withLock McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
+            }
+            val dir = File(filesDir, MCP_EXPORT_DIR)
+            if (!dir.isDirectory && !dir.mkdirs()) {
+                return@withLock McpOpResult.Failed(
+                    McpToolError.Failed(McpFailReason.Io, "the export directory is not writable"),
+                )
+            }
+            // The id keeps same-named environments' packages apart; re-exporting replaces
+            // this environment's previous package.
+            val staged = File(dir, backupFilename("$id-$displayName"))
+            progress?.report(McpProgress(null, "Packing the backup"))
+            val ok = coroutineScope {
+                // packedBytes is the only figure the pack publishes and the archive's final
+                // size is unknown up front, so progress reports bytes without a fraction.
+                val reporter = progress?.let { sink ->
+                    launch {
+                        exporter.states.collect { states ->
+                            (states[id] as? ExportJob.Running)?.let { running ->
+                                sink.report(McpProgress(null, "Packed ${formatBytes(running.packedBytes)}"))
+                            }
+                        }
+                    }
+                }
+                try {
+                    exporter.export(
+                        environment = environment,
+                        displayName = displayName,
+                        openOutput = { FileOutputStream(staged) },
+                        deleteOutput = { staged.delete() },
+                    )
+                } finally {
+                    reporter?.cancel()
+                }
+            }
+            if (ok) {
+                return@withLock McpOpResult.Ok(McpEnvironmentExport(staged.name, staged.length()))
+            }
+            val failed = exporter.states.value[id] as? ExportJob.Failed
+            val (reason, detail) = when (failed?.reason) {
+                ExportJob.Reason.Unsupported -> McpFailReason.Unsupported to null
+                ExportJob.Reason.Pack -> McpFailReason.Unknown to "the backup pack failed"
+                ExportJob.Reason.Io -> McpFailReason.Io to "the backup file could not be written"
+                ExportJob.Reason.Cancelled -> McpFailReason.Unknown to "the export was cancelled"
+                // A refused second export leaves no Failed state of its own; the job map
+                // still holding one means this call lost the race.
+                null -> if (exporter.exporting(id)) {
+                    McpFailReason.Busy to "an export of this environment is already running"
+                } else {
+                    McpFailReason.Unknown to "the export failed"
+                }
+            }
+            McpOpResult.Failed(McpToolError.Failed(reason, detail))
+        }
+    }
 
-    override suspend fun import(source: McpImportSource): McpOpResult<Long> =
-        AppMcpUnsupportedOps.environments.import(source)
+    override suspend fun import(source: McpImportSource, progress: McpProgressSink?): McpOpResult<Long> {
+        // Only files already inside the app's own storage are importable: the document
+        // picker's SAF copy is what the screen flow stages, and an MCP client can only
+        // point at what the server layer already put under filesDir.
+        val requested = File(source.path)
+        val file = runCatching {
+            (if (requested.isAbsolute) requested else File(filesDir, source.path)).canonicalFile
+        }.getOrNull() ?: return invalid("path does not name a readable location")
+        val root = filesDir.canonicalFile
+        if (!file.path.startsWith(root.path + File.separator)) {
+            return invalid("path must name a file inside the app's storage")
+        }
+        if (!file.isFile) return invalid("the backup file does not exist")
+        if (file.length() == 0L) return invalid("the backup file is empty")
+
+        progress?.report(McpProgress(null, "Checking the backup"))
+        val job = coroutineContext
+        val (compression, inspection) = try {
+            withContext(Dispatchers.IO) {
+                val compression = BackupProbe.detectCompression(file)
+                val inspection = BackupProbe.probe(
+                    file,
+                    compression,
+                    deviceArch(),
+                    bootstrap = pinnedBootstrap(),
+                ) {
+                    if (!job.isActive) throw CancellationException()
+                }
+                compression to inspection
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Io, "the backup file could not be read"),
+            )
+        }
+        return when (inspection) {
+            BackupInspection.Unsupported -> refused(
+                McpFailReason.Unsupported, "the file is not a backup this app can import",
+            )
+            is BackupInspection.ArchMismatch -> refused(
+                McpFailReason.Unsupported,
+                "the backup's ${inspection.packageArch.name.lowercase()} binaries do not run " +
+                    "on this ${inspection.deviceArch.name.lowercase()} device",
+            )
+            BackupInspection.BootstrapMismatch -> refused(
+                McpFailReason.Unsupported,
+                "the bootstrap archive is not the release this app accepts",
+            )
+            is BackupInspection.Distro -> importDistro(inspection, file)
+            is BackupInspection.TermuxEnv -> importTermuxEnv(inspection.name, file, compression)
+            is BackupInspection.Bootstrap -> importBootstrap(file)
+        }
+    }
+
+    /**
+     * The creation screen's distro path: the record carries the archive as its file://
+     * rootfs source and the backend starts the install itself.
+     */
+    private suspend fun importDistro(
+        inspection: BackupInspection.Distro,
+        file: File,
+    ): McpOpResult<Long> {
+        val runtime = inspection.runtime ?: defaultRuntime(runtimeChecks(), null)
+        val id = backend.createEnvironment(
+            distribution = inspection.distribution,
+            name = uniqueImportName(inspection.name ?: distributionName(inspection.distribution)),
+            runtime = runtime,
+            declaredRuntimes = null,
+            profileId = null,
+            rootfs = inspection.toSource(file),
+            pluginRuntime = null,
+        )
+        return McpOpResult.Ok(id)
+    }
+
+    /**
+     * The picker's Termux restore: a new Termux environment whose prefix the backup's
+     * usr/home trees replace; the job reports on the environment's own install state.
+     */
+    private fun importTermuxEnv(name: String?, file: File, compression: String): McpOpResult<Long> {
+        val id = backend.createEnvironment(
+            distribution = Distribution.Termux,
+            name = uniqueImportName(name ?: distributionName(Distribution.Termux)),
+            runtime = RuntimeKind.Termux,
+            declaredRuntimes = null,
+            profileId = null,
+            rootfs = null,
+            pluginRuntime = null,
+        )
+        // Claimed before the job queues, like the picker flow: the file must survive until
+        // the restore claims it for itself.
+        PickedBackups.claimTermux(id, file)
+        restoreTermuxBackup(id, file, compression)
+        return McpOpResult.Ok(id)
+    }
+
+    /** A verified bootstrap archive installs a fresh Termux environment from the file. */
+    private fun importBootstrap(file: File): McpOpResult<Long> {
+        val id = backend.createEnvironment(
+            distribution = Distribution.Termux,
+            name = uniqueImportName(distributionName(Distribution.Termux)),
+            runtime = RuntimeKind.Termux,
+            declaredRuntimes = null,
+            profileId = null,
+            rootfs = null,
+            pluginRuntime = null,
+        )
+        PickedBackups.claimTermux(id, file)
+        installBootstrapArchive(id, file)
+        return McpOpResult.Ok(id)
+    }
+
+    /** The creation screen's rule: a taken name gets " (2)", " (3)", … appended. */
+    private fun uniqueImportName(base: String): String {
+        val plain = base.plainText()
+        val taken = backend.snapshot.value.environments
+            .map { (it.customName ?: distributionName(it.distribution)).plainText() }
+            .toSet()
+        if (plain !in taken) return plain
+        return generateSequence(2) { it + 1 }.map { "$plain ($it)" }.first { it !in taken }
+    }
+
+    private fun <T> refused(reason: McpFailReason, detail: String): McpOpResult<T> =
+        McpOpResult.Failed(McpToolError.Failed(reason, detail))
 
     private fun environment(id: Long): LinuxEnvironment? =
         backend.snapshot.value.environments.firstOrNull { it.id == id }
@@ -355,6 +597,9 @@ internal class AppMcpEnvironmentOps(
         McpOpResult.Failed(McpToolError.NotFound("environment $id"))
 
     companion object {
+        /** Where environments/export stages the packages the server layer serves. */
+        private const val MCP_EXPORT_DIR = "mcp-exports"
+
         /** The process-wide implementation over the one backend the interface uses. */
         fun create(context: Context): AppMcpEnvironmentOps {
             val app = context.applicationContext
@@ -369,6 +614,16 @@ internal class AppMcpEnvironmentOps(
                 },
                 cloneEnvironment = { environment, name ->
                     EnvironmentClones.cloner(app).clone(environment, name)
+                },
+                filesDir = app.filesDir,
+                exporter = EnvironmentExports.exporter(app),
+                deviceArch = { EnvironmentExports.deviceArchProbe(app) },
+                pinnedBootstrap = { TermuxBootstrap.load(app.assets) },
+                restoreTermuxBackup = { id, archive, compression ->
+                    BackupImportJobs.imports(app).importTermux(id, archive, compression)
+                },
+                installBootstrapArchive = { id, archive ->
+                    TermuxInstalls.installer(app).installFromFile(id, archive)
                 },
             )
         }
