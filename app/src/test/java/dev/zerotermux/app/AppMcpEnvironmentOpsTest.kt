@@ -19,25 +19,52 @@ import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.EnvironmentBackend
+import dev.zerotermux.environment.data.EnvironmentExporter
 import dev.zerotermux.mcp.McpEnvironmentEdit
 import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpProgress
+import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpRuntime
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginRuntimeContribution
 import dev.zerotermux.plugins.PluginServices
+import dev.zerotermux.runtime.ElfArchitecture
+import dev.zerotermux.runtime.RuntimePaths
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** The app-side MCP environment mapping: list and details read the backend snapshot verbatim. */
 class AppMcpEnvironmentOpsTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private val filesDir: File by lazy { temporaryFolder.newFolder("files") }
 
     private val rootfs = RootfsSource(
         itemId = "debian-trixie",
@@ -119,23 +146,60 @@ class AppMcpEnvironmentOpsTest {
     )
     private val cloneCalls = mutableListOf<String>()
     private var cloneResult = EnvironmentClone(7, 9, EnvironmentClone.Outcome.Cloned)
-    private val ops = AppMcpEnvironmentOps(
-        backend = backend,
-        distributionName = { it.name },
-        catalogState = { catalogState },
-        localeTag = "zh-CN",
-        runtimeChecks = {
-            RuntimeChecks(
-                chrootNg = RuntimeSupport.DeviceUnsupported,
-                chroot = RuntimeSupport.RootManagerGrantRequired("Magisk"),
-            )
-        },
-        pluginRuntimeContributions = { listOf(pluginContribution) },
-        cloneEnvironment = { environment, name ->
-            cloneCalls += "clone:${environment.id}:$name"
-            cloneResult
-        },
-    )
+
+    // The fake packer's script: each export test sets what its run should emit.
+    private var exportPayload = ByteArray(0)
+    private var exportExitCode = 0
+    private var exportStderr = ""
+    private var exportBlock = false
+    private var exportTrickleMs = 0L
+
+    private val exporter: EnvironmentExporter by lazy {
+        EnvironmentExporter(
+            filesDir = filesDir,
+            paths = RuntimePaths(
+                nativeLibraryDir = "/nonexistent",
+                filesDir = filesDir.path,
+                prootTempDir = File(filesDir, "tmp").path,
+                chrootNgTempDir = File(filesDir, "cng-tmp").path,
+                suPath = null,
+                environment = mapOf("PATH" to "/system/bin:/system/xbin"),
+            ),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            appVersion = "test",
+            deviceArch = ElfArchitecture.Arm64,
+            chrootNgPackable = { false },
+            suPathResolver = { null },
+            startService = {},
+            readMounts = { "" },
+            launch = {
+                FakeTarProcess(exportPayload, exportExitCode, exportStderr, exportBlock, exportTrickleMs)
+            },
+            dispatcher = Dispatchers.IO,
+        )
+    }
+
+    private val ops by lazy {
+        AppMcpEnvironmentOps(
+            backend = backend,
+            distributionName = { it.name },
+            catalogState = { catalogState },
+            localeTag = "zh-CN",
+            runtimeChecks = {
+                RuntimeChecks(
+                    chrootNg = RuntimeSupport.DeviceUnsupported,
+                    chroot = RuntimeSupport.RootManagerGrantRequired("Magisk"),
+                )
+            },
+            pluginRuntimeContributions = { listOf(pluginContribution) },
+            cloneEnvironment = { environment, name ->
+                cloneCalls += "clone:${environment.id}:$name"
+                cloneResult
+            },
+            filesDir = filesDir,
+            exporter = exporter,
+        )
+    }
 
     @Test
     fun listMapsTheSharedEnvironmentSnapshot() = runBlocking {
@@ -361,18 +425,204 @@ class AppMcpEnvironmentOpsTest {
     }
 
     @Test
-    fun notYetImplementedOperationsKeepTheUnsupportedAnswer() = runBlocking {
-        val result = ops.export(7)
-        val error = (result as McpOpResult.Failed).error
-        assertTrue(error is McpToolError.Failed)
-        assertEquals(McpFailReason.Unsupported, (error as McpToolError.Failed).reason)
+    fun exportPacksTheEnvironmentIntoTheStagingDirectory() = runBlocking {
+        show(stoppedEnv())
+        rootfsEnv(7)
+        exportPayload = tarBytes(
+            listOf(
+                "zerotermux-next.json" to "{}".toByteArray(),
+                "rootfs/bin/sh" to "#!/bin/sh\n".toByteArray(),
+            ),
+        )
+        val result = ops.export(7, null)
+        val exported = (result as McpOpResult.Ok).value
+        assertEquals("7-work.ztbackup.tar.zst", exported.fileName)
+        val staged = File(filesDir, "mcp-exports/${exported.fileName}")
+        assertTrue(staged.isFile)
+        assertEquals(staged.length(), exported.sizeBytes)
+        assertTrue(exported.sizeBytes > 0)
+    }
+
+    @Test
+    fun exportReportsPackedProgressToTheSink() = runBlocking {
+        show(stoppedEnv())
+        rootfsEnv(7)
+        // Incompressible input plus paced reads keep the pack in its Running states
+        // long enough for the progress collector to observe them.
+        exportPayload = ByteArray(4 shl 20).also { kotlin.random.Random(7).nextBytes(it) }
+        exportTrickleMs = 15
+        val reports = mutableListOf<McpProgress>()
+        val result = ops.export(7, McpProgressSink { reports += it })
+        assertTrue(result is McpOpResult.Ok)
+        assertTrue(reports.any { it.message == "Packing the backup" })
+        assertTrue(reports.any { it.message?.startsWith("Packed") == true })
+        assertTrue(reports.all { it.fraction == null })
+    }
+
+    @Test
+    fun exportRefusesARunningEnvironment() = runBlocking {
+        // The shared fixture environment is Running.
+        val result = ops.export(7, null)
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Busy, error.reason)
+    }
+
+    @Test
+    fun exportWhileOneIsRunningIsBusy() = runBlocking {
+        show(stoppedEnv())
+        rootfsEnv(7)
+        exportPayload = ByteArray(1024)
+        exportBlock = true
+        val first = async { ops.export(7, null) }
+        withTimeout(10_000) {
+            while (!exporter.exporting(7)) delay(10)
+        }
+        val second = ops.export(7, null)
+        val error = (second as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Busy, error.reason)
+        exporter.cancel(7)
+        assertTrue(withTimeout(10_000) { first.await() } is McpOpResult.Failed)
+    }
+
+    @Test
+    fun exportUnknownEnvironmentIsNotFound() = runBlocking {
+        val result = ops.export(99, null)
+        assertEquals(McpToolError.NotFound("environment 99"), (result as McpOpResult.Failed).error)
+    }
+
+    @Test
+    fun exportRefusesAnUnpackableRuntime() = runBlocking {
+        show(environment.copy(runtime = RuntimeKind.Avf, status = EnvironmentStatus.Stopped))
+        val result = ops.export(7, null)
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Unsupported, error.reason)
+    }
+
+    @Test
+    fun exportPackFailureMapsToUnknownAndDropsThePartialFile() = runBlocking {
+        show(stoppedEnv())
+        rootfsEnv(7)
+        exportPayload = tarBytes(listOf("x" to "y".toByteArray()))
+        exportExitCode = 3
+        exportStderr = "tar: boom\n"
+        val result = ops.export(7, null)
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Unknown, error.reason)
+        assertEquals("the backup pack failed", error.detail)
+        assertFalse(File(filesDir, "mcp-exports/7-work.ztbackup.tar.zst").exists())
+    }
+
+    // ---- export fixtures ----------------------------------------------------
+
+    private fun show(vararg envs: LinuxEnvironment) {
+        backend.updateSnapshot(EnvironmentSnapshot(environments = envs.toList()))
+    }
+
+    private fun stoppedEnv(id: Long = 7) = environment.copy(
+        id = id,
+        runtime = RuntimeKind.PRoot,
+        status = EnvironmentStatus.Stopped,
+    )
+
+    /** The on-disk shape a usable PRoot environment has: a rootfs with a tar inside. */
+    private fun rootfsEnv(id: Long) {
+        val rootfsDir = File(filesDir, "environments/$id/rootfs")
+        File(rootfsDir, "bin").mkdirs()
+        File(rootfsDir, "bin/tar").writeText("#!/bin/sh\n")
+        File(rootfsDir, "etc").mkdirs()
+    }
+
+    private fun tarBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val out = ByteArrayOutputStream()
+        TarArchiveOutputStream(out).use { tar ->
+            entries.forEach { (name, content) ->
+                val entry = TarArchiveEntry(name).apply { size = content.size.toLong() }
+                tar.putArchiveEntry(entry)
+                tar.write(content)
+                tar.closeArchiveEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    /** An input stream that serves [payload] then either ends or blocks until closed. */
+    private class FakeInput(
+        private val payload: ByteArray,
+        private val block: Boolean,
+        private val trickleMs: Long,
+    ) : InputStream() {
+        private var pos = 0
+        @Volatile var closed = false
+
+        override fun read(): Int {
+            val one = ByteArray(1)
+            val n = read(one, 0, 1)
+            return if (n < 0) -1 else one[0].toInt() and 0xFF
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            while (!closed && pos >= payload.size && block) Thread.sleep(5)
+            if (closed || pos >= payload.size) return -1
+            if (trickleMs > 0) Thread.sleep(trickleMs)
+            val n = minOf(len, payload.size - pos)
+            System.arraycopy(payload, pos, b, off, n)
+            pos += n
+            return n
+        }
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    /** A process whose stdout is [payload]; [block] decides whether it then stalls. */
+    private class FakeTarProcess(
+        payload: ByteArray,
+        private val exitCode: Int,
+        stderrText: String,
+        block: Boolean,
+        trickleMs: Long,
+    ) : Process() {
+        private val input = FakeInput(payload, block, trickleMs)
+        private val stdin = ByteArrayOutputStream()
+        private val stderr = ByteArrayInputStream(stderrText.toByteArray(Charsets.UTF_8))
+        private val done = CountDownLatch(1)
+        @Volatile var destroyed = false
+
+        init {
+            if (!block) done.countDown()
+        }
+
+        override fun getInputStream() = input
+        override fun getOutputStream() = stdin
+        override fun getErrorStream() = stderr
+        override fun waitFor(): Int {
+            done.await(30, TimeUnit.SECONDS)
+            return if (destroyed) 143 else exitCode
+        }
+        override fun waitFor(timeout: Long, unit: TimeUnit): Boolean {
+            done.await(timeout, unit)
+            return true
+        }
+        override fun exitValue(): Int = if (destroyed) 143 else exitCode
+        override fun destroy() {
+            destroyed = true
+            input.close()
+            done.countDown()
+        }
+        override fun destroyForcibly(): Process = also { destroy() }
     }
 
     private class FakeBackend(
         snapshot: EnvironmentSnapshot,
     ) : EnvironmentBackend {
         val calls = mutableListOf<String>()
-        override val snapshot: StateFlow<EnvironmentSnapshot> = MutableStateFlow(snapshot)
+        private val flow = MutableStateFlow(snapshot)
+        override val snapshot: StateFlow<EnvironmentSnapshot> get() = flow
+
+        fun updateSnapshot(value: EnvironmentSnapshot) {
+            flow.value = value
+        }
         override val pluginServices: PluginServices? get() = null
         override suspend fun start(id: Long) {
             calls += "start:$id"

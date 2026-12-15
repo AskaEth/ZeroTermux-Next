@@ -8,6 +8,7 @@ import dev.zerotermux.mcp.McpEnvironmentExport
 import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpRuntimeOption
 
 /**
@@ -65,14 +66,17 @@ internal interface McpEnvironmentOps {
     /**
      * Packs the environment into a backup file under the app's export staging
      * directory and returns its wire name and size. The HTTP layer serves the
-     * file; this interface deliberately does not return a path.
+     * file; this interface deliberately does not return a path. [progress]
+     * reports packed bytes while the pack runs.
      */
-    suspend fun export(id: Long): McpOpResult<McpEnvironmentExport>
+    suspend fun export(id: Long, progress: McpProgressSink?): McpOpResult<McpEnvironmentExport>
 
     /**
      * Imports a staged backup archive ([McpImportSource.path]); returns the new
      * environment's id. The implementation probes the archive like the SAF
-     * import flow and routes distro vs Termux restores accordingly.
+     * import flow and routes distro vs Termux restores accordingly. [progress]
+     * reports while the probe scans the archive; the restore itself runs as the
+     * environment's install job afterwards.
      */
-    suspend fun import(source: McpImportSource): McpOpResult<Long>
+    suspend fun import(source: McpImportSource, progress: McpProgressSink?): McpOpResult<Long>
 }

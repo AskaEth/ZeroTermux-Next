@@ -246,10 +246,10 @@ internal open class FakeEnvironmentOps(
     override suspend fun delete(id: Long) = record("environments.delete:$id") { McpOpResult.Ok(Unit) }
     override suspend fun deleteAll(ids: Set<Long>) = record("environments.deleteAll:${ids.sorted()}") { McpOpResult.Ok(Unit) }
     override suspend fun clone(id: Long, name: String?) = record("environments.clone:$id") { McpOpResult.Ok(nextId++) }
-    override suspend fun export(id: Long) = record("environments.export:$id") {
+    override suspend fun export(id: Long, progress: McpProgressSink?) = record("environments.export:$id") {
         McpOpResult.Ok(McpEnvironmentExport("env-$id-backup.zip", 1234))
     }
-    override suspend fun import(source: McpImportSource) = record("environments.import:${source.path}") {
+    override suspend fun import(source: McpImportSource, progress: McpProgressSink?) = record("environments.import:${source.path}") {
         McpOpResult.Ok(nextId++)
     }
 

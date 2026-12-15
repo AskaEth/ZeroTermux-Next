@@ -10,6 +10,7 @@ import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.EnvironmentClone
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.ROOTFS_RUNTIMES
@@ -19,12 +20,16 @@ import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeSupport
 import dev.zerotermux.environment.allows
+import dev.zerotermux.environment.backupFilename
 import dev.zerotermux.environment.data.EnvironmentBackend
 import dev.zerotermux.environment.data.EnvironmentClones
+import dev.zerotermux.environment.data.EnvironmentExporter
+import dev.zerotermux.environment.data.EnvironmentExports
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.RuntimeProbes
 import dev.zerotermux.environment.defaultRuntime
 import dev.zerotermux.environment.distributionOfId
+import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.label
 import dev.zerotermux.mcp.McpCatalogEntry
 import dev.zerotermux.mcp.McpEnvironment
@@ -35,6 +40,8 @@ import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpProgress
+import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpRuntime
 import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpSessionRef
@@ -43,6 +50,14 @@ import dev.zerotermux.mcp.data.McpEnvironmentOps
 import dev.zerotermux.plugins.PluginRuntimeContribution
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.runtimeContributions
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * The environment operations MCP exposes, read from and applied to the same
@@ -57,7 +72,12 @@ internal class AppMcpEnvironmentOps(
     private val runtimeChecks: suspend () -> RuntimeChecks,
     private val pluginRuntimeContributions: () -> List<PluginRuntimeContribution>,
     private val cloneEnvironment: suspend (LinuxEnvironment, String?) -> EnvironmentClone,
+    private val filesDir: File,
+    private val exporter: EnvironmentExporter,
 ) : McpEnvironmentOps {
+
+    /** Serializes export calls so two of them cannot stage the same package path. */
+    private val exportMutex = Mutex()
 
     override suspend fun list(): McpOpResult<List<McpEnvironment>> {
         val snapshot = backend.snapshot.value
@@ -303,11 +323,93 @@ internal class AppMcpEnvironmentOps(
         }
     }
 
-    override suspend fun export(id: Long): McpOpResult<McpEnvironmentExport> =
-        AppMcpUnsupportedOps.environments.export(id)
+    override suspend fun export(id: Long, progress: McpProgressSink?): McpOpResult<McpEnvironmentExport> {
+        val environment = environment(id) ?: return notFound(id)
+        // A live filesystem cannot be packed consistently; the batch export skips the
+        // same states before it even creates a document.
+        if (environment.status == EnvironmentStatus.Running ||
+            environment.status == EnvironmentStatus.Starting
+        ) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Busy, "stop the environment before exporting it"),
+            )
+        }
+        if (exporter.exporting(id)) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Busy, "an export of this environment is already running"),
+            )
+        }
+        val displayName = environment.customName ?: distributionName(environment.distribution)
+        // Two calls can both pass the check above before either registers its job;
+        // the lock serializes them so the loser's deleteOutput cannot unlink the
+        // winner's staged package while it is still being written.
+        return exportMutex.withLock {
+            if (exporter.exporting(id)) {
+                return@withLock McpOpResult.Failed(
+                    McpToolError.Failed(McpFailReason.Busy, "an export of this environment is already running"),
+                )
+            }
+            // canExport runs the same plan export() would, so an unpackable environment is
+            // refused before the staged file is even created.
+            if (!withContext(Dispatchers.IO) { exporter.canExport(environment, displayName) }) {
+                return@withLock McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
+            }
+            val dir = File(filesDir, MCP_EXPORT_DIR)
+            if (!dir.isDirectory && !dir.mkdirs()) {
+                return@withLock McpOpResult.Failed(
+                    McpToolError.Failed(McpFailReason.Io, "the export directory is not writable"),
+                )
+            }
+            // The id keeps same-named environments' packages apart; re-exporting replaces
+            // this environment's previous package.
+            val staged = File(dir, backupFilename("$id-$displayName"))
+            progress?.report(McpProgress(null, "Packing the backup"))
+            val ok = coroutineScope {
+                // packedBytes is the only figure the pack publishes and the archive's final
+                // size is unknown up front, so progress reports bytes without a fraction.
+                val reporter = progress?.let { sink ->
+                    launch {
+                        exporter.states.collect { states ->
+                            (states[id] as? ExportJob.Running)?.let { running ->
+                                sink.report(McpProgress(null, "Packed ${formatBytes(running.packedBytes)}"))
+                            }
+                        }
+                    }
+                }
+                try {
+                    exporter.export(
+                        environment = environment,
+                        displayName = displayName,
+                        openOutput = { FileOutputStream(staged) },
+                        deleteOutput = { staged.delete() },
+                    )
+                } finally {
+                    reporter?.cancel()
+                }
+            }
+            if (ok) {
+                return@withLock McpOpResult.Ok(McpEnvironmentExport(staged.name, staged.length()))
+            }
+            val failed = exporter.states.value[id] as? ExportJob.Failed
+            val (reason, detail) = when (failed?.reason) {
+                ExportJob.Reason.Unsupported -> McpFailReason.Unsupported to null
+                ExportJob.Reason.Pack -> McpFailReason.Unknown to "the backup pack failed"
+                ExportJob.Reason.Io -> McpFailReason.Io to "the backup file could not be written"
+                ExportJob.Reason.Cancelled -> McpFailReason.Unknown to "the export was cancelled"
+                // A refused second export leaves no Failed state of its own; the job map
+                // still holding one means this call lost the race.
+                null -> if (exporter.exporting(id)) {
+                    McpFailReason.Busy to "an export of this environment is already running"
+                } else {
+                    McpFailReason.Unknown to "the export failed"
+                }
+            }
+            McpOpResult.Failed(McpToolError.Failed(reason, detail))
+        }
+    }
 
-    override suspend fun import(source: McpImportSource): McpOpResult<Long> =
-        AppMcpUnsupportedOps.environments.import(source)
+    override suspend fun import(source: McpImportSource, progress: McpProgressSink?): McpOpResult<Long> =
+        AppMcpUnsupportedOps.environments.import(source, progress)
 
     private fun environment(id: Long): LinuxEnvironment? =
         backend.snapshot.value.environments.firstOrNull { it.id == id }
@@ -355,6 +457,9 @@ internal class AppMcpEnvironmentOps(
         McpOpResult.Failed(McpToolError.NotFound("environment $id"))
 
     companion object {
+        /** Where environments/export stages the packages the server layer serves. */
+        private const val MCP_EXPORT_DIR = "mcp-exports"
+
         /** The process-wide implementation over the one backend the interface uses. */
         fun create(context: Context): AppMcpEnvironmentOps {
             val app = context.applicationContext
@@ -370,6 +475,8 @@ internal class AppMcpEnvironmentOps(
                 cloneEnvironment = { environment, name ->
                     EnvironmentClones.cloner(app).clone(environment, name)
                 },
+                filesDir = app.filesDir,
+                exporter = EnvironmentExports.exporter(app),
             )
         }
     }

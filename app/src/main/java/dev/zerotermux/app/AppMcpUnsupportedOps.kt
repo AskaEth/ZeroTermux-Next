@@ -9,6 +9,7 @@ import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.data.McpEnvironmentOps
@@ -40,7 +41,7 @@ internal object AppMcpUnsupportedOps {
         override suspend fun delete(id: Long) = unsupported<Unit>()
         override suspend fun deleteAll(ids: Set<Long>) = unsupported<Unit>()
         override suspend fun clone(id: Long, name: String?) = unsupported<Long>()
-        override suspend fun export(id: Long) = unsupported<McpEnvironmentExport>()
-        override suspend fun import(source: McpImportSource) = unsupported<Long>()
+        override suspend fun export(id: Long, progress: McpProgressSink?) = unsupported<McpEnvironmentExport>()
+        override suspend fun import(source: McpImportSource, progress: McpProgressSink?) = unsupported<Long>()
     }
 }
