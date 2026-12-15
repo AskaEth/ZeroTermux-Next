@@ -1,6 +1,7 @@
 package dev.zerotermux.environment.data
 
 import java.io.File
+import java.io.IOException
 
 /**
  * Reads the process facts an environment's activity panel needs from /proc. The parsing is pure
@@ -172,7 +173,7 @@ internal class ProcSampler(private val procDir: File = File("/proc")) {
         val dirs = procDir.listFiles() ?: return table
         for (dir in dirs) {
             val pid = dir.name.toIntOrNull() ?: continue
-            val stat = runCatching { File(dir, "stat").readText() }.getOrNull() ?: continue
+            val stat = readProcFile(File(dir, "stat")) ?: continue
             val entry = parseProcStat(stat) ?: continue
             table[pid] = entry
         }
@@ -181,5 +182,13 @@ internal class ProcSampler(private val procDir: File = File("/proc")) {
 
     /** Resident memory of [pid] in bytes; null when its status cannot be read. */
     fun rssBytes(pid: Int): Long? =
-        runCatching { File(procDir, "$pid/status").readText() }.getOrNull()?.let(::parseVmRssBytes)
+        readProcFile(File(procDir, "$pid/status"))?.let(::parseVmRssBytes)
+
+    private fun readProcFile(file: File): String? =
+        try {
+            file.readText()
+        } catch (_: IOException) {
+            // /proc/<pid> entries vanish as processes exit or may be unreadable under SELinux.
+            null
+        }
 }
