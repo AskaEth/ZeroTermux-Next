@@ -66,7 +66,7 @@ internal class AiSettingsStore(
             remove("api_key_set")
             if (learned != null) putInt("context_length", learned) else remove("context_length")
         }
-        state.value = state.value.copy(connection = effective.copy(apiKeySet = keys.hasKey()))
+        state.value = state.value.copy(connection = effective.copy(apiKeySet = keys.hasStoredKey()))
     }
 
     /**
@@ -95,7 +95,7 @@ internal class AiSettingsStore(
                 format = format,
                 address = address,
                 model = preferences.getString("model", "").orEmpty(),
-                apiKeySet = keys.hasKey(),
+                apiKeySet = keys.hasStoredKey(),
                 contextLength = preferences.getInt("context_length", -1).takeIf { it > 0 },
             )
         } else {

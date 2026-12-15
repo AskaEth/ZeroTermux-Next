@@ -11,7 +11,8 @@ import java.util.Base64
 /**
  * The AI service's API key, sealed with the Android Keystore the same way SSH private keys are:
  * the wrapping key never leaves the keystore, so the stored blob is useless outside this app.
- * [AiConnection.apiKeySet] only mirrors whether [apiKey] finds a readable key. The key is never
+ * [AiConnection.apiKeySet] mirrors [hasStoredKey], so a key that can no longer be opened still
+ * reports as saved — the settings page must not claim nothing was ever entered. The key is never
  * logged and never leaves the device except inside requests to the configured service.
  */
 internal class AiKeyStore(
@@ -23,16 +24,33 @@ internal class AiKeyStore(
         AndroidKeyStoreSealer(AI_KEY_ALIAS),
     )
 
-    /** The stored key, or null when none is saved or the sealed copy can no longer be opened. */
+    /**
+     * The stored key, or null when none is saved.
+     *
+     * @throws AiKeyUnreadable when a key is stored but cannot be opened — the Keystore
+     * key was lost or the stored copy is damaged. Callers must not treat that as "not set".
+     */
     fun apiKey(): String? {
         val encoded = storage.getString(PREF_KEY)?.takeIf { it.isNotEmpty() } ?: return null
-        val sealed = runCatching { Base64.getDecoder().decode(encoded) }.getOrNull() ?: return null
-        val plain = runCatching { sealer.open(sealed) }.getOrNull() ?: return null
+        val sealed = try {
+            Base64.getDecoder().decode(encoded)
+        } catch (e: IllegalArgumentException) {
+            throw AiKeyUnreadable(e)
+        }
+        val plain = try {
+            sealer.open(sealed)
+        } catch (e: Exception) {
+            throw AiKeyUnreadable(e)
+        }
         return String(plain, StandardCharsets.UTF_8).takeIf { it.isNotEmpty() }
+            ?: throw AiKeyUnreadable(IllegalStateException("the stored key opened to an empty value"))
     }
 
-    /** Whether a readable key is stored; what [AiConnection.apiKeySet] reports. */
-    fun hasKey(): Boolean = apiKey() != null
+    /**
+     * Whether a key blob is stored, readable or not — what [AiConnection.apiKeySet] reports.
+     * Checking presence only keeps [apiKey] cheap: no Keystore call on every settings read.
+     */
+    fun hasStoredKey(): Boolean = !storage.getString(PREF_KEY).isNullOrEmpty()
 
     fun save(apiKey: String) {
         val sealed = sealer.seal(apiKey.toByteArray(StandardCharsets.UTF_8))
@@ -48,3 +66,7 @@ internal class AiKeyStore(
         const val AI_KEY_ALIAS = "dev.zerotermux.ai.api-key"
     }
 }
+
+/** A stored AI API key cannot be opened; it has to be entered again before the assistant can use it. */
+internal class AiKeyUnreadable(cause: Throwable) :
+    Exception("the stored AI API key cannot be opened", cause)
