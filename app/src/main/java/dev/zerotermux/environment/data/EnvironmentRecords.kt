@@ -14,6 +14,7 @@ import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.RuntimeKind
 import java.io.File
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -99,8 +100,11 @@ internal fun decodeEnvironmentRecords(saved: String?, created: String?): Environ
                 },
         )
     }
-    val records = runCatching { JSONArray(saved) }.getOrNull()
-        ?: return EnvironmentRecords.Unreadable
+    val records = try {
+        JSONArray(saved)
+    } catch (_: JSONException) {
+        return EnvironmentRecords.Unreadable
+    }
     return EnvironmentRecords.Loaded(
         (0 until records.length()).mapNotNull { index ->
             val record = records.optJSONObject(index) ?: return@mapNotNull null
