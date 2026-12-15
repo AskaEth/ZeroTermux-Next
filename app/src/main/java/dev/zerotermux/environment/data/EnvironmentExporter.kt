@@ -158,7 +158,7 @@ internal class EnvironmentExporter(
     suspend fun export(
         environment: LinuxEnvironment,
         displayName: String,
-        openOutput: () -> OutputStream?,
+        openOutput: () -> OutputStream,
         deleteOutput: () -> Boolean,
     ): Boolean {
         val id = environment.id
@@ -239,7 +239,7 @@ internal class EnvironmentExporter(
     private suspend fun runExport(
         environment: LinuxEnvironment,
         displayName: String,
-        openOutput: () -> OutputStream?,
+        openOutput: () -> OutputStream,
         handle: JobHandle,
     ): Boolean {
         val id = environment.id
@@ -255,6 +255,7 @@ internal class EnvironmentExporter(
         val out = try {
             openOutput()
         } catch (e: Exception) {
+            runCatching { Log.w(TAG, "export destination could not be opened for environment $id", e) }
             null
         }
         if (out == null) {

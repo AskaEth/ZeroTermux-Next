@@ -157,6 +157,7 @@ import dev.zerotermux.terminal.data.readTermuxConfig
 import dev.zerotermux.terminal.data.termuxConfigDir
 import dev.zerotermux.terminal.workspaceSessionKeys
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1347,7 +1348,10 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                     exporter.export(
                         environment = environment,
                         displayName = name,
-                        openOutput = { runCatching { resolver.openOutputStream(uri, "w") }.getOrNull() },
+                        openOutput = {
+                            resolver.openOutputStream(uri, "w")
+                                ?: throw IOException("provider returned no stream")
+                        },
                         deleteOutput = { deleteExportDocument(resolver, uri) },
                     )
                 } finally {
@@ -1417,7 +1421,10 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                         exporter.export(
                             environment,
                             displayName,
-                            openOutput = { runCatching { resolver.openOutputStream(doc, "w") }.getOrNull() },
+                            openOutput = {
+                                resolver.openOutputStream(doc, "w")
+                                    ?: throw IOException("provider returned no stream")
+                            },
                             deleteOutput = { deleteExportDocument(resolver, doc) },
                         )
                     } finally {
