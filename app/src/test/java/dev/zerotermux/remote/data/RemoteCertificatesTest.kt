@@ -7,8 +7,11 @@ import dev.zerotermux.access.data.RemoteAccessStore
 import dev.zerotermux.remote.CertificateImportResult
 import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
-import java.security.PrivateKey
-import java.security.PublicKey
+import java.security.GeneralSecurityException
+import java.security.KeyFactory
+import java.security.interfaces.RSAPrivateCrtKey
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.RSAPublicKeySpec
 import java.util.Date
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -34,27 +37,25 @@ class RemoteCertificatesTest {
         override fun open(sealed: ByteArray): ByteArray = sealed.reversedArray()
     }
 
-    /** In-memory key source standing in for AndroidKeyStore. */
-    private class SoftwareKeyPairs : RemoteKeyPairSource {
-        private var pair: java.security.KeyPair? = null
-        override fun privateKey(): PrivateKey? = pair?.private
-        override fun generateKeyPair(): PublicKey {
-            pair = CertificateFixtures.rsaKeyPair()
-            return pair!!.public
-        }
+    /** Seals fine, then "loses" the Keystore entry — every open fails. */
+    private class FailingOpenSealer : PrivateKeySealer {
+        override fun seal(plain: ByteArray): ByteArray = plain.copyOf()
+        override fun open(sealed: ByteArray): ByteArray =
+            throw IllegalStateException("keystore key lost")
     }
 
-    private fun newStore(storage: MemoryStorage = MemoryStorage()) =
-        RemoteAccessStore(storage, AccessSealer(ReversingSealer()))
+    private fun newStore(
+        storage: MemoryStorage = MemoryStorage(),
+        sealer: PrivateKeySealer = ReversingSealer(),
+    ) = RemoteAccessStore(storage, AccessSealer(sealer))
 
-    private fun newCertificates(store: RemoteAccessStore, keyPairs: RemoteKeyPairSource) =
-        RemoteCertificates(store, keyPairs, now = { FIXED_NOW })
+    private fun newCertificates(store: RemoteAccessStore) =
+        RemoteCertificates(store, now = { FIXED_NOW })
 
     @Test
     fun generatesSelfSignedCertificateIntoStore() {
         val store = newStore()
-        val keyPairs = SoftwareKeyPairs()
-        val certificates = newCertificates(store, keyPairs)
+        val certificates = newCertificates(store)
 
         val certificate = certificates.generateSelfSigned(
             ipAddresses = listOf(java.net.InetAddress.getByName("192.168.1.20")),
@@ -70,9 +71,16 @@ class RemoteCertificatesTest {
         assertEquals(certificate.metadata.fingerprint, CertificateCodec.metadata(parsed).fingerprint)
         assertTrue(certificate.metadata.notBefore <= FIXED_NOW)
         assertTrue(certificate.metadata.notAfter > FIXED_NOW)
-        // The generated key is retrievable for the TLS layer but never stored.
-        assertNotNull(keyPairs.privateKey())
-        assertNull(store.privateKey())
+        // The generated keypair is sealed into the store like an imported key, and the
+        // sealed private key is the one the certificate was signed with.
+        val privateKey = store.privateKey() ?: error("generated certificate stored no key")
+        val rsaPrivate = KeyFactory.getInstance("RSA")
+            .generatePrivate(PKCS8EncodedKeySpec(privateKey)) as RSAPrivateCrtKey
+        val rsaPublic = KeyFactory.getInstance("RSA")
+            .generatePublic(
+                RSAPublicKeySpec(rsaPrivate.modulus, rsaPrivate.publicExponent),
+            )
+        parsed.verify(rsaPublic)
         // SANs made it into the certificate: [type, value] pairs, 7 = iPAddress, 2 = dNSName.
         val sans = parsed.subjectAlternativeNames
         assertNotNull(sans)
@@ -83,10 +91,9 @@ class RemoteCertificatesTest {
     @Test
     fun tlsMaterialServesGeneratedCertificate() {
         val store = newStore()
-        val keyPairs = SoftwareKeyPairs()
-        newCertificates(store, keyPairs).generateSelfSigned()
+        newCertificates(store).generateSelfSigned()
 
-        val manager = RemoteTls.keyManager(store, keyPairs)
+        val manager = RemoteTls.keyManager(store)
         assertNotNull(manager)
         manager!!
         assertNotNull(
@@ -105,32 +112,61 @@ class RemoteCertificatesTest {
         assertTrue(manager.getServerAliases("EC", null).isEmpty())
         assertNotNull(manager.getCertificateChain("remote"))
         assertNotNull(manager.getPrivateKey("remote"))
-        assertNotNull(RemoteTls.sslContext(store, keyPairs))
+        assertNotNull(RemoteTls.sslContext(store))
     }
 
     @Test
     fun tlsMaterialIsNullWithoutCertificate() {
         val store = newStore()
-        val keyPairs = SoftwareKeyPairs()
-        assertNull(RemoteTls.keyManager(store, keyPairs))
-        assertNull(RemoteTls.sslContext(store, keyPairs))
+        assertNull(RemoteTls.keyManager(store))
+        assertNull(RemoteTls.sslContext(store))
     }
 
     @Test
-    fun tlsMaterialIsNullWhenGeneratedKeyIsLost() {
+    fun tlsMaterialIsNullWhenSealedKeyCannotBeOpened() {
+        val store = newStore(sealer = FailingOpenSealer())
+        newCertificates(store).generateSelfSigned()
+        // The certificate survives but its key does not: the same "no usable
+        // certificate" state as none configured, which the listener reports.
+        assertNull(RemoteTls.keyManager(store))
+        assertNull(RemoteTls.sslContext(store))
+    }
+
+    @Test
+    fun regeneratingReplacesSealedPrivateKey() {
         val store = newStore()
-        val keyPairs = SoftwareKeyPairs()
-        newCertificates(store, keyPairs).generateSelfSigned()
-        // Simulate the Keystore entry being wiped while the certificate stays.
-        val wiped = SoftwareKeyPairs()
-        assertNull(RemoteTls.keyManager(store, wiped))
+        val certificates = newCertificates(store)
+        certificates.generateSelfSigned()
+        val firstKeyBytes = store.privateKey() ?: error("first generation stored no key")
+        val firstRsa = KeyFactory.getInstance("RSA")
+            .generatePrivate(PKCS8EncodedKeySpec(firstKeyBytes)) as RSAPrivateCrtKey
+        val firstPublic = KeyFactory.getInstance("RSA")
+            .generatePublic(RSAPublicKeySpec(firstRsa.modulus, firstRsa.publicExponent))
+
+        val second = certificates.generateSelfSigned()
+        val secondKeyBytes = store.privateKey() ?: error("second generation stored no key")
+        assertTrue(!firstKeyBytes.contentEquals(secondKeyBytes))
+
+        val secondRsa = KeyFactory.getInstance("RSA")
+            .generatePrivate(PKCS8EncodedKeySpec(secondKeyBytes)) as RSAPrivateCrtKey
+        val secondPublic = KeyFactory.getInstance("RSA")
+            .generatePublic(RSAPublicKeySpec(secondRsa.modulus, secondRsa.publicExponent))
+        val parsedSecond = CertificateCodec.chain(second.data).single()
+        parsedSecond.verify(secondPublic)
+        var verifiedWithOldKey = false
+        try {
+            parsedSecond.verify(firstPublic)
+            verifiedWithOldKey = true
+        } catch (_: GeneralSecurityException) {
+        }
+        assertTrue(!verifiedWithOldKey)
+        assertNotNull(RemoteTls.sslContext(store))
     }
 
     @Test
     fun importedPemCertificateServesTls() {
         val store = newStore()
-        val keyPairs = SoftwareKeyPairs()
-        val certificates = newCertificates(store, keyPairs)
+        val certificates = newCertificates(store)
         val pair = CertificateFixtures.rsaKeyPair()
         val cert = CertificateFixtures.certificate(
             pair,
@@ -148,14 +184,14 @@ class RemoteCertificatesTest {
         assertTrue(config.certificate is RemoteCertificate.Uploaded)
         // The sealed key round-trips and the TLS layer can use it.
         assertNotNull(store.privateKey())
-        assertNotNull(RemoteTls.keyManager(store, keyPairs))
-        assertNotNull(RemoteTls.sslContext(store, keyPairs))
+        assertNotNull(RemoteTls.keyManager(store))
+        assertNotNull(RemoteTls.sslContext(store))
     }
 
     @Test
     fun failedImportChangesNothing() {
         val store = newStore()
-        val certificates = newCertificates(store, SoftwareKeyPairs())
+        val certificates = newCertificates(store)
         certificates.importPem("garbage")
         assertNull(store.config.value.certificate)
         assertNull(store.privateKey())

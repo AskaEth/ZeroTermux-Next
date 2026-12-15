@@ -107,19 +107,32 @@ class RemoteAccessStoreTest {
     }
 
     @Test
-    fun generatedCertificateHasNoStoredKey() {
-        val store = newStore()
-        store.setGeneratedCertificate(metadata(System.currentTimeMillis() + 300 * day), "Y2VydA==")
+    fun generatedCertificateSealsItsKey() {
+        val storage = MemoryStorage()
+        val store = newStore(storage)
+        val keyBytes = "GENERATED-KEY-MATERIAL".toByteArray()
+        store.setGeneratedCertificate(
+            metadata(System.currentTimeMillis() + 300 * day),
+            "Y2VydA==",
+            keyBytes,
+        )
         val certificate = store.config.value.certificate as RemoteCertificate.Generated
         assertEquals(CertificateSource.Generated, store.config.value.certificateSource)
         assertEquals("Y2VydA==", certificate.data)
-        assertNull(store.privateKey())
+        // The generated key is sealed like an imported one: it round-trips through the
+        // sealer but the plaintext never reaches storage.
+        assertEquals(keyBytes.toList(), store.privateKey()!!.toList())
+        assertTrue(storage.values.values.none { it.contains("GENERATED-KEY-MATERIAL") })
     }
 
     @Test
     fun switchingSourceDiscardsTheCertificate() {
         val store = newStore()
-        store.setGeneratedCertificate(metadata(System.currentTimeMillis() + 300 * day), "Y2VydA==")
+        store.setGeneratedCertificate(
+            metadata(System.currentTimeMillis() + 300 * day),
+            "Y2VydA==",
+            "k".toByteArray(),
+        )
         store.setCertificateSource(CertificateSource.Uploaded)
         assertNull(store.config.value.certificate)
         assertEquals(CertificateSource.Uploaded, store.config.value.certificateSource)
@@ -275,7 +288,13 @@ class RemoteAccessStoreTest {
             { store.setPort(9443) },
             { store.setPermission(ServicePermission.TemplateRef(BuiltInAccessTemplate.Everyday.id)) },
             { store.setCertificateSource(CertificateSource.Uploaded) },
-            { store.setGeneratedCertificate(metadata(System.currentTimeMillis() + 300 * day), "Y2VydA==") },
+            {
+                store.setGeneratedCertificate(
+                    metadata(System.currentTimeMillis() + 300 * day),
+                    "Y2VydA==",
+                    "k".toByteArray(),
+                )
+            },
             { store.importCertificate(metadata(System.currentTimeMillis() + 300 * day), "Y2VydA==", "k".toByteArray()) },
             { store.clearCertificate() },
             { store.addPairedBrowser("Chrome", "cred") },

@@ -22,10 +22,12 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * The single remote access entry's configuration, persisted as one JSON document. The uploaded
- * certificate's private key is sealed with the Android Keystore like SSH private-key material
- * and embedded in the document under the certificate's "key" field; a generated certificate's
- * key never passes through here — the TLS layer will keep it as a non-exportable Keystore key.
+ * The single remote access entry's configuration, persisted as one JSON document. The
+ * certificate's private key — generated or imported alike — is sealed with the Android
+ * Keystore like SSH private-key material and embedded in the document under the
+ * certificate's "key" field. Generated keys are software keypairs sealed at rest: the
+ * platform TLS stack cannot sign handshakes with non-exportable Keystore keys, so a
+ * Keystore-held signing key would leave the listener unable to serve TLS at all.
  *
  * [storedConfig] reports what the saved document decoded to. While it is
  * [AccessStorageState.Damaged] the stored bytes are kept untouched — every write throws
@@ -41,7 +43,7 @@ internal class RemoteAccessStore(
         AccessSealer(AndroidKeyStoreSealer(KEY_ALIAS)),
     )
 
-    /** Sealed private key bytes of an uploaded certificate; null for generated or absent ones. */
+    /** Sealed private key bytes of the configured certificate; null before either source provides one. */
     private var sealedKey: ByteArray? = null
 
     private val _storedConfig = MutableStateFlow(readConfig())
@@ -83,14 +85,16 @@ internal class RemoteAccessStore(
     }
 
     /**
-     * Records a self-signed certificate generated on the device, with its metadata and the
-     * certificate itself base64-encoded. The private key stays in the Keystore under the TLS
-     * layer's alias and is not stored here.
+     * Records a self-signed certificate generated on the device, with its metadata, the
+     * certificate itself base64-encoded and its PKCS#8 private key sealed exactly like an
+     * imported one — see the class doc for why the generated key is not a Keystore key.
+     * A Keystore failure throws [AccessSecretException] and changes nothing.
      */
-    fun setGeneratedCertificate(metadata: CertificateMetadata, data: String) {
+    fun setGeneratedCertificate(metadata: CertificateMetadata, data: String, privateKey: ByteArray) {
         synchronized(lock) {
             requireWritable()
-            sealedKey = null
+            val sealed = accessSealer.seal(privateKey)
+            sealedKey = sealed
             update {
                 it.copy(
                     certificateSource = CertificateSource.Generated,
@@ -129,7 +133,7 @@ internal class RemoteAccessStore(
     }
 
     /**
-     * The uploaded certificate's private key, or null when there is none. Throws
+     * The configured certificate's private key, or null when there is none. Throws
      * [AccessSecretException] when the stored key cannot be opened.
      */
     fun privateKey(): ByteArray? = synchronized(lock) {

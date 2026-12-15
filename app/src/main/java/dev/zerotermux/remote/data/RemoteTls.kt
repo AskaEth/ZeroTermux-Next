@@ -1,6 +1,6 @@
 package dev.zerotermux.remote.data
 
-import dev.zerotermux.access.RemoteCertificate
+import dev.zerotermux.access.data.AccessSecretException
 import dev.zerotermux.access.data.RemoteAccessStore
 import java.net.Socket
 import java.security.KeyFactory
@@ -17,19 +17,18 @@ import javax.net.ssl.X509KeyManager
 /**
  * The TLS material the remote server needs, derived from `RemoteAccessStore`'s current
  * certificate: an [X509KeyManager] serving exactly one alias, and an [SSLContext] built on
- * it. Returns null whenever the configured certificate or its private key is unavailable —
- * no certificate, a lost Keystore entry, sealed material that cannot be opened — so the
- * server can report "no usable certificate" instead of failing mid-handshake.
+ * it. The private key always comes from the store's sealed copy — generated and uploaded
+ * certificates share that custody. Returns null whenever the configured certificate or
+ * its private key is unavailable — no certificate, sealed material that cannot be opened,
+ * a PKCS#8 the JCA cannot parse — so the server can report "no usable certificate"
+ * instead of failing mid-handshake.
  */
 internal object RemoteTls {
 
     private const val ALIAS = "remote"
 
     /** A key manager for the configured certificate, or null when it cannot serve TLS. */
-    fun keyManager(
-        store: RemoteAccessStore,
-        keyPairs: RemoteKeyPairSource,
-    ): X509KeyManager? {
+    fun keyManager(store: RemoteAccessStore): X509KeyManager? {
         val certificate = store.config.value.certificate ?: return null
         val chain = try {
             CertificateCodec.chain(certificate.data)
@@ -39,27 +38,26 @@ internal object RemoteTls {
             return null
         }
         if (chain.isEmpty()) return null
-        val privateKey = when (certificate) {
-            is RemoteCertificate.Generated -> keyPairs.privateKey()
-            is RemoteCertificate.Uploaded ->
-                store.privateKey()?.let(::privateKeyFromPkcs8)
+        val privateKey = try {
+            store.privateKey()?.let(::privateKeyFromPkcs8)
+        } catch (e: AccessSecretException) {
+            // The sealed key exists but the Keystore lost it — the same "no usable
+            // certificate" state as none configured, which the listener reports.
+            null
         } ?: return null
         return SingleKeyManager(ALIAS, chain.toTypedArray(), privateKey)
     }
 
     /** An `SSLContext` initialized with [keyManager]'s result; null under the same conditions. */
-    fun sslContext(
-        store: RemoteAccessStore,
-        keyPairs: RemoteKeyPairSource,
-    ): SSLContext? {
-        val manager = keyManager(store, keyPairs) ?: return null
+    fun sslContext(store: RemoteAccessStore): SSLContext? {
+        val manager = keyManager(store) ?: return null
         return SSLContext.getInstance("TLS").apply {
             init(arrayOf<KeyManager>(manager), null, SecureRandom())
         }
     }
 
     /**
-     * The uploaded certificate's sealed PKCS#8 bytes back into a [PrivateKey]; the algorithm
+     * The certificate's sealed PKCS#8 bytes back into a [PrivateKey]; the algorithm
      * comes from the PKCS#8 algorithm identifier so RSA and EC both work. Null on anything
      * the JCA cannot parse or an algorithm TLS cannot serve here.
      */

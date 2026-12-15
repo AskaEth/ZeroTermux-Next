@@ -10,7 +10,9 @@ import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
 import dev.zerotermux.remote.data.PairingManager
 import dev.zerotermux.remote.data.RemoteAssets
+import dev.zerotermux.remote.data.RemoteCertificates
 import dev.zerotermux.remote.data.RemoteRequestHandler
+import dev.zerotermux.remote.data.RemoteTls
 import dev.zerotermux.server.AccessListenerError
 import dev.zerotermux.server.AccessServerStatus
 import dev.zerotermux.server.McpEndpointReply
@@ -60,6 +62,12 @@ class AccessServerTest {
         override fun open(sealed: ByteArray): ByteArray = sealed.reversedArray()
     }
 
+    private class FailingOpenSealer : PrivateKeySealer {
+        override fun seal(plain: ByteArray): ByteArray = plain.copyOf()
+        override fun open(sealed: ByteArray): ByteArray =
+            throw IllegalStateException("keystore key lost")
+    }
+
     /** A [LanAddressSource] the test rewrites; [changeTo] fires the watch callback. */
     private class FakeLanSource(vararg initial: String) : LanAddressSource {
         var addresses = initial.map { InetAddress.getByName(it) }
@@ -98,10 +106,11 @@ class AccessServerTest {
         lan: FakeLanSource,
         mcpPort: Int? = null,
         remotePort: Int? = null,
-        tlsProvider: () -> SSLContext? = { null },
+        remoteSealer: PrivateKeySealer = ReversingSealer(),
+        tlsProvider: (() -> SSLContext?)? = null,
     ): AccessServer {
         val mcpStore = McpServiceStore(MemoryStorage(), AccessSealer(ReversingSealer()))
-        val remoteStore = RemoteAccessStore(MemoryStorage(), AccessSealer(ReversingSealer()))
+        val remoteStore = RemoteAccessStore(MemoryStorage(), AccessSealer(remoteSealer))
         val templateStore = AccessTemplateStore(MemoryStorage())
         mcpPort?.let { mcpStore.setPort(it) }
         remotePort?.let { remoteStore.setPort(it) }
@@ -122,7 +131,7 @@ class AccessServerTest {
             pairingManager = pairing,
             mcpHandler = { McpEndpointReply.Accepted },
             events = RemoteEvents { emptyFlow() },
-            tlsProvider = tlsProvider,
+            tlsProvider = tlsProvider ?: { RemoteTls.sslContext(remoteStore) },
             lanSource = lan,
             scope = scope,
         ).also { servers += it }
@@ -249,6 +258,20 @@ class AccessServerTest {
         server.remoteStore.setEnabled(true)
 
         // The missing certificate outranks the network state, matching reconcile order.
+        server.awaitStatus { it.remoteAccess.error == AccessListenerError.NoCertificate }
+        assertFalse(server.status.value.remoteAccess.running)
+    }
+
+    @Test
+    fun remoteWithUnreadableSealedKeyReportsNoCertificate() {
+        val server = newServer(
+            FakeLanSource("127.0.0.1"),
+            remotePort = freePort(),
+            remoteSealer = FailingOpenSealer(),
+        )
+        RemoteCertificates(server.remoteStore).generateSelfSigned()
+        server.remoteStore.setEnabled(true)
+
         server.awaitStatus { it.remoteAccess.error == AccessListenerError.NoCertificate }
         assertFalse(server.status.value.remoteAccess.running)
     }
