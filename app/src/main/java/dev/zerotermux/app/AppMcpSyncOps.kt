@@ -1,11 +1,9 @@
 package dev.zerotermux.app
 
 import android.content.Context
-import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpSyncConfiguration
 import dev.zerotermux.mcp.McpSyncStatus
-import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.data.McpSyncOps
 import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.sync.data.SyncService
@@ -27,8 +25,10 @@ internal class AppMcpSyncOps(
 
     override suspend fun status(): McpOpResult<McpSyncStatus> = McpOpResult.Ok(currentStatus())
 
-    override suspend fun syncNow(): McpOpResult<McpSyncStatus> =
-        McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
+    override suspend fun syncNow(): McpOpResult<McpSyncStatus> {
+        service.syncNowAwait()
+        return status()
+    }
 
     private fun currentStatus(): McpSyncStatus {
         val settings = service.settings

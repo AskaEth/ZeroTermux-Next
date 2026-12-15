@@ -3,6 +3,7 @@ package dev.zerotermux.app
 import dev.zerotermux.environment.data.FakePreferences
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.ssh.SshConnectCallbacks
+import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.data.PreferencesKeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
 import dev.zerotermux.ssh.data.SshClientSession
@@ -152,6 +153,50 @@ class AppMcpSyncOpsTest {
             service.status.first { it.running }
 
             val status = ok(AppMcpSyncOps(service).status())
+
+            assertTrue(status.running)
+            assertTrue(status.configured)
+        } finally {
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    @Test
+    fun `syncNow when unconfigured settles immediately`() = runBlocking {
+        val ops = AppMcpSyncOps(service(this))
+
+        val status = ok(ops.syncNow())
+
+        assertFalse(status.configured)
+        assertFalse(status.running)
+        assertNull(status.outcome)
+    }
+
+    @Test(timeout = 30_000)
+    fun `syncNow when SFTP connect fails settles with failed outcome`() = runBlocking {
+        settings.save(SyncConfiguration(SyncMethod.Sftp, "sync.example.com"))
+        val service = service(this) { _, _ ->
+            throw SshConnectException(SshConnectException.Kind.Connect, "offline")
+        }
+        try {
+            val status = ok(AppMcpSyncOps(service).syncNow())
+
+            assertFalse(status.running)
+            assertTrue(status.outcome?.startsWith("failed:") == true)
+        } finally {
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    @Test(timeout = 30_000)
+    fun `syncNow when SFTP asks for password parks and returns running status`() = runBlocking {
+        settings.save(SyncConfiguration(SyncMethod.Sftp, "sync.example.com"))
+        val service = service(this) { callbacks, _ ->
+            callbacks.password()
+            CompletableDeferred<SshClientSession>().await()
+        }
+        try {
+            val status = ok(AppMcpSyncOps(service).syncNow())
 
             assertTrue(status.running)
             assertTrue(status.configured)

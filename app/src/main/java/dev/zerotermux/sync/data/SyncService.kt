@@ -33,10 +33,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 
 /**
@@ -95,6 +99,40 @@ internal class SyncService(
 
     fun syncNow() {
         scope.launch { engine.syncNow() }
+    }
+
+    /**
+     * Runs a sync pass and suspends until it settles — synced, conflicted, failed or
+     * canceled — or parks waiting for a person: a pending plan, conflict list,
+     * passphrase or SFTP sign-in means only the device can answer, so the caller gets
+     * control back while the engine keeps waiting for the answer. The run itself is
+     * never cancelled by this wait; a caller that walks away leaves it parked exactly
+     * like a dismissed dialog does.
+     */
+    suspend fun syncNowAwait() {
+        val run = scope.async { engine.syncNow() }
+        val parked = CompletableDeferred<Unit>()
+        val watcher = scope.launch {
+            combine(
+                status,
+                plan,
+                conflicts,
+                passphraseRequest,
+                authRequest,
+            ) { state, plan, conflicts, passphrase, auth ->
+                state.running &&
+                    (plan != null || conflicts != null || passphrase != null || auth != null)
+            }.first { it }
+            parked.complete(Unit)
+        }
+        try {
+            select<Unit> {
+                run.onAwait { }
+                parked.onAwait { }
+            }
+        } finally {
+            watcher.cancel()
+        }
     }
 
     /**
