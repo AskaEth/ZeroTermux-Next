@@ -4,7 +4,14 @@ import android.content.Context
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.catalog.data.CatalogRepositories
+import dev.zerotermux.download.DownloadSite
+import dev.zerotermux.download.data.NetworkMonitor
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.data.EnvironmentListing
+import dev.zerotermux.environment.data.RuntimeProfiles
 import dev.zerotermux.environment.data.uiLocaleTag
+import dev.zerotermux.environment.profileFor
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpPlugin
@@ -12,17 +19,39 @@ import dev.zerotermux.mcp.McpPluginCatalogEntry
 import dev.zerotermux.mcp.McpPluginCatalogState
 import dev.zerotermux.mcp.McpPluginInstallResult
 import dev.zerotermux.mcp.McpPluginRunOutcome
+import dev.zerotermux.mcp.McpProgress
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.data.McpPluginOps
 import dev.zerotermux.plugins.ContributionKind
 import dev.zerotermux.plugins.InstalledPlugin
+import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginCapability
+import dev.zerotermux.plugins.PluginDependencyFailure
+import dev.zerotermux.plugins.PluginDependencyProgress
+import dev.zerotermux.plugins.PluginDownloadFailure
+import dev.zerotermux.plugins.PluginDownloadState
+import dev.zerotermux.plugins.PluginImportResult
+import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginRejectReason
+import dev.zerotermux.plugins.PluginRunMode
+import dev.zerotermux.plugins.PluginRunResult
+import dev.zerotermux.plugins.PluginRunStart
 import dev.zerotermux.plugins.data.PluginHosts
+import dev.zerotermux.plugins.data.PluginPackageDownloads
+import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.declaredChanges
+import dev.zerotermux.terminal.data.RealSessions
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -41,7 +70,31 @@ internal class AppMcpPluginOps(
     private val catalogState: () -> CatalogState = { CatalogState.Unconfigured },
     private val setPluginEnabled: (String, Boolean) -> Unit = { _, _ -> },
     private val uninstallPlugin: suspend (String) -> Unit = {},
+    private val installCatalogItem: suspend (PluginItem, McpProgressSink?) -> McpOpResult<McpPluginInstallResult> = { _, _ ->
+        McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
+    },
+    private val environments: () -> List<LinuxEnvironment> = { emptyList() },
+    private val profiles: () -> List<RuntimeProfile> = { emptyList() },
+    private val runContribution: suspend (
+        InstalledPlugin,
+        LinuxEnvironment,
+        RuntimeProfile?,
+        ContributionTarget,
+        Map<String, Any?>,
+        McpProgressSink?,
+    ) -> McpOpResult<McpPluginRunOutcome> = { _, _, _, _, _, _ ->
+        McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
+    },
 ) : McpPluginOps {
+
+    /** A runnable contribution resolved from an installed plugin's manifest. */
+    internal data class ContributionTarget(
+        val id: String,
+        val kind: PluginKind,
+        val script: String,
+        val title: LocalizedText,
+        val mode: PluginRunMode,
+    )
 
     override suspend fun list(): McpOpResult<List<McpPlugin>> =
         withContext(Dispatchers.IO) {
@@ -73,8 +126,22 @@ internal class AppMcpPluginOps(
             McpOpResult.Ok(state)
         }
 
-    override suspend fun install(pluginId: String, progress: McpProgressSink?): McpOpResult<McpPluginInstallResult> =
-        unsupported()
+    override suspend fun install(pluginId: String, progress: McpProgressSink?): McpOpResult<McpPluginInstallResult> {
+        val ready = when (val current = catalogState()) {
+            is CatalogState.Ready -> current
+            CatalogState.Loading -> return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Unavailable, "the plugin catalog is still loading"),
+            )
+            CatalogState.Unreachable, CatalogState.Unconfigured -> return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Unavailable, "the plugin catalog is unavailable"),
+            )
+        }
+        val item = ready.catalog.items
+            .filterIsInstance<PluginItem>()
+            .firstOrNull { it.id == pluginId }
+            ?: return McpOpResult.Failed(McpToolError.NotFound("catalog plugin $pluginId"))
+        return installCatalogItem(item, progress)
+    }
 
     override suspend fun setEnabled(pluginId: String, enabled: Boolean): McpOpResult<Unit> =
         withContext(Dispatchers.IO) {
@@ -105,7 +172,72 @@ internal class AppMcpPluginOps(
         environmentId: Long,
         values: JSONObject?,
         progress: McpProgressSink?,
-    ): McpOpResult<McpPluginRunOutcome> = unsupported()
+    ): McpOpResult<McpPluginRunOutcome> {
+        val plugin = plugins().firstOrNull { it.id == pluginId }
+            ?: return McpOpResult.Failed(McpToolError.NotFound("plugin $pluginId"))
+        if (!plugin.enabled) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Unavailable, "plugin $pluginId is disabled"),
+            )
+        }
+        if (plugin.tampered) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Unavailable, "plugin $pluginId failed integrity check"),
+            )
+        }
+        if (plugin.outdatedSchema) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Unsupported, "plugin $pluginId uses an outdated manifest schema"),
+            )
+        }
+        val environment = environments().firstOrNull { it.id == environmentId }
+            ?: return McpOpResult.Failed(McpToolError.NotFound("environment $environmentId"))
+        if (plugin.environments != null && environmentId !in plugin.environments) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(
+                    McpFailReason.Unavailable,
+                    "plugin $pluginId is not enabled for environment $environmentId",
+                ),
+            )
+        }
+        val target = plugin.findContribution(contributionId)
+            ?: return McpOpResult.Failed(
+                McpToolError.NotFound("contribution $contributionId in plugin $pluginId"),
+            )
+        val profile = profiles().profileFor(environment)
+        return runContribution(plugin, environment, profile, target, jsonObjectToMap(values), progress)
+    }
+
+    private fun InstalledPlugin.findContribution(contributionId: String): ContributionTarget? {
+        manifest.contributions.terminalActions.firstOrNull { it.id == contributionId }?.let {
+            return ContributionTarget(
+                id = it.id,
+                kind = PluginKind.Action,
+                script = it.script,
+                title = it.title,
+                mode = it.run ?: PluginRunMode.Background,
+            )
+        }
+        manifest.contributions.environmentActions.firstOrNull { it.id == contributionId }?.let {
+            return ContributionTarget(
+                id = it.id,
+                kind = PluginKind.Action,
+                script = it.script,
+                title = it.title,
+                mode = it.run ?: PluginRunMode.Background,
+            )
+        }
+        manifest.contributions.panels.firstOrNull { it.id == contributionId }?.let {
+            return ContributionTarget(
+                id = it.id,
+                kind = PluginKind.Panel,
+                script = it.script,
+                title = it.title,
+                mode = it.run ?: PluginRunMode.Background,
+            )
+        }
+        return null
+    }
 
     private fun InstalledPlugin.toMcpPlugin(localeTag: String): McpPlugin = McpPlugin(
         id = id,
@@ -169,16 +301,241 @@ internal class AppMcpPluginOps(
             val app = context.applicationContext
             val store = PluginHosts.store(app)
             val catalog = CatalogRepositories.repository(app)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val downloads = PluginPackageDownloads(
+                downloadDir = File(app.filesDir, "plugin-downloads"),
+                scope = scope,
+                sites = DownloadSite.all(app),
+                networkState = NetworkMonitor(app).state,
+            )
+            val dependencyInstaller = PluginDependencyInstaller(
+                store = store,
+                downloads = downloads,
+                catalogItems = {
+                    (catalog.state.value as? CatalogState.Ready)
+                        ?.catalog?.items?.filterIsInstance<PluginItem>().orEmpty()
+                },
+            )
+            val backend = EnvironmentListing.backend(app)
+            val sessions = RealSessions.host(app)
+            val runs = PluginRuns(
+                context = app,
+                scope = scope,
+                runtime = PluginRuntime(app),
+                backend = backend,
+                sessions = sessions,
+                ensureTransport = { session, environment, profile ->
+                    sessions.transport(session, environment, profile)
+                },
+            )
+            val profilesStore = RuntimeProfiles.store(app)
             return AppMcpPluginOps(
                 plugins = { store.plugins.value },
                 locale = { uiLocaleTag(app) },
                 catalogState = { catalog.state.value },
                 setPluginEnabled = store::setEnabled,
                 uninstallPlugin = { id -> store.uninstall(id).join() },
+                installCatalogItem = { item, progress ->
+                    downloadAndInstall(
+                        item = item,
+                        downloads = downloads,
+                        dependencyInstaller = dependencyInstaller,
+                        localeTag = { uiLocaleTag(app) },
+                        plugins = { store.plugins.value },
+                        progress = progress,
+                    )
+                },
+                environments = { backend.snapshot.value.environments },
+                profiles = { profilesStore.profiles.value },
+                runContribution = { plugin, environment, profile, target, values, progress ->
+                    executeContribution(runs, plugin, environment, profile, target, values, progress)
+                },
             )
+        }
+
+        private suspend fun downloadAndInstall(
+            item: PluginItem,
+            downloads: PluginPackageDownloads,
+            dependencyInstaller: PluginDependencyInstaller,
+            localeTag: () -> String,
+            plugins: () -> List<InstalledPlugin>,
+            progress: McpProgressSink?,
+        ): McpOpResult<McpPluginInstallResult> = coroutineScope {
+            val progressChannel = if (progress != null) Channel<McpProgress>(Channel.CONFLATED) else null
+            val forwarder = progressChannel?.let { channel ->
+                launch {
+                    for (event in channel) {
+                        progress?.report(event)
+                    }
+                }
+            }
+            val downloadState = try {
+                downloads.download(item.toPackageRequest(installScope = null)) { done, total ->
+                    val fraction = if (total > 0L) (done.toDouble() / total.toDouble()).coerceIn(0.0, 1.0) else null
+                    progressChannel?.trySend(McpProgress(fraction = fraction, message = "Downloading ${item.id}"))
+                }
+            } finally {
+                progressChannel?.close()
+                forwarder?.join()
+            }
+            when (downloadState) {
+                is PluginDownloadState.Downloading -> McpOpResult.Failed(
+                    McpToolError.Failed(McpFailReason.Unknown, "download did not reach a terminal state"),
+                )
+                is PluginDownloadState.Failed -> McpOpResult.Failed(downloadState.kind.toToolError())
+                is PluginDownloadState.Ready -> {
+                    val result = try {
+                        dependencyInstaller.install(downloadState.file)
+                    } finally {
+                        downloadState.file.delete()
+                    }
+                    when (result) {
+                        null -> {
+                            val depError = dependencyInstaller.progress.value as? PluginDependencyProgress.Failed
+                            val reason = when (val failure = depError?.failure) {
+                                is PluginDependencyFailure.Download -> failure.kind.toFailReason()
+                                is PluginDependencyFailure.Install -> when (val installResult = failure.result) {
+                                    is PluginImportResult.Rejected -> installResult.reason.toFailReason()
+                                    is PluginImportResult.NeedsNewerApp -> McpFailReason.Unsupported
+                                    is PluginImportResult.DependenciesUnmet -> McpFailReason.Unavailable
+                                    is PluginImportResult.Installed -> McpFailReason.Unknown
+                                }
+                                null -> McpFailReason.Unavailable
+                            }
+                            val detail = depError?.let { "dependency ${it.pluginId} failed" }
+                                ?: "plugin dependency install failed"
+                            McpOpResult.Failed(McpToolError.Failed(reason, detail))
+                        }
+                        is PluginImportResult.Installed -> {
+                            val tag = localeTag()
+                            val installed = plugins().firstOrNull { it.id == result.pluginId }
+                            val name = (installed?.manifest ?: item.manifest).name.resolve(tag)
+                            McpOpResult.Ok(
+                                McpPluginInstallResult(
+                                    pluginId = result.pluginId,
+                                    name = name,
+                                    message = "Installed $name",
+                                ),
+                            )
+                        }
+                        is PluginImportResult.NeedsNewerApp -> McpOpResult.Failed(
+                            McpToolError.Failed(
+                                McpFailReason.Unsupported,
+                                "requires app version ${result.minAppVersion} or newer",
+                            ),
+                        )
+                        is PluginImportResult.DependenciesUnmet -> McpOpResult.Failed(
+                            McpToolError.Failed(McpFailReason.Unavailable, "plugin dependencies could not be satisfied"),
+                        )
+                        is PluginImportResult.Rejected -> McpOpResult.Failed(
+                            McpToolError.Failed(result.reason.toFailReason(), "plugin package rejected: ${result.reason.name}"),
+                        )
+                    }
+                }
+            }
+        }
+
+        private suspend fun executeContribution(
+            runs: PluginRuns,
+            plugin: InstalledPlugin,
+            environment: LinuxEnvironment,
+            profile: RuntimeProfile?,
+            target: ContributionTarget,
+            values: Map<String, Any?>,
+            progress: McpProgressSink?,
+        ): McpOpResult<McpPluginRunOutcome> {
+            val started = runs.start(
+                plugin = plugin,
+                environment = environment,
+                profile = profile,
+                kind = target.kind,
+                script = target.script,
+                values = values,
+                mode = target.mode,
+                title = target.title,
+                contributionId = target.id,
+            )
+            return when (started) {
+                PluginRunStart.Unsupported -> McpOpResult.Failed(
+                    McpToolError.Failed(McpFailReason.Unsupported, "this environment cannot run plugin scripts"),
+                )
+                is PluginRunStart.Failed -> McpOpResult.Failed(
+                    McpToolError.Failed(McpFailReason.Unavailable, started.message ?: "plugin run failed to start"),
+                )
+                is PluginRunStart.Started -> {
+                    progress?.report(McpProgress(fraction = null, message = "Running ${target.id}"))
+                    val result = runs.awaitResult(started.runId)
+                        ?: return McpOpResult.Failed(
+                            McpToolError.Failed(McpFailReason.Unknown, "plugin run ended without a result"),
+                        )
+                    val sessionKey = runs.runs.value[started.runId]?.sessionId?.toString()
+                    McpOpResult.Ok(result.toMcpOutcome(sessionKey))
+                }
+            }
         }
     }
 }
 
-private fun <T> unsupported(): McpOpResult<T> =
-    McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
+private fun PluginDownloadFailure.toFailReason(): McpFailReason = when (this) {
+    PluginDownloadFailure.Unreachable, PluginDownloadFailure.NoProgress -> McpFailReason.Unavailable
+    PluginDownloadFailure.Verify, PluginDownloadFailure.Space, PluginDownloadFailure.Failed -> McpFailReason.Io
+}
+
+private fun PluginDownloadFailure.toToolError(): McpToolError =
+    McpToolError.Failed(toFailReason(), "plugin download failed: ${name.lowercase()}")
+
+private fun PluginRejectReason.toFailReason(): McpFailReason = when (this) {
+    PluginRejectReason.IoError -> McpFailReason.Io
+    else -> McpFailReason.InvalidArgument
+}
+
+private fun PluginRunResult.toMcpOutcome(sessionKey: String?): McpPluginRunOutcome = when (this) {
+    is PluginRunResult.Succeeded -> McpPluginRunOutcome(
+        status = "succeeded",
+        message = message,
+        sessionKey = sessionKey,
+        exitCode = null,
+    )
+    is PluginRunResult.Failed -> McpPluginRunOutcome(
+        status = "failed",
+        message = message,
+        sessionKey = sessionKey,
+        exitCode = null,
+    )
+    PluginRunResult.Cancelled -> McpPluginRunOutcome(
+        status = "cancelled",
+        message = null,
+        sessionKey = sessionKey,
+        exitCode = null,
+    )
+    PluginRunResult.Interrupted -> McpPluginRunOutcome(
+        status = "interrupted",
+        message = null,
+        sessionKey = sessionKey,
+        exitCode = null,
+    )
+    is PluginRunResult.SessionEnded -> McpPluginRunOutcome(
+        status = "session_ended",
+        message = null,
+        sessionKey = sessionKey,
+        exitCode = exitCode,
+    )
+}
+
+internal fun jsonObjectToMap(obj: JSONObject?): Map<String, Any?> {
+    if (obj == null) return emptyMap()
+    val result = LinkedHashMap<String, Any?>(obj.length())
+    val keys = obj.keys()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        result[key] = jsonValueToKotlin(obj.get(key))
+    }
+    return result
+}
+
+private fun jsonValueToKotlin(value: Any?): Any? = when (value) {
+    null, JSONObject.NULL -> null
+    is JSONObject -> jsonObjectToMap(value)
+    is JSONArray -> List(value.length()) { index -> jsonValueToKotlin(value.get(index)) }
+    else -> value
+}

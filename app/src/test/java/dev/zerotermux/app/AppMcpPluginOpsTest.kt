@@ -6,9 +6,17 @@ import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.catalog.RootfsFormat
 import dev.zerotermux.catalog.RootfsItem
+import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.EnvironmentStatus
+import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpPluginCatalogState
+import dev.zerotermux.mcp.McpPluginInstallResult
+import dev.zerotermux.mcp.McpPluginRunOutcome
+import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.plugins.EnvironmentActionContribution
 import dev.zerotermux.plugins.InstalledPlugin
@@ -18,11 +26,15 @@ import dev.zerotermux.plugins.McpToolPermission
 import dev.zerotermux.plugins.PanelContribution
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginContributions
+import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginManifest
 import dev.zerotermux.plugins.PluginRequires
+import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.host.HostCapability
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -79,12 +91,31 @@ class AppMcpPluginOpsTest {
         catalogState: CatalogState = CatalogState.Unconfigured,
         setPluginEnabled: (String, Boolean) -> Unit = { _, _ -> },
         uninstallPlugin: suspend (String) -> Unit = {},
+        installCatalogItem: suspend (PluginItem, McpProgressSink?) -> McpOpResult<McpPluginInstallResult> = { _, _ ->
+            McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
+        },
+        environments: List<LinuxEnvironment> = emptyList(),
+        profiles: List<RuntimeProfile> = emptyList(),
+        runContribution: suspend (
+            InstalledPlugin,
+            LinuxEnvironment,
+            RuntimeProfile?,
+            AppMcpPluginOps.ContributionTarget,
+            Map<String, Any?>,
+            McpProgressSink?,
+        ) -> McpOpResult<McpPluginRunOutcome> = { _, _, _, _, _, _ ->
+            McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
+        },
     ) = AppMcpPluginOps(
         plugins = { plugins },
         locale = { locale },
         catalogState = { catalogState },
         setPluginEnabled = setPluginEnabled,
         uninstallPlugin = uninstallPlugin,
+        installCatalogItem = installCatalogItem,
+        environments = { environments },
+        profiles = { profiles },
+        runContribution = runContribution,
     )
 
     private fun <T> ok(result: McpOpResult<T>): T =
@@ -346,5 +377,135 @@ class AppMcpPluginOpsTest {
 
         val error = failed(instance.uninstall("dev.example.b")) as McpToolError.Failed
         assertEquals(McpFailReason.Io, error.reason)
+    }
+
+    @Test
+    fun `install checks catalog state and forwards matching catalog item`() = runBlocking {
+        val unavailable = failed(ops(emptyList(), catalogState = CatalogState.Unreachable).install("dev.example.a", null))
+            as McpToolError.Failed
+        assertEquals(McpFailReason.Unavailable, unavailable.reason)
+
+        val item = PluginItem(
+            id = "dev.example.net",
+            origin = CatalogOrigin.Official,
+            version = "1.0.0",
+            url = "plugins/net.ztplugin",
+            sha256 = "0".repeat(64),
+            size = 100L,
+            chunks = null,
+            sharedBy = null,
+            publishedAt = null,
+            runtimes = null,
+            manifest = pluginManifest(id = "dev.example.net"),
+            developerVerified = true,
+            installs = 1L,
+        )
+        val ready = CatalogState.Ready(
+            catalog = Catalog(schema = 1, generatedAt = 100L, items = listOf(item), skipped = emptyList()),
+            cachedAt = null,
+        )
+        val installed = mutableListOf<String>()
+        val instance = ops(
+            plugins = emptyList(),
+            catalogState = ready,
+            installCatalogItem = { picked, _ ->
+                installed += picked.id
+                McpOpResult.Ok(McpPluginInstallResult(picked.id, "Tools", "Installed Tools"))
+            },
+        )
+
+        assertEquals(
+            McpToolError.NotFound("catalog plugin dev.example.missing"),
+            failed(instance.install("dev.example.missing", null)),
+        )
+        val result = ok(instance.install("dev.example.net", null))
+        assertEquals("dev.example.net", result.pluginId)
+        assertEquals(listOf("dev.example.net"), installed)
+    }
+
+    @Test
+    fun `run validates plugin state, environment, scope and contribution before launching`() = runBlocking {
+        val env = LinuxEnvironment(
+            id = 7L,
+            name = "debian",
+            distribution = Distribution.Debian,
+            release = "trixie",
+            runtime = RuntimeKind.PRoot,
+            status = EnvironmentStatus.Stopped,
+            sizeBytes = 0L,
+            sessions = 0,
+            pinned = false,
+            profileId = null,
+        )
+        val actionManifest = pluginManifest(
+            id = "dev.example.tools",
+            contributions = PluginContributions(
+                terminalActions = listOf(
+                    TerminalActionContribution(
+                        id = "act",
+                        title = LocalizedText(mapOf("en" to "Act")),
+                        script = "scripts/act.sh",
+                        panel = null,
+                        run = PluginRunMode.Session,
+                    ),
+                ),
+                panels = listOf(
+                    PanelContribution(
+                        id = "pan",
+                        title = LocalizedText(mapOf("en" to "Panel")),
+                        schema = "panels/p.json",
+                        script = "scripts/pan.sh",
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            McpToolError.NotFound("plugin dev.example.missing"),
+            failed(ops(emptyList(), environments = listOf(env)).run("dev.example.missing", "act", 7L, null, null)),
+        )
+        val disabled = ops(listOf(plugin(enabled = false, manifest = actionManifest)), environments = listOf(env))
+        assertEquals(
+            McpFailReason.Unavailable,
+            (failed(disabled.run("dev.example.tools", "act", 7L, null, null)) as McpToolError.Failed).reason,
+        )
+        val tampered = ops(listOf(plugin(tampered = true, manifest = actionManifest)), environments = listOf(env))
+        assertEquals(
+            McpFailReason.Unavailable,
+            (failed(tampered.run("dev.example.tools", "act", 7L, null, null)) as McpToolError.Failed).reason,
+        )
+        val scoped = ops(listOf(plugin(scope = setOf(1L), manifest = actionManifest)), environments = listOf(env))
+        assertEquals(
+            McpFailReason.Unavailable,
+            (failed(scoped.run("dev.example.tools", "act", 7L, null, null)) as McpToolError.Failed).reason,
+        )
+        assertEquals(
+            McpToolError.NotFound("environment 99"),
+            failed(ops(listOf(plugin(manifest = actionManifest)), environments = listOf(env)).run("dev.example.tools", "act", 99L, null, null)),
+        )
+        assertEquals(
+            McpToolError.NotFound("contribution missing in plugin dev.example.tools"),
+            failed(ops(listOf(plugin(manifest = actionManifest)), environments = listOf(env)).run("dev.example.tools", "missing", 7L, null, null)),
+        )
+
+        var capturedTarget: AppMcpPluginOps.ContributionTarget? = null
+        var capturedValues: Map<String, Any?>? = null
+        val runner = ops(
+            plugins = listOf(plugin(manifest = actionManifest)),
+            environments = listOf(env),
+            runContribution = { _, _, _, target, values, _ ->
+                capturedTarget = target
+                capturedValues = values
+                McpOpResult.Ok(McpPluginRunOutcome(status = "succeeded", message = "ok", sessionKey = "12", exitCode = null))
+            },
+        )
+        val values = JSONObject()
+            .put("branch", "main")
+            .put("tags", JSONArray().put("a").put("b"))
+            .put("empty", JSONObject.NULL)
+        val outcome = ok(runner.run("dev.example.tools", "pan", 7L, values, null))
+        assertEquals("succeeded", outcome.status)
+        assertEquals(PluginKind.Panel, capturedTarget?.kind)
+        assertEquals(PluginRunMode.Background, capturedTarget?.mode)
+        assertEquals(mapOf("branch" to "main", "tags" to listOf("a", "b"), "empty" to null), capturedValues)
     }
 }
