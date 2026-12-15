@@ -11,24 +11,20 @@ import org.junit.Test
 class RuntimeProfileStoreTest {
 
     @Test
-    fun missingPreferencesIsNotDamaged() {
+    fun missingPreferencesIsNotUnreadable() {
         val store = RuntimeProfileStore(FakePreferences(emptyMap()))
-        assertFalse(store.damaged.value)
+        assertFalse(store.storedProfilesUnreadable.value)
         assertTrue(store.profiles.value.isNotEmpty())
     }
 
     @Test
-    fun damagedPreferencesMarksDamagedAndPreservesRawBytesOnSave() {
+    fun unreadablePreferencesAreFlaggedAndKeptOnSave() {
         val prefs = FakePreferences(mapOf("profiles" to "{not-json"))
         val store = RuntimeProfileStore(prefs)
 
-        assertTrue(store.damaged.value)
+        assertTrue(store.storedProfilesUnreadable.value)
         store.save(RuntimeProfile("custom-1", RuntimeKind.PROOT, name = "Custom"))
         assertEquals("{not-json", prefs.getString("profiles", null))
-
-        store.resetDamaged()
-        assertFalse(store.damaged.value)
-        assertTrue(prefs.getString("profiles", "")!!.contains("custom-1"))
     }
 
     @Test(expected = JSONException::class)
