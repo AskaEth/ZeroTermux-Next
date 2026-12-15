@@ -1,21 +1,12 @@
 package dev.zerotermux.app
 
 import android.content.Context
-import dev.zerotermux.environment.EnvironmentFailure
-import dev.zerotermux.environment.LinuxEnvironment
-import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.RuntimeProfiles
 import dev.zerotermux.environment.data.RealEnvironmentBackend
-import dev.zerotermux.environment.data.environmentFilesPresent
-import dev.zerotermux.environment.label
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.remote.RemoteBackend
-import dev.zerotermux.remote.RemoteEnvironment
-import dev.zerotermux.remote.RemoteFailureKind
-import dev.zerotermux.remote.RemoteInstall
-import dev.zerotermux.remote.RemoteInstallState
 import dev.zerotermux.remote.RemoteObserverEnd
 import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
@@ -35,12 +26,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * The app's [RemoteBackend]: the remote request handler's view of environments and
- * sessions, read off the one [RealEnvironmentBackend] snapshot the UI also shows, and
- * terminal observers attached through [SessionHost], the same fan-out the app surface reads.
+ * The app's [RemoteBackend]: the remote request handler's view of terminal sessions, read
+ * off the one [RealEnvironmentBackend] snapshot the UI also shows, and terminal observers
+ * attached through [SessionHost], the same fan-out the app surface reads. Environment and
+ * session operations the web page needs run through the MCP tool catalog instead.
  *
  * Attaching works like the terminal page's own attach: a session record without a live
- * process (created through the API or never opened) spawns its pty on first attach, and
+ * process (created through a tool call or never opened) spawns its pty on first attach, and
  * environments that cannot run a process answer null, which the handler reports as
  * `session.unavailable`.
  */
@@ -53,24 +45,8 @@ internal class AppRemoteBackend(
 
     private val appContext = context.applicationContext
 
-    override fun environments(): List<RemoteEnvironment> =
-        backend.snapshot.value.environments.map { it.toRemote() }
-
-    override fun environment(id: Long): RemoteEnvironment? =
-        backend.snapshot.value.environments.firstOrNull { it.id == id }?.toRemote()
-
-    override suspend fun startEnvironment(id: Long) = backend.start(id)
-
-    override fun stopEnvironment(id: Long) = backend.stop(id)
-
     override fun sessions(): List<RemoteSession> =
         backend.snapshot.value.terminals.map { it.toRemote() }
-
-    override fun openSession(environmentId: Long): RemoteSession? =
-        backend.openSession(environmentId)?.let(::sessionById)
-
-    override fun newSession(environmentId: Long): RemoteSession? =
-        backend.newSession(environmentId, title = null)?.let(::sessionById)
 
     override fun attachTerminal(sessionId: Long): RemoteTerminalObserver? {
         sessions.transport(sessionId)?.attachObserver()?.let {
@@ -87,54 +63,6 @@ internal class AppRemoteBackend(
         val transport = sessions.transport(session, environment, profile) as? ObservableTransport
             ?: return null
         return RemoteSessionObserver(transport.attachObserver(), observerScope)
-    }
-
-    private fun sessionById(id: Long): RemoteSession? =
-        backend.snapshot.value.terminals.firstOrNull { it.id == id }?.toRemote()
-
-    private fun LinuxEnvironment.toRemote(): RemoteEnvironment = RemoteEnvironment(
-        id = id,
-        name = customName ?: appContext.getString(distribution.label),
-        distribution = distribution.name,
-        runtime = runtime.name,
-        status = status.name,
-        storage = storage,
-        startedAt = startedAt,
-        lastUsedAt = lastUsedAt,
-        failure = failure?.toRemote(),
-        install = install?.toRemote(),
-        filesReady = environmentFilesPresent(appContext.filesDir, this),
-    )
-
-    private fun EnvironmentFailure.toRemote(): RemoteFailureKind = when (this) {
-        is EnvironmentFailure.RuntimeCheck -> RemoteFailureKind.RuntimeCheck
-        EnvironmentFailure.Install.NoNetwork -> RemoteFailureKind.InstallNoNetwork
-        EnvironmentFailure.Install.Download -> RemoteFailureKind.InstallDownload
-        EnvironmentFailure.Install.Verify -> RemoteFailureKind.InstallVerify
-        EnvironmentFailure.Install.Space -> RemoteFailureKind.InstallSpace
-        EnvironmentFailure.Install.Files -> RemoteFailureKind.InstallFiles
-        EnvironmentFailure.PluginUnavailable -> RemoteFailureKind.PluginUnavailable
-        is EnvironmentFailure.PluginScript -> RemoteFailureKind.PluginScript
-        EnvironmentFailure.Storage -> RemoteFailureKind.Storage
-        EnvironmentFailure.Delete.Sessions -> RemoteFailureKind.DeleteSessions
-        EnvironmentFailure.Delete.Mounts -> RemoteFailureKind.DeleteMounts
-        EnvironmentFailure.Delete.Files -> RemoteFailureKind.DeleteFiles
-    }
-
-    private fun RootfsInstall.toRemote(): RemoteInstall? = when (this) {
-        RootfsInstall.Idle, RootfsInstall.Installed -> null
-        is RootfsInstall.Installing -> RemoteInstall(
-            RemoteInstallState.Installing,
-            phase.name.lowercase(),
-        )
-        is RootfsInstall.Interrupted -> RemoteInstall(
-            RemoteInstallState.Interrupted,
-            phase.name.lowercase(),
-        )
-        is RootfsInstall.Failed -> RemoteInstall(
-            RemoteInstallState.Failed,
-            phase.name.lowercase(),
-        )
     }
 
     private fun TerminalSession.toRemote(): RemoteSession = RemoteSession(

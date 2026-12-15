@@ -5,7 +5,7 @@ import dev.zerotermux.access.data.AccessTemplateStore
 import dev.zerotermux.access.data.McpServiceStore
 import dev.zerotermux.access.data.RemoteAccessStore
 import dev.zerotermux.remote.RemoteBackend
-import dev.zerotermux.remote.RemoteEnvironment
+import dev.zerotermux.remote.RemoteEvents
 import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
 import dev.zerotermux.remote.data.PairingManager
@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,13 +79,7 @@ class AccessServerTest {
     }
 
     private class EmptyBackend : RemoteBackend {
-        override fun environments(): List<RemoteEnvironment> = emptyList()
-        override fun environment(id: Long): RemoteEnvironment? = null
-        override suspend fun startEnvironment(id: Long) = Unit
-        override fun stopEnvironment(id: Long) = Unit
         override fun sessions(): List<RemoteSession> = emptyList()
-        override fun openSession(environmentId: Long): RemoteSession? = null
-        override fun newSession(environmentId: Long): RemoteSession? = null
         override fun attachTerminal(sessionId: Long): RemoteTerminalObserver? = null
     }
 
@@ -126,6 +121,7 @@ class AccessServerTest {
             remoteHandler = remoteHandler,
             pairingManager = pairing,
             mcpHandler = { McpEndpointReply.Accepted },
+            events = RemoteEvents { emptyFlow() },
             tlsProvider = tlsProvider,
             lanSource = lan,
             scope = scope,

@@ -1,6 +1,8 @@
 package dev.zerotermux.remote
 
+import dev.zerotermux.access.AccessPermission
 import dev.zerotermux.access.PairedBrowser
+import dev.zerotermux.access.ServicePermission
 
 /**
  * One parsed HTTP request handed to the remote request handler. The server single owns TLS,
@@ -59,6 +61,22 @@ internal sealed interface RemoteAuth {
 }
 
 /**
+ * Who a `/api/tools/{list,call}` request runs as. [Anonymous] answers 401 like every other
+ * authenticated endpoint; [Paired] carries the remote access entry's permission —
+ * [servicePermission] as configured, which becomes the caller's service identity,
+ * and [permission] resolved against the current templates, null when the referenced
+ * template was deleted (the tools layer reads that as deny-everything).
+ */
+internal sealed interface RemoteToolsCaller {
+    data object Anonymous : RemoteToolsCaller
+
+    data class Paired(
+        val servicePermission: ServicePermission,
+        val permission: AccessPermission?,
+    ) : RemoteToolsCaller
+}
+
+/**
  * The `error.kind` values the API returns inside `{"error":{"kind": ...}}`. The web page
  * switches on them; they are part of the interface contract in doc/remote-access.md and must
  * not change casually.
@@ -90,9 +108,6 @@ internal object RemoteErrorKind {
 
     /** The browser already holds a paired credential; unpair on the phone first. */
     const val PAIRING_ALREADY_PAIRED = "pairing.already_paired"
-
-    /** The environment cannot open a session right now (not running or still installing). */
-    const val ENVIRONMENT_NOT_RUNNING = "environment.not_running"
 
     /** The session or its environment vanished between lookup and attach. */
     const val SESSION_UNAVAILABLE = "session.unavailable"

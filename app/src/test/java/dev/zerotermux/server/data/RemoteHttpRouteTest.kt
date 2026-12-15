@@ -1,26 +1,49 @@
 package dev.zerotermux.server.data
 
+import dev.zerotermux.access.AccessLevel
+import dev.zerotermux.access.AccessPermission
+import dev.zerotermux.access.AccessZone
 import dev.zerotermux.access.BuiltInAccessTemplate
+import dev.zerotermux.access.ServicePermission
 import dev.zerotermux.access.data.AccessSealer
 import dev.zerotermux.access.data.RemoteAccessStore
+import dev.zerotermux.ai.AiApproval
+import dev.zerotermux.app.AppMcpEndpointHandler
+import dev.zerotermux.mcp.McpProtocol
+import dev.zerotermux.mcp.data.FakeData
+import dev.zerotermux.mcp.data.FakeSessionOps
+import dev.zerotermux.mcp.data.McpBackend
+import dev.zerotermux.mcp.data.McpConfirmationGate
+import dev.zerotermux.mcp.data.McpRequestHandler
+import dev.zerotermux.mcp.data.fakeBackend
 import dev.zerotermux.remote.RemoteBackend
-import dev.zerotermux.remote.RemoteEnvironment
+import dev.zerotermux.remote.RemoteEvents
 import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
 import dev.zerotermux.remote.data.PairingManager
 import dev.zerotermux.remote.data.RemoteAssets
 import dev.zerotermux.remote.data.RemoteRequestHandler
+import dev.zerotermux.server.McpEndpointHandler
 import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * `RemoteHttpRoute` over a real [RemoteRequestHandler] backed by empty fakes: the
  * terminal WebSocket upgrade's Origin gate is exercised end to end, and requests it
- * rejects never reach the handler's attach path.
+ * rejects never reach the handler's attach path. The `/api/tools/{list,call}` endpoints run
+ * the real [McpRequestHandler] through the app's [AppMcpEndpointHandler] adapter, so
+ * the tests see the same permission-filtered catalog an MCP client would.
  */
 class RemoteHttpRouteTest {
 
@@ -41,28 +64,33 @@ class RemoteHttpRouteTest {
     }
 
     private class FakeBackend : RemoteBackend {
-        override fun environments(): List<RemoteEnvironment> = emptyList()
-        override fun environment(id: Long): RemoteEnvironment? = null
-        override suspend fun startEnvironment(id: Long) = Unit
-        override fun stopEnvironment(id: Long) = Unit
         override fun sessions(): List<RemoteSession> = emptyList()
-        override fun openSession(environmentId: Long): RemoteSession? = null
-        override fun newSession(environmentId: Long): RemoteSession? = null
         override fun attachTerminal(sessionId: Long): RemoteTerminalObserver? = null
     }
 
-    private fun route(): RemoteHttpRoute {
-        val store = RemoteAccessStore(MemoryStorage(), AccessSealer(ReversingSealer()))
-        return RemoteHttpRoute(
-            RemoteRequestHandler(
-                store = store,
-                pairing = PairingManager(store),
-                backend = FakeBackend(),
-                templates = { BuiltInAccessTemplate.entries.toList() },
-                assets = RemoteAssets { null },
-            ),
-        )
-    }
+    private fun newStore(): RemoteAccessStore =
+        RemoteAccessStore(MemoryStorage(), AccessSealer(ReversingSealer()))
+
+    private fun route(
+        store: RemoteAccessStore = newStore(),
+        mcpHandler: McpEndpointHandler = McpEndpointHandler { _ ->
+            throw AssertionError("the tools endpoint was not expected to run")
+        },
+        events: RemoteEvents = RemoteEvents { emptyFlow() },
+    ): RemoteHttpRoute = RemoteHttpRoute(
+        RemoteRequestHandler(
+            store = store,
+            pairing = PairingManager(store),
+            backend = FakeBackend(),
+            templates = { BuiltInAccessTemplate.entries.toList() },
+            assets = RemoteAssets { null },
+        ),
+        mcpHandler,
+        events,
+    )
+
+    private fun realMcpHandler(backend: McpBackend = fakeBackend()): McpEndpointHandler =
+        AppMcpEndpointHandler(McpRequestHandler(backend, "TestServer", "9.9.9"))
 
     private fun upgradeHead(origin: String?): HttpRequestHead = HttpRequestHead(
         method = "GET",
@@ -85,6 +113,240 @@ class RemoteHttpRouteTest {
     private fun reply(head: HttpRequestHead): HttpReply = runBlocking {
         route().route(head) { ByteArray(0) }
     }
+
+    // -- /api/tools/* --------------------------------------------------------------
+
+    /** `endpoint` is the path tail ("list"/"call"); the wire method is `tools/<endpoint>`. */
+    private fun toolsHead(
+        endpoint: String,
+        credential: String?,
+        headers: List<Pair<String, String>> = emptyList(),
+    ): HttpRequestHead {
+        val method = "tools/$endpoint"
+        return HttpRequestHead(
+            method = "POST",
+            target = "/api/tools/$endpoint",
+            path = "/api/tools/$endpoint",
+            version = "HTTP/1.1",
+            headers = buildList {
+                if (credential != null) add("Authorization" to "Bearer $credential")
+                add("MCP-Protocol-Version" to McpProtocol.VERSION)
+                add("Mcp-Method" to method)
+                addAll(headers)
+            },
+            contentLength = -1,
+            chunked = false,
+            expectContinue = false,
+        )
+    }
+
+    private fun rpcBody(method: String, params: JSONObject): String = JSONObject()
+        .put("jsonrpc", "2.0")
+        .put("id", 1)
+        .put("method", method)
+        .put("params", params)
+        .toString()
+
+    private suspend fun postToolsSuspend(
+        route: RemoteHttpRoute,
+        endpoint: String,
+        credential: String?,
+        headers: List<Pair<String, String>> = emptyList(),
+        params: JSONObject = JSONObject(),
+    ): HttpReply = route.route(toolsHead(endpoint, credential, headers)) {
+        rpcBody("tools/$endpoint", params).toByteArray(Charsets.UTF_8)
+    }
+
+    private fun postTools(
+        route: RemoteHttpRoute,
+        endpoint: String,
+        credential: String?,
+        headers: List<Pair<String, String>> = emptyList(),
+        params: JSONObject = JSONObject(),
+    ): HttpReply = runBlocking {
+        postToolsSuspend(route, endpoint, credential, headers, params)
+    }
+
+    /** `POST /api/tools/call` for [name] with [arguments] as the tool's JSON object. */
+    private suspend fun postToolCallSuspend(
+        route: RemoteHttpRoute,
+        name: String,
+        arguments: JSONObject,
+        credential: String?,
+    ): HttpReply = postToolsSuspend(
+        route,
+        "call",
+        credential,
+        headers = listOf("Mcp-Name" to name),
+        params = JSONObject().put("name", name).put("arguments", arguments),
+    )
+
+    /** A store with one paired browser and the remote access entry on [permission]. */
+    private fun pairedStore(permission: AccessPermission): RemoteAccessStore {
+        val store = newStore()
+        store.addPairedBrowser("Test browser", "pair-credential")
+        store.setPermission(ServicePermission.Custom(permission))
+        return store
+    }
+
+    /** The `result` object of a `tools/call` JSON reply. */
+    private fun toolCallResult(reply: HttpReply): JSONObject {
+        assertTrue("expected a fixed reply, got $reply", reply is HttpReply.Fixed)
+        val fixed = reply as HttpReply.Fixed
+        assertEquals(200, fixed.status)
+        return JSONObject(String(fixed.body!!, Charsets.UTF_8)).getJSONObject("result")
+    }
+
+    private fun toolNames(reply: HttpReply): List<String> {
+        assertTrue("expected a fixed reply, got $reply", reply is HttpReply.Fixed)
+        val fixed = reply as HttpReply.Fixed
+        assertEquals(200, fixed.status)
+        val tools = JSONObject(String(fixed.body!!, Charsets.UTF_8))
+            .getJSONObject("result")
+            .getJSONArray("tools")
+        return (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
+    }
+
+    @Test
+    fun toolsListRequiresAPairedCredential() {
+        val reply = postTools(route(), "list", credential = null)
+        assertTrue(reply is HttpReply.Fixed)
+        assertEquals(401, (reply as HttpReply.Fixed).status)
+        assertTrue(String(reply.body!!, Charsets.UTF_8).contains("auth.required"))
+    }
+
+    @Test
+    fun toolsListReturnsTheCatalogFilteredByTheRemotePermission() {
+        val store = pairedStore(
+            AccessPermission(zones = mapOf(AccessZone.Environments to AccessLevel.Operate)),
+        )
+
+        val names = toolNames(
+            postTools(route(store, realMcpHandler()), "list", credential = "pair-credential"),
+        )
+        assertTrue(names.contains("environments/list"))
+        assertTrue(names.contains("environments/create"))
+        // Manage-level tools and zones the permission leaves unavailable stay out.
+        assertFalse(names.contains("environments/export"))
+        assertFalse(names.contains("sessions/list"))
+        assertFalse(names.contains("files/list"))
+    }
+
+    // -- tools/call: the confirmation gate ----------------------------------------------
+
+    private fun sessionsPermission(): AccessPermission = AccessPermission(
+        zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+        approval = AiApproval.Every,
+    )
+
+    @Test
+    fun toolsCallWaitsOnTheConfirmationGateAsTheRemoteCaller() = runBlocking {
+        val gate = McpConfirmationGate()
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))
+        val httpRoute = route(
+            pairedStore(sessionsPermission()),
+            realMcpHandler(fakeBackend(sessions = sessions, gate = gate)),
+        )
+        val args = JSONObject().put("sessionId", "7").put("command", "rm -rf /tmp/x")
+
+        val call = async {
+            postToolCallSuspend(httpRoute, "sessions/run-command", args, "pair-credential")
+        }
+        val pending = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        // The gate sees the remote access entry as the asking service, not an MCP one.
+        assertEquals("remote-access", pending.serviceId)
+        assertEquals("Remote access", pending.serviceName)
+        assertEquals("rm -rf /tmp/x", pending.command)
+        assertEquals(1L, pending.environmentId)
+
+        gate.answer(pending.id, run = false)
+        val result = toolCallResult(call.await())
+        assertTrue(result.getBoolean("isError"))
+        val error = result.getJSONObject("structuredContent").getJSONObject("error")
+        assertEquals("user_denied", error.getString("kind"))
+        assertFalse(sessions.calls.any { it.startsWith("sessions.runCommand") })
+        assertTrue(gate.pending.value.isEmpty())
+    }
+
+    @Test
+    fun toolsCallApprovedCommandRunsUnderTheRemoteCaller() = runBlocking {
+        val gate = McpConfirmationGate()
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))
+        val httpRoute = route(
+            pairedStore(sessionsPermission()),
+            realMcpHandler(fakeBackend(sessions = sessions, gate = gate)),
+        )
+        val args = JSONObject().put("sessionId", "7").put("command", "apt upgrade")
+
+        val call = async {
+            postToolCallSuspend(httpRoute, "sessions/run-command", args, "pair-credential")
+        }
+        val pending = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        gate.answer(pending.id, run = true)
+
+        val result = toolCallResult(call.await())
+        assertFalse(result.getBoolean("isError"))
+        assertTrue(sessions.calls.any { it.startsWith("sessions.runCommand:7:apt upgrade") })
+        assertEquals("remote-access", sessions.lastCommandSource?.serviceId)
+        assertEquals("Remote access", sessions.lastCommandSource?.serviceName)
+    }
+
+    // -- /api/events ---------------------------------------------------------------------
+
+    private fun eventsHead(credential: String?): HttpRequestHead = HttpRequestHead(
+        method = "GET",
+        target = "/api/events",
+        path = "/api/events",
+        version = "HTTP/1.1",
+        headers = buildList {
+            if (credential != null) add("Authorization" to "Bearer $credential")
+        },
+        contentLength = -1,
+        chunked = false,
+        expectContinue = false,
+    )
+
+    @Test
+    fun eventsRequiresAPairedCredential() {
+        val reply = runBlocking { route().route(eventsHead(credential = null)) { ByteArray(0) } }
+        assertTrue(reply is HttpReply.Fixed)
+        assertEquals(401, (reply as HttpReply.Fixed).status)
+        assertTrue(String(reply.body!!, Charsets.UTF_8).contains("auth.required"))
+    }
+
+    @Test
+    fun eventsStreamCarriesInvalidateMessages() = runBlocking {
+        // A cold flow emits its set when the stream starts collecting — no subscription race.
+        val httpRoute = route(
+            store = pairedStore(AccessPermission()),
+            events = RemoteEvents { flow { emit(setOf("environments", "sessions")) } },
+        )
+
+        val reply = httpRoute.route(eventsHead("pair-credential")) { ByteArray(0) }
+        assertTrue("expected a stream reply, got $reply", reply is HttpReply.Stream)
+        val stream = reply as HttpReply.Stream
+        assertEquals(200, stream.status)
+        assertTrue(
+            stream.headers.any {
+                it.first.equals("Content-Type", true) && it.second.startsWith("text/event-stream")
+            },
+        )
+
+        val text = withTimeout(5_000) { String(stream.chunks.first(), Charsets.UTF_8) }
+        assertTrue(text.startsWith("event: message\n"))
+        val data = text.lineSequence()
+            .first { it.startsWith("data: ") }
+            .removePrefix("data: ")
+        val event = JSONObject(data)
+        assertEquals("invalidate", event.getString("type"))
+        val domains = event.getJSONArray("domains")
+        assertEquals(
+            listOf("environments", "sessions"),
+            (0 until domains.length()).map { domains.getString(it) },
+        )
+    }
+
+    // -- the terminal upgrade ---------------------------------------------------------
 
     @Test
     fun matchingOriginReachesTheAttachDecision() {

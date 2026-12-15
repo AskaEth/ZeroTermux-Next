@@ -68,6 +68,10 @@ const ZONE_NAMES = [
 
 const RANK = { unavailable: 0, readonly: 1, operate: 2, manage: 3 };
 
+// Page-level op names that differ from the catalog tool serving them; every other
+// op is named exactly like its tool, so supports() can ask the tools/list set directly.
+const OP_TO_TOOL = { "sessions/open": "sessions/new" };
+
 async function tool(name, args) {
   const { result } = await callTool(name, args);
   return result;
@@ -134,7 +138,7 @@ export function createToolsBackend() {
       ) {
         return false;
       }
-      return has(op);
+      return has(OP_TO_TOOL[op] ?? op);
     },
 
     // --- environments -------------------------------------------------------

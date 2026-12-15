@@ -13,19 +13,22 @@ import dev.zerotermux.remote.RemoteErrorKind
 import dev.zerotermux.remote.RemoteRequest
 import dev.zerotermux.remote.RemoteResponse
 import dev.zerotermux.remote.RemoteTerminalAttach
+import dev.zerotermux.remote.RemoteToolsCaller
 import dev.zerotermux.access.data.RemoteAccessStore
-import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 
 /**
- * The transport-independent half of remote web access: routing, authentication, permission
- * checks and DTO serialization for every REST endpoint, plus the WebSocket attach decision.
- * The server single owns TLS, HTTP and WebSocket framing — it hands each request here as a
- * [RemoteRequest] and sends back the [RemoteResponse]; on a WebSocket upgrade to
- * `/api/terminal/{id}` it calls [attachTerminal] instead and pumps frames through the
- * returned observer.
+ * The transport-independent half of remote web access: pairing, authentication and the JSON
+ * error shape for the HTTP endpoints that remain — the environment and session operations
+ * the page needs moved to the MCP tool catalog (`POST /api/tools/{list,call}`, routed by
+ * `RemoteHttpRoute` before requests reach this handler), so what is left here is pairing,
+ * the static-asset fallthrough and the `/api/` answers that only say "gone" or "wrong
+ * method" — plus the WebSocket attach decision. The server single owns TLS, HTTP and
+ * WebSocket framing — it hands each request here as a [RemoteRequest] and sends back the
+ * [RemoteResponse]; on a WebSocket upgrade to `/api/terminal/{id}` it calls
+ * [attachTerminal] instead and pumps frames through the returned observer.
  *
  * Authentication is the paired-browser credential the server extracted from the pair cookie
  * or an `Authorization: Bearer` header; [RemoteAccessStore] keeps only its digest. Every
@@ -43,7 +46,7 @@ internal class RemoteRequestHandler(
 ) {
 
     /** Handles one HTTP request; [RemoteRequest.path] carries no query string. */
-    suspend fun handle(request: RemoteRequest): RemoteResponse {
+    fun handle(request: RemoteRequest): RemoteResponse {
         val segments = request.path.split('/').filter(String::isNotEmpty)
         return when {
             request.method == "POST" && segments == API_PAIRING -> pair(request)
@@ -97,6 +100,26 @@ internal class RemoteRequestHandler(
         return store.pairedBrowserForCredential(value) != null
     }
 
+    /**
+     * Whether [request] carries a paired credential — the events stream's only gate.
+     * Runs the same [authenticate] as [handle], so the connection stamps last access once.
+     */
+    fun isPairedRequest(request: RemoteRequest): Boolean =
+        authenticate(request) is RemoteAuth.Paired
+
+    /**
+     * The caller for the MCP-shaped `/api/tools/{list,call}` endpoints: the same authentication
+     * [handle] runs — credential lookup plus the last-access stamp — and the remote
+     * access entry's permission resolved against the current templates in one snapshot.
+     * The route maps [RemoteToolsCaller.Anonymous] to 401 and hands
+     * [RemoteToolsCaller.Paired] to the MCP endpoint handler.
+     */
+    fun toolsCaller(request: RemoteRequest): RemoteToolsCaller {
+        if (authenticate(request) !is RemoteAuth.Paired) return RemoteToolsCaller.Anonymous
+        val servicePermission = store.config.value.permission
+        return RemoteToolsCaller.Paired(servicePermission, servicePermission.resolve(templates()))
+    }
+
     // --- pairing ------------------------------------------------------------
 
     private fun pair(request: RemoteRequest): RemoteResponse {
@@ -130,124 +153,17 @@ internal class RemoteRequestHandler(
 
     // --- authenticated API ----------------------------------------------------
 
-    private suspend fun api(request: RemoteRequest, rest: List<String>): RemoteResponse {
-        val browser = authenticate(request) as? RemoteAuth.Paired
+    private fun api(request: RemoteRequest, rest: List<String>): RemoteResponse {
+        authenticate(request) as? RemoteAuth.Paired
             ?: return error(401, RemoteErrorKind.AUTH_REQUIRED)
-        val permission = currentPermission() ?: return error(403, RemoteErrorKind.PERMISSION_DENIED)
-        val id = rest.getOrNull(1)?.toLongOrNull()
-        val methodNotAllowed = error(405, RemoteErrorKind.METHOD_NOT_ALLOWED)
-        return when {
-            rest == listOf("environments") ->
-                if (request.method == "GET") listEnvironments(permission) else methodNotAllowed
-            rest.size == 2 && rest[0] == "environments" && id != null ->
-                if (request.method == "GET") environmentDetail(permission, id) else methodNotAllowed
-            rest.size == 3 && rest[0] == "environments" && id != null &&
-                (rest[2] == "start" || rest[2] == "stop") ->
-                if (request.method == "POST") {
-                    environmentAction(permission, id, start = rest[2] == "start")
-                } else {
-                    methodNotAllowed
-                }
-            rest == listOf("sessions") -> when (request.method) {
-                "GET" -> listSessions(permission)
-                "POST" -> openSession(permission, request)
-                else -> methodNotAllowed
-            }
-            rest.size == 2 && rest[0] == "sessions" && id != null ->
-                if (request.method == "GET") sessionDetail(permission, id) else methodNotAllowed
-            // The terminal endpoint exists only as a WebSocket upgrade; plain HTTP gets 405.
-            rest.firstOrNull() == "terminal" -> methodNotAllowed
-            else -> error(404, RemoteErrorKind.NOT_FOUND)
-        }
-    }
-
-    private fun listEnvironments(permission: AccessPermission): RemoteResponse {
-        if (!permission.allows(AccessZone.Environments, AccessLevel.ReadOnly)) {
-            return error(403, RemoteErrorKind.PERMISSION_DENIED)
-        }
-        val environments = backend.environments()
-            .filter { environmentInScope(permission, it.id) }
-        return json(
-            200,
-            JSONObject().put(
-                "environments",
-                JSONArray().also { array ->
-                    environments.forEach { array.put(RemoteJson.environment(it)) }
-                },
-            ),
-        )
-    }
-
-    private fun environmentDetail(permission: AccessPermission, id: Long): RemoteResponse {
-        if (!allowsOn(permission, AccessZone.Environments, AccessLevel.ReadOnly, id)) {
-            return error(403, RemoteErrorKind.PERMISSION_DENIED)
-        }
-        val environment = backend.environment(id) ?: return error(404, RemoteErrorKind.NOT_FOUND)
-        return json(200, RemoteJson.environment(environment))
-    }
-
-    private suspend fun environmentAction(
-        permission: AccessPermission,
-        id: Long,
-        start: Boolean,
-    ): RemoteResponse {
-        if (!allowsOn(permission, AccessZone.Environments, AccessLevel.Operate, id)) {
-            return error(403, RemoteErrorKind.PERMISSION_DENIED)
-        }
-        if (backend.environment(id) == null) return error(404, RemoteErrorKind.NOT_FOUND)
-        if (start) backend.startEnvironment(id) else backend.stopEnvironment(id)
-        val environment = backend.environment(id) ?: return error(404, RemoteErrorKind.NOT_FOUND)
-        return json(200, RemoteJson.environment(environment))
-    }
-
-    private fun listSessions(permission: AccessPermission): RemoteResponse {
-        if (!permission.allows(AccessZone.Sessions, AccessLevel.ReadOnly)) {
-            return error(403, RemoteErrorKind.PERMISSION_DENIED)
-        }
-        val sessions = backend.sessions()
-            .filter { environmentInScope(permission, it.environmentId) }
-        return json(
-            200,
-            JSONObject().put(
-                "sessions",
-                JSONArray().also { array ->
-                    sessions.forEach { array.put(RemoteJson.session(it)) }
-                },
-            ),
-        )
-    }
-
-    private fun openSession(permission: AccessPermission, request: RemoteRequest): RemoteResponse {
-        val body = request.body?.let { text ->
-            try {
-                JSONObject(text)
-            } catch (e: JSONException) {
-                null
-            }
-        } ?: return error(400, RemoteErrorKind.MALFORMED)
-        val environmentId = body.optLong("environmentId", Long.MIN_VALUE)
-        if (environmentId == Long.MIN_VALUE) return error(400, RemoteErrorKind.MALFORMED)
-        if (!allowsOn(permission, AccessZone.Sessions, AccessLevel.Operate, environmentId)) {
-            return error(403, RemoteErrorKind.PERMISSION_DENIED)
-        }
-        if (backend.environment(environmentId) == null) {
-            return error(404, RemoteErrorKind.NOT_FOUND)
-        }
-        val session = if (body.optBoolean("new", false)) {
-            backend.newSession(environmentId)
+        // The terminal endpoint exists only as a WebSocket upgrade; plain HTTP gets 405.
+        // Every other /api/* path — including the REST routes the tools endpoints replaced —
+        // is gone, so it answers 404.
+        return if (rest.firstOrNull() == "terminal") {
+            error(405, RemoteErrorKind.METHOD_NOT_ALLOWED)
         } else {
-            backend.openSession(environmentId)
-        } ?: return error(409, RemoteErrorKind.ENVIRONMENT_NOT_RUNNING)
-        return json(200, JSONObject().put("session", RemoteJson.session(session)))
-    }
-
-    private fun sessionDetail(permission: AccessPermission, id: Long): RemoteResponse {
-        val session = backend.sessions().firstOrNull { it.id == id }
-            ?: return error(404, RemoteErrorKind.NOT_FOUND)
-        if (!allowsOn(permission, AccessZone.Sessions, AccessLevel.ReadOnly, session.environmentId)) {
-            return error(403, RemoteErrorKind.PERMISSION_DENIED)
+            error(404, RemoteErrorKind.NOT_FOUND)
         }
-        return json(200, RemoteJson.session(session))
     }
 
     /**

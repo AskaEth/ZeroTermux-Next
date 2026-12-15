@@ -4,6 +4,9 @@ import dev.zerotermux.access.AccessTemplate
 import dev.zerotermux.access.data.AccessSecretException
 import dev.zerotermux.access.data.McpServiceStore
 import dev.zerotermux.access.resolve
+import dev.zerotermux.server.MCP_HEADER_METHOD
+import dev.zerotermux.server.MCP_HEADER_NAME
+import dev.zerotermux.server.MCP_HEADER_PROTOCOL_VERSION
 import dev.zerotermux.server.McpEndpointCall
 import dev.zerotermux.server.McpEndpointHandler
 import dev.zerotermux.server.McpEndpointReply
@@ -50,12 +53,12 @@ internal class McpHttpRoute(
                 service = service,
                 permission = service.permission.resolve(templates()),
                 body = request.body.toString(Charsets.UTF_8),
-                protocolVersionHeader = head.header(HEADER_PROTOCOL_VERSION),
-                methodHeader = head.header(HEADER_METHOD),
-                nameHeader = head.header(HEADER_NAME),
+                protocolVersionHeader = head.header(MCP_HEADER_PROTOCOL_VERSION),
+                methodHeader = head.header(MCP_HEADER_METHOD),
+                nameHeader = head.header(MCP_HEADER_NAME),
             ),
         )
-        return toReply(reply)
+        return reply.toHttpReply()
     }
 
     /** Constant-time bearer check against the service's sealed token; unreadable counts as no match. */
@@ -77,24 +80,6 @@ internal class McpHttpRoute(
         )
     }
 
-    private fun toReply(reply: McpEndpointReply): HttpReply = when (reply) {
-        is McpEndpointReply.Json ->
-            HttpReply.Fixed(reply.status, JSON_HEADERS, reply.body.toByteArray(Charsets.UTF_8))
-        McpEndpointReply.Accepted -> HttpReply.Fixed(202)
-        is McpEndpointReply.EventStream -> HttpReply.Stream(
-            reply.status,
-            SSE_HEADERS,
-            reply.events.map { event -> sseEncode(event.data).toByteArray(Charsets.UTF_8) },
-        )
-    }
-
-    /** `event: message` plus one `data:` line per payload line, per the SSE mapping. */
-    private fun sseEncode(data: String): String = buildString {
-        append("event: message\n")
-        data.lineSequence().forEach { line -> append("data: ").append(line).append('\n') }
-        append('\n')
-    }
-
     private fun notFound(): HttpReply.Fixed = HttpReply.Fixed(404)
 
     private fun unauthorized(): HttpReply.Fixed =
@@ -103,16 +88,34 @@ internal class McpHttpRoute(
     private companion object {
         const val MCP_ROOT = "mcp"
         const val BEARER_PREFIX = "Bearer "
-
-        /** Mirrors `McpProtocol.HEADER_*`; server cannot import the mcp package yet. */
-        const val HEADER_PROTOCOL_VERSION = "MCP-Protocol-Version"
-        const val HEADER_METHOD = "Mcp-Method"
-        const val HEADER_NAME = "Mcp-Name"
-
-        val JSON_HEADERS = listOf("Content-Type" to "application/json; charset=utf-8")
-        val SSE_HEADERS = listOf(
-            "Content-Type" to "text/event-stream; charset=utf-8",
-            "Cache-Control" to "no-cache",
-        )
     }
 }
+
+/**
+ * The protocol handler's reply on the wire, shared by the MCP route and the
+ * remote-access tools endpoints: a JSON body with its status, a bare 202 for
+ * notifications, or the SSE stream a progress-tracked `tools/call` answers with.
+ */
+internal fun McpEndpointReply.toHttpReply(): HttpReply = when (this) {
+    is McpEndpointReply.Json ->
+        HttpReply.Fixed(status, JSON_HEADERS, body.toByteArray(Charsets.UTF_8))
+    McpEndpointReply.Accepted -> HttpReply.Fixed(202)
+    is McpEndpointReply.EventStream -> HttpReply.Stream(
+        status,
+        SSE_HEADERS,
+        events.map { event -> sseEncode(event.data).toByteArray(Charsets.UTF_8) },
+    )
+}
+
+/** `event: message` plus one `data:` line per payload line, per the SSE mapping. */
+internal fun sseEncode(data: String): String = buildString {
+    append("event: message\n")
+    data.lineSequence().forEach { line -> append("data: ").append(line).append('\n') }
+    append('\n')
+}
+
+private val JSON_HEADERS = listOf("Content-Type" to "application/json; charset=utf-8")
+internal val SSE_HEADERS = listOf(
+    "Content-Type" to "text/event-stream; charset=utf-8",
+    "Cache-Control" to "no-cache",
+)

@@ -4,7 +4,7 @@
 
 This document specifies the remote web access interface: a browser connects over HTTPS to ZeroTermux‑Next on the phone, pairs once, then uses environments and terminals within its permission. The implementation splits in two: the `remote/` package is the transport-independent core (pairing, certificates, request handler), while the HTTP/HTTPS server and WebSocket framing live in a separate server single; the web page is built against this document.
 
-Remote access has a single entry point: HTTPS. Certificates are managed on the phone's settings page — generated on device (a non-exportable Android Keystore key plus a self-signed certificate) or uploaded (PEM chain plus private key, or PKCS#12). The API deliberately has no endpoints for deleting environments, exporting backups, or changing settings; those stay on the phone.
+Remote access has a single entry point: HTTPS. Certificates are managed on the phone's settings page — generated on device (a non-exportable Android Keystore key plus a self-signed certificate) or uploaded (PEM chain plus private key, or PKCS#12). Environment and session operations no longer go through a dedicated REST API; they reuse the MCP tool catalog instead: the page calls `tools/list` and `tools/call` in the same JSON-RPC dialect an MCP service speaks, and what it can do is decided jointly by the remote access entry's permission and the catalog. The bundled page uses only a subset — high-risk operations like deleting environments or exporting backups never appear on it.
 
 ## Authentication
 
@@ -42,79 +42,36 @@ A successful pairing response:
 
 ## Permissions
 
-Every endpoint is checked against the remote access entry's current permission (the same `access` model MCP services use: a level per functional zone plus object scopes, including "full access"). The permission template is resolved on each request, so template edits apply immediately; a deleted template reference denies everything. Unpaired requests can only reach the pairing page and pairing endpoint. List endpoints filter items by object scope; single-object endpoints return `403` rather than `404` when the object is out of scope, so existence does not leak.
+Every remote-access endpoint is checked against the remote access entry's current permission (the same `access` model MCP services use: a level per functional zone plus object scopes, including "full access"). The permission template is resolved on each request, so template edits apply immediately; a deleted template reference denies everything. Unpaired requests can only reach the pairing page and pairing endpoint.
 
-| Endpoint | Zone | Level | Object scope |
-| --- | --- | --- | --- |
-| `GET /api/environments`, `GET /api/environments/{id}` | Environments | ReadOnly | the environment |
-| `POST /api/environments/{id}/start`, `/stop` | Environments | Operate | the environment |
-| `GET /api/sessions`, `GET /api/sessions/{id}` | Sessions | ReadOnly | the session's environment |
-| `POST /api/sessions` | Sessions | Operate | the target environment |
-| `WS /api/terminal/{sessionId}` | Sessions | Operate | the session's environment |
+- `POST /api/tools/{list,call}`: the exact same check chain as an MCP service — `tools/list` returns only the tools the caller's permission allows, and `tools/call` checks each tool's declared zone, level and object scope; a failed check answers `isError` with `permission_denied`. Tools that need user confirmation raise a dialog on the phone under the "Remote access" identity.
+- `GET /api/events`: requires only a paired credential, with no further permission — it pushes coarse invalidation hints, never data.
+- `WS /api/terminal/{sessionId}`: Sessions zone at Operate level, with the session's environment inside the object scope; out-of-scope answers `403 permission.denied`, a missing session `404`.
 
-## REST endpoints
+## Endpoints
 
-All responses are `application/json; charset=utf-8`. Errors share one envelope:
+The pairing endpoint `POST /api/pairing` is described above. Every other endpoint requires a paired credential (the `zt_remote` cookie or `Authorization: Bearer`). Paths outside `/api/` are served as static assets; the old environment and session REST routes are deleted and answer `404`.
+
+Error responses share one envelope, `application/json; charset=utf-8`:
 
 ```json
 {"error": {"kind": "<kind>", ...}}
 ```
 
-`error.kind` values: `auth.required` (401), `permission.denied` (403), `not_found` (404), `method.not_allowed` (405), `request.malformed` (400, body is not the JSON shape the endpoint takes), `pairing.*` (see the table above), `environment.not_running` (409, the environment cannot host a session: not running or files unfinished), `session.unavailable` (503, the session or its environment vanished before attach), `internal_error` (500, unexpected server or static asset read failure). Non-numeric path parameters count as `not_found`.
+`error.kind` values: `auth.required` (401), `permission.denied` (403), `not_found` (404), `method.not_allowed` (405), `request.malformed` (400, body is not the JSON shape the endpoint takes), `pairing.*` (see the table above), `session.unavailable` (503, the session or its environment vanished before attach), `internal_error` (500, unexpected server or static asset read failure).
 
-### `GET /api/environments`
+### `POST /api/tools/list`, `POST /api/tools/call`
 
-The environment list, filtered by permission scope. Response `{"environments": [<environment>, ...]}`.
+Environment and session operations go through the MCP tool catalog; requests and responses are the MCP JSON-RPC 2.0 / Streamable HTTP dialect, the same implementation `/mcp/{segment}` uses:
 
-Environment object fields:
+- Request headers: `MCP-Protocol-Version: 2026-07-28`; `Mcp-Method` is `tools/list` or `tools/call`; `tools/call` additionally carries `Mcp-Name` with the tool name.
+- Request body: `{"jsonrpc":"2.0","id":<n>,"method":"tools/<endpoint>","params":{...}}`; `tools/list` takes no params, `tools/call` params are `{"name":"<tool>","arguments":{...}}`.
+- `tools/list` answers the tool list the caller's permission allows; `tools/call` answers `result.content` (text parts) and `result.structuredContent` (the structured result). A tool-level failure is not a JSON-RPC error but `result.isError: true` plus `structuredContent.error` (`kind` such as `permission_denied`, `not_found`, `user_denied`, `failed.<reason>`); JSON-RPC `error` is reserved for malformed requests.
+- The catalog and parameter schemas are defined on the MCP side; this endpoint adds no fields of its own.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `id` | number | environment id |
-| `name` | string | display name (custom name, else distribution label) |
-| `distribution` | string | e.g. `Debian` |
-| `runtime` | string | e.g. `PRoot` |
-| `status` | string | `Running`, `Stopped`, `Ready`, `Starting`, `Failed` |
-| `storage` | string | used storage, preformatted, e.g. `12.4 GB` |
-| `startedAt` | number\|null | last start time (epoch millis) |
-| `lastUsedAt` | number\|null | last terminal activity |
-| `failure` | string\|null | failure kind: `RuntimeCheck`, `InstallNoNetwork`, `InstallDownload`, `InstallVerify`, `InstallSpace`, `InstallFiles`, `PluginUnavailable`, `PluginScript`, `Storage`, `DeleteSessions`, `DeleteMounts`, `DeleteFiles` |
-| `install` | object\|null | file-install progress `{"state": "Installing"\|"Interrupted"\|"Failed", "phase": "download"\|"unpack"\|"setup"\|null}`; null when there is no install or it finished |
-| `filesReady` | boolean | whether the environment's files are on the device — false means Start cannot succeed; the page should disable it |
+### `GET /api/events`
 
-### `GET /api/environments/{id}`
-
-One environment, same fields; `404` when missing.
-
-### `POST /api/environments/{id}/start`, `POST /api/environments/{id}/stop`
-
-Start or stop an environment (stopping ends its sessions). Response `200` plus the environment object (starting is asynchronous; the status may still be `Starting`); `404` when the environment does not exist.
-
-### `GET /api/sessions`
-
-The terminal session list, filtered by permission scope. Response `{"sessions": [<session>, ...]}`.
-
-Session object fields:
-
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `id` | number | session id |
-| `environmentId` | number | owning environment |
-| `number` | number | session number |
-| `directory` | string | working directory |
-| `title` | string\|null | session title |
-| `lastCommand` | string\|null | most recent command |
-| `lastActiveAt` | number | last activity time |
-| `runningProgram` | string\|null | a foreground program still running, e.g. an editor or a service |
-| `exitCode` | number\|null | process exit code; null while running |
-
-### `POST /api/sessions`
-
-Open a terminal session. Body `{"environmentId": <id>, "new": <bool>}`: `new` defaults to false and takes the environment's current session (creating one when none is open); `new: true` always creates. Response `200 {"session": <session>}`; `409 environment.not_running` when the environment cannot host a session, `404` when it does not exist.
-
-### `GET /api/sessions/{id}`
-
-One session, same fields; `404` when missing.
+Server-pushed invalidation notices over Server-Sent Events: `Content-Type: text/event-stream`, each message `event: message` with `data: {"type":"invalidate","domains":[...]}`. `domains` names the areas that changed (`environments`, `sessions`, `plugins`, `settings`, `sync`, `profiles`, `ssh`, `ai`, `access`, `all`); the page refetches the matching data instead of polling. Disconnecting cancels the upstream subscription; EventSource reconnects on its own.
 
 ### `WS /api/terminal/{sessionId}`
 
@@ -156,10 +113,11 @@ The web UI source lives in `tools/remote-web/`, and its pre-built static bundle 
 
 - **Pages**:
   - **Pairing**: shown when unpaired; submits the six-digit code shown on the phone and polls pairing status so a paired browser enters the environment list automatically.
-  - **Environments**: lists name, distribution, runtime, status, storage, install phase, and failure reason; Start and Stop follow permissions (`filesReady === false` omits Start).
+  - **Environments**: lists name, distribution, runtime, status, storage, install phase, and failure reason; Start and Stop follow permissions.
   - **Sessions**: groups sessions by environment with working directory, last command, running program, and activity time, plus New session and Open terminal actions.
   - **Web terminal**: built on xterm.js 5.5 and `@xterm/addon-fit`, speaking the WebSocket terminal protocol above with automatic resize frames, exit/end notices, and reconnect support.
   - **Licenses**: the footer credits the PurevEP / PureLXC / PureVM projects for the UI styles and links to the bundled MIT (xterm.js) and MPL-2.0 (PureLXC styles) license texts.
-- **Language and theme**: follows the browser language (Simplified Chinese for `zh*`, English otherwise) and the system light/dark preference; API errors map from `error.kind` to localized copy without exposing error codes.
+- **Data channels**: all page data comes from the tool catalog via `POST /api/tools/{list,call}`, and state changes refresh through the SSE invalidation notices on `GET /api/events` — no polling; operations absent from `tools/list` are hidden outright rather than shown disabled.
+- **Language and theme**: follows the browser language (Simplified Chinese for `zh*`, English otherwise) and the system light/dark preference; errors map from `error.kind` or the tool reply's `structuredContent.error.kind` to localized copy without exposing error codes.
 - **Style attribution**: base layout, tokens, and component styles are reused from the PurevEP / PureLXC / PureVM projects (MPL-2.0); the terminal uses xterm.js (MIT).
 - **Regenerating assets**: run `npm install && npm run build` inside `tools/remote-web/` (bundled with esbuild) to regenerate `app/src/main/assets/remote/`. Gradle does not invoke Node during Android builds.
