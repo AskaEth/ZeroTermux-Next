@@ -504,7 +504,7 @@ class AppMcpPluginOpsTest {
             .put("empty", JSONObject.NULL)
         val outcome = ok(runner.run("dev.example.tools", "pan", 7L, values, null))
         assertEquals("succeeded", outcome.status)
-        assertEquals(PluginKind.Panel, capturedTarget?.kind)
+        assertEquals(PluginKind.PanelSubmit, capturedTarget?.kind)
         assertEquals(PluginRunMode.Background, capturedTarget?.mode)
         assertEquals(mapOf("branch" to "main", "tags" to listOf("a", "b"), "empty" to null), capturedValues)
     }

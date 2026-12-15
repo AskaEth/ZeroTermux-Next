@@ -176,8 +176,7 @@ internal class AppMcpPluginToolProvider(
 
 private fun ScriptFailureKind?.toMcpFailReason(): McpFailReason = when (this) {
     ScriptFailureKind.Timeout -> McpFailReason.Timeout
-    ScriptFailureKind.Cancelled, ScriptFailureKind.Crashed, ScriptFailureKind.InvalidJson, null ->
-        McpFailReason.Unknown
+    else -> McpFailReason.Unknown
 }
 
 private fun PluginResponse.toStructuredJson(): JSONObject? {

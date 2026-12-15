@@ -209,35 +209,47 @@ internal class AppMcpPluginOps(
     }
 
     private fun InstalledPlugin.findContribution(contributionId: String): ContributionTarget? {
-        manifest.contributions.terminalActions.firstOrNull { it.id == contributionId }?.let {
-            return ContributionTarget(
-                id = it.id,
-                kind = PluginKind.Action,
-                script = it.script,
-                title = it.title,
-                mode = it.run ?: PluginRunMode.Background,
-            )
+        manifest.contributions.terminalActions.firstOrNull { it.id == contributionId }?.let { action ->
+            action.script?.let { script ->
+                return ContributionTarget(
+                    id = action.id,
+                    kind = PluginKind.Action,
+                    script = script,
+                    title = action.title,
+                    mode = action.run,
+                )
+            }
+            action.panel?.let { panelId ->
+                return findPanelContribution(panelId)
+            }
         }
-        manifest.contributions.environmentActions.firstOrNull { it.id == contributionId }?.let {
-            return ContributionTarget(
-                id = it.id,
-                kind = PluginKind.Action,
-                script = it.script,
-                title = it.title,
-                mode = it.run ?: PluginRunMode.Background,
-            )
+        manifest.contributions.environmentActions.firstOrNull { it.id == contributionId }?.let { action ->
+            action.script?.let { script ->
+                return ContributionTarget(
+                    id = action.id,
+                    kind = PluginKind.Action,
+                    script = script,
+                    title = action.title,
+                    mode = action.run ?: PluginRunMode.Background,
+                )
+            }
+            action.panel?.let { panelId ->
+                return findPanelContribution(panelId)
+            }
         }
-        manifest.contributions.panels.firstOrNull { it.id == contributionId }?.let {
-            return ContributionTarget(
-                id = it.id,
-                kind = PluginKind.Panel,
-                script = it.script,
-                title = it.title,
-                mode = it.run ?: PluginRunMode.Background,
-            )
-        }
-        return null
+        return findPanelContribution(contributionId)
     }
+
+    private fun InstalledPlugin.findPanelContribution(panelId: String): ContributionTarget? =
+        manifest.contributions.panels.firstOrNull { it.id == panelId }?.let { panel ->
+            ContributionTarget(
+                id = panel.id,
+                kind = PluginKind.PanelSubmit,
+                script = panel.script,
+                title = panel.title,
+                mode = panel.run,
+            )
+        }
 
     private fun InstalledPlugin.toMcpPlugin(localeTag: String): McpPlugin = McpPlugin(
         id = id,
