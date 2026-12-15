@@ -252,7 +252,11 @@ internal class RuntimeProbe(context: Context) {
         val rootfs = File(app.filesDir, "environments/${environment.id}/rootfs")
         for (candidate in ROOTFS_BINARIES) {
             val file = File(rootfs, candidate)
-            val header = runCatching { file.inputStream().use(::readHeader) }.getOrNull() ?: continue
+            val header = try {
+                file.inputStream().use(::readHeader)
+            } catch (_: IOException) {
+                continue
+            }
             val arch = elfArchitecture(header)
             if (arch != ElfArchitecture.Unknown) return arch
         }
