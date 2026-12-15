@@ -6,6 +6,8 @@ import dev.zerotermux.environment.Distribution
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
+import java.net.URISyntaxException
+import java.net.UnknownHostException
 
 /**
  * The two request formats nearly every AI service accepts: the Chat Completions shape OpenAI
@@ -164,7 +166,11 @@ internal sealed interface AiCheck {
  * Names other than localhost are refused over http because they can resolve anywhere.
  */
 internal fun isValidAiAddress(address: String): Boolean {
-    val uri = runCatching { URI(address) }.getOrNull() ?: return false
+    val uri = try {
+        URI(address)
+    } catch (_: URISyntaxException) {
+        return false
+    }
     val host = uri.host?.lowercase()?.removePrefix("[")?.removeSuffix("]")?.removeSuffix(".")
     if (host.isNullOrEmpty()) return false
     return when (uri.scheme?.lowercase()) {
@@ -180,7 +186,11 @@ private val IPV4_LITERAL = Regex("""\d{1,3}(\.\d{1,3}){3}""")
 private fun isLocalNetworkLiteral(host: String): Boolean {
     if (!IPV4_LITERAL.matches(host) && ':' !in host) return false
     // A numeric literal is parsed in place by InetAddress, without any lookup.
-    val address = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
+    val address = try {
+        InetAddress.getByName(host)
+    } catch (_: UnknownHostException) {
+        return false
+    }
     if (address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress) return true
     // IPv6 unique local addresses (fc00::/7) are the private range InetAddress does not name.
     return address is Inet6Address && (address.address[0].toInt() and 0xFE) == 0xFC
