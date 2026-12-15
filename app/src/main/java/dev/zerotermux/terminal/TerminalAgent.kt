@@ -204,7 +204,7 @@ internal class TerminalAgent(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                runCatching { Log.w(TAG, "ai backend request failed", e) }
+                Log.w("TerminalAgent", "ai backend request failed", e)
                 AgentReply.Failed(AiFailure.Unexpected)
             }
             reply.meta.entries.forEach { entries += it }
