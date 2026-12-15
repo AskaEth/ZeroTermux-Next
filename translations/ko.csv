@@ -889,6 +889,8 @@ ssh_hosts_unreadable_title,,SSH host list could not be read,SSH 主机列表无�
 ssh_hosts_unreadable_body,,The saved SSH hosts could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 主机，数据未做任何更改。,저장된 SSH 호스트를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.,
 ssh_keys_unreadable_title,,SSH keys could not be read,SSH 密钥无法读取,SSH 키를 읽을 수 없습니다,
 ssh_keys_unreadable_body,,The saved SSH keys could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 密钥，数据未做任何更改。,저장된 SSH 키를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.,
+runtime_profiles_unreadable_title,,Runtime configurations could not be read,运行配置无法读取,런타임 구성을 읽을 수 없습니다,
+runtime_profiles_unreadable_body,,The saved runtime configurations could not be read. Nothing has been changed or deleted.,无法读取已保存的运行配置，数据未做任何更改。,저장된 런타임 구성을 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.,
 ai_sessions,,AI sessions,AI 会话,AI 세션,
 ai_session_working,,AI is working,AI 正在工作,AI가 작업 중,
 ai_session_waiting,,AI is waiting for you to confirm a command,AI 正在等你确认命令,AI가 명령 확인을 기다리는 중,
