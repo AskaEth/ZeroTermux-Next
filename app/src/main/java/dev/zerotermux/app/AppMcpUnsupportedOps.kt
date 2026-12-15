@@ -9,26 +9,16 @@ import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
-import dev.zerotermux.mcp.McpPlugin
-import dev.zerotermux.mcp.McpPluginCatalogState
-import dev.zerotermux.mcp.McpPluginInstallResult
-import dev.zerotermux.mcp.McpPluginRunOutcome
-import dev.zerotermux.mcp.McpPluginTool
 import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpRuntimeProfile
 import dev.zerotermux.mcp.McpSettingsPatch
 import dev.zerotermux.mcp.McpAppSettings
 import dev.zerotermux.mcp.McpSyncStatus
 import dev.zerotermux.mcp.McpToolError
-import dev.zerotermux.mcp.McpToolResult
-import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.data.McpEnvironmentOps
-import dev.zerotermux.mcp.data.McpPluginOps
-import dev.zerotermux.mcp.data.McpPluginToolProvider
 import dev.zerotermux.mcp.data.McpProfileOps
 import dev.zerotermux.mcp.data.McpSettingsOps
 import dev.zerotermux.mcp.data.McpSyncOps
-import org.json.JSONObject
 
 /**
  * The per-zone operations [AppMcpBackend] serves until each zone's real app-layer
@@ -61,21 +51,6 @@ internal object AppMcpUnsupportedOps {
         override suspend fun import(source: McpImportSource) = unsupported<Long>()
     }
 
-    val plugins = object : McpPluginOps {
-        override suspend fun list() = unsupported<List<McpPlugin>>()
-        override suspend fun catalog() = unsupported<McpPluginCatalogState>()
-        override suspend fun install(pluginId: String, progress: McpProgressSink?) =
-            unsupported<McpPluginInstallResult>()
-        override suspend fun setEnabled(pluginId: String, enabled: Boolean) = unsupported<Unit>()
-        override suspend fun uninstall(pluginId: String) = unsupported<Unit>()
-        override suspend fun run(
-            pluginId: String,
-            contributionId: String,
-            environmentId: Long,
-            values: JSONObject?,
-            progress: McpProgressSink?,
-        ) = unsupported<McpPluginRunOutcome>()
-    }
 
     val sync = object : McpSyncOps {
         override suspend fun status() = unsupported<McpSyncStatus>()
@@ -90,11 +65,5 @@ internal object AppMcpUnsupportedOps {
     val settings = object : McpSettingsOps {
         override suspend fun read() = unsupported<McpAppSettings>()
         override suspend fun modify(patch: McpSettingsPatch) = unsupported<McpAppSettings>()
-    }
-
-    val pluginTools = object : McpPluginToolProvider {
-        override suspend fun tools(): List<McpPluginTool> = emptyList()
-        override suspend fun call(tool: McpPluginTool, arguments: JSONObject): McpToolResult =
-            McpToolResult.Err(McpToolError.Failed(McpFailReason.Unsupported))
     }
 }
