@@ -1,6 +1,15 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.catalog.Catalog
+import dev.zerotermux.catalog.CatalogOrigin
+import dev.zerotermux.catalog.CatalogState
+import dev.zerotermux.catalog.PluginItem
+import dev.zerotermux.catalog.RootfsFormat
+import dev.zerotermux.catalog.RootfsItem
+import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpPluginCatalogState
+import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.plugins.EnvironmentActionContribution
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
@@ -67,10 +76,22 @@ class AppMcpPluginOpsTest {
     private fun ops(
         plugins: List<InstalledPlugin>,
         locale: String = "en",
-    ) = AppMcpPluginOps(plugins = { plugins }, locale = { locale })
+        catalogState: CatalogState = CatalogState.Unconfigured,
+        setPluginEnabled: (String, Boolean) -> Unit = { _, _ -> },
+        uninstallPlugin: suspend (String) -> Unit = {},
+    ) = AppMcpPluginOps(
+        plugins = { plugins },
+        locale = { locale },
+        catalogState = { catalogState },
+        setPluginEnabled = setPluginEnabled,
+        uninstallPlugin = uninstallPlugin,
+    )
 
     private fun <T> ok(result: McpOpResult<T>): T =
         (result as? McpOpResult.Ok)?.value ?: error("expected Ok, got $result")
+
+    private fun failed(result: McpOpResult<*>): McpToolError =
+        (result as? McpOpResult.Failed)?.error ?: error("expected Failed, got $result")
 
     @Test
     fun `list on an empty store answers an empty list`() = runBlocking {
@@ -205,5 +226,125 @@ class AppMcpPluginOpsTest {
         assertTrue(ok(ops.list()).isEmpty())
         plugins += plugin(id = "dev.example.a")
         assertEquals(listOf("dev.example.a"), ok(ops.list()).map { it.id })
+    }
+
+    @Test
+    fun `catalog maps loading, unreachable and unconfigured states`() = runBlocking {
+        assertEquals(
+            McpPluginCatalogState.Loading,
+            ok(ops(emptyList(), catalogState = CatalogState.Loading).catalog()),
+        )
+        assertEquals(
+            McpPluginCatalogState.Unavailable,
+            ok(ops(emptyList(), catalogState = CatalogState.Unreachable).catalog()),
+        )
+        assertEquals(
+            McpPluginCatalogState.Unavailable,
+            ok(ops(emptyList(), catalogState = CatalogState.Unconfigured).catalog()),
+        )
+    }
+
+    @Test
+    fun `catalog filters plugin entries and resolves localized text`() = runBlocking {
+        val pluginEntry = PluginItem(
+            id = "dev.example.net",
+            origin = CatalogOrigin.Official,
+            version = "2.0.0",
+            url = "plugins/net.ztplugin",
+            sha256 = "0".repeat(64),
+            size = 4096L,
+            chunks = null,
+            sharedBy = null,
+            publishedAt = null,
+            runtimes = null,
+            manifest = pluginManifest(
+                id = "dev.example.net",
+                name = LocalizedText(mapOf("en" to "Net", "zh" to "网络")),
+                summary = LocalizedText(mapOf("en" to "")),
+            ),
+            developerVerified = true,
+            installs = 12L,
+        )
+        val rootfsEntry = RootfsItem(
+            id = "debian-trixie",
+            origin = CatalogOrigin.Official,
+            version = "13",
+            url = "rootfs/debian.tar.zst",
+            sha256 = "1".repeat(64),
+            size = 1024L,
+            chunks = null,
+            sharedBy = null,
+            publishedAt = null,
+            runtimes = null,
+            name = LocalizedText(mapOf("en" to "Debian")),
+            summary = LocalizedText(mapOf("en" to "Debian rootfs")),
+            distribution = "debian",
+            release = "trixie",
+            arch = listOf("arm64"),
+            format = RootfsFormat.RootfsTar,
+            compression = "zst",
+            installedSize = 2048L,
+            recommended = true,
+        )
+        val ready = CatalogState.Ready(
+            catalog = Catalog(
+                schema = 1,
+                generatedAt = 100L,
+                items = listOf(rootfsEntry, pluginEntry),
+                skipped = emptyList(),
+            ),
+            cachedAt = null,
+        )
+
+        val state = ok(ops(emptyList(), locale = "zh", catalogState = ready).catalog())
+            as McpPluginCatalogState.Ready
+        val entry = state.entries.single()
+        assertEquals("dev.example.net", entry.id)
+        assertEquals("网络", entry.name)
+        assertEquals("2.0.0", entry.version)
+        assertNull(entry.summary)
+        assertEquals(4096L, entry.sizeBytes)
+    }
+
+    @Test
+    fun `setEnabled forwards to store and rejects unknown plugins`() = runBlocking {
+        val calls = mutableListOf<Pair<String, Boolean>>()
+        val instance = ops(
+            plugins = listOf(plugin(id = "dev.example.a")),
+            setPluginEnabled = { id, enabled -> calls += id to enabled },
+        )
+
+        assertEquals(
+            McpToolError.NotFound("plugin dev.example.missing"),
+            failed(instance.setEnabled("dev.example.missing", false)),
+        )
+        assertTrue(calls.isEmpty())
+
+        ok(instance.setEnabled("dev.example.a", false))
+        ok(instance.setEnabled("dev.example.a", true))
+        assertEquals(listOf("dev.example.a" to false, "dev.example.a" to true), calls)
+    }
+
+    @Test
+    fun `uninstall removes known plugin and surfaces Io when directory survives`() = runBlocking {
+        val installed = mutableListOf(plugin(id = "dev.example.a"), plugin(id = "dev.example.b"))
+        val instance = AppMcpPluginOps(
+            plugins = { installed.toList() },
+            locale = { "en" },
+            uninstallPlugin = { id ->
+                if (id == "dev.example.a") installed.removeAll { it.id == id }
+            },
+        )
+
+        assertEquals(
+            McpToolError.NotFound("plugin dev.example.missing"),
+            failed(instance.uninstall("dev.example.missing")),
+        )
+
+        ok(instance.uninstall("dev.example.a"))
+        assertEquals(listOf("dev.example.b"), installed.map { it.id })
+
+        val error = failed(instance.uninstall("dev.example.b")) as McpToolError.Failed
+        assertEquals(McpFailReason.Io, error.reason)
     }
 }

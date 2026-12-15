@@ -1,10 +1,14 @@
 package dev.zerotermux.app
 
 import android.content.Context
+import dev.zerotermux.catalog.CatalogState
+import dev.zerotermux.catalog.PluginItem
+import dev.zerotermux.catalog.data.CatalogRepositories
 import dev.zerotermux.environment.data.uiLocaleTag
 import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpPlugin
+import dev.zerotermux.mcp.McpPluginCatalogEntry
 import dev.zerotermux.mcp.McpPluginCatalogState
 import dev.zerotermux.mcp.McpPluginInstallResult
 import dev.zerotermux.mcp.McpPluginRunOutcome
@@ -34,6 +38,9 @@ import org.json.JSONObject
 internal class AppMcpPluginOps(
     private val plugins: () -> List<InstalledPlugin>,
     private val locale: () -> String,
+    private val catalogState: () -> CatalogState = { CatalogState.Unconfigured },
+    private val setPluginEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    private val uninstallPlugin: suspend (String) -> Unit = {},
 ) : McpPluginOps {
 
     override suspend fun list(): McpOpResult<List<McpPlugin>> =
@@ -42,14 +49,55 @@ internal class AppMcpPluginOps(
             McpOpResult.Ok(plugins().map { it.toMcpPlugin(tag) })
         }
 
-    override suspend fun catalog(): McpOpResult<McpPluginCatalogState> = unsupported()
+    override suspend fun catalog(): McpOpResult<McpPluginCatalogState> =
+        withContext(Dispatchers.IO) {
+            val state = when (val current = catalogState()) {
+                CatalogState.Loading -> McpPluginCatalogState.Loading
+                is CatalogState.Ready -> {
+                    val tag = locale()
+                    val entries = current.catalog.items
+                        .filterIsInstance<PluginItem>()
+                        .map { item ->
+                            McpPluginCatalogEntry(
+                                id = item.id,
+                                name = item.manifest.name.resolve(tag),
+                                version = item.version,
+                                summary = item.manifest.summary.resolve(tag).takeIf { it.isNotEmpty() },
+                                sizeBytes = item.size,
+                            )
+                        }
+                    McpPluginCatalogState.Ready(entries)
+                }
+                CatalogState.Unreachable, CatalogState.Unconfigured -> McpPluginCatalogState.Unavailable
+            }
+            McpOpResult.Ok(state)
+        }
 
     override suspend fun install(pluginId: String, progress: McpProgressSink?): McpOpResult<McpPluginInstallResult> =
         unsupported()
 
-    override suspend fun setEnabled(pluginId: String, enabled: Boolean): McpOpResult<Unit> = unsupported()
+    override suspend fun setEnabled(pluginId: String, enabled: Boolean): McpOpResult<Unit> =
+        withContext(Dispatchers.IO) {
+            if (plugins().none { it.id == pluginId }) {
+                return@withContext McpOpResult.Failed(McpToolError.NotFound("plugin $pluginId"))
+            }
+            setPluginEnabled(pluginId, enabled)
+            McpOpResult.Ok(Unit)
+        }
 
-    override suspend fun uninstall(pluginId: String): McpOpResult<Unit> = unsupported()
+    override suspend fun uninstall(pluginId: String): McpOpResult<Unit> =
+        withContext(Dispatchers.IO) {
+            if (plugins().none { it.id == pluginId }) {
+                return@withContext McpOpResult.Failed(McpToolError.NotFound("plugin $pluginId"))
+            }
+            uninstallPlugin(pluginId)
+            if (plugins().any { it.id == pluginId }) {
+                return@withContext McpOpResult.Failed(
+                    McpToolError.Failed(McpFailReason.Io, "the plugin directory could not be removed"),
+                )
+            }
+            McpOpResult.Ok(Unit)
+        }
 
     override suspend fun run(
         pluginId: String,
@@ -119,9 +167,14 @@ internal class AppMcpPluginOps(
         /** The ops instance [AppMcpBackend] serves; the store is read fresh per call. */
         fun create(context: Context): AppMcpPluginOps {
             val app = context.applicationContext
+            val store = PluginHosts.store(app)
+            val catalog = CatalogRepositories.repository(app)
             return AppMcpPluginOps(
-                plugins = { PluginHosts.store(app).plugins.value },
+                plugins = { store.plugins.value },
                 locale = { uiLocaleTag(app) },
+                catalogState = { catalog.state.value },
+                setPluginEnabled = store::setEnabled,
+                uninstallPlugin = { id -> store.uninstall(id).join() },
             )
         }
     }
