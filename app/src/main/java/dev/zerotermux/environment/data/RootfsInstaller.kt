@@ -162,10 +162,8 @@ internal class RootfsInstaller(
         _states.update { it - id }
         // Deleting or repairing the environment ends its claim on a picked backup copy.
         PickedBackups.releaseDistro(filesDir, id)
-        runCatching {
-            failureMarker(id).delete()
-            installingMarker(id).delete()
-        }
+        failureMarker(id).delete()
+        installingMarker(id).delete()
     }
 
     private fun setState(id: Long, state: RootfsInstall) {
@@ -206,7 +204,12 @@ internal class RootfsInstaller(
     private fun readFailure(id: Long): RootfsInstall.Failed? {
         val marker = failureMarker(id)
         if (!marker.isFile) return null
-        val parts = runCatching { marker.readText().trim() }.getOrNull()?.split(':') ?: return null
+        val parts = try {
+            marker.readText().trim().split(':')
+        } catch (e: IOException) {
+            logWarn("Failed to read failure marker for environment $id", e)
+            return null
+        }
         if (parts.size != 3) return null
         val reason = EnvironmentFailure.Install.entries.firstOrNull { it.name == parts[0] }
             ?: return null
@@ -222,20 +225,27 @@ internal class RootfsInstaller(
     private fun readInterrupted(id: Long): RootfsInstall.Interrupted? {
         val marker = installingMarker(id)
         if (!marker.isFile) return null
-        val phase = runCatching { marker.readText().trim() }.getOrNull()
+        val phase = try {
+            marker.readText().trim()
+        } catch (e: IOException) {
+            logWarn("Failed to read installing marker for environment $id", e)
+            null
+        }
         val parsed = RootfsInstall.Phase.entries.firstOrNull { it.name == phase }
             ?: RootfsInstall.Phase.Download
         return RootfsInstall.Interrupted(parsed)
     }
 
     private fun markPhase(id: Long, phase: RootfsInstall.Phase) {
-        runCatching {
+        try {
             installingMarker(id).apply { parentFile?.mkdirs() }.writeText(phase.name)
+        } catch (e: IOException) {
+            logWarn("Failed to write installing marker for environment $id", e)
         }
     }
 
     private fun clearPhase(id: Long) {
-        runCatching { installingMarker(id).delete() }
+        installingMarker(id).delete()
     }
 
     private suspend fun runInstall(environment: LinuxEnvironment, source: RootfsSource) {
@@ -280,7 +290,7 @@ internal class RootfsInstaller(
         val archive = archiveFile(id)
         val staging = stagingDir(id)
         // A retry clears the recorded failure before the new run writes its own markers.
-        runCatching { failureMarker(id).delete() }
+        failureMarker(id).delete()
         // A previous delete that died after renaming rootfs away leaves rootfs.deleting;
         // clear it so a re-install does not carry dead files alongside the fresh rootfs.
         deleteTree(File(envDir(id), DELETING_ROOTFS_NAME).toPath())
@@ -467,10 +477,12 @@ internal class RootfsInstaller(
         // reports it — including to a process that restarts before the next install. The
         // phase marker goes so a later interrupted run cannot be mistaken for this failure.
         // envDir may not exist yet when the download itself failed before creating it.
-        runCatching {
-            installingMarker(id).delete()
+        installingMarker(id).delete()
+        try {
             failureMarker(id).apply { parentFile?.mkdirs() }
                 .writeText("${reason.name}:$phase:${unpackFailure?.name.orEmpty()}")
+        } catch (e: IOException) {
+            logWarn("Failed to write failure marker for environment $id", e)
         }
         setState(id, state)
         return state
