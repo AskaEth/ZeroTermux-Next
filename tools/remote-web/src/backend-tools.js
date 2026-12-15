@@ -119,9 +119,18 @@ export function createToolsBackend() {
       return out;
     },
 
-    pairingState: () => listTools().then(() => true),
+    // An unpaired page has no tool list (tools/list answers 401), so the catalog that decides
+    // what the page shows is read again the moment pairing succeeds, here or in another tab.
+    pairingState: () => listTools().then((names) => {
+      tools = new Set(names);
+      return true;
+    }),
 
-    pair: (code) => pairRequest(code),
+    async pair(code) {
+      const result = await pairRequest(code);
+      tools = new Set(await listTools());
+      return result;
+    },
 
     supports(op) {
       // The terminal rides its own WebSocket, not a tool; plugin pages/panels,
