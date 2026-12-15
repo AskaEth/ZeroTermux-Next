@@ -338,8 +338,12 @@ internal fun ZeroTermuxApp(
         pluginInspection = if (path == null) {
             null
         } else {
-            runCatching { model.inspectPluginPackage(path) }
-                .getOrNull() ?: PluginInspection.Rejected(PluginRejectReason.IoError)
+            try {
+                model.inspectPluginPackage(path)
+            } catch (e: IOException) {
+                Log.w("PluginImport", "inspecting plugin package failed", e)
+                PluginInspection.Rejected(PluginRejectReason.IoError)
+            }
         }
     }
     // A verified catalog package hands off to the same confirm page a picked file uses.
@@ -358,7 +362,7 @@ internal fun ZeroTermuxApp(
         nav.page = Page.PluginImport
     }
     fun clearPendingPluginImport() {
-        pendingPluginImport?.let { path -> runCatching { File(path).delete() } }
+        pendingPluginImport?.let { path -> File(path).delete() }
         pendingPluginImport = null
         pendingPluginScope = null
         pluginInspection = null
