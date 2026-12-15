@@ -1,6 +1,5 @@
 package dev.zerotermux.app
 
-import dev.zerotermux.remote.data.AndroidRemoteKeyPairs
 import dev.zerotermux.remote.data.RemoteCertificates
 import dev.zerotermux.server.data.LanAddresses
 import android.app.Application
@@ -221,9 +220,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
 
     /**
      * The remote access switch. The first time it goes on without a certificate, one is
-     * generated on the phone (a Keystore keypair, so it runs off the main thread) before the
-     * server is enabled. A failed generation is logged and the switch still turns on: the page
-     * then says the certificate cannot be used, which is what happened.
+     * generated on the phone (RSA-2048 keypair + self-signed cert, so it runs off the main
+     * thread) before the server is enabled. A failed generation is logged and the switch still
+     * turns on: the page then says the certificate cannot be used, which is what happened.
      */
     fun setRemoteAccessEnabled(enabled: Boolean) {
         if (!enabled || remoteAccess.config.value.certificate != null) {
@@ -232,7 +231,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         }
         viewModelScope.launch(Dispatchers.Default) {
             try {
-                RemoteCertificates(remoteAccess, AndroidRemoteKeyPairs())
+                RemoteCertificates(remoteAccess)
                     .generateSelfSigned(ipAddresses = LanAddresses.current(getApplication()))
             } catch (e: Exception) {
                 Log.e("RemoteAccess", "could not generate the remote access certificate", e)
