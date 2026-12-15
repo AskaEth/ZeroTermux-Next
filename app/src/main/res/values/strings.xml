@@ -1004,6 +1004,7 @@
     <string name="ssh_keys_unreadable_body">The saved SSH keys could not be read. Nothing has been changed or deleted.</string>
     <string name="runtime_profiles_unreadable_title">Runtime configurations could not be read</string>
     <string name="runtime_profiles_unreadable_body">The saved runtime configurations could not be read. Nothing has been changed or deleted.</string>
+    <string name="stored_data_unreadable">Cannot be read</string>
     <string name="ai_sessions">AI sessions</string>
     <string name="ai_session_working">AI is working</string>
     <string name="ai_session_waiting">AI is waiting for you to confirm a command</string>

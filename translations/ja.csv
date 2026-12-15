@@ -891,6 +891,7 @@ ssh_keys_unreadable_title,,SSH keys could not be read,SSH 密钥无法读取,SSH
 ssh_keys_unreadable_body,,The saved SSH keys could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 密钥，数据未做任何更改。,保存された SSH 鍵を読み込めませんでした。データは変更も削除もされていません。,
 runtime_profiles_unreadable_title,,Runtime configurations could not be read,运行配置无法读取,実行方式の構成を読み込めませんでした,
 runtime_profiles_unreadable_body,,The saved runtime configurations could not be read. Nothing has been changed or deleted.,无法读取已保存的运行配置，数据未做任何更改。,保存された実行方式の構成を読み込めませんでした。データは変更も削除もされていません。,
+stored_data_unreadable,,Cannot be read,无法读取,読み込めません,
 ai_sessions,,AI sessions,AI 会话,AI セッション,
 ai_session_working,,AI is working,AI 正在工作,AI が作業中,
 ai_session_waiting,,AI is waiting for you to confirm a command,AI 正在等你确认命令,AI がコマンドの確認を待っています,

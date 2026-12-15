@@ -864,6 +864,7 @@
     <string name="ssh_keys_unreadable_body">저장된 SSH 키를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
     <string name="runtime_profiles_unreadable_title">런타임 구성을 읽을 수 없습니다</string>
     <string name="runtime_profiles_unreadable_body">저장된 런타임 구성을 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
+    <string name="stored_data_unreadable">읽을 수 없음</string>
     <string name="ai_sessions">AI 세션</string>
     <string name="ai_session_working">AI가 작업 중</string>
     <string name="ai_session_waiting">AI가 명령 확인을 기다리는 중</string>
