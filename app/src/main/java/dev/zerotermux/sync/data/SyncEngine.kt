@@ -1,5 +1,6 @@
 package dev.zerotermux.sync.data
 
+import android.util.Log
 import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.sync.AutoSync
 import dev.zerotermux.sync.SyncAppConfig
@@ -125,6 +126,7 @@ internal class SyncEngine(
         } catch (e: SyncException) {
             finish(SyncOutcome.Failed(e.failure))
         } catch (e: Exception) {
+            runCatching { Log.w(TAG, "snapshot restore failed", e) }
             finish(SyncOutcome.Failed(SyncFailure.Local))
         }
     }
@@ -237,6 +239,7 @@ internal class SyncEngine(
             } catch (e: SshConnectException) {
                 finish(SyncOutcome.Failed(e.kind.toSyncFailure()))
             } catch (e: Exception) {
+                runCatching { Log.w(TAG, "automatic sync failed", e) }
                 finish(SyncOutcome.Failed(SyncFailure.Local))
             }
         }
@@ -314,6 +317,7 @@ internal class SyncEngine(
         } catch (e: SshConnectException) {
             finish(SyncOutcome.Failed(e.kind.toSyncFailure()))
         } catch (e: Exception) {
+            runCatching { Log.w(TAG, "sync run failed", e) }
             finish(SyncOutcome.Failed(SyncFailure.Local))
         }
     }
@@ -690,3 +694,5 @@ internal class SyncEngine(
         )
     }
 }
+
+private const val TAG = "SyncEngine"

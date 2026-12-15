@@ -8,6 +8,19 @@ import android.provider.DocumentsContract
 import android.util.Log
 import dev.zerotermux.common.writeFileAtomic
 import java.io.File
+import java.io.IOException
+
+/** What the pending-export record file decoded to. */
+internal sealed interface PendingExportRecords {
+    /** The URIs a dead export still owes a sweep; empty when nothing is tracked. */
+    data class Loaded(val uris: Set<String>) : PendingExportRecords
+
+    /**
+     * The record file exists but cannot be read. It must be reported, never answered
+     * with an empty set: the next write would drop every URI still owed a sweep.
+     */
+    data object Unreadable : PendingExportRecords
+}
 
 /**
  * Remembers which SAF documents running exports are writing, so the next launch can delete
@@ -85,55 +98,76 @@ internal object PendingExportDocuments {
 
     /**
      * Deletes every recorded document [remove] confirms gone. The file is re-read under the
-     * lock before rewriting so a document tracked while the sweep ran is not lost.
+     * lock before rewriting so a document tracked while the sweep ran is not lost; a record
+     * that cannot be read or written keeps every entry for the next launch.
      */
     internal fun sweep(filesDir: File, remove: (String) -> Boolean) {
         val pending = synchronized(lock) { read(filesDir) }
-        if (pending.isEmpty()) return
-        val handled = pending.filter { uri ->
-            runCatching { remove(uri) }.getOrDefault(false)
+        val tracked = (pending as? PendingExportRecords.Loaded)?.uris.orEmpty()
+        if (tracked.isEmpty()) return
+        val handled = tracked.filter { uri ->
+            try {
+                remove(uri)
+            } catch (e: Exception) {
+                runCatching { Log.w(TAG, "sweep could not remove a pending export document", e) }
+                false
+            }
         }.toSet()
         if (handled.isEmpty()) return
         synchronized(lock) {
-            write(filesDir, read(filesDir) - handled)
+            val current = read(filesDir)
+            if (current is PendingExportRecords.Loaded) {
+                write(filesDir, current.uris - handled)
+            }
         }
     }
 
-    /** Adds [uri] to the record; false when the write failed. */
-    internal fun record(filesDir: File, uri: String): Boolean =
-        runCatching {
-            synchronized(lock) {
-                write(filesDir, read(filesDir) + uri)
-                true
-            }
-        }.getOrDefault(false)
+    /** Adds [uri] to the record; false when the record is unreadable or the write failed. */
+    internal fun record(filesDir: File, uri: String): Boolean = synchronized(lock) {
+        when (val current = read(filesDir)) {
+            is PendingExportRecords.Unreadable -> false
+            is PendingExportRecords.Loaded -> write(filesDir, current.uris + uri)
+        }
+    }
 
-    /** Drops [uri] from the record; false when it was not tracked. */
-    internal fun forget(filesDir: File, uri: String): Boolean =
-        runCatching {
-            synchronized(lock) {
-                val lines = read(filesDir)
-                if (uri !in lines) return@synchronized false
-                write(filesDir, lines - uri)
-                true
-            }
-        }.getOrDefault(false)
+    /** Drops [uri] from the record; false when it was not tracked or the write failed. */
+    internal fun forget(filesDir: File, uri: String): Boolean = synchronized(lock) {
+        when (val current = read(filesDir)) {
+            is PendingExportRecords.Unreadable -> false
+            is PendingExportRecords.Loaded ->
+                uri in current.uris && write(filesDir, current.uris - uri)
+        }
+    }
 
     private fun store(filesDir: File): File = File(filesDir, FILE_NAME)
 
-    internal fun read(filesDir: File): Set<String> =
-        runCatching { store(filesDir).readText() }
-            .getOrDefault("")
-            .lineSequence()
-            .filter { it.isNotEmpty() }
-            .toSet()
-
-    private fun write(filesDir: File, uris: Set<String>) {
+    internal fun read(filesDir: File): PendingExportRecords {
         val file = store(filesDir)
-        if (uris.isEmpty()) {
-            file.delete()
-        } else {
-            writeFileAtomic(file, (uris.joinToString("\n") + "\n").toByteArray())
+        if (!file.exists()) return PendingExportRecords.Loaded(emptySet())
+        return try {
+            PendingExportRecords.Loaded(
+                file.readText().lineSequence().filter { it.isNotEmpty() }.toSet(),
+            )
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "pending export record is unreadable", e) }
+            PendingExportRecords.Unreadable
+        }
+    }
+
+    /** False when the record could not be written; the failure is already in logcat. */
+    private fun write(filesDir: File, uris: Set<String>): Boolean {
+        val file = store(filesDir)
+        return try {
+            if (uris.isEmpty()) {
+                // delete() reports failure only by returning false.
+                if (!file.delete() && file.exists()) throw IOException("cannot delete ${file.path}")
+            } else {
+                writeFileAtomic(file, (uris.joinToString("\n") + "\n").toByteArray())
+            }
+            true
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "could not write the pending export record", e) }
+            false
         }
     }
 }

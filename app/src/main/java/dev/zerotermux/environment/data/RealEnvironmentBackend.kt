@@ -851,9 +851,8 @@ internal class RealEnvironmentBackend(
                 if (manifest.isFile) ChrootOwnership.manifestEntries(manifest.readText()) else emptyList()
             }
         } catch (e: Exception) {
-            failStart(env.id, EnvironmentFailure.RuntimeCheck(
-                RuntimeSupport.RootFailed, ownershipDiagnostics(null),
-            ))
+            Log.w(TAG, "ownership manifest for environment ${env.id} could not be read", e)
+            failStart(env.id, EnvironmentFailure.Storage)
             return false
         }
         val spec = ChrootOwnership.restoreSpec(
@@ -867,8 +866,7 @@ internal class RealEnvironmentBackend(
             ))
             return false
         }
-        var suOutcome: LaunchOutcome? = null
-        val restored = withContext(Dispatchers.IO) {
+        val failure = withContext(Dispatchers.IO) {
             try {
                 dir.mkdirs()
                 // The script runs as root on the host; entries that no longer name a
@@ -883,22 +881,25 @@ internal class RealEnvironmentBackend(
                 File(dir, ChrootOwnership.SCRIPT_NAME)
                     .writeText(plan.script + ChrootHardlinks.plan(rootfsDir))
             } catch (e: Exception) {
-                return@withContext false
+                Log.w(TAG, "ownership restore script for environment ${env.id} could not be written", e)
+                return@withContext EnvironmentFailure.Storage
             }
             val outcome = runLaunchSpec(spec, RESTORE_TIMEOUT_MS)
-            suOutcome = outcome
-            if (!outcome.ok) return@withContext false
+            if (!outcome.ok) {
+                return@withContext EnvironmentFailure.RuntimeCheck(
+                    RuntimeSupport.RootFailed, ownershipDiagnostics(outcome),
+                )
+            }
             try {
                 File(dir, ChrootOwnership.RESTORED_NAME).writeText("")
             } catch (e: Exception) {
-                return@withContext false
+                Log.w(TAG, "ownership restore marker for environment ${env.id} could not be written", e)
+                return@withContext EnvironmentFailure.Storage
             }
-            true
+            null
         }
-        if (!restored) {
-            failStart(env.id, EnvironmentFailure.RuntimeCheck(
-                RuntimeSupport.RootFailed, ownershipDiagnostics(suOutcome),
-            ))
+        if (failure != null) {
+            failStart(env.id, failure)
             return false
         }
         return true
@@ -973,6 +974,7 @@ internal class RealEnvironmentBackend(
         // its recorded owners back on the next chroot start, not be trusted half-handed.
         val marker = File(dir, ChrootOwnership.RESTORED_NAME)
         if (marker.exists() && !marker.delete()) {
+            Log.w(TAG, "ownership marker for environment $id could not be deleted")
             return EnvironmentFailure.Storage
         }
         val failure = withContext(Dispatchers.IO) { runHandbackScript(dir, rootfsDir) }
@@ -995,6 +997,7 @@ internal class RealEnvironmentBackend(
                 ChrootHandback.script(rootfsDir.path, Os.getuid(), Os.getgid()),
             )
         } catch (e: Exception) {
+            Log.w(TAG, "ownership handback script could not be written", e)
             return EnvironmentFailure.Storage
         }
         val spec = ChrootHandback.handbackSpec(
@@ -2216,14 +2219,21 @@ internal fun directorySizeBytes(
     }
     val seenInodes = HashSet<Pair<Long, Long>>()
     var total = 0L
+    var unreadable = 0
     val pending = ArrayDeque<Pair<Path, String>>()
     pending.add(root.toPath() to "")
+    // A path that vanished mid-walk is a race, not damage; only a still-present
+    // entry that cannot be measured counts toward the warning below.
+    fun noteUnreadable(path: Path) {
+        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) unreadable++
+    }
     while (pending.isNotEmpty()) {
         val (path, rel) = pending.removeLast()
         if (Files.isSymbolicLink(path)) {
             // A link's st_size is the byte length of the path it points at; the target's
             // own bytes never count.
-            total += linkSize(path)
+            val size = linkSize(path)
+            if (size != null) total += size else noteUnreadable(path)
         } else if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
             var dirDev: Long? = null
             var dirDevRead = false
@@ -2239,8 +2249,10 @@ internal fun directorySizeBytes(
                     if (!dirDevRead) {
                         dirDev = fileStat(path.toFile())?.dev
                         dirDevRead = true
+                        if (dirDev == null) noteUnreadable(path)
                     }
                     val childDev = fileStat(child.toFile())?.dev
+                    if (childDev == null) noteUnreadable(child)
                     if (childDev == null || dirDev == null || childDev != dirDev) {
                         continue
                     }
@@ -2250,12 +2262,22 @@ internal fun directorySizeBytes(
         } else {
             val st = fileStat(path.toFile())
             // Only st_nlink > 1 can hide a hardlink twin; those pay the dedup cost.
-            // An unreadable stat keeps the old behavior — count the bytes.
+            // An unreadable stat falls back to a plain size read; one that also fails
+            // is counted so the walk does not silently under-report.
             if (st == null) {
-                total += fileSize(path)
+                val size = fileSize(path)
+                if (size != null) total += size else noteUnreadable(path)
             } else if (st.links <= 1 || seenInodes.add(st.dev to st.ino)) {
                 total += st.size
             }
+        }
+    }
+    if (unreadable > 0) {
+        runCatching {
+            Log.w(
+                RealEnvironmentBackend.TAG,
+                "environment size walk could not measure $unreadable entries under ${root.absolutePath}",
+            )
         }
     }
     return total
@@ -2314,13 +2336,13 @@ internal suspend fun prepareEnvironmentDelete(
     return if (teardown()) null else EnvironmentFailure.Delete.Mounts
 }
 
-private fun linkSize(path: Path): Long =
+private fun linkSize(path: Path): Long? =
     // Files.size has no LinkOption overload on Android; lstat's st_size of a link is
     // the byte length of the path it points at.
     runCatching {
         Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
             .size()
-    }.getOrDefault(0L)
+    }.getOrNull()
 
-private fun fileSize(path: Path): Long =
-    runCatching { Files.size(path) }.getOrDefault(0L)
+private fun fileSize(path: Path): Long? =
+    runCatching { Files.size(path) }.getOrNull()

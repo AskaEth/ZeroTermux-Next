@@ -12,7 +12,9 @@ import org.junit.rules.TemporaryFolder
 /**
  * The pending-export record: entries are added and removed atomically, and the sweep only
  * forgets documents its remover confirmed gone — anything still present stays recorded for
- * the next launch, including documents tracked while the sweep itself was running.
+ * the next launch, including documents tracked while the sweep itself was running. A record
+ * file that cannot be read is reported as [PendingExportRecords.Unreadable] and never
+ * overwritten: its URIs still owe a sweep.
  */
 class PendingExportDocumentsTest {
 
@@ -28,12 +30,15 @@ class PendingExportDocumentsTest {
 
     private fun recordFile() = File(filesDir, "pending-export-documents")
 
+    private fun tracked(): Set<String> =
+        (PendingExportDocuments.read(filesDir) as PendingExportRecords.Loaded).uris
+
     @Test
     fun recordAndForgetRoundTrip() {
         assertTrue(PendingExportDocuments.record(filesDir, "content://a/1"))
         assertTrue(PendingExportDocuments.record(filesDir, "content://a/2"))
         assertTrue(PendingExportDocuments.forget(filesDir, "content://a/1"))
-        assertEquals(setOf("content://a/2"), PendingExportDocuments.read(filesDir))
+        assertEquals(setOf("content://a/2"), tracked())
         // Forgetting the last entry removes the record file entirely.
         assertTrue(PendingExportDocuments.forget(filesDir, "content://a/2"))
         assertFalse(recordFile().exists())
@@ -43,7 +48,7 @@ class PendingExportDocumentsTest {
     fun forgetOfAnUntrackedUriReportsFalse() {
         assertTrue(PendingExportDocuments.record(filesDir, "content://a/1"))
         assertFalse(PendingExportDocuments.forget(filesDir, "content://a/9"))
-        assertEquals(setOf("content://a/1"), PendingExportDocuments.read(filesDir))
+        assertEquals(setOf("content://a/1"), tracked())
         assertFalse(PendingExportDocuments.forget(filesDir, "content://a/9"))
     }
 
@@ -57,13 +62,13 @@ class PendingExportDocumentsTest {
         }
         assertEquals(
             setOf("content://a/stuck"),
-            PendingExportDocuments.read(filesDir),
+            tracked(),
         )
         // A remover that throws counts as "still there": the entry is retried next launch.
         PendingExportDocuments.sweep(filesDir) { throw IllegalStateException("provider gone") }
         assertEquals(
             setOf("content://a/stuck"),
-            PendingExportDocuments.read(filesDir),
+            tracked(),
         )
     }
 
@@ -77,12 +82,28 @@ class PendingExportDocumentsTest {
             }
             true
         }
-        assertEquals(setOf("content://a/new"), PendingExportDocuments.read(filesDir))
+        assertEquals(setOf("content://a/new"), tracked())
     }
 
     @Test
     fun sweepOnAnEmptyRecordIsANoOp() {
         PendingExportDocuments.sweep(filesDir) { error("must not be called") }
         assertFalse(recordFile().exists())
+    }
+
+    @Test
+    fun recordDoesNotOverwriteAnUnreadableRecord() {
+        recordFile().writeText("content://a/kept\n")
+        assertTrue(recordFile().setReadable(false))
+        try {
+            assertEquals(PendingExportRecords.Unreadable, PendingExportDocuments.read(filesDir))
+            assertFalse(PendingExportDocuments.record(filesDir, "content://a/new"))
+            assertFalse(PendingExportDocuments.forget(filesDir, "content://a/kept"))
+            PendingExportDocuments.sweep(filesDir) { error("must not be called") }
+        } finally {
+            recordFile().setReadable(true)
+        }
+        // The unreadable record is reported, never replaced: its URIs still owe a sweep.
+        assertEquals(setOf("content://a/kept"), tracked())
     }
 }

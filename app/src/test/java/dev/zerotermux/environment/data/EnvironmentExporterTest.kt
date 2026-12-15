@@ -361,7 +361,7 @@ class EnvironmentExporterTest {
         var deletes = 0
         val ok = exporter.export(
             environment(), "Alpine",
-            { null },
+            { error("destination refused") },
             { deletes++; true },
         )
         assertEquals(false, ok)

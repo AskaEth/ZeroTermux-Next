@@ -5,6 +5,7 @@ import dev.zerotermux.ssh.data.PrivateKeySealer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,11 +32,11 @@ class AiKeyStoreTest {
     fun savedKeyRoundTripsAndIsNotStoredInPlaintext() {
         val storage = MemoryStorage()
         val keys = AiKeyStore(storage, ReversingSealer())
-        assertFalse(keys.hasKey())
+        assertFalse(keys.hasStoredKey())
         assertNull(keys.apiKey())
 
         keys.save("sk-secret-123")
-        assertTrue(keys.hasKey())
+        assertTrue(keys.hasStoredKey())
         assertEquals("sk-secret-123", keys.apiKey())
         assertTrue(storage.values.values.none { it.contains("sk-secret-123") })
     }
@@ -45,12 +46,12 @@ class AiKeyStoreTest {
         val keys = AiKeyStore(MemoryStorage(), ReversingSealer())
         keys.save("sk-x")
         keys.clear()
-        assertFalse(keys.hasKey())
+        assertFalse(keys.hasStoredKey())
         assertNull(keys.apiKey())
     }
 
     @Test
-    fun unreadableStoredValueReadsAsNoKey() {
+    fun unreadableStoredValueThrowsButStillCountsAsStored() {
         val storage = MemoryStorage()
         val keys = AiKeyStore(storage, ReversingSealer())
         keys.save("sk-x")
@@ -58,7 +59,20 @@ class AiKeyStoreTest {
         val entry = storage.values.entries.first()
         storage.values.clear()
         storage.values[entry.key] = "not-base64!!!"
-        assertFalse(keys.hasKey())
-        assertNull(keys.apiKey())
+        assertTrue(keys.hasStoredKey())
+        assertThrows(AiKeyUnreadable::class.java) { keys.apiKey() }
+    }
+
+    @Test
+    fun sealerFailureReadsAsUnreadableNotMissing() {
+        val storage = MemoryStorage()
+        val keys = AiKeyStore(storage, object : PrivateKeySealer {
+            override fun seal(plain: ByteArray): ByteArray = plain
+            override fun open(sealed: ByteArray): ByteArray =
+                throw IllegalStateException("keystore key is gone")
+        })
+        keys.save("sk-x")
+        assertTrue(keys.hasStoredKey())
+        assertThrows(AiKeyUnreadable::class.java) { keys.apiKey() }
     }
 }

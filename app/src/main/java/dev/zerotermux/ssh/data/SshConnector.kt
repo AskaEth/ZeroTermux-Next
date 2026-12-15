@@ -1,5 +1,6 @@
 package dev.zerotermux.ssh.data
 
+import android.util.Log
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicReference
@@ -355,11 +356,19 @@ internal class SshConnector(
                         text.append(String(chunk, Charsets.UTF_8))
                     }
                 }
-                if (read == null || overflow) return null
+                if (read == null) {
+                    runCatching { Log.w(TAG, "os-release read timed out") }
+                    return null
+                }
+                if (overflow) {
+                    runCatching { Log.w(TAG, "os-release output exceeded the read cap") }
+                    return null
+                }
                 return parseOsRelease(text.toString())
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                runCatching { Log.w(TAG, "os-release read failed", e) }
                 return null
             } finally {
                 session.close()
@@ -403,6 +412,8 @@ internal class SshConnector(
     }
 
     private companion object {
+        const val TAG = "SshConnector"
+
         init {
             Ed25519Provider.install()
         }

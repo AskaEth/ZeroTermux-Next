@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import android.util.Log
 import com.github.luben.zstd.ZstdInputStream
 import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.Distribution
@@ -54,7 +55,7 @@ internal object BackupProbe {
     )
 
     /** A scan budget was exceeded; the file reads as unrecognizable, like any bad tar. */
-    private class ProbeLimitExceeded : Exception()
+    private class ProbeLimitExceeded : Exception("probe scan budget exceeded")
 
     /**
      * The compression the file's magic bytes say it is: zstd, xz, gz, bz2 or none for a bare
@@ -85,7 +86,11 @@ internal object BackupProbe {
         return "none"
     }
 
-    /** Opens [file] as the tar [compression] says it is; null when it cannot even start. */
+    /**
+     * Opens [file] as the tar [compression] says it is. A damaged compressed stream throws —
+     * the caller logs it and reads the file as unidentifiable; null only marks a compression
+     * name this probe does not read.
+     */
     private fun tarStream(file: File, compression: String): TarArchiveInputStream? {
         val raw = FileInputStream(file).buffered()
         val inflated = try {
@@ -102,7 +107,7 @@ internal object BackupProbe {
             }
         } catch (e: Exception) {
             runCatching { raw.close() }
-            return null
+            throw e
         }
         return TarArchiveInputStream(BufferedInputStream(inflated), Charsets.UTF_8.name())
     }
@@ -134,6 +139,9 @@ internal object BackupProbe {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // A file that cannot be opened or read mid-scan is damaged, not "not a backup";
+            // the verdict stays Unsupported until BackupInspection can say otherwise.
+            runCatching { Log.w(TAG, "backup probe could not scan the archive", e) }
             return BackupInspection.Unsupported
         } ?: return BackupInspection.Unsupported
         return classify(scan, compression, file.length(), deviceArch)
@@ -151,6 +159,7 @@ internal object BackupProbe {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            runCatching { Log.w(TAG, "backup probe could not scan the archive for an embedded rootfs", e) }
             return null
         } ?: return null
         val inspection = inspectBackup(
@@ -336,8 +345,6 @@ internal object BackupProbe {
             scan
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            null
         } finally {
             runCatching { tar.close() }
         }
@@ -585,3 +592,5 @@ internal object BackupProbe {
 
     private class OsReleaseProbe(val id: String?, val versionId: String?, val prettyName: String?)
 }
+
+private const val TAG = "BackupProbe"

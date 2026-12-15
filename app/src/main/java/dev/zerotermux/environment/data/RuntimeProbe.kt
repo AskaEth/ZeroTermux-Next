@@ -284,6 +284,7 @@ internal class RuntimeProbe(context: Context) {
                 redirectErrorStream(true)
             }.start()
         } catch (e: Exception) {
+            Log.w(TAG, "probe process ${argv.firstOrNull()} could not start", e)
             return null
         }
         val output = OutputBuffer(OUTPUT_LIMIT)
@@ -291,6 +292,7 @@ internal class RuntimeProbe(context: Context) {
         drain.start()
         val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
         if (!finished) {
+            Log.w(TAG, "probe process ${argv.firstOrNull()} timed out")
             process.destroyForcibly()
             process.waitFor(5, TimeUnit.SECONDS)
             drain.finish()

@@ -2,6 +2,7 @@ package dev.zerotermux.ssh.data
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.zerotermux.ssh.HostKey
 import dev.zerotermux.ssh.HostQuestions
@@ -305,6 +306,7 @@ internal class SshSessionHost(
      * sign-in dialog through [onAuthNeeded].
      */
     private suspend fun reconnectLoop(entry: Entry, interactive: Boolean) {
+        var lastFailure: Throwable? = null
         for (attempt in 1..RECONNECT_ATTEMPTS) {
             if (!live(entry)) return
             setConnection(entry, SshConnection.Reconnecting(attempt))
@@ -331,8 +333,14 @@ internal class SshSessionHost(
                     if (interactive) onAuthNeeded(entry.id)
                     return
                 }
+                // Retryable connect failures stay quiet per attempt; the give-up below
+                // reports the last one.
+                lastFailure = e
                 null
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // Anything that is not a connect failure the retry policy knows about.
+                runCatching { Log.w(TAG, "ssh reconnect attempt $attempt failed unexpectedly", e) }
+                lastFailure = e
                 null
             } ?: continue
             // Connected again: the dead client and channel give way to the live ones; the
@@ -347,6 +355,9 @@ internal class SshSessionHost(
                 return
             }
             return
+        }
+        runCatching {
+            Log.w(TAG, "ssh session ${entry.id} stopped reconnecting", lastFailure)
         }
         setConnection(entry, SshConnection.Disconnected)
     }
@@ -376,6 +387,7 @@ internal class SshSessionHost(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    runCatching { Log.w(TAG, "ssh channel open failed for session ${entry.id}", e) }
                     if (attempt == CHANNEL_ATTEMPTS - 1) {
                         coroutineContext.ensureActive()
                         setConnection(entry, SshConnection.Disconnected)
@@ -491,6 +503,7 @@ internal class SshSessionHost(
     }
 
     private companion object {
+        const val TAG = "SshSessionHost"
         // The surface reports the real size right after attach; these only cover the gap.
         const val INITIAL_COLUMNS = 80
         const val INITIAL_ROWS = 24

@@ -1,5 +1,6 @@
 package dev.zerotermux.ai.data
 
+import android.util.Log
 import dev.zerotermux.ai.AgentContext
 import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentReplyMeta
@@ -55,7 +56,7 @@ internal class RealAi(
      * stored key so the settings form can test a key that is not saved yet.
      */
     suspend fun check(connection: AiConnection, apiKey: String? = null): AiCheck {
-        val key = apiKey?.takeIf { it.isNotBlank() } ?: keys.apiKey()
+        val key = apiKey?.takeIf { it.isNotBlank() } ?: storedKey()
             ?: return AiCheck.Failed(AiFailure.NoKey)
         if (!isValidAiAddress(connection.address)) return AiCheck.Failed(AiFailure.Unreachable)
         val start = System.nanoTime()
@@ -82,21 +83,29 @@ internal class RealAi(
         }
     }
 
-    /** The ids the service lists for this key; empty when the request fails for any reason. */
+    /**
+     * The ids the service lists for this key; empty when the request fails for any reason —
+     * the failure kinds cannot reach the caller through a bare list, so each is logged.
+     */
     suspend fun models(format: AiFormat, address: String, apiKey: String? = null): List<String> {
-        val key = apiKey?.takeIf { it.isNotBlank() } ?: keys.apiKey() ?: return emptyList()
+        val key = apiKey?.takeIf { it.isNotBlank() } ?: storedKey() ?: return emptyList()
         if (!isValidAiAddress(address)) return emptyList()
         val response = try {
             AiHttp.call(AiApi.modelsCall(format, address, key), MODEL_TIMEOUT_MS, MODEL_TIMEOUT_MS)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            runCatching { Log.w(TAG, "model list request failed", e) }
             return emptyList()
         }
-        if (AiApi.failureFor(format, response) != null) return emptyList()
+        AiApi.failureFor(format, response)?.let { failure ->
+            runCatching { Log.w(TAG, "model list request failed: $failure (HTTP ${response.status})") }
+            return emptyList()
+        }
         return try {
             AiApi.modelIds(format, response.body)
         } catch (e: Exception) {
+            runCatching { Log.w(TAG, "model list response could not be read", e) }
             emptyList()
         }
     }
@@ -123,7 +132,7 @@ internal class RealAi(
         val connection = current.connection ?: return AgentReply.Failed(AiFailure.NoConnection)
         // A connection saved before the address rules tightened still gets checked here.
         if (!isValidAiAddress(connection.address)) return AgentReply.Failed(AiFailure.Unreachable)
-        val apiKey = keys.apiKey() ?: return AgentReply.Failed(AiFailure.NoKey)
+        val apiKey = storedKey() ?: return AgentReply.Failed(AiFailure.NoKey)
         val model = entries.lastModelSwitch() ?: connection.model
         val effective = connection.copy(model = model)
         val limit = contextLimit(effective)
@@ -196,7 +205,7 @@ internal class RealAi(
         val current = settings.value
         val connection = current.connection ?: return AiSummary.Failed(AiFailure.NoConnection)
         if (!isValidAiAddress(connection.address)) return AiSummary.Failed(AiFailure.Unreachable)
-        val apiKey = keys.apiKey() ?: return AiSummary.Failed(AiFailure.NoKey)
+        val apiKey = storedKey() ?: return AiSummary.Failed(AiFailure.NoKey)
         val model = entries.lastModelSwitch() ?: connection.model
         val effective = connection.copy(model = model)
         val (previous, messages) = ChatMessages.conversation(connection.format, entries)
@@ -232,6 +241,18 @@ internal class RealAi(
     }
 
     // region request assembly -------------------------------------------------
+
+    /**
+     * The stored key for a request, or null when none is usable. An unreadable stored key is
+     * logged with its cause and counts as missing for this call; the settings page still
+     * reports the blob as saved through [AiKeyStore.hasStoredKey].
+     */
+    private fun storedKey(): String? = try {
+        keys.apiKey()
+    } catch (e: AiKeyUnreadable) {
+        runCatching { Log.w(TAG, "stored AI API key cannot be opened", e) }
+        null
+    }
 
     /**
      * The system text: the prompt, the environment block (only while "environment details" is
@@ -311,7 +332,7 @@ internal class RealAi(
         val key = "${connection.address}|${connection.model}"
         contextLimits[key]?.let { return it }
         if (key in contextLimitMisses) return null
-        val apiKey = keys.apiKey() ?: return null
+        val apiKey = storedKey() ?: return null
         val response = try {
             AiHttp.call(
                 AiApi.modelDetailCall(connection.format, connection.address, apiKey, connection.model),
@@ -353,6 +374,7 @@ internal class RealAi(
     // endregion
 
     private companion object {
+        const val TAG = "RealAi"
         const val MAX_SUMMARY_CHARS = 4000
         const val CHAT_CONNECT_TIMEOUT_MS = 15_000
         /** The longest silence a stream may have between events before it counts as dead. */
