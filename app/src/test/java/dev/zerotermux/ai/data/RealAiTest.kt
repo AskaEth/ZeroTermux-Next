@@ -61,7 +61,10 @@ class RealAiTest {
         contextLength: Int? = null,
     ) = AiConnection(format, address, "test-model", apiKeySet, contextLength)
 
-    private fun ai() = RealAi(keys, settings) { connection, limit ->
+    private fun ai() = RealAi(
+        keys = keys,
+        settings = settings,
+    ) { connection, limit ->
         learnedLimit = connection to limit
     }
 

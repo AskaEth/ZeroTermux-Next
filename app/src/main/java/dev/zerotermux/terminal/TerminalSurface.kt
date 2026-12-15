@@ -235,7 +235,7 @@ private val TERMINAL_MARGIN = 4.dp
 
 /** Opens http/https links tapped in the terminal; other schemes are ignored to keep untrusted output safe. */
 private fun openTerminalUrl(context: Context, url: String) {
-    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+    val uri = Uri.parse(url)
     val scheme = uri.scheme?.lowercase()
     if (scheme != "http" && scheme != "https") return
     val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

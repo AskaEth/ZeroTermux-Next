@@ -308,11 +308,11 @@ internal class PtyProcess private constructor(
                 if (fdOpen) {
                     // Closing through the PFD keeps its cleaner from closing
                     // the fd a second time after we are gone.
-                    runCatching { masterPfd.close() }
+                    closeQuietly(masterPfd)
                     fdOpen = false
                 }
             }
-            runCatching { poller.close() }
+            poller.close()
             outputChannel.close()
             fanout.end()
         }
@@ -415,7 +415,7 @@ internal class PtyProcess private constructor(
         synchronized(inputLock) {
             if (fdOpen) {
                 fdOpen = false
-                runCatching { masterPfd.close() }
+                closeQuietly(masterPfd)
             }
         }
         // A poll(2) parked on the master does not notice the close above; ring the
@@ -427,6 +427,14 @@ internal class PtyProcess private constructor(
                 delay(FORCE_KILL_DELAY_MS)
                 if (exitStatusFlow.value == null) nativeKill(pid, OsConstants.SIGKILL)
             }
+        }
+    }
+
+    private fun closeQuietly(pfd: ParcelFileDescriptor) {
+        try {
+            pfd.close()
+        } catch (_: IOException) {
+            // Teardown may race with another close; nothing left to recover on the master fd.
         }
     }
 }
@@ -464,7 +472,13 @@ private class PtyPoller(master: FileDescriptor) {
             }
             if (fds[1].revents.toInt() and OsConstants.POLLIN != 0) {
                 // A pipe read returns every byte it is holding, so one call drains the wake end.
-                runCatching { Os.read(pipe[0], wakeBuffer, 0, wakeBuffer.size) }
+                try {
+                    Os.read(pipe[0], wakeBuffer, 0, wakeBuffer.size)
+                } catch (_: ErrnoException) {
+                    // EAGAIN or EBADF means the wake pipe was already drained or closed by teardown.
+                } catch (_: InterruptedIOException) {
+                    // Interrupted while draining; the next poll or teardown check handles it.
+                }
             }
             return
         }
@@ -472,12 +486,26 @@ private class PtyPoller(master: FileDescriptor) {
 
     /** Wakes a parked [await]; the reader then sees the closed fd and winds down. */
     fun ring() {
-        runCatching { Os.write(pipe[1], WAKE_BYTE, 0, 1) }
+        try {
+            Os.write(pipe[1], WAKE_BYTE, 0, 1)
+        } catch (_: ErrnoException) {
+            // EAGAIN means a wake byte is already queued; EBADF/EPIPE means teardown already closed the pipe.
+        } catch (_: InterruptedIOException) {
+            // Best-effort wakeup during close; poller.close() follows.
+        }
     }
 
     fun close() {
-        runCatching { Os.close(pipe[0]) }
-        runCatching { Os.close(pipe[1]) }
+        closeFdQuietly(pipe[0])
+        closeFdQuietly(pipe[1])
+    }
+
+    private fun closeFdQuietly(fd: FileDescriptor) {
+        try {
+            Os.close(fd)
+        } catch (_: ErrnoException) {
+            // Already closed during concurrent teardown.
+        }
     }
 
     private companion object {

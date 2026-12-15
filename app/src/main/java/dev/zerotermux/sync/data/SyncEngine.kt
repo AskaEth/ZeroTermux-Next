@@ -126,7 +126,7 @@ internal class SyncEngine(
         } catch (e: SyncException) {
             finish(SyncOutcome.Failed(e.failure))
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "snapshot restore failed", e) }
+            Log.w(TAG, "snapshot restore failed", e)
             finish(SyncOutcome.Failed(SyncFailure.Local))
         }
     }
@@ -239,7 +239,7 @@ internal class SyncEngine(
             } catch (e: SshConnectException) {
                 finish(SyncOutcome.Failed(e.kind.toSyncFailure()))
             } catch (e: Exception) {
-                runCatching { Log.w(TAG, "automatic sync failed", e) }
+                Log.w(TAG, "automatic sync failed", e)
                 finish(SyncOutcome.Failed(SyncFailure.Local))
             }
         }
@@ -317,7 +317,7 @@ internal class SyncEngine(
         } catch (e: SshConnectException) {
             finish(SyncOutcome.Failed(e.kind.toSyncFailure()))
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "sync run failed", e) }
+            Log.w(TAG, "sync run failed", e)
             finish(SyncOutcome.Failed(SyncFailure.Local))
         }
     }

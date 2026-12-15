@@ -47,6 +47,9 @@ class AiAddressTest {
         assertFalse(isValidAiAddress("api.openai.com/v1"))
         assertFalse(isValidAiAddress(""))
         assertFalse(isValidAiAddress("https://"))
+        assertFalse(isValidAiAddress("https://example.com/a b"))
+        assertFalse(isValidAiAddress("http://999.999.999.999/v1"))
+        assertFalse(isValidAiAddress("http://[not:an:ip]/v1"))
         assertFalse(isValidAiAddress("javascript:alert(1)"))
     }
 }

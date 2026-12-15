@@ -3,8 +3,11 @@ package dev.zerotermux.app
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import java.io.File
+import java.io.IOException
 import java.net.URI
+import java.net.URISyntaxException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -15,7 +18,7 @@ import kotlinx.coroutines.withContext
  * the activity, so the copy must happen now.
  */
 internal suspend fun copyPluginPackage(context: Context, uri: Uri): File? = withContext(Dispatchers.IO) {
-    runCatching {
+    try {
         val dir = File(context.filesDir, "plugin-import").apply { mkdirs() }
         // Copies from interrupted imports are swept once they are too old to still be in use.
         val staleBefore = System.currentTimeMillis() - STALE_IMPORT_MS
@@ -30,10 +33,21 @@ internal suspend fun copyPluginPackage(context: Context, uri: Uri): File? = with
         val file = File(dir, name)
         context.contentResolver.openInputStream(uri)?.use { input ->
             file.outputStream().use { input.copyTo(it) }
-        } ?: return@runCatching null
+        } ?: return@withContext null
         file
-    }.getOrNull()
+    } catch (e: IOException) {
+        Log.w(TAG, "could not copy plugin package", e)
+        null
+    } catch (e: SecurityException) {
+        Log.w(TAG, "plugin package URI is not readable", e)
+        null
+    } catch (e: IllegalArgumentException) {
+        Log.w(TAG, "invalid plugin package URI", e)
+        null
+    }
 }
+
+private const val TAG = "PluginFiles"
 
 /** How long a copied package may sit unimported before the next import sweeps it. */
 private const val STALE_IMPORT_MS = 24L * 60 * 60 * 1000
@@ -56,7 +70,13 @@ internal object PluginFileOpen {
         // Recents can redeliver an old launch; only a new intent may start an import.
         if (action != Intent.ACTION_VIEW) return null
         if (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
-        val parsed = data?.let { runCatching { URI(it) }.getOrNull() } ?: return null
+        val parsed = data?.let {
+            try {
+                URI(it)
+            } catch (_: URISyntaxException) {
+                null
+            }
+        } ?: return null
         val scheme = parsed.scheme?.lowercase() ?: return null
         if (scheme != "content" && scheme != "file") return null
         return if (parsed.path?.endsWith(EXTENSION) == true) data else null
