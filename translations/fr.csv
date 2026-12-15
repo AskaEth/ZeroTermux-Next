@@ -947,6 +947,8 @@ ssh_hosts_unreadable_title,,SSH host list could not be read,SSH 主机列表无�
 ssh_hosts_unreadable_body,,The saved SSH hosts could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 主机，数据未做任何更改。,Les hôtes SSH enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.,
 ssh_keys_unreadable_title,,SSH keys could not be read,SSH 密钥无法读取,Impossible de lire les clés SSH,
 ssh_keys_unreadable_body,,The saved SSH keys could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 密钥，数据未做任何更改。,Les clés SSH enregistrées n’ont pas pu être lues. Rien n’a été modifié ni supprimé.,
+runtime_profiles_unreadable_title,,Runtime configurations could not be read,运行配置无法读取,Impossible de lire les configurations d'exécution,
+runtime_profiles_unreadable_body,,The saved runtime configurations could not be read. Nothing has been changed or deleted.,无法读取已保存的运行配置，数据未做任何更改。,Les configurations d'exécution enregistrées n’ont pas pu être lues. Rien n’a été modifié ni supprimé.,
 ai_sessions,,AI sessions,AI 会话,Sessions IA,
 ai_session_working,,AI is working,AI 正在工作,L’IA travaille,
 ai_session_waiting,,AI is waiting for you to confirm a command,AI 正在等你确认命令,L’IA attend que vous confirmiez une commande,

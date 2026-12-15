@@ -124,7 +124,8 @@ internal fun CreateEnvironmentScreen(
     onRequestRoot: () -> Unit = {},
     profiles: List<RuntimeProfile>,
     profileUsage: Map<String, Int>,
-    profileActions: RuntimeProfileActions,
+    /** Null while the saved profiles cannot be read: the picker then only chooses. */
+    profileActions: RuntimeProfileActions?,
     /** Packages offered for download, already limited to ones this device can run. */
     catalog: List<CatalogRootfs>,
     /** Where the download-site catalog stands; [CatalogState.Unconfigured] hides the entry. */

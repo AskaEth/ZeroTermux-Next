@@ -179,6 +179,9 @@ internal fun ZeroTermuxApp(
     val sshKeys by model.sshKeys.keys.collectAsStateWithLifecycle()
     val ai by model.ai.settings.collectAsStateWithLifecycle()
     val profiles by model.profiles.profiles.collectAsStateWithLifecycle()
+    val profilesUnreadable by model.profiles.storedProfilesUnreadable.collectAsStateWithLifecycle()
+    // An unreadable store takes no edits, so the pickers offer no way to make or change one.
+    val profileActions = model.profileActions.takeUnless { profilesUnreadable }
     val chrootCanLeave by model.chrootCanLeave.collectAsStateWithLifecycle()
     val catalogState by model.catalogRepository.state.collectAsStateWithLifecycle()
     val rootfsInstallStates by model.rootfsInstalls.states.collectAsStateWithLifecycle()
@@ -1157,7 +1160,7 @@ internal fun ZeroTermuxApp(
                     onRequestRoot = model::requestRoot,
                     profiles = profiles,
                     profileUsage = profileUsage(snapshot.environments),
-                    profileActions = model.profileActions,
+                    profileActions = profileActions,
                     catalog = catalogItems,
                     catalogState = catalogState,
                     catalogConfigured = model.catalogRepository.configured,
@@ -1394,7 +1397,7 @@ internal fun ZeroTermuxApp(
                             deleting = environment.id in deletingIds,
                             profiles = profiles,
                             profileUsage = profileUsage(snapshot.environments),
-                            profileActions = model.profileActions,
+                            profileActions = profileActions,
                             onProfile = { model.backend.setProfile(environment.id, it) },
                             exportJobs = model.exportJobs,
                             onCancelExport = model::cancelExport,

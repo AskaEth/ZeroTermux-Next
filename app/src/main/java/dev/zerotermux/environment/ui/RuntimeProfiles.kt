@@ -46,6 +46,7 @@ import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.SwitchRow
@@ -68,7 +69,8 @@ internal fun profileName(profile: RuntimeProfile): String =
 /**
  * The "Configuration" row of an environment, when creating it and on its details page: shows the
  * profile in use and opens a picker of the runtime's profiles, where one can also be created or
- * edited on the spot without going to Settings.
+ * edited on the spot without going to Settings. With no [actions] (the saved profiles cannot be
+ * read) it only picks among the profiles shown.
  */
 @Composable
 internal fun RuntimeProfileField(
@@ -77,7 +79,7 @@ internal fun RuntimeProfileField(
     profiles: List<RuntimeProfile>,
     /** How many environments use each profile id; defaults count environments without a profile. */
     usage: Map<String, Int>,
-    actions: RuntimeProfileActions,
+    actions: RuntimeProfileActions?,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     /** An icon for rows that sit among other icon rows, such as the details page's manage group. */
@@ -109,21 +111,25 @@ internal fun RuntimeProfileField(
                                 picking = false
                             },
                             supporting = usageText(usage[profile.id] ?: 0),
-                            trailingContent = {
-                                ActionIconButton(onClick = { editing = profile }) {
-                                    AppIcon(
-                                        R.drawable.ic_edit,
-                                        description = stringResource(R.string.runtime_profile_edit_named, profileName(profile)),
-                                    )
+                            trailingContent = actions?.let {
+                                {
+                                    ActionIconButton(onClick = { editing = profile }) {
+                                        AppIcon(
+                                            R.drawable.ic_edit,
+                                            description = stringResource(R.string.runtime_profile_edit_named, profileName(profile)),
+                                        )
+                                    }
                                 }
                             },
                         )
                     }
-                    AppActionRow(
-                        stringResource(R.string.runtime_profile_new),
-                        onClick = { editing = RuntimeProfile(actions.newId(), runtime, name = "") },
-                        icon = R.drawable.ic_add,
-                    )
+                    actions?.let {
+                        AppActionRow(
+                            stringResource(R.string.runtime_profile_new),
+                            onClick = { editing = RuntimeProfile(it.newId(), runtime, name = "") },
+                            icon = R.drawable.ic_add,
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -131,6 +137,7 @@ internal fun RuntimeProfileField(
             },
         )
     }
+    val editActions = actions ?: return
     editing?.let { profile ->
         val isNew = options.none { it.id == profile.id }
         RuntimeProfileEditor(
@@ -138,7 +145,7 @@ internal fun RuntimeProfileField(
             isNew = isNew,
             usedBy = usage[profile.id] ?: 0,
             onSave = {
-                actions.save(it)
+                editActions.save(it)
                 // A configuration made from here is the one the person wants for this environment.
                 if (isNew) {
                     onSelect(it.id)
@@ -146,9 +153,9 @@ internal fun RuntimeProfileField(
                 }
                 editing = null
             },
-            onCopy = { editing = it.copy(id = actions.newId()) },
+            onCopy = { editing = it.copy(id = editActions.newId()) },
             onDelete = {
-                actions.delete(profile.id)
+                editActions.delete(profile.id)
                 if (profile.id == selected.id) onSelect(defaultProfileId(runtime))
                 editing = null
             },
@@ -168,9 +175,23 @@ internal fun RuntimeProfilesPage(
     usage: Map<String, Int>,
     actions: RuntimeProfileActions,
     modifier: Modifier = Modifier,
+    /** The saved profiles could not be read; the store keeps them untouched and takes no edits. */
+    unreadable: Boolean = false,
+    onReport: (() -> Unit)? = null,
 ) {
     var editing by rememberSaveable { mutableStateOf<RuntimeProfile?>(null) }
     CenteredList(modifier) {
+        if (unreadable) {
+            item(key = "unreadable") {
+                StoredDataUnreadableNotice(
+                    title = stringResource(R.string.runtime_profiles_unreadable_title),
+                    body = stringResource(R.string.runtime_profiles_unreadable_body),
+                    onReport = onReport,
+                    modifier = Modifier.animateItem(),
+                )
+            }
+            return@CenteredList
+        }
         ROOTFS_RUNTIMES.forEach { runtime ->
             item(key = runtime.name) {
                 Column {

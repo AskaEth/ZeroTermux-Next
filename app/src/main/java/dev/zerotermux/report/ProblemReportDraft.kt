@@ -202,6 +202,10 @@ internal fun sshHostsReportDraft(): ProblemReportDraft =
 internal fun sshKeysReportDraft(): ProblemReportDraft =
     ProblemReportDraft(kind = ProblemKind.Data, code = "data.ssh_keys_unreadable")
 
+/** The saved runtime configurations could not be read back. */
+internal fun runtimeProfilesReportDraft(): ProblemReportDraft =
+    ProblemReportDraft(kind = ProblemKind.Data, code = "data.runtime_profiles_unreadable")
+
 /** The environment did not take the chosen default shell. */
 internal fun loginShellReportDraft(environment: LinuxEnvironment): ProblemReportDraft =
     ProblemReportDraft(

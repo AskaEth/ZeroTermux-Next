@@ -36,6 +36,7 @@ import dev.zerotermux.environment.ui.RuntimeProfilesPage
 import dev.zerotermux.environment.ui.displayName
 import dev.zerotermux.plugins.ui.resolve
 import dev.zerotermux.report.ProblemReportDraft
+import dev.zerotermux.report.runtimeProfilesReportDraft
 import dev.zerotermux.report.sshKeysReportDraft
 import dev.zerotermux.report.syncReportDraft
 import dev.zerotermux.settings.AppPermission
@@ -212,6 +213,8 @@ internal fun SettingsRoute(
             usage = profileUsage,
             actions = model.profileActions,
             modifier = modifier,
+            unreadable = model.profiles.storedProfilesUnreadable.collectAsStateWithLifecycle().value,
+            onReport = onSendReport?.let { send -> { send(runtimeProfilesReportDraft()) } },
         )
         Page.HomeDisplay -> HomeDisplayPage(
             settings = navigation.home,

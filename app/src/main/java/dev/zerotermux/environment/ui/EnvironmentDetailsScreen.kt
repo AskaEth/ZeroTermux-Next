@@ -132,7 +132,8 @@ internal fun EnvironmentDetails(
     deleting: Boolean,
     profiles: List<RuntimeProfile>,
     profileUsage: Map<String, Int>,
-    profileActions: RuntimeProfileActions,
+    /** Null while the saved profiles cannot be read: the picker then only chooses. */
+    profileActions: RuntimeProfileActions?,
     onProfile: (String) -> Unit,
     /** Real export progress per environment id; the row shows it and offers cancel. */
     exportJobs: StateFlow<Map<Long, ExportJob>>,
