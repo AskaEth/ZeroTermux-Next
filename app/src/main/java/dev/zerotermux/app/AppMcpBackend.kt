@@ -31,7 +31,7 @@ internal object AppMcpBackend {
             sessions = AppMcpSessionOps.create(app),
             files = AppMcpFileOps.create(app),
             ssh = AppMcpSshOps.create(app),
-            plugins = AppMcpUnsupportedOps.plugins,
+            plugins = AppMcpPluginOps.create(app),
             sync = AppMcpUnsupportedOps.sync,
             profiles = AppMcpUnsupportedOps.profiles,
             settings = AppMcpUnsupportedOps.settings,
