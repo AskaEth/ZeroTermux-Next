@@ -83,7 +83,10 @@ internal class RealAi(
         }
     }
 
-    /** The ids the service lists for this key; empty when the request fails for any reason. */
+    /**
+     * The ids the service lists for this key; empty when the request fails for any reason —
+     * the failure kinds cannot reach the caller through a bare list, so each is logged.
+     */
     suspend fun models(format: AiFormat, address: String, apiKey: String? = null): List<String> {
         val key = apiKey?.takeIf { it.isNotBlank() } ?: storedKey() ?: return emptyList()
         if (!isValidAiAddress(address)) return emptyList()
@@ -92,12 +95,17 @@ internal class RealAi(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            runCatching { Log.w(TAG, "model list request failed", e) }
             return emptyList()
         }
-        if (AiApi.failureFor(format, response) != null) return emptyList()
+        AiApi.failureFor(format, response)?.let { failure ->
+            runCatching { Log.w(TAG, "model list request failed: $failure (HTTP ${response.status})") }
+            return emptyList()
+        }
         return try {
             AiApi.modelIds(format, response.body)
         } catch (e: Exception) {
+            runCatching { Log.w(TAG, "model list response could not be read", e) }
             emptyList()
         }
     }
