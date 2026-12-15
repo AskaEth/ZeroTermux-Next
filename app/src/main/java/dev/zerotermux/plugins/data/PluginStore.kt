@@ -645,8 +645,18 @@ internal class PluginStore(
     private fun scanPlugins(): List<DiskPlugin> {
         val dirs = pluginsRoot.listFiles { file -> file.isDirectory } ?: return emptyList()
         return dirs.mapNotNull { dir ->
-            // A corrupt install must not take the whole scan down with it.
-            runCatching { scanPluginDir(dir) }.getOrNull()
+            // A corrupt install must not take the whole scan down with it, but the
+            // failure is logged: a plugin dropping out of the list unexplained is the
+            // same silence the scan guard used to produce.
+            try {
+                scanPluginDir(dir)
+            } catch (e: Exception) {
+                // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
+                runCatching {
+                    Log.w(TAG, "plugin ${dir.name} could not be scanned", e)
+                }
+                null
+            }
         }.sortedBy { it.manifest.id }
     }
 
