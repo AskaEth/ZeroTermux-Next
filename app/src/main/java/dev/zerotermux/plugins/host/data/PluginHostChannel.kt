@@ -113,7 +113,10 @@ internal class PluginHostChannel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // The guest is gone or the transport died; nothing left to answer.
+            // The guest is gone or the transport died; nothing left to answer, but the
+            // failed write is still a fact worth a log line — a run that cannot reach
+            // its host calls should not look identical to one that never made them.
+            Log.w(TAG, "host channel response could not be written", e)
         }
     }
 
