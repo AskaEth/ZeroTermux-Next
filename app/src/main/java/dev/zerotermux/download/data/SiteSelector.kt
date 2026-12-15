@@ -99,7 +99,7 @@ internal class SiteSelector(
                 // whatever the JDK's HTTP parser throws when the socket dies mid-read —
                 // an NPE on Linux, not only IOException — reaches the continuation as a
                 // failure, which a cancelled fetch discards instead of failing with it.
-                continuation.invokeOnCancellation { runCatching { conn.disconnect() } }
+                continuation.invokeOnCancellation { conn.disconnect() }
                 thread(isDaemon = true, name = "site-selector") {
                     try {
                         continuation.resume(readResponse(conn))
@@ -109,7 +109,7 @@ internal class SiteSelector(
                 }
             }
         } finally {
-            runCatching { conn.disconnect() }
+            conn.disconnect()
         }
     }
 
