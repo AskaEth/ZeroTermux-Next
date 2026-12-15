@@ -31,19 +31,17 @@ internal object PluginDataFiles {
      */
     fun parseColorScheme(json: String): PluginTerminalColors? {
         val obj = (parseJsonDocument(json) as? JsonDocument.Parsed)?.value as? JSONObject ?: return null
-        return runCatching {
-            val foreground = parseColor(obj.opt("foreground")) ?: return null
-            val background = parseColor(obj.opt("background")) ?: return null
-            val cursor = if (obj.has("cursor") && !obj.isNull("cursor")) {
-                parseColor(obj.get("cursor")) ?: return null
-            } else {
-                null
-            }
-            val ansiJson = obj.optJSONArray("ansi")?.takeIf { it.length() == ANSI_COLOR_COUNT }
-                ?: return null
-            val ansi = (0 until ANSI_COLOR_COUNT).map { parseColor(ansiJson.opt(it)) ?: return null }
-            PluginTerminalColors(foreground, background, cursor, ansi)
-        }.getOrNull()
+        val foreground = parseColor(obj.opt("foreground")) ?: return null
+        val background = parseColor(obj.opt("background")) ?: return null
+        val cursor = if (obj.has("cursor") && !obj.isNull("cursor")) {
+            parseColor(obj.opt("cursor")) ?: return null
+        } else {
+            null
+        }
+        val ansiJson = obj.optJSONArray("ansi")?.takeIf { it.length() == ANSI_COLOR_COUNT }
+            ?: return null
+        val ansi = (0 until ANSI_COLOR_COUNT).map { parseColor(ansiJson.opt(it)) ?: return null }
+        return PluginTerminalColors(foreground, background, cursor, ansi)
     }
 
     /**
@@ -87,19 +85,17 @@ internal object PluginDataFiles {
     fun parsePanelSchema(json: String): PanelSchema? {
         val obj = (parseJsonDocument(json) as? JsonDocument.Parsed)?.value as? JSONObject
             ?: return null
-        return runCatching {
-            val kind = when (obj.optString("kind")) {
-                "form" -> PanelKind.Form
-                "list" -> PanelKind.List
-                else -> return null
-            }
-            val fieldsJson = obj.optJSONArray("fields") ?: JSONArray()
-            val fields = (0 until fieldsJson.length()).map {
-                parseField(fieldsJson.optJSONObject(it)) ?: return null
-            }
-            if (kind == PanelKind.Form && fields.isEmpty()) return null
-            PanelSchema(kind, fields, parseLocalized(obj.opt("submit")), parseLocalized(obj.opt("confirm")))
-        }.getOrNull()
+        val kind = when (obj.optString("kind")) {
+            "form" -> PanelKind.Form
+            "list" -> PanelKind.List
+            else -> return null
+        }
+        val fieldsJson = obj.optJSONArray("fields") ?: JSONArray()
+        val fields = (0 until fieldsJson.length()).map {
+            parseField(fieldsJson.optJSONObject(it)) ?: return null
+        }
+        if (kind == PanelKind.Form && fields.isEmpty()) return null
+        return PanelSchema(kind, fields, parseLocalized(obj.opt("submit")), parseLocalized(obj.opt("confirm")))
     }
 
     private fun parseField(obj: JSONObject?): PanelField? {
