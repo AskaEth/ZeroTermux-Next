@@ -63,9 +63,12 @@ internal object ChrootHardlinks {
                 // the mounted filesystem. The real path resolves the spelling /proc/mounts
                 // recorded, which can differ from the walked path's through symlinks; an
                 // entry that cannot be resolved keeps the old descend behavior.
-                if (dir != root &&
-                    runCatching { dir.toRealPath().toString() }.getOrNull() in mountPoints
-                ) {
+                val realDir = try {
+                    dir.toRealPath().toString()
+                } catch (_: IOException) {
+                    null
+                }
+                if (dir != root && realDir in mountPoints) {
                     return FileVisitResult.SKIP_SUBTREE
                 }
                 return FileVisitResult.CONTINUE
