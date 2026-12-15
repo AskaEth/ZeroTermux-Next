@@ -1,5 +1,6 @@
 package dev.zerotermux.environment.data
 
+import android.util.Log
 import com.github.luben.zstd.ZstdInputStream
 import dev.zerotermux.environment.RootfsSource
 import dev.zerotermux.environment.UnpackFailure
@@ -29,6 +30,7 @@ import org.tukaani.xz.XZInputStream
  * in the archive is ignored.
  */
 internal object RootfsUnpack {
+    private const val TAG = "RootfsUnpack"
 
     sealed interface Result {
         /** [files] regular files were written. */
@@ -163,7 +165,11 @@ internal object RootfsUnpack {
                 source, guestRoot, ownershipFile, onBytes, maxUnpackedBytes,
             )
         } finally {
-            runCatching { tar.close() }
+            try {
+                tar.close()
+            } catch (e: IOException) {
+                Log.w(TAG, "Failed to close tar stream", e)
+            }
         }
     }
 
