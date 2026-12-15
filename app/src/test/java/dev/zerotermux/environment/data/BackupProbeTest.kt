@@ -341,6 +341,18 @@ class BackupProbeTest {
     }
 
     @Test
+    fun archiveCutOffMidScanIsUnreadable() {
+        // A compressed backup that breaks off is a damaged copy, not a different kind of file.
+        val whole = tar(
+            listOf(Entry("etc/", dir = true), Entry("etc/os-release", ByteArray(64 * 1024) { 'a'.code.toByte() })),
+            compression = "gz",
+        )
+        val cut = File(work, "cut.tar.gz")
+        cut.writeBytes(whole.readBytes().copyOf((whole.length() / 2).toInt()))
+        assertEquals(BackupInspection.Unreadable, probe(cut))
+    }
+
+    @Test
     fun emptyFileIsUnsupported() {
         val file = File(work, "empty.tar")
         file.writeBytes(ByteArray(0))

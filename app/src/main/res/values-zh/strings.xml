@@ -308,6 +308,8 @@
     <string name="termux_default_environment">Termux 原生环境</string>
     <string name="confirm_environment">确认环境</string>
     <string name="local_import_preview">选择环境备份文件：本应用的导出、原版 ZeroTermux 备份或 rootfs 安装包。</string>
+    <string name="import_unreadable">无法读取这个文件，它可能已损坏。请重新选择，或换一份副本。</string>
+    <string name="import_no_space">存储空间不足，无法复制这个文件。</string>
     <string name="unsupported_import">此文件不是本应用可以恢复的环境备份。请选择其他文件。</string>
     <string name="import_arch_mismatch">此备份适用于 %1$s 设备，无法在本机 %2$s 设备上运行。</string>
     <string name="choose_file">选择文件</string>

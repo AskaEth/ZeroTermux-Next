@@ -299,6 +299,8 @@ from_local,,Import from a file,从本地导入,파일에서 가져오기,
 termux_default_environment,,Native Termux,Termux 原生环境,네이티브 Termux,
 confirm_environment,,Confirm environment,确认环境,환경 확인,
 local_import_preview,,"Choose an environment backup file: an export from this app, an original ZeroTermux backup, or a rootfs package.",选择环境备份文件：本应用的导出、原版 ZeroTermux 备份或 rootfs 安装包。,환경 백업 파일을 선택하세요. 이 앱의 내보내기, 원본 ZeroTermux 백업 또는 rootfs 패키지입니다.
+import_unreadable,,This file could not be read. It may be damaged; choose it again or use another copy.,无法读取这个文件，它可能已损坏。请重新选择，或换一份副本。,이 파일을 읽을 수 없습니다. 손상되었을 수 있으니 다시 선택하거나 다른 사본을 사용하세요.,
+import_no_space,,There is not enough storage space to copy this file.,存储空间不足，无法复制这个文件。,이 파일을 복사할 저장 공간이 부족합니다.,
 unsupported_import,,This file is not an environment backup this app can restore. Choose another file.,此文件不是本应用可以恢复的环境备份。请选择其他文件。,이 파일은 이 앱에서 복원할 수 있는 환경 백업이 아닙니다. 다른 파일을 선택하세요.,
 import_arch_mismatch,,This backup is for %1$s devices and cannot run on this %2$s device.,此备份适用于 %1$s 设备，无法在本机 %2$s 设备上运行。,이 백업은 %1$s 기기용이며 이 %2$s 기기에서는 실행할 수 없습니다.,
 choose_file,,Choose file,选择文件,파일 선택,

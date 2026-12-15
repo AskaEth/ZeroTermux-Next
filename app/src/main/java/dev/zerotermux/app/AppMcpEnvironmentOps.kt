@@ -465,6 +465,12 @@ internal class AppMcpEnvironmentOps(
             BackupInspection.Unsupported -> refused(
                 McpFailReason.Unsupported, "the file is not a backup this app can import",
             )
+            BackupInspection.Unreadable -> refused(
+                McpFailReason.Io, "the file could not be read; it may be damaged",
+            )
+            BackupInspection.NoSpace -> refused(
+                McpFailReason.Io, "there is not enough storage space for the file",
+            )
             is BackupInspection.ArchMismatch -> refused(
                 McpFailReason.Unsupported,
                 "the backup's ${inspection.packageArch.name.lowercase()} binaries do not run " +

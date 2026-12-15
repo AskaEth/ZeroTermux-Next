@@ -297,6 +297,8 @@
     <string name="termux_default_environment">Termux ネイティブ環境</string>
     <string name="confirm_environment">環境を確認</string>
     <string name="local_import_preview">環境のバックアップファイルを選択してください。このアプリからのエクスポート、元の ZeroTermux バックアップ、または rootfs パッケージです。</string>
+    <string name="import_unreadable">このファイルを読み取れません。破損している可能性があります。もう一度選ぶか、別のコピーを使ってください。</string>
+    <string name="import_no_space">このファイルをコピーするための空き容量が足りません。</string>
     <string name="unsupported_import">このファイルはこのアプリで復元できる環境バックアップではありません。別のファイルを選択してください。</string>
     <string name="import_arch_mismatch">このバックアップは %1$s デバイス向けで、この %2$s デバイスでは実行できません。</string>
     <string name="choose_file">ファイルを選択</string>

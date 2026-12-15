@@ -12,6 +12,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -113,7 +114,7 @@ internal fun CreateEnvironmentScreen(
     /** Stops a catalog install; the environment and its partial download stay for a retry. */
     onCancelInstall: (Long) -> Unit,
     /** Copies the picked backup into the app's storage and classifies it; null when unreadable. */
-    probeBackup: suspend (Uri) -> ProbedBackup?,
+    probeBackup: suspend (Uri) -> ProbedBackup,
     /** Restores a Termux backup into a new environment with the given name. */
     onImportTermux: (ProbedBackup, String) -> Unit = { _, _ -> },
     /** Installs a new Termux environment from a picked bootstrap archive. */
@@ -179,9 +180,9 @@ internal fun CreateEnvironmentScreen(
         if (parts.size == 2) PluginRuntimeRef(pluginId = parts[0], runtimeId = parts[1]) else null
     }
     var filename by rememberSaveable { mutableStateOf("") }
-    var fileError by rememberSaveable { mutableStateOf(false) }
-    // A Termux bootstrap archive that is not the pinned one says so rather than "unsupported".
-    var bootstrapMismatch by rememberSaveable { mutableStateOf(false) }
+    // Why the picked file cannot be used, said in the terms of its remedy: another file, a
+    // good copy of the same one, or free space.
+    var fileProblem by rememberSaveable { mutableStateOf<PickedFileProblem?>(null) }
     // An arch mismatch is its own refusal: the package's binaries cannot run here.
     var archMismatch by remember { mutableStateOf<Pair<String, String>?>(null) }
     // The probed distro import: its RootfsSource is built at startTransfer from the staged copy.
@@ -214,8 +215,7 @@ internal fun CreateEnvironmentScreen(
     val reportDistribution = chosenPackage?.source?.distribution ?: distribution.name.lowercase()
 
     fun acceptProbed(probed: ProbedBackup) {
-        fileError = false
-        bootstrapMismatch = false
+        fileProblem = null
         archMismatch = null
         probedDistro = null
         probedTermux = null
@@ -252,20 +252,14 @@ internal fun CreateEnvironmentScreen(
                 probedBootstrap = probed
                 stage = CreationStage.Review
             }
-            BackupInspection.BootstrapMismatch -> {
-                fileError = false
-                bootstrapMismatch = true
-            }
+            BackupInspection.BootstrapMismatch -> fileProblem = PickedFileProblem.BootstrapMismatch
             is BackupInspection.ArchMismatch -> {
                 archMismatch = inspection.packageArch.name.lowercase() to
                     inspection.deviceArch.name.lowercase()
-                fileError = false
-                bootstrapMismatch = false
             }
-            BackupInspection.Unsupported -> {
-                fileError = true
-                bootstrapMismatch = false
-            }
+            BackupInspection.Unsupported -> fileProblem = PickedFileProblem.Unsupported
+            BackupInspection.Unreadable -> fileProblem = PickedFileProblem.Unreadable
+            BackupInspection.NoSpace -> fileProblem = PickedFileProblem.NoSpace
         }
     }
 
@@ -273,20 +267,12 @@ internal fun CreateEnvironmentScreen(
         if (uri != null) {
             probeJob?.cancel()
             reading = true
-            fileError = false
-            bootstrapMismatch = false
+            fileProblem = null
             archMismatch = null
             probeJob = scope.launch {
                 try {
                     val probed = probeBackup(uri)
-                    if (stage == CreationStage.LocalFile) {
-                        if (probed == null) {
-                            fileError = true
-                            bootstrapMismatch = false
-                        } else {
-                            acceptProbed(probed)
-                        }
-                    }
+                    if (stage == CreationStage.LocalFile) acceptProbed(probed)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } finally {
@@ -417,8 +403,7 @@ internal fun CreateEnvironmentScreen(
                         stringResource(R.string.from_local),
                         onClick = {
                             source = CreationSource.Local
-                            fileError = false
-                            bootstrapMismatch = false
+                            fileProblem = null
                             stage = CreationStage.LocalFile
                         },
                         icon = R.drawable.ic_file_import,
@@ -520,11 +505,14 @@ internal fun CreateEnvironmentScreen(
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
-                        if (fileError) {
-                            Text(stringResource(R.string.unsupported_import), color = MaterialTheme.colorScheme.error)
-                        }
-                        if (bootstrapMismatch) {
-                            Text(stringResource(R.string.bootstrap_mismatch), color = MaterialTheme.colorScheme.error)
+                        AnimatedContent(
+                            targetState = fileProblem,
+                            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                            label = "picked-file-problem",
+                        ) { problem ->
+                            if (problem != null) {
+                                Text(stringResource(problem.message), color = MaterialTheme.colorScheme.error)
+                            }
                         }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -753,3 +741,11 @@ private fun LazyListScope.catalogRows(
 /** Bytes shown as whole MB, rounded to nearest; catalog sizes are approximate anyway. */
 private fun sizeMb(bytes: Long): Int =
     ((bytes + 512 * 1024) / (1024 * 1024)).toInt().coerceAtLeast(1)
+
+/** Why a picked file cannot go on to the review page; each names its own remedy. */
+private enum class PickedFileProblem(val message: Int) {
+    Unsupported(R.string.unsupported_import),
+    Unreadable(R.string.import_unreadable),
+    NoSpace(R.string.import_no_space),
+    BootstrapMismatch(R.string.bootstrap_mismatch),
+}
