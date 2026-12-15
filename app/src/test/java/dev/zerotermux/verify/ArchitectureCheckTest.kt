@@ -360,6 +360,29 @@ class ArchitectureCheckTest {
     }
 
     @Test
+    fun runCatchingIsBanned() {
+        val directCall = check(
+            "app/src/main/java/dev/zerotermux/environment/data/Fake.kt",
+            source(
+                "dev.zerotermux.environment.data",
+                "class Fake { fun f() = runCatching { 1 }.getOrNull() }",
+            ),
+        )
+        assertEquals(listOf(8), directCall.map { it.constraint })
+
+        val commentAndStringOnly = check(
+            "app/src/main/java/dev/zerotermux/environment/data/Fake.kt",
+            source(
+                "dev.zerotermux.environment.data",
+                "// runCatching would swallow CancellationException",
+                "/* runCatching is banned */",
+                "class Fake { val note = \"runCatching\" }",
+            ),
+        )
+        assertEquals(emptyList<Violation>(), commentAndStringOnly)
+    }
+
+    @Test
     fun reportsTheViolatingLine() {
         val violations = check(
             "app/src/main/java/dev/zerotermux/sync/ui/Fake.kt",
