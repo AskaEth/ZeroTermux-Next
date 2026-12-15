@@ -423,13 +423,27 @@ internal class PluginStore(
                 // Installed files lose their write bits and get a content hash, so plugin
                 // scripts cannot quietly rewrite the manifest and files the app trusts;
                 // a later scan disables the plugin when they differ.
-                val hash = runCatching {
+                var sealFailure: Exception? = null
+                val hash = try {
                     PluginIntegrity.seal(versionDir)
                     PluginIntegrity.contentHash(versionDir)
-                }.getOrNull()
+                } catch (e: Exception) {
+                    sealFailure = e
+                    null
+                }
                 if (hash == null) {
-                    // Sealing or hashing failed: restore the previous install, or remove
-                    // a fresh one, rather than leave unrecorded writable files behind.
+                    // Sealing or hashing failed — seal throws, contentHash answers null
+                    // for a tree it cannot read completely. Either way the install is
+                    // rolled back rather than left unrecorded and writable; the log says
+                    // which step failed because Rejected(IoError) cannot.
+                    // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
+                    runCatching {
+                        Log.w(
+                            TAG,
+                            "plugin ${result.manifest.id} ${result.manifest.version} could not be sealed for install",
+                            sealFailure,
+                        )
+                    }
                     if (!PluginPackages.rollback(pluginsRoot, result.manifest.id)) {
                         PluginPackages.uninstall(pluginsRoot, result.manifest.id, dataRoot)
                     }
