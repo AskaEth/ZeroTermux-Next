@@ -22,15 +22,21 @@ import dev.zerotermux.environment.defaultProfileId
  * edits to it are saved like any other.
  */
 internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
-    private val damagedState = MutableStateFlow(false)
-    /** True when persisted profile bytes exist but are not valid JSON; kept untouched until reset or replaced. */
-    val damaged: StateFlow<Boolean> = damagedState.asStateFlow()
+    private val unreadableState = MutableStateFlow(false)
+    /**
+     * True when the stored profile bytes are not valid JSON. The stored data is kept as it is and
+     * does not accept new changes; only a successful [importJson] replaces it.
+     */
+    val storedProfilesUnreadable: StateFlow<Boolean> = unreadableState.asStateFlow()
 
     private val state = MutableStateFlow(withDefaults(readSaved()))
     val profiles = state.asStateFlow()
 
     /** Adds a new profile or replaces the one with the same id. */
     fun save(profile: RuntimeProfile) {
+        // An unreadable store keeps its stored bytes; accepting the change here would show it
+        // as saved and then lose it on the next start.
+        if (unreadableState.value) return
         val current = state.value
         state.value = if (current.any { it.id == profile.id }) {
             current.map { if (it.id == profile.id) profile else it }
@@ -45,6 +51,7 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
 
     /** Deletes a profile the person made; defaults stay. */
     fun delete(id: String) {
+        if (unreadableState.value) return
         if (state.value.any { it.id == id && it.builtIn }) return
         state.value = state.value.filterNot { it.id == id }
         persist()
@@ -52,6 +59,9 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
 
     /** The persisted profiles as the sync file's `runtimeProfiles` array. */
     fun exportJson(): String {
+        // Unreadable stored data reads as only the defaults; exporting that would make the sync
+        // overwrite the intact remote profiles.
+        check(!unreadableState.value) { "the stored runtime profiles are unreadable" }
         val data = JSONArray()
         state.value.forEach { data.put(it.toJson()) }
         return data.toString()
@@ -70,14 +80,8 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
             throw e
         }
         val imported = (0 until data.length()).mapNotNull { data.optJSONObject(it)?.toProfile() }
-        damagedState.value = false
+        unreadableState.value = false
         state.value = withDefaults(imported)
-        persist()
-    }
-
-    /** Clears the damaged flag and overwrites the unreadable stored bytes with current profiles. */
-    fun resetDamaged() {
-        damagedState.value = false
         persist()
     }
 
@@ -88,7 +92,7 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
         } + saved.filterNot { profile -> ROOTFS_RUNTIMES.any { defaultProfileId(it) == profile.id } }
 
     private fun persist() {
-        if (damagedState.value) return
+        if (unreadableState.value) return
         val data = JSONArray()
         state.value.forEach { data.put(it.toJson()) }
         preferences.edit { putString("profiles", data.toString()) }
@@ -99,8 +103,8 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
         val data = try {
             JSONArray(raw)
         } catch (e: JSONException) {
-            Log.w(TAG, "Saved runtime profiles are damaged", e)
-            damagedState.value = true
+            Log.w(TAG, "Saved runtime profiles are unreadable", e)
+            unreadableState.value = true
             return emptyList()
         }
         return (0 until data.length()).mapNotNull { index -> data.optJSONObject(index)?.toProfile() }
