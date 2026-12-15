@@ -61,6 +61,7 @@ import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.data.TermuxBootstrap
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -429,9 +430,11 @@ internal class AppMcpEnvironmentOps(
         // picker's SAF copy is what the screen flow stages, and an MCP client can only
         // point at what the server layer already put under filesDir.
         val requested = File(source.path)
-        val file = runCatching {
+        val file = try {
             (if (requested.isAbsolute) requested else File(filesDir, source.path)).canonicalFile
-        }.getOrNull() ?: return invalid("path does not name a readable location")
+        } catch (_: IOException) {
+            return invalid("path does not name a readable location")
+        }
         val root = filesDir.canonicalFile
         if (!file.path.startsWith(root.path + File.separator)) {
             return invalid("path must name a file inside the app's storage")
