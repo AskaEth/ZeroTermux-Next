@@ -851,9 +851,8 @@ internal class RealEnvironmentBackend(
                 if (manifest.isFile) ChrootOwnership.manifestEntries(manifest.readText()) else emptyList()
             }
         } catch (e: Exception) {
-            failStart(env.id, EnvironmentFailure.RuntimeCheck(
-                RuntimeSupport.RootFailed, ownershipDiagnostics(null),
-            ))
+            Log.w(TAG, "ownership manifest for environment ${env.id} could not be read", e)
+            failStart(env.id, EnvironmentFailure.Storage)
             return false
         }
         val spec = ChrootOwnership.restoreSpec(
@@ -867,8 +866,7 @@ internal class RealEnvironmentBackend(
             ))
             return false
         }
-        var suOutcome: LaunchOutcome? = null
-        val restored = withContext(Dispatchers.IO) {
+        val failure = withContext(Dispatchers.IO) {
             try {
                 dir.mkdirs()
                 // The script runs as root on the host; entries that no longer name a
@@ -883,22 +881,25 @@ internal class RealEnvironmentBackend(
                 File(dir, ChrootOwnership.SCRIPT_NAME)
                     .writeText(plan.script + ChrootHardlinks.plan(rootfsDir))
             } catch (e: Exception) {
-                return@withContext false
+                Log.w(TAG, "ownership restore script for environment ${env.id} could not be written", e)
+                return@withContext EnvironmentFailure.Storage
             }
             val outcome = runLaunchSpec(spec, RESTORE_TIMEOUT_MS)
-            suOutcome = outcome
-            if (!outcome.ok) return@withContext false
+            if (!outcome.ok) {
+                return@withContext EnvironmentFailure.RuntimeCheck(
+                    RuntimeSupport.RootFailed, ownershipDiagnostics(outcome),
+                )
+            }
             try {
                 File(dir, ChrootOwnership.RESTORED_NAME).writeText("")
             } catch (e: Exception) {
-                return@withContext false
+                Log.w(TAG, "ownership restore marker for environment ${env.id} could not be written", e)
+                return@withContext EnvironmentFailure.Storage
             }
-            true
+            null
         }
-        if (!restored) {
-            failStart(env.id, EnvironmentFailure.RuntimeCheck(
-                RuntimeSupport.RootFailed, ownershipDiagnostics(suOutcome),
-            ))
+        if (failure != null) {
+            failStart(env.id, failure)
             return false
         }
         return true
@@ -973,6 +974,7 @@ internal class RealEnvironmentBackend(
         // its recorded owners back on the next chroot start, not be trusted half-handed.
         val marker = File(dir, ChrootOwnership.RESTORED_NAME)
         if (marker.exists() && !marker.delete()) {
+            Log.w(TAG, "ownership marker for environment $id could not be deleted")
             return EnvironmentFailure.Storage
         }
         val failure = withContext(Dispatchers.IO) { runHandbackScript(dir, rootfsDir) }
@@ -995,6 +997,7 @@ internal class RealEnvironmentBackend(
                 ChrootHandback.script(rootfsDir.path, Os.getuid(), Os.getgid()),
             )
         } catch (e: Exception) {
+            Log.w(TAG, "ownership handback script could not be written", e)
             return EnvironmentFailure.Storage
         }
         val spec = ChrootHandback.handbackSpec(
