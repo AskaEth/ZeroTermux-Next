@@ -34,6 +34,9 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
 
     /** Adds a new profile or replaces the one with the same id. */
     fun save(profile: RuntimeProfile) {
+        // An unreadable store keeps its stored bytes; accepting the change here would show it
+        // as saved and then lose it on the next start.
+        if (unreadableState.value) return
         val current = state.value
         state.value = if (current.any { it.id == profile.id }) {
             current.map { if (it.id == profile.id) profile else it }
@@ -48,6 +51,7 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
 
     /** Deletes a profile the person made; defaults stay. */
     fun delete(id: String) {
+        if (unreadableState.value) return
         if (state.value.any { it.id == id && it.builtIn }) return
         state.value = state.value.filterNot { it.id == id }
         persist()
@@ -55,6 +59,9 @@ internal class RuntimeProfileStore(private val preferences: SharedPreferences) {
 
     /** The persisted profiles as the sync file's `runtimeProfiles` array. */
     fun exportJson(): String {
+        // Unreadable stored data reads as only the defaults; exporting that would make the sync
+        // overwrite the intact remote profiles.
+        check(!unreadableState.value) { "the stored runtime profiles are unreadable" }
         val data = JSONArray()
         state.value.forEach { data.put(it.toJson()) }
         return data.toString()
