@@ -138,7 +138,6 @@ function view(env, sessions, allPlugins) {
   }
 
   // --- manage ---
-  children.push(groupHeading(t("details_manage")));
   const manage = h("div", { class: "zt-row-group" });
   const b = backend();
   const envOperate = can(b, "environments", "operate");
@@ -186,7 +185,8 @@ function view(env, sessions, allPlugins) {
       onClick: () => deleteEnv(env),
     }));
   }
-  if (manage.childElementCount) children.push(manage);
+  // A permission without any of these actions leaves no section, not an empty heading.
+  if (manage.childElementCount) children.push(groupHeading(t("details_manage")), manage);
 
   return h("div", { class: "zt-page zt-detail" }, centeredList(children));
 }
