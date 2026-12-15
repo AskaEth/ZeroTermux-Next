@@ -129,6 +129,8 @@ internal fun SettingsRoute(
 ) {
     val context = LocalContext.current
     val accessTemplates by model.accessTemplates.templates.collectAsStateWithLifecycle()
+    val sshKeysUnreadable by model.sshKeys.storedKeysUnreadable.collectAsStateWithLifecycle()
+    val profilesUnreadable by model.profiles.storedProfilesUnreadable.collectAsStateWithLifecycle()
     val mcpSettings by model.mcpServices.settings.collectAsStateWithLifecycle()
     val mcpServices by model.mcpServices.services.collectAsStateWithLifecycle()
     val remoteConfig by model.remoteAccess.config.collectAsStateWithLifecycle()
@@ -179,9 +181,9 @@ internal fun SettingsRoute(
             terminalSummary = terminalSummary,
             sync = sync,
             onSync = { nav.page = Page.Sync },
-            sshKeys = sshKeys.size,
+            sshKeys = sshKeys.size.takeUnless { sshKeysUnreadable },
             onSshKeys = { nav.page = Page.SshKeys },
-            runtimeProfiles = profiles.size,
+            runtimeProfiles = profiles.size.takeUnless { profilesUnreadable },
             onRuntimeProfiles = { nav.page = Page.RuntimeProfiles },
             ai = ai,
             onAi = { nav.page = Page.Ai },
@@ -213,7 +215,7 @@ internal fun SettingsRoute(
             usage = profileUsage,
             actions = model.profileActions,
             modifier = modifier,
-            unreadable = model.profiles.storedProfilesUnreadable.collectAsStateWithLifecycle().value,
+            unreadable = profilesUnreadable,
             onReport = onSendReport?.let { send -> { send(runtimeProfilesReportDraft()) } },
         )
         Page.HomeDisplay -> HomeDisplayPage(
@@ -409,7 +411,7 @@ internal fun SettingsRoute(
         Page.SshKeys -> SshKeysPage(
             keys = sshKeys,
             hosts = sshHosts,
-            unreadable = model.sshKeys.storedKeysUnreadable.collectAsStateWithLifecycle().value,
+            unreadable = sshKeysUnreadable,
             onReport = onSendReport?.let { send -> { send(sshKeysReportDraft()) } },
             onOpen = {
                 nav.sshKeyId = it

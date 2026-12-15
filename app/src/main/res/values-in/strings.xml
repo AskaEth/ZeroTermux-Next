@@ -864,6 +864,7 @@
     <string name="ssh_keys_unreadable_body">Kunci SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
     <string name="runtime_profiles_unreadable_title">Konfigurasi runtime tidak dapat dibaca</string>
     <string name="runtime_profiles_unreadable_body">Konfigurasi runtime yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
+    <string name="stored_data_unreadable">Tidak dapat dibaca</string>
     <string name="ai_sessions">Sesi AI</string>
     <string name="ai_session_working">AI sedang bekerja</string>
     <string name="ai_session_waiting">AI menunggu Anda mengonfirmasi perintah</string>

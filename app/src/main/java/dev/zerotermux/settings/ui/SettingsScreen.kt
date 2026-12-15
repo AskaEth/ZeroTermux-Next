@@ -76,9 +76,11 @@ internal fun SettingsPage(
     terminalSummary: String?,
     sync: SyncConfiguration?,
     onSync: () -> Unit,
-    sshKeys: Int,
+    /** How many SSH keys are saved; null when the saved keys cannot be read. */
+    sshKeys: Int?,
     onSshKeys: () -> Unit,
-    runtimeProfiles: Int,
+    /** How many runtime configurations there are; null when the saved ones cannot be read. */
+    runtimeProfiles: Int?,
     onRuntimeProfiles: () -> Unit,
     ai: AiSettings,
     onAi: () -> Unit,
@@ -127,13 +129,17 @@ internal fun SettingsPage(
                 )
                 AppActionRow(
                     label = stringResource(R.string.runtime_profiles),
-                    value = pluralStringResource(R.plurals.runtime_profiles_count, runtimeProfiles, runtimeProfiles),
+                    value = if (runtimeProfiles == null) stringResource(R.string.stored_data_unreadable)
+                    else pluralStringResource(R.plurals.runtime_profiles_count, runtimeProfiles, runtimeProfiles),
                     onClick = onRuntimeProfiles,
                 )
                 AppActionRow(
                     label = stringResource(R.string.ssh_keys),
-                    value = if (sshKeys == 0) stringResource(R.string.ssh_keys_none)
-                    else pluralStringResource(R.plurals.ssh_keys_count, sshKeys, sshKeys),
+                    value = when (sshKeys) {
+                        null -> stringResource(R.string.stored_data_unreadable)
+                        0 -> stringResource(R.string.ssh_keys_none)
+                        else -> pluralStringResource(R.plurals.ssh_keys_count, sshKeys, sshKeys)
+                    },
                     onClick = onSshKeys,
                 )
                 AppActionRow(

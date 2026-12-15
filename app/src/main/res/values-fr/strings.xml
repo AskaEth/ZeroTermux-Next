@@ -864,6 +864,7 @@
     <string name="ssh_keys_unreadable_body">Les clés SSH enregistrées n’ont pas pu être lues. Rien n’a été modifié ni supprimé.</string>
     <string name="runtime_profiles_unreadable_title">Impossible de lire les configurations d\'exécution</string>
     <string name="runtime_profiles_unreadable_body">Les configurations d\'exécution enregistrées n’ont pas pu être lues. Rien n’a été modifié ni supprimé.</string>
+    <string name="stored_data_unreadable">Illisible</string>
     <string name="ai_sessions">Sessions IA</string>
     <string name="ai_session_working">L’IA travaille</string>
     <string name="ai_session_waiting">L’IA attend que vous confirmiez une commande</string>
