@@ -31,11 +31,11 @@ internal object AppMcpBackend {
             sessions = AppMcpSessionOps.create(app),
             files = AppMcpFileOps.create(app),
             ssh = AppMcpSshOps.create(app),
-            plugins = AppMcpUnsupportedOps.plugins,
+            plugins = AppMcpPluginOps.create(app),
             sync = AppMcpSyncOps.create(app),
             profiles = AppMcpProfileOps.create(app),
             settings = AppMcpSettingsOps.create(app),
-            pluginTools = AppMcpUnsupportedOps.pluginTools,
+            pluginTools = AppMcpPluginToolProvider.create(app),
             confirmations = confirmations,
         )
     }
