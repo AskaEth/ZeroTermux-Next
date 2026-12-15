@@ -23,6 +23,7 @@ import dev.zerotermux.environment.data.EnvironmentExporter
 import dev.zerotermux.mcp.McpEnvironmentEdit
 import dev.zerotermux.mcp.McpEnvironmentSpec
 import dev.zerotermux.mcp.McpFailReason
+import dev.zerotermux.mcp.McpImportSource
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpProgress
 import dev.zerotermux.mcp.McpProgressSink
@@ -39,6 +40,7 @@ import java.io.File
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -146,6 +148,7 @@ class AppMcpEnvironmentOpsTest {
     )
     private val cloneCalls = mutableListOf<String>()
     private var cloneResult = EnvironmentClone(7, 9, EnvironmentClone.Outcome.Cloned)
+    private val importCalls = mutableListOf<String>()
 
     // The fake packer's script: each export test sets what its run should emit.
     private var exportPayload = ByteArray(0)
@@ -198,6 +201,14 @@ class AppMcpEnvironmentOpsTest {
             },
             filesDir = filesDir,
             exporter = exporter,
+            deviceArch = { ElfArchitecture.Arm64 },
+            pinnedBootstrap = { null },
+            restoreTermuxBackup = { id, archive, compression ->
+                importCalls += "restore:$id:${archive.name}:$compression"
+            },
+            installBootstrapArchive = { id, archive ->
+                importCalls += "bootstrap:$id:${archive.name}"
+            },
         )
     }
 
@@ -512,7 +523,161 @@ class AppMcpEnvironmentOpsTest {
         assertFalse(File(filesDir, "mcp-exports/7-work.ztbackup.tar.zst").exists())
     }
 
-    // ---- export fixtures ----------------------------------------------------
+    // ---- import ---------------------------------------------------------------
+
+    @Test
+    fun importDistroBackupCreatesEnvironmentWithFileSource() = runBlocking {
+        val archive = importArchive(
+            "debian-backup.tar.gz",
+            gzTar(
+                listOf(
+                    "zerotermux-next.json" to (
+                        """{"format":"zerotermux-rootfs","schema":1,""" +
+                            """"name":"Imported Debian","distribution":"debian","release":"trixie",""" +
+                            """"arch":"arm64","runtime":"proot","createdAt":1730000000000,"appVersion":"test"}"""
+                        ).toByteArray(),
+                    "rootfs/etc/os-release" to "ID=debian\nVERSION_ID=trixie\n".toByteArray(),
+                    "rootfs/bin/sh" to "#!/bin/sh\n".toByteArray(),
+                ),
+            ),
+        )
+        val reports = mutableListOf<McpProgress>()
+        val result = ops.import(McpImportSource(archive.absolutePath), McpProgressSink { reports += it })
+        assertEquals(8L, (result as McpOpResult.Ok).value)
+        assertEquals(
+            listOf("create:Debian:Imported Debian:PRoot:::backup-import:"),
+            backend.calls,
+        )
+        assertTrue(importCalls.isEmpty())
+        assertTrue(reports.any { it.message == "Checking the backup" })
+    }
+
+    @Test
+    fun importDistroBackupPicksTheRecordedRuntimeAndDedupesTheName() = runBlocking {
+        // "work" is the shared fixture's name, so the import lands as "work (2)"; the
+        // manifest records chroot-ng, which the probe reports verbatim.
+        val archive = importArchive(
+            "second.tar.gz",
+            gzTar(
+                listOf(
+                    "zerotermux-next.json" to (
+                        """{"format":"zerotermux-rootfs","name":"work",""" +
+                            """"distribution":"debian","arch":"arm64","runtime":"chroot-ng"}"""
+                        ).toByteArray(),
+                    "rootfs/etc/os-release" to "ID=debian\n".toByteArray(),
+                ),
+            ),
+        )
+        val result = ops.import(McpImportSource(archive.absolutePath), null)
+        assertEquals(8L, (result as McpOpResult.Ok).value)
+        assertEquals(
+            listOf("create:Debian:work (2):ChrootNg:::backup-import:"),
+            backend.calls,
+        )
+    }
+
+    @Test
+    fun importTermuxBackupCreatesEnvironmentAndQueuesTheRestore() = runBlocking {
+        val archive = importArchive(
+            "termux.tar.gz",
+            gzTar(
+                listOf(
+                    "zerotermux-next.json" to """{"format":"zerotermux-backup","name":"Old Phone"}"""
+                        .toByteArray(),
+                    "data/data/com.termux/files/usr/bin/sh" to "#!/bin/sh\n".toByteArray(),
+                    "data/data/com.termux/files/home/notes.txt" to "hi\n".toByteArray(),
+                ),
+            ),
+        )
+        val result = ops.import(McpImportSource(archive.absolutePath), null)
+        assertEquals(8L, (result as McpOpResult.Ok).value)
+        assertEquals(listOf("create:Termux:Old Phone:Termux::::"), backend.calls)
+        assertEquals(listOf("restore:8:${archive.name}:gz"), importCalls)
+    }
+
+    @Test
+    fun importRefusesAPathOutsideTheAppStorage() = runBlocking {
+        val outside = File(temporaryFolder.root, "outside.tar.gz")
+        outside.writeBytes(gzTar(listOf("x" to "y".toByteArray())))
+        for (path in listOf(outside.absolutePath, "../outside.tar.gz", "/etc/passwd")) {
+            val result = ops.import(McpImportSource(path), null)
+            val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+            assertEquals(McpFailReason.InvalidArgument, error.reason)
+        }
+        assertTrue(backend.calls.isEmpty())
+        assertTrue(importCalls.isEmpty())
+    }
+
+    @Test
+    fun importRefusesAMissingOrEmptyFile() = runBlocking {
+        val missing = File(filesDir, "gone.tar.gz")
+        val missingResult = ops.import(McpImportSource(missing.absolutePath), null)
+        assertEquals(
+            McpFailReason.InvalidArgument,
+            ((missingResult as McpOpResult.Failed).error as McpToolError.Failed).reason,
+        )
+        // An empty file never reaches the probe: the size check refuses it first.
+        val empty = importArchive("empty.tar.gz", ByteArray(0))
+        val emptyResult = ops.import(McpImportSource(empty.absolutePath), null)
+        assertEquals(
+            McpFailReason.InvalidArgument,
+            ((emptyResult as McpOpResult.Failed).error as McpToolError.Failed).reason,
+        )
+        assertTrue(backend.calls.isEmpty())
+    }
+
+    @Test
+    fun importRefusesAnUnrecognizedFile() = runBlocking {
+        val archive = importArchive("notes.txt", "just some text\n".toByteArray())
+        val result = ops.import(McpImportSource(archive.absolutePath), null)
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Unsupported, error.reason)
+        assertEquals("the file is not a backup this app can import", error.detail)
+        assertTrue(backend.calls.isEmpty())
+    }
+
+    @Test
+    fun importRefusesABackupForAnotherArchitecture() = runBlocking {
+        val archive = importArchive(
+            "x86.tar.gz",
+            gzTar(
+                listOf(
+                    "zerotermux-next.json" to (
+                        """{"format":"zerotermux-rootfs","name":"PC",""" +
+                            """"distribution":"debian","arch":"x86_64","runtime":"proot"}"""
+                        ).toByteArray(),
+                    "rootfs/etc/os-release" to "ID=debian\n".toByteArray(),
+                ),
+            ),
+        )
+        val result = ops.import(McpImportSource(archive.absolutePath), null)
+        val error = (result as McpOpResult.Failed).error as McpToolError.Failed
+        assertEquals(McpFailReason.Unsupported, error.reason)
+        assertTrue(error.detail?.contains("x86_64") == true)
+        assertTrue(error.detail?.contains("arm64") == true)
+        assertTrue(backend.calls.isEmpty())
+    }
+
+    // ---- export/import fixtures ----------------------------------------------
+
+    /** A file inside filesDir, the only place environments/import accepts archives from. */
+    private fun importArchive(name: String, bytes: ByteArray): File =
+        File(filesDir, name).apply { writeBytes(bytes) }
+
+    private fun gzTar(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { gzip ->
+            TarArchiveOutputStream(gzip).use { tar ->
+                entries.forEach { (name, content) ->
+                    val entry = TarArchiveEntry(name).apply { size = content.size.toLong() }
+                    tar.putArchiveEntry(entry)
+                    tar.write(content)
+                    tar.closeArchiveEntry()
+                }
+            }
+        }
+        return out.toByteArray()
+    }
 
     private fun show(vararg envs: LinuxEnvironment) {
         backend.updateSnapshot(EnvironmentSnapshot(environments = envs.toList()))
