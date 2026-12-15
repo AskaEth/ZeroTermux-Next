@@ -33,6 +33,7 @@ import dev.zerotermux.plugins.TERMUX_CONFIG_LAYOUT_KEY
 import dev.zerotermux.plugins.TERMINAL_FONT_SIZES
 import dev.zerotermux.sync.SyncPluginEntry
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -790,7 +791,15 @@ internal class PluginStore(
         // this is the step that reads files.
         val file = File(versionDir, path)
         if (!file.toPath().normalize().startsWith(versionDir.toPath())) return null
-        return runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull()
+        return try {
+            file.takeIf { it.isFile }?.readText()
+        } catch (e: IOException) {
+            // A missing file and an unreadable one both drop the contribution, but only
+            // the second is a failure worth a log line.
+            // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
+            runCatching { Log.w(TAG, "plugin data file '$path' could not be read", e) }
+            null
+        }
     }
 
     /** Updates confirmed by surviving a restart lose their rollback copy here. */
