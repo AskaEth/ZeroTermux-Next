@@ -104,7 +104,7 @@ Hosts that live as long as the process — longer than the ViewModel — are pro
 
 ## Constraints
 
-`./gradlew :app:checkArchitecture` checks the first seven; CI runs it every time, and failures print the violating location and how to fix it.
+`./gradlew :app:checkArchitecture` checks the first eight; CI runs it every time, and failures print the violating location and how to fix it.
 
 1. Only the `app` package, `MainActivity`, and the `data/` packages may reference `data/` packages. Pages, models, and shared code receive the data they need as parameters and expose operations as callbacks; the `app` layer connects to the data layer.
 2. `app` is the top layer: except for `MainActivity`, code outside `app` does not reference the `app` package.
@@ -133,10 +133,11 @@ Hosts that live as long as the process — longer than the ViewModel — are pro
 5. Interface text is obtained only through `stringResource` and `pluralStringResource` in `common/TextWrapping.kt`; Compose's same-named functions appear only in that file.
 6. `SharedPreferences` appears only in the `data/` packages and `PrototypeViewModel.kt`.
 7. JDK process-query APIs (`ProcessHandle`, `Process.toHandle()`) are not used: they are not in the Android SDK — Kotlin compiles them only because the host JDK provides them, and the first call crashes with `NoClassDefFoundError` on older devices. Process-tree cleanup goes through the process table plus kill, as in `plugins/data/PluginScriptRunner.kt`.
-8. The app has a single Activity (`singleTask`). Since Android 13, switching languages does not recreate the Activity.
-9. Terminal colors stay dark under both light and dark themes.
-10. Terminal sessions split on whether the environment's files really sit on the device: an environment with files (a Termux environment whose bootstrap package finished installing, an installed rootfs environment) gets a real pty process hosted by the `terminal/data/TerminalSessionService` foreground service; an environment without files has no process to start — the backend keeps it stopped and reports the environment unsupported on start.
-11. SSH sessions are hosted by `ssh/data/SshSessionHost`: each session owns one `SshClientSession` and one `SshSessionTransport`, the latter swapping in a new channel on reconnect while staying the same `TerminalTransport` to the interface, so the screen survives; the foreground service's keep-alive count adds local ptys and SSH sessions together.
+8. Main sources do not use `runCatching`: it swallows `CancellationException` along with programming errors and often turns failures into default values, so damaged data gets saved and overwritten later; catch specific exception types only, and keep missing data separate from damaged data.
+9. The app has a single Activity (`singleTask`). Since Android 13, switching languages does not recreate the Activity.
+10. Terminal colors stay dark under both light and dark themes.
+11. Terminal sessions split on whether the environment's files really sit on the device: an environment with files (a Termux environment whose bootstrap package finished installing, an installed rootfs environment) gets a real pty process hosted by the `terminal/data/TerminalSessionService` foreground service; an environment without files has no process to start — the backend keeps it stopped and reports the environment unsupported on start.
+12. SSH sessions are hosted by `ssh/data/SshSessionHost`: each session owns one `SshClientSession` and one `SshSessionTransport`, the latter swapping in a new channel on reconnect while staying the same `TerminalTransport` to the interface, so the screen survives; the foreground service's keep-alive count adds local ptys and SSH sessions together.
 
 ## Cross-cutting parts
 

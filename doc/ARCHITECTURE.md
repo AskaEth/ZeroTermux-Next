@@ -104,7 +104,7 @@ flowchart TD
 
 ## 约束
 
-`./gradlew :app:checkArchitecture` 检查前七条，CI 每次都运行，失败时会写出违反的位置和改法。
+`./gradlew :app:checkArchitecture` 检查前八条，CI 每次都运行，失败时会写出违反的位置和改法。
 
 1. 只有 `app` 包、`MainActivity` 和各 `data/` 包可以引用 `data/` 包。页面、模型和公共代码需要的数据作为参数传入，操作改为回调，由 `app` 层连接到数据层。
 2. `app` 在最上层：除 `MainActivity` 外，`app` 以外的代码不引用 `app` 包。
@@ -133,10 +133,11 @@ flowchart TD
 5. 界面文字只通过 `common/TextWrapping.kt` 的 `stringResource` 和 `pluralStringResource` 取得，Compose 自带的同名函数只在该文件中出现。
 6. `SharedPreferences` 只出现在各 `data/` 包和 `PrototypeViewModel.kt`。
 7. 不用 JDK 的进程查询 API（`ProcessHandle`、`Process.toHandle()`）：这些类不在 Android SDK 中，Kotlin 能编译只是因为本机 JDK 提供了它们，低版本设备上第一次调用就会 `NoClassDefFoundError`；进程树清理走进程表加 kill 命令（参考 `plugins/data/PluginScriptRunner.kt`）。
-8. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
-9. 终端配色在深浅两种主题下都保持深色。
-10. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（装完 Termux 基础包的 Termux 环境、已安装的 rootfs 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境没有可启动的进程，后端保持它停止并在启动时报环境不支持。
-11. SSH 会话由 `ssh/data/SshSessionHost` 托管：每个会话一个 `SshClientSession` 和一个 `SshSessionTransport`，后者在重连时换入新通道、对界面保持同一个 `TerminalTransport`，屏幕内容不丢；前台服务的存活计数把本地 pty 与 SSH 会话相加。
+8. 主程序不用 `runCatching`：它会连 `CancellationException` 与编程错误一起吞掉，常把失败变成默认值，损坏的数据随后被保存覆盖；只捕获具体异常类型，没有数据与数据损坏要分开。
+9. 应用只有一个 Activity（`singleTask`）。Android 13 起切换语言不重建 Activity。
+10. 终端配色在深浅两种主题下都保持深色。
+11. 终端会话按“环境的文件是否真的在设备上”分界：文件在的环境（装完 Termux 基础包的 Termux 环境、已安装的 rootfs 环境）接真实 pty 进程，由前台服务 `terminal/data/TerminalSessionService` 托管；没有文件的环境没有可启动的进程，后端保持它停止并在启动时报环境不支持。
+12. SSH 会话由 `ssh/data/SshSessionHost` 托管：每个会话一个 `SshClientSession` 和一个 `SshSessionTransport`，后者在重连时换入新通道、对界面保持同一个 `TerminalTransport`，屏幕内容不丢；前台服务的存活计数把本地 pty 与 SSH 会话相加。
 
 ## 跨功能的部分
 

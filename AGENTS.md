@@ -43,7 +43,7 @@ python3 tools/upstream.py prepare
 - 文字一律通过项目内的 `stringResource` 和 `pluralStringResource`（`common/TextWrapping.kt`）取得，中文才能按词断行。多项信息用 `facts()` 连接，嵌入句子的名称用 `keepTogether()`。
 - 新文案同时写入 `res/values/strings.xml` 和 `res/values-zh/strings.xml`，格式参数保持一致。
 - 所有状态变化都要有过渡：页面进出、列表增删、按钮和状态替换、主题切换。时长用 `SHORT_UI_TRANSITION_MS` 等现有常量。
-- 只为确实存在的需求增加复杂度。不编写多层回退链条，不保留被取代的旧路径；修问题修根因，并搜一遍同类问题一起改。
+- 只为确实存在的需求增加复杂度。不编写多层回退链条，不保留被取代的旧路径；主程序不用 `runCatching`，只捕获具体异常，`checkArchitecture` 会检查；修问题修根因，并搜一遍同类问题一起改。
 - 注释写“为什么”，不复述代码。
 
 ## 界面与文案
