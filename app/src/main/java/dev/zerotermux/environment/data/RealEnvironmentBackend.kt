@@ -2219,14 +2219,21 @@ internal fun directorySizeBytes(
     }
     val seenInodes = HashSet<Pair<Long, Long>>()
     var total = 0L
+    var unreadable = 0
     val pending = ArrayDeque<Pair<Path, String>>()
     pending.add(root.toPath() to "")
+    // A path that vanished mid-walk is a race, not damage; only a still-present
+    // entry that cannot be measured counts toward the warning below.
+    fun noteUnreadable(path: Path) {
+        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) unreadable++
+    }
     while (pending.isNotEmpty()) {
         val (path, rel) = pending.removeLast()
         if (Files.isSymbolicLink(path)) {
             // A link's st_size is the byte length of the path it points at; the target's
             // own bytes never count.
-            total += linkSize(path)
+            val size = linkSize(path)
+            if (size != null) total += size else noteUnreadable(path)
         } else if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
             var dirDev: Long? = null
             var dirDevRead = false
@@ -2242,8 +2249,10 @@ internal fun directorySizeBytes(
                     if (!dirDevRead) {
                         dirDev = fileStat(path.toFile())?.dev
                         dirDevRead = true
+                        if (dirDev == null) noteUnreadable(path)
                     }
                     val childDev = fileStat(child.toFile())?.dev
+                    if (childDev == null) noteUnreadable(child)
                     if (childDev == null || dirDev == null || childDev != dirDev) {
                         continue
                     }
@@ -2253,12 +2262,22 @@ internal fun directorySizeBytes(
         } else {
             val st = fileStat(path.toFile())
             // Only st_nlink > 1 can hide a hardlink twin; those pay the dedup cost.
-            // An unreadable stat keeps the old behavior — count the bytes.
+            // An unreadable stat falls back to a plain size read; one that also fails
+            // is counted so the walk does not silently under-report.
             if (st == null) {
-                total += fileSize(path)
+                val size = fileSize(path)
+                if (size != null) total += size else noteUnreadable(path)
             } else if (st.links <= 1 || seenInodes.add(st.dev to st.ino)) {
                 total += st.size
             }
+        }
+    }
+    if (unreadable > 0) {
+        runCatching {
+            Log.w(
+                RealEnvironmentBackend.TAG,
+                "environment size walk could not measure $unreadable entries under ${root.absolutePath}",
+            )
         }
     }
     return total
@@ -2317,13 +2336,13 @@ internal suspend fun prepareEnvironmentDelete(
     return if (teardown()) null else EnvironmentFailure.Delete.Mounts
 }
 
-private fun linkSize(path: Path): Long =
+private fun linkSize(path: Path): Long? =
     // Files.size has no LinkOption overload on Android; lstat's st_size of a link is
     // the byte length of the path it points at.
     runCatching {
         Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
             .size()
-    }.getOrDefault(0L)
+    }.getOrNull()
 
-private fun fileSize(path: Path): Long =
-    runCatching { Files.size(path) }.getOrDefault(0L)
+private fun fileSize(path: Path): Long? =
+    runCatching { Files.size(path) }.getOrNull()
