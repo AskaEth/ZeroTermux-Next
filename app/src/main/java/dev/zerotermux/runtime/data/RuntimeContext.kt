@@ -1,8 +1,10 @@
 package dev.zerotermux.runtime.data
 
 import android.content.Context
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import android.util.Log
 import dev.zerotermux.runtime.RuntimePaths
 import java.io.File
 
@@ -19,7 +21,11 @@ internal fun runtimePaths(context: Context): RuntimePaths {
     val prootTemp = File(filesDir, "proot-tmp").apply { mkdirs() }
     val chrootNgTemp = File(filesDir, "cng-tmp").apply {
         mkdirs()
-        runCatching { Os.chmod(path, OsConstants.S_IRWXU) }
+        try {
+            Os.chmod(path, OsConstants.S_IRWXU)
+        } catch (e: ErrnoException) {
+            Log.w("RuntimeContext", "failed to chmod $path to 0700", e)
+        }
     }
     return RuntimePaths(
         nativeLibraryDir = context.applicationInfo.nativeLibraryDir,
