@@ -985,16 +985,32 @@ def apply_patches(name, src_dir):
     if not patch_dir.is_dir():
         return
     patches = sorted(patch_dir.glob("*.patch"))
+    src_path = Path(src_dir).resolve()
+    # Prevent git from discovering the outer project repository when src_dir
+    # lives inside build/, which would otherwise ignore patch paths silently.
+    env = os.environ.copy()
+    env["GIT_CEILING_DIRECTORIES"] = str(src_path.parent)
     for patch in patches:
         result = subprocess.run(
             ["git", "apply", "--whitespace=nowarn", str(patch)],
-            cwd=src_dir,
+            cwd=src_path,
+            env=env,
             capture_output=True,
             text=True,
         )
         if result.returncode != 0:
             detail = result.stderr.strip() or result.stdout.strip()
             fail(f"{name}: patch {patch.name} does not apply cleanly: {detail}")
+        verify = subprocess.run(
+            ["git", "apply", "--check", "--reverse", str(patch)],
+            cwd=src_path,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        if verify.returncode != 0:
+            detail = verify.stderr.strip() or verify.stdout.strip()
+            fail(f"{name}: patch {patch.name} did not take effect: {detail}")
         print(f"{name}: applied {patch.name}")
 
 
