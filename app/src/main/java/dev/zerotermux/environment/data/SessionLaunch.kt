@@ -15,6 +15,7 @@ import dev.zerotermux.runtime.data.FakeProcFiles
 import dev.zerotermux.runtime.data.ProotLaunch
 import dev.zerotermux.runtime.data.ZtLib
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -217,7 +218,16 @@ private fun writeFakeProcFiles(rootfs: File) {
  * launch that changes nothing must not rewrite what the previous session left behind.
  */
 internal fun writeIfChanged(file: File, content: String) {
-    if (file.isFile && runCatching { file.readText() }.getOrNull() == content) return
+    val existing = if (file.isFile) {
+        try {
+            file.readText()
+        } catch (_: IOException) {
+            null
+        }
+    } else {
+        null
+    }
+    if (existing == content) return
     file.parentFile?.mkdirs()
     // A unique name per write: launches run concurrently (plugin info rows start together),
     // and a shared temporary name let one launch rename away the file another was writing.
