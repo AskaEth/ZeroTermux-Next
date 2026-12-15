@@ -945,7 +945,6 @@
     <string name="web_pair_unavailable">휴대전화에서 페어링이 열려 있지 않습니다. 먼저 원격 액세스에서 브라우저 페어링을 선택하세요.</string>
     <string name="web_pair_already_paired">이 브라우저는 이미 페어링되어 있습니다.</string>
     <string name="web_pair_wrong_code_locked">잘못된 코드를 너무 많이 입력했습니다. 휴대전화에서 새 코드를 받으세요.</string>
-    <string name="web_style_credit">웹 페이지 스타일은 PurevEP / PureLXC / PureVM 프로젝트에서 가져왔으며 MPL-2.0에 따라 사용합니다.</string>
     <string name="remote_access">원격 액세스</string>
     <string name="access_templates">권한 템플릿</string>
     <string name="access_template_name">이름</string>

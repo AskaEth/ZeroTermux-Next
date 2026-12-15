@@ -945,7 +945,6 @@
     <string name="web_pair_unavailable">スマートフォンでペアリングが開始されていません。先に「リモートアクセス」で「ブラウザーをペアリング」を選んでください。</string>
     <string name="web_pair_already_paired">このブラウザーはすでにペアリングされています。</string>
     <string name="web_pair_wrong_code_locked">誤ったコードが多すぎます。スマートフォンで新しいコードを取得してください。</string>
-    <string name="web_style_credit">ウェブページのスタイルは PurevEP / PureLXC / PureVM プロジェクトのもので、MPL-2.0 に基づいて使用しています。</string>
     <string name="remote_access">リモートアクセス</string>
     <string name="access_templates">権限テンプレート</string>
     <string name="access_template_name">名前</string>

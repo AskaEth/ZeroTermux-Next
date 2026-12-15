@@ -24,7 +24,7 @@ const ORIGIN_FILTERS = [
 
 
 export function createEnvPage() {
-  mountPage(async () => {
+  return mountPage(async () => {
     const b = backend();
     if (!can(b, "environments", "manage") || !supports(b, "environments/create")) {
       const err = new Error(t("err_permission_denied"));

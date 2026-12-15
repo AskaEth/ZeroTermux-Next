@@ -1033,7 +1033,6 @@ web_pair_wrong_code_locked,,Too many wrong codes. Get a new code on the phone.,�
 web_pair_wrong_code,one,Wrong code. %1$d attempt left.,配对码不正确，还可以尝试 %1$d 次。,Code erroné. %1$d essai restant.,
 web_pair_wrong_code,many,Wrong code. %1$d attempts left.,配对码不正确，还可以尝试 %1$d 次。,Code erroné. %1$d essais restants.,
 web_pair_wrong_code,other,Wrong code. %1$d attempts left.,配对码不正确，还可以尝试 %1$d 次。,Code erroné. %1$d essais restants.,
-web_style_credit,,The web page's styles come from the PurevEP / PureLXC / PureVM project and are used under the MPL-2.0.,网页的界面样式来自 PurevEP / PureLXC / PureVM 项目，按 MPL-2.0 许可使用。,Les styles de la page web proviennent du projet PurevEP / PureLXC / PureVM et sont utilisés sous MPL-2.0.,
 remote_access,,Remote access,远程访问,Accès à distance,
 access_templates,,Permission templates,权限模板,Modèles d’autorisation,
 access_template_name,,Name,名称,Nom,

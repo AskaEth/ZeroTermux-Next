@@ -3,6 +3,7 @@
 
 import { t } from "./i18n.js";
 import { icon } from "./icons.js";
+import { calm } from "./motion.js";
 
 /** h("div", {class:"x", onclick:fn, text:"hi"}, child, "raw text") */
 export function h(tag, attrs = {}, ...children) {
@@ -92,10 +93,9 @@ export function actionRow({ label, value, supporting, iconName, onClick, danger 
   return row;
 }
 
-/** ActionTextButton: text (optionally icon) button used inside rows and bars. */
 /**
- * The page's main action where the phone uses a filled Button (create, install): the
- * PureLXC primary button, so it reads the same as dialog confirmations.
+ * The page's main action where the phone uses a filled Button (create, install), drawn
+ * like a dialog's confirm button.
  */
 export function filledButton(label, onClick, { disabled = false } = {}) {
   const btn = h("button", { class: "button button-primary", type: "button", disabled }, label);
@@ -209,9 +209,16 @@ export function dialog({ title, body, actions = [], wide = false, onClose } = {}
   const region = document.getElementById("dialogRegion");
   if (!region) return Promise.resolve();
   return new Promise((resolve) => {
+    let closed = false;
     const close = () => {
-      backdrop.remove();
+      if (closed) return;
+      closed = true;
+      document.removeEventListener("keydown", onKey);
+      leave(backdrop);
       resolve();
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") close();
     };
     const actionButtons = actions.map((a) => {
       const btn = h("button", {
@@ -229,28 +236,19 @@ export function dialog({ title, body, actions = [], wide = false, onClose } = {}
       h("div", {
         class: `dialog zt-dialog ${wide ? "is-wide" : ""}`,
         role: "dialog",
+        tabindex: -1,
         attrs: { "aria-modal": "true", "aria-label": title ?? "" },
       },
-        h("div", { class: "dialog-heading" },
-          h("h2", { text: title ?? "" }),
-          (() => {
-          const closeBtn = h("button", { class: "dialog-close", type: "button", attrs: { "aria-label": t("close") } }, appIcon("ic_close"));
-          closeBtn.addEventListener("click", close);
-          return closeBtn;
-        })()),
+        title ? h("div", { class: "dialog-heading" }, h("h2", { text: title })) : null,
         typeof body === "function" ? body(close) : h("div", { class: "zt-dialog-body" }, body),
         h("div", { class: "dialog-actions" }, actionButtons)));
     backdrop.addEventListener("click", (event) => {
       if (event.target === backdrop) close();
     });
-    document.addEventListener("keydown", function onKey(event) {
-      if (event.key === "Escape") {
-        document.removeEventListener("keydown", onKey);
-        close();
-      }
-    });
+    document.addEventListener("keydown", onKey);
     region.append(backdrop);
-    backdrop.querySelector("input, textarea, select, button")?.focus();
+    // A field takes focus; otherwise the dialog itself does, so Tab starts inside it.
+    (backdrop.querySelector("input, textarea, select") ?? backdrop.querySelector(".dialog"))?.focus();
   });
 }
 
@@ -286,8 +284,11 @@ export function sheet({ title, body, actions = [] } = {}) {
   const region = document.getElementById("dialogRegion");
   if (!region) return Promise.resolve();
   return new Promise((resolve) => {
+    let closed = false;
     const close = () => {
-      backdrop.remove();
+      if (closed) return;
+      closed = true;
+      leave(backdrop);
       resolve();
     };
     const backdrop = h("div", { class: "zt-sheet-backdrop", role: "presentation" },
@@ -317,6 +318,21 @@ export function sheet({ title, body, actions = [] } = {}) {
     });
     region.append(backdrop);
   });
+}
+
+/** Plays an overlay's exit, then removes it; without motion it goes at once. */
+function leave(node) {
+  if (calm()) {
+    node.remove();
+    return;
+  }
+  node.classList.add("is-closing");
+  node.style.pointerEvents = "none";
+  const done = () => node.remove();
+  node.addEventListener("animationend", (event) => {
+    if (event.target === node.firstElementChild || event.target === node) done();
+  });
+  setTimeout(done, 400);
 }
 
 /** Field helpers: labeled text input / textarea / select wrappers. */
@@ -361,5 +377,9 @@ export function toast(message, { error = false } = {}) {
   if (!region) return;
   const item = h("div", { class: `toast ${error ? "toast-error" : ""}`, text: message });
   region.append(item);
-  setTimeout(() => item.remove(), 4200);
+  setTimeout(() => {
+    if (calm()) { item.remove(); return; }
+    item.classList.add("is-leaving");
+    item.addEventListener("animationend", () => item.remove(), { once: true });
+  }, 4200);
 }

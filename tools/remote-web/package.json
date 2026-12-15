@@ -8,14 +8,13 @@
   },
   "scripts": {
     "build": "node ./build.mjs",
-    "dev": "python dev-server.py"
+    "dev": "node ./build.mjs --preview && python -m http.server 8765 --bind 127.0.0.1 -d preview"
   },
   "dependencies": {
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0"
   },
   "devDependencies": {
-    "esbuild": "0.25.5",
-    "purgecss": "^9.1.0"
+    "esbuild": "0.25.5"
   }
 }

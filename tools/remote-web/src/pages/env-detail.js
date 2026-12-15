@@ -15,12 +15,19 @@ import {
   loggedFallback,
 } from "./common.js";
 import { pluginAppliesToEnv } from "./plugins.js";
+import { homePage, splitLayout } from "./home.js";
 
 const backend = () => store.backend;
 
-export function envDetailPage(params) {
-  const id = Number(params.id);
-  mountPage(async () => {
+export function envDetailPage(params, from) {
+  // From 900 px the list and the detail share the screen; home draws both.
+  if (splitLayout()) return homePage.render(params, from);
+  return detailInto(Number(params.id), null);
+}
+
+/** Mounts one environment's detail into `into` (the split view's pane), or as the page. */
+export function detailInto(id, into, options = {}) {
+  return mountPage(async () => {
     const [env, sessions, plugins] = await Promise.all([
       backend().environmentDetails(id),
       can(backend(), "sessions") ? backend().listSessions().catch(loggedFallback([])) : Promise.resolve([]),
@@ -33,7 +40,7 @@ export function envDetailPage(params) {
       throw err;
     }
     return view(env, sessions.filter((s) => s.environmentId === env.id && s.kind === "environment"), plugins);
-  });
+  }, { into, ...options });
 }
 
 function view(env, sessions, allPlugins) {
@@ -230,15 +237,9 @@ function primaryButton(env, sessionCount) {
 async function run(fn) {
   try {
     await fn();
-    refreshAfterMutation();
   } catch (error) {
     toast(error?.message || t("err_generic"), { error: true });
   }
-}
-
-function refreshAfterMutation() {
-  // REST has no push channel; reload keeps the hash route and refetches.
-  if (backend().kind === "rest") location.reload();
 }
 
 async function stopDialog(env) {
@@ -276,7 +277,6 @@ async function cloneEnv(env) {
   try {
     await backend().cloneEnvironment(env.id);
     toast(t("clone_done_plain"));
-    refreshAfterMutation();
   } catch (error) {
     toast(error?.message || t("err_generic"), { error: true });
   }
@@ -320,7 +320,7 @@ async function newSession(env) {
 }
 
 function sessionRow(s, env, isLast) {
-  const row = h("div", { class: `zt-row zt-row-link ${isLast ? "is-last" : ""}`, role: "button", tabindex: 0 },
+  const row = h("div", { class: `zt-row zt-row-link ${isLast ? "is-last" : ""}`, role: "button", tabindex: 0, dataset: { termKey: s.key } },
     h("span", { class: "zt-row-main" },
       h("span", { class: "zt-row-label", text: facts(t("session_number", s.number), relativeTime(s.lastActiveAt ?? s.openedAt)) }),
       h("span", { class: "zt-row-support zt-mono", text: s.directory ?? "" }),
@@ -382,7 +382,6 @@ async function editDialog(env) {
           if (!trimmed || trimmed === previous) return false;
           try {
             await backend().editEnvironment(env.id, { name: trimmed });
-            refreshAfterMutation();
           } catch (error) {
             toast(error?.message || t("err_generic"), { error: true });
           }
@@ -417,7 +416,6 @@ async function runtimeDialog(env) {
     try {
       if (stopsFirst) await b.stopEnvironment(env.id);
       await b.editEnvironment(env.id, { runtime: rt });
-      refreshAfterMutation();
     } catch (error) {
       toast(error?.message || t("err_generic"), { error: true });
     }
@@ -489,7 +487,6 @@ async function profileDialog(env) {
           onClick: async () => {
             try {
               await b.editEnvironment(env.id, { profileId: selected });
-              refreshAfterMutation();
             } catch (error) {
               toast(error?.message || t("err_generic"), { error: true });
             }
@@ -503,7 +500,9 @@ async function profileDialog(env) {
 }
 
 export const envDetailRoute = {
-  title: (params) => t("environment_details"),
-  parent: "/environments",
+  // In the split view this is the environments page with one selected.
+  title: () => (splitLayout() ? t("environments") : t("environment_details")),
+  get parent() { return splitLayout() ? null : "/environments"; },
+  inPlace: (from, to) => homePage.inPlace(from, to),
   render: envDetailPage,
 };

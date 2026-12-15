@@ -515,7 +515,7 @@ async function chooseLoginShell(envId) {
 
 function terminalPage(params) {
   const sessionKey = params.key;
-  mountPage(async () => {
+  return mountPage(async () => {
     const b = backend();
     const sessions = await b.listSessions();
     const session = sessions.find((s) => s.key === sessionKey);

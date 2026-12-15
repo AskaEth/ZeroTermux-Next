@@ -1,9 +1,7 @@
-// Backend facade: one semantic surface every page calls. Three transports:
-//  - "tools": the paired server's /api/tools/call + /api/events (the r5-web-backend
-//    wiring; preferred whenever the server answers tools/list);
-//  - "rest": the existing remote REST contract (environments, sessions, pairing,
-//    terminal WebSocket) for servers that predate tools/call;
-//  - "mock": an in-page fake for `?mock=<scenario>` previews and node tests.
+// Backend facade: one semantic surface every page calls. Two transports:
+//  - "tools": the paired server's /api/tools/call + /api/events;
+//  - "mock": an in-page fake for `?mock=<scenario>`, built only into local previews
+//    (`npm run dev`); the bundle the app ships has no mock entry.
 //
 // Every transport returns the same normalized shapes documented on each normalizer.
 // Operations a transport cannot do throw {kind:"unsupported"}; pages hide entries
@@ -193,12 +191,14 @@ function mockScenario() {
 }
 
 /**
- * Picks the transport. Order: explicit ?mock → tools/call probe → legacy REST.
- * Returns {backend, paired, browser} — paired=false routes to the pairing page.
+ * Picks the transport and reports whether this browser is paired.
+ * Returns {backend, paired} — paired=false routes to the pairing page.
  */
 export async function initBackend() {
-  const scenario = mockScenario();
-  if (scenario !== null) {
+  // ZT_PREVIEW is a build-time constant: false in the shipped bundle, so the mock and
+  // this branch are dropped from it entirely.
+  if (ZT_PREVIEW) {
+    const scenario = mockScenario() ?? "normal";
     const { createMockBackend } = await import("./backend-mock.js");
     const backend = createMockBackend(scenario);
     return { backend, paired: await backend.pairingState() };
@@ -207,26 +207,11 @@ export async function initBackend() {
   const { createToolsBackend } = await import("./backend-tools.js");
   const toolsBackend = createToolsBackend();
   try {
-    const tools = await listTools();
-    if (tools.length > 0) {
-      toolsBackend.setTools(tools);
-      return { backend: toolsBackend, paired: true };
-    }
+    toolsBackend.setTools(await listTools());
+    return { backend: toolsBackend, paired: true };
   } catch (error) {
     if (error?.status === 401 || error?.kind === "auth.required") {
       return { backend: toolsBackend, paired: false };
-    }
-    // tools/call missing entirely → fall through to REST.
-  }
-
-  const { createRestBackend } = await import("./backend-rest.js");
-  const restBackend = createRestBackend();
-  try {
-    await restBackend.listEnvironments();
-    return { backend: restBackend, paired: true };
-  } catch (error) {
-    if (error?.status === 401 || error?.kind === "auth.required") {
-      return { backend: restBackend, paired: false };
     }
     throw error;
   }
@@ -236,8 +221,7 @@ export async function initBackend() {
  * Whether the transport can serve one operation, named like its tool
  * ("environments/delete", "plugins/ui", "ssh/delete"). The tools transport
  * answers from the tools/list set — the same filter that hides denied entries;
- * REST answers only for its fixed endpoint surface; the mock answers for what
- * it implements. Pages hide entries whose op is unsupported.
+ * the mock answers for what it implements. Pages hide entries whose op is unsupported.
  */
 export function supports(backend, op) {
   if (typeof backend?.supports === "function") return backend.supports(op);

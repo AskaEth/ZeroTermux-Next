@@ -26,9 +26,24 @@ function svgFor(name) {
  * icon("ic_terminal") → SVGElement sized by CSS (.zt-icon default 24px).
  * Unknown names render nothing; callers that need a fallback pass one.
  */
+let copies = 0;
+
 export function icon(name, className = "zt-icon") {
   const node = svgFor(name);
   if (!node) return document.createTextNode("");
+  // A page resolves url(#g1) to the first element with that id, which may sit inside a
+  // hidden copy and then paints nothing; every copy gets ids of its own.
+  const owned = node.querySelectorAll("[id]");
+  if (owned.length) {
+    const suffix = `-${++copies}`;
+    for (const el of owned) el.id += suffix;
+    for (const el of node.querySelectorAll("[fill^='url(#'], [stroke^='url(#']")) {
+      for (const attr of ["fill", "stroke"]) {
+        const value = el.getAttribute(attr);
+        if (value?.startsWith("url(#")) el.setAttribute(attr, value.replace(/\)$/, `${suffix})`));
+      }
+    }
+  }
   const existing = node.getAttribute("class");
   node.setAttribute("class", [existing, className].filter(Boolean).join(" ") || "zt-icon");
   node.setAttribute("aria-hidden", "true");

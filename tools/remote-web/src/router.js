@@ -34,13 +34,15 @@ function compile(pattern) {
  */
 export function register(pattern, page) {
   const { regex, keys } = compile(pattern);
-  pages.set(pattern, { ...page, regex, keys });
+  // Inherit rather than copy: a route may compute title or parent from the current width
+  // through getters, and a copy would freeze them at registration.
+  pages.set(pattern, Object.assign(Object.create(page), { regex, keys }));
 }
 
 export function navigate(path, { replace = false } = {}) {
   const hash = path.startsWith("#") ? path : `#${path}`;
   if (location.hash === hash) {
-    render();
+    render(true);
     return;
   }
   if (replace) {
@@ -79,10 +81,16 @@ export function currentRoute() {
 let render = () => {};
 
 export function start(onRender) {
-  render = () => renderRoute(onRender);
-  window.addEventListener("hashchange", render);
-  window.addEventListener("popstate", render);
-  render();
+  // Browser back fires popstate and then hashchange for the same address; render once.
+  let shown = null;
+  render = (force = false) => {
+    if (!force && location.hash === shown) return;
+    shown = location.hash;
+    renderRoute(onRender);
+  };
+  window.addEventListener("hashchange", () => render());
+  window.addEventListener("popstate", () => render());
+  render(true);
 }
 
 function renderRoute(onRender) {

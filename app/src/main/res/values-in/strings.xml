@@ -945,7 +945,6 @@
     <string name="web_pair_unavailable">Pemasangan belum dibuka di ponsel. Pilih Pasangkan browser di Akses jarak jauh terlebih dahulu.</string>
     <string name="web_pair_already_paired">Browser ini sudah dipasangkan.</string>
     <string name="web_pair_wrong_code_locked">Terlalu banyak kode salah. Dapatkan kode baru di ponsel.</string>
-    <string name="web_style_credit">Gaya halaman web berasal dari proyek PurevEP / PureLXC / PureVM dan digunakan di bawah MPL-2.0.</string>
     <string name="remote_access">Akses jarak jauh</string>
     <string name="access_templates">Templat izin</string>
     <string name="access_template_name">Nama</string>

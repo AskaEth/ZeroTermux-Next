@@ -1034,7 +1034,6 @@
     <plurals name="web_pair_wrong_code">
         <item quantity="other">配对码不正确，还可以尝试 %1$d 次。</item>
     </plurals>
-    <string name="web_style_credit">网页的界面样式来自 PurevEP / PureLXC / PureVM 项目，按 MPL-2.0 许可使用。</string>
     <string name="remote_access">远程访问</string>
     <string name="access_templates">权限模板</string>
     <string name="access_template_name">名称</string>

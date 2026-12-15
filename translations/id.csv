@@ -973,7 +973,6 @@ web_pair_unavailable,,Pairing is not open on the phone. Choose Pair a browser in
 web_pair_already_paired,,This browser is already paired.,此浏览器已经配对。,Browser ini sudah dipasangkan.,
 web_pair_wrong_code_locked,,Too many wrong codes. Get a new code on the phone.,错误次数过多，请在手机上重新获取配对码。,Terlalu banyak kode salah. Dapatkan kode baru di ponsel.,
 web_pair_wrong_code,other,Wrong code. %1$d attempts left.,配对码不正确，还可以尝试 %1$d 次。,Kode salah. Sisa %1$d percobaan.,
-web_style_credit,,The web page's styles come from the PurevEP / PureLXC / PureVM project and are used under the MPL-2.0.,网页的界面样式来自 PurevEP / PureLXC / PureVM 项目，按 MPL-2.0 许可使用。,Gaya halaman web berasal dari proyek PurevEP / PureLXC / PureVM dan digunakan di bawah MPL-2.0.,
 remote_access,,Remote access,远程访问,Akses jarak jauh,
 access_templates,,Permission templates,权限模板,Templat izin,
 access_template_name,,Name,名称,Nama,

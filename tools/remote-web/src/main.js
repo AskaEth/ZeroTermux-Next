@@ -1,14 +1,10 @@
-// Remote web entry point: boots i18n, the web-local theme, the backend
-// transport (mock scenario / tools / REST) and the hash router, then maps
-// routes onto the page modules under pages/. Pages own their topbar title
-// and actions; the shell only frames them.
+// Remote web entry point: boots i18n, the web-local theme, the backend transport and
+// the hash router, then maps routes onto the page modules under pages/. Pages own their
+// topbar title and actions; the shell only frames them. Every route change runs as one
+// view transition whose kind follows where the person went (motion.js, app.css).
 
-import "../styles/foundation.css";
-import "../styles/surfaces.css";
-import "../styles/overrides.css";
-import "../styles/remote.css";
-import "../styles/zt.css";
 import "@xterm/xterm/css/xterm.css";
+import "../styles/app.css";
 
 import { initI18n, t } from "./i18n.js";
 import { initTheme } from "./theme.js";
@@ -16,6 +12,8 @@ import { initClock, store, wirePush } from "./store.js";
 import { initBackend } from "./backend.js";
 import { register, start, navigate } from "./router.js";
 import { renderShell } from "./shell.js";
+import { runPageCleanups } from "./lifecycle.js";
+import { transition, named, within } from "./motion.js";
 import { h, centeredList, emptyPanel, textButton, installKeyboardActivation } from "./ui.js";
 import { pairPage } from "./pages/pair.js";
 import { homePage } from "./pages/home.js";
@@ -81,7 +79,68 @@ function notFound(path) {
   ], "zt-page"));
 }
 
+// The element the person last pressed: a terminal opened from it grows out of it.
+let lastPressed = null;
+document.addEventListener("pointerdown", (event) => {
+  lastPressed = event.target.closest?.("[data-term-key], .zt-row, .zt-env-row, .zt-continue, button, a") ?? null;
+}, true);
+
+let previous = null;
+
+const isTerminal = (route) => route?.pattern === "/terminal/:key";
+const depthOf = (route) => (route?.path ?? "/").split("/").filter(Boolean).length;
+
+/** Which choreography a route change gets; null for the first paint. */
+function kindFor(from, to) {
+  if (!from || from.path === to.path) return null;
+  if (isTerminal(to)) return "term";
+  if (isTerminal(from)) return "term-back";
+  const a = depthOf(from);
+  const b = depthOf(to);
+  if (b > a) return "forward";
+  if (b < a) return "back";
+  return "switch";
+}
+
 function onRender(route) {
+  const from = previous;
+  previous = route;
+  const kind = kindFor(from, route);
+  // The split view swaps only its detail pane between environments; home handles that.
+  if (route.page?.inPlace?.(from, route)) {
+    route.page.render(route.params, from);
+    return;
+  }
+  if (!kind) {
+    paint(route);
+    return;
+  }
+  if (kind === "term") named(lastPressed?.isConnected ? lastPressed : null, "term");
+  const workspace = document.querySelector(".workspace");
+  if (kind === "term-back") named(workspace, "term");
+  const t = transition(kind, () => {
+    named(lastPressed, "");
+    named(workspace, "");
+    const painted = paint(route);
+    // The terminal takes the whole workspace, top bar included.
+    if (kind === "term") named(workspace, "term");
+    // A slow load never holds the transition frozen; the loading state shows instead.
+    return within(Promise.resolve(painted).then(() => {
+      if (kind === "term-back") {
+        const key = from.params?.key;
+        named(key ? document.querySelector(`[data-term-key="${CSS.escape(key)}"]`) : null, "term");
+      }
+    }), 350);
+  });
+  t?.finished.finally(() => {
+    for (const el of document.querySelectorAll("[style*='view-transition-name']")) {
+      if (!el.matches(".sidebar, .bottom-nav")) el.style.viewTransitionName = "";
+    }
+  });
+}
+
+function paint(route) {
+  runPageCleanups();
   // Unpaired: only the pairing card; the shell's frame hides with its contents.
   document.getElementById("app")?.classList.toggle("is-unpaired", !store.paired);
   // Like the phone's terminal page: a full page with a back arrow and no bottom bar.
@@ -90,8 +149,7 @@ function onRender(route) {
     document.getElementById("sidebar")?.replaceChildren();
     document.getElementById("bottomNav")?.replaceChildren();
     document.querySelector(".topbar")?.replaceChildren();
-    pairPage();
-    return;
+    return pairPage();
   }
   renderShell();
   if (!route.page) {
@@ -99,7 +157,7 @@ function onRender(route) {
     return;
   }
   try {
-    route.page.render(route.params);
+    return route.page.render(route.params, null);
   } catch (error) {
     console.error(error);
     notFound(route.path);

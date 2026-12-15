@@ -16,6 +16,8 @@ import {
   mountPage, emptyView, environmentRow, sshHostRow, distributionIcon,
   loggedFallback, environmentActionAllowed,
 } from "./common.js";
+import { detailInto } from "./env-detail.js";
+import { calm, transition, named } from "../motion.js";
 
 const backend = () => store.backend;
 
@@ -38,8 +40,26 @@ function exitSelection() {
   render();
 }
 
-function render() {
-  mountPage(async () => {
+/** From 900 px wide the environments page shows the list and one environment's detail. */
+export function splitLayout() {
+  return matchMedia("(min-width: 900px)").matches;
+}
+
+// Crossing 900 px changes what the environments routes draw (split or single page), so the
+// page on screen is drawn again for the new width.
+matchMedia("(min-width: 900px)").addEventListener("change", () => {
+  if (location.hash.startsWith("#/environments")) navigate(location.hash, { replace: true });
+});
+
+// The split view while it is on screen: {root, list, pane, glide, selected}.
+let split = null;
+const splitShown = () => Boolean(split?.root.isConnected);
+
+function render(params = {}) {
+  const wanted = params?.id != null ? Number(params.id) : null;
+  // The list stays current while the selection moves, so it is "here" as long as it shows.
+  const stillHere = () => splitShown() || location.hash.startsWith("#/environments");
+  return mountPage(async () => {
     const [envs, sessions, hosts, settings, catalog] = await Promise.all([
       can(backend(), "environments") ? backend().listEnvironments() : Promise.resolve([]),
       can(backend(), "sessions") ? backend().listSessions() : Promise.resolve([]),
@@ -49,8 +69,87 @@ function render() {
         ? backend().environmentCatalog?.().catch(loggedFallback(null)) ?? Promise.resolve(null)
         : Promise.resolve(null),
     ]);
-    return homeView({ envs, sessions, hosts, settings, catalog });
+    const page = homeView({ envs, sessions, hosts, settings, catalog });
+    return splitLayout() ? splitView(page, wanted) : page;
+  }, { stillHere }).then(() => {
+    if (split && splitShown()) showDetail(split.selected, { instant: true });
   });
+}
+
+function splitView(page, wanted) {
+  const first = visibleEnvs[0]?.id ?? null;
+  const selected = wanted ?? split?.selected ?? first;
+  // A refresh keeps the detail pane and its own state; only the list is rebuilt.
+  const pane = splitShown() ? split.pane : h("section", { class: "zt-split-detail", attrs: { "aria-live": "polite" } });
+  const glide = h("span", { class: "zt-glide", attrs: { "aria-hidden": "true" } });
+  const list = h("div", { class: "zt-split-list" }, glide, page);
+  const root = h("div", { class: "zt-split" }, list, pane);
+  const keep = splitShown() && split.paneFor === selected;
+  split = { root, list, pane, glide, selected, paneFor: keep ? selected : null };
+  return root;
+}
+
+/** Moves the selection highlight to the selected row; `instant` places it without gliding. */
+function placeGlide(instant) {
+  if (!split) return;
+  const { glide, list, selected } = split;
+  const row = list.querySelector(`.zt-env-row[data-env="${selected}"]`);
+  for (const r of list.querySelectorAll(".zt-env-row")) {
+    r.classList.toggle("is-current", r === row);
+    r.toggleAttribute("aria-current", r === row);
+  }
+  if (instant || calm()) glide.style.transition = "none";
+  if (row) {
+    const box = row.getBoundingClientRect();
+    const host = list.getBoundingClientRect();
+    glide.style.transform = `translateY(${box.top - host.top + list.scrollTop}px)`;
+    glide.style.left = `${box.left - host.left}px`;
+    glide.style.width = `${box.width}px`;
+    glide.style.height = `${box.height}px`;
+    glide.style.opacity = "1";
+  } else {
+    glide.style.opacity = "0";
+  }
+  if (instant || calm()) {
+    void glide.offsetHeight;
+    glide.style.transition = "";
+  }
+}
+
+/** Shows the selected environment in the pane: the old detail leaves, the new one settles. */
+function showDetail(id, { instant = false } = {}) {
+  if (!split) return;
+  split.selected = id;
+  placeGlide(instant);
+  if (id == null) {
+    split.pane.replaceChildren(emptyView({ iconName: "ic_layers", title: t("home_empty_title"), message: t("home_empty_body") }));
+    return;
+  }
+  if (split.paneFor === id) return;
+  split.paneFor = id;
+  const mount = () => detailInto(id, split.pane, { stillHere: () => splitShown() && split.paneFor === id });
+  if (instant) {
+    mount();
+    return;
+  }
+  named(split.pane, "pane");
+  const t = transition("detail", () => mount());
+  if (t) t.finished.finally(() => named(split.pane, ""));
+}
+
+/**
+ * Between environments in the split view only the selection and the detail change; the
+ * list, its scroll and the glide stay. The router asks before painting the whole page.
+ */
+function inPlace(from, to) {
+  if (!splitLayout() || !splitShown()) return false;
+  const here = (r) => r?.pattern === "/environments" || r?.pattern === "/environments/:id";
+  return here(from) && here(to);
+}
+
+function selectInPlace(params) {
+  const id = params?.id != null ? Number(params.id) : visibleEnvs[0]?.id ?? null;
+  showDetail(id);
 }
 
 function sessionCountOf(sessions, envId) {
@@ -76,15 +175,9 @@ async function primaryAction(env, sessions) {
     } else {
       await backend().startEnvironment(env.id);
     }
-    invalidateSoon();
   } catch (error) {
     toast(error?.message || t("err_generic"), { error: true });
   }
-}
-
-function invalidateSoon() {
-  // The server push refreshes on its own; REST has none, so refresh by hand.
-  if (backend().kind === "rest") render();
 }
 
 function homeView({ envs, sessions, hosts, settings, catalog }) {
@@ -256,7 +349,6 @@ async function connectHost(host) {
     const result = await backend().connectSsh(host.id);
     const key = result?.sessionKey ?? result?.key ?? result?.id;
     if (key) navigate(`/terminal/${encodeURIComponent(key)}`);
-    else invalidateSoon();
   } catch (error) {
     toast(error?.message || t("err_generic"), { error: true });
   }
@@ -374,7 +466,6 @@ async function batchStart(envs) {
   exitSelection();
   try {
     for (const id of ids) await backend().startEnvironment(id);
-    invalidateSoon();
   } catch (error) {
     toast(error?.message || t("err_generic"), { error: true });
   }
@@ -395,7 +486,6 @@ async function batchStop(envs, sessions) {
   exitSelection();
   try {
     for (const id of ids) await backend().stopEnvironment(id);
-    invalidateSoon();
   } catch (error) {
     toast(error?.message || t("err_generic"), { error: true });
   }
@@ -406,7 +496,6 @@ async function batchClone(ids) {
   try {
     for (const id of ids) await backend().cloneEnvironment(id);
     toast(t("clone_done_plain"));
-    invalidateSoon();
   } catch (error) {
     toast(error?.message || t("err_generic"), { error: true });
   }
@@ -455,7 +544,6 @@ async function batchDelete(selectedEnvs, hostIds, sessions) {
     const envNumeric = selectedEnvs.map((e) => e.id);
     if (envNumeric.length === 1) await backend().deleteEnvironment(envNumeric[0]);
     else if (envNumeric.length > 1) await backend().deleteAllEnvironments(envNumeric);
-    invalidateSoon();
     render();
   } catch (error) {
     toast(error?.message || t("err_generic"), { error: true });
@@ -480,7 +568,10 @@ function triggerDownload(meta) {
 export const homePage = {
   title: () => t("my_environments"),
   parent: null,
-  render,
+  inPlace,
+  render: (params, from) => (inPlace(from, { pattern: params?.id != null ? "/environments/:id" : "/environments" })
+    ? selectInPlace(params)
+    : render(params)),
 };
 
 /**
