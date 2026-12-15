@@ -1,5 +1,6 @@
 package dev.zerotermux.sync.data
 
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,5 +123,24 @@ internal class LocalSyncSettings(private val preferences: SharedPreferences) {
                     )
                 },
         )
+    }
+
+    companion object {
+        /** The preferences file the sync destination and run bookkeeping persist to. */
+        private const val PREFERENCES = "sync_config"
+
+        @Volatile
+        private var instance: LocalSyncSettings? = null
+
+        /**
+         * The process-wide settings: the settings page's view model and the sync service
+         * share one instance, so the configuration flow a run reads is never stale.
+         */
+        fun shared(context: Context): LocalSyncSettings =
+            instance ?: synchronized(this) {
+                instance ?: LocalSyncSettings(
+                    context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE),
+                ).also { instance = it }
+            }
     }
 }

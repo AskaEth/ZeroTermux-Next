@@ -294,6 +294,20 @@ internal class SshKeyStore(
 
         private const val PREFS_KEY = "keys"
 
+        @Volatile
+        private var instance: SshKeyStore? = null
+
+        /**
+         * The process-wide store over the app's keys file. The view model's key actions,
+         * the SSH backend and the sync engine share it: [sealedKeys] lives in memory, so
+         * a second instance over the same file would lose the sealed material a synced
+         * key import just wrote.
+         */
+        fun shared(context: Context): SshKeyStore =
+            instance ?: synchronized(this) {
+                instance ?: SshKeyStore(context.applicationContext).also { instance = it }
+            }
+
         /**
          * Signing identities unlocked by [SshKeyStore.identity], shared by every store over
          * the same keys file: the app layer may hold a second store for one-shot reads, and

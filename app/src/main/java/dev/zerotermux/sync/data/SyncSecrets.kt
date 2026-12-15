@@ -1,5 +1,6 @@
 package dev.zerotermux.sync.data
 
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import dev.zerotermux.ssh.data.AndroidKeyStoreSealer
@@ -145,7 +146,24 @@ internal class AndroidSyncSecrets(
 
     private fun key(name: String) = "secret_$name"
 
-    private companion object {
-        const val ALIAS = "dev.zerotermux.sync.secrets"
+    companion object {
+        private const val ALIAS = "dev.zerotermux.sync.secrets"
+
+        /** The preferences file the sealed secrets persist to. */
+        private const val PREFERENCES = "sync_secrets"
+
+        @Volatile
+        private var instance: AndroidSyncSecrets? = null
+
+        /**
+         * The process-wide secrets: the settings page and the sync service share one
+         * instance, so the `present`/`unreadable` flows neither side reads can diverge.
+         */
+        fun shared(context: Context): AndroidSyncSecrets =
+            instance ?: synchronized(this) {
+                instance ?: AndroidSyncSecrets(
+                    context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE),
+                ).also { instance = it }
+            }
     }
 }
