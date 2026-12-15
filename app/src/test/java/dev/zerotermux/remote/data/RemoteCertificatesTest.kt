@@ -7,6 +7,7 @@ import dev.zerotermux.access.data.RemoteAccessStore
 import dev.zerotermux.remote.CertificateImportResult
 import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
+import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.interfaces.RSAPrivateCrtKey
 import java.security.spec.PKCS8EncodedKeySpec
@@ -129,6 +130,37 @@ class RemoteCertificatesTest {
         // certificate" state as none configured, which the listener reports.
         assertNull(RemoteTls.keyManager(store))
         assertNull(RemoteTls.sslContext(store))
+    }
+
+    @Test
+    fun regeneratingReplacesSealedPrivateKey() {
+        val store = newStore()
+        val certificates = newCertificates(store)
+        certificates.generateSelfSigned()
+        val firstKeyBytes = store.privateKey() ?: error("first generation stored no key")
+        val firstRsa = KeyFactory.getInstance("RSA")
+            .generatePrivate(PKCS8EncodedKeySpec(firstKeyBytes)) as RSAPrivateCrtKey
+        val firstPublic = KeyFactory.getInstance("RSA")
+            .generatePublic(RSAPublicKeySpec(firstRsa.modulus, firstRsa.publicExponent))
+
+        val second = certificates.generateSelfSigned()
+        val secondKeyBytes = store.privateKey() ?: error("second generation stored no key")
+        assertTrue(!firstKeyBytes.contentEquals(secondKeyBytes))
+
+        val secondRsa = KeyFactory.getInstance("RSA")
+            .generatePrivate(PKCS8EncodedKeySpec(secondKeyBytes)) as RSAPrivateCrtKey
+        val secondPublic = KeyFactory.getInstance("RSA")
+            .generatePublic(RSAPublicKeySpec(secondRsa.modulus, secondRsa.publicExponent))
+        val parsedSecond = CertificateCodec.chain(second.data).single()
+        parsedSecond.verify(secondPublic)
+        var verifiedWithOldKey = false
+        try {
+            parsedSecond.verify(firstPublic)
+            verifiedWithOldKey = true
+        } catch (_: GeneralSecurityException) {
+        }
+        assertTrue(!verifiedWithOldKey)
+        assertNotNull(RemoteTls.sslContext(store))
     }
 
     @Test
