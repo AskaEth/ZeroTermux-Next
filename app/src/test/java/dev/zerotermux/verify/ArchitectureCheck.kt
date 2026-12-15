@@ -55,9 +55,10 @@ private data class ParsedSource(
 
 private val PACKAGE_DECL = Regex("""^package\s+([\w.]+)""", RegexOption.MULTILINE)
 private val IMPORT_DECL = Regex("""^\s*import\s+(dev\.zerotermux\.[\w.]+)""")
+private val RUN_CATCHING_CALL = Regex("""\brunCatching\b""")
 
 /**
- * Checks one source file against constraints 1-7 and returns every violation. [path]
+ * Checks one source file against constraints 1-8 and returns every violation. [path]
  * is the repository-relative path used in messages; the rules themselves key off the
  * file's `package` declaration, so a file cannot dodge them by sitting elsewhere.
  */
@@ -135,6 +136,13 @@ internal fun checkSource(path: String, text: String): List<Violation> {
                 "JDK 的进程查询 API 不在 Android SDK 中，Kotlin 能编译只是因为本机 JDK 提供了它，" +
                     "API 26–33 的设备上第一次调用就会 NoClassDefFoundError\n" +
                     "  改法：进程树清理走进程表加 kill 命令，参考 plugins/data/PluginScriptRunner.kt",
+            )
+        }
+        RUN_CATCHING_CALL.findAll(line).forEach {
+            violations += Violation(
+                path, lineNo, 8,
+                "主程序不能使用 runCatching：它会连 CancellationException 与编程错误一起吞掉\n" +
+                    "  改法：只捕获具体异常类型，并想清楚每种失败在界面上显示什么；没有数据与数据损坏要分开",
             )
         }
     }
