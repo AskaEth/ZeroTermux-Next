@@ -6,9 +6,11 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.util.Log
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
+import java.net.SocketException
 
 /**
  * The IPv4 addresses the access servers may bind: "LAN only" per the access-server
@@ -28,6 +30,8 @@ import java.net.NetworkInterface
  * `Inet4Address` non-loopback addresses are collected.
  */
 internal object LanAddresses {
+
+    private const val TAG = "LanAddresses"
 
     /**
      * The current LAN IPv4 addresses, deduplicated and sorted. Empty means "no usable
@@ -53,7 +57,7 @@ internal object LanAddresses {
                 if (address is Inet4Address && !address.isLoopbackAddress) found += address
             }
         }
-        runCatching {
+        try {
             NetworkInterface.getNetworkInterfaces()?.toList()?.forEach { interfaceInfo ->
                 if (!interfaceInfo.isUp || !isLanInterface(interfaceInfo.name)) return@forEach
                 interfaceInfo.inetAddresses.toList().forEach { address ->
@@ -64,6 +68,9 @@ internal object LanAddresses {
                     }
                 }
             }
+        } catch (_: SocketException) {
+            // NetworkInterface enumeration is supplemental for hotspot/tether interfaces;
+            // keep the ConnectivityManager addresses already collected if enumeration fails.
         }
         return found.sortedBy { it.hostAddress }
     }
@@ -84,15 +91,27 @@ internal object LanAddresses {
             override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) = changed()
             private fun changed() = onChange()
         }
-        runCatching {
+        var registered = false
+        try {
             manager.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
-        }.onFailure {
-            // Matching every network requires no permissions, but some builds refuse
-            // the empty request; the default-network callback still catches the
-            // common Wi-Fi/cellular switch.
-            runCatching { manager.registerDefaultNetworkCallback(callback) }
+            registered = true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "registerNetworkCallback refused; falling back to default network", e)
         }
-        return AutoCloseable { runCatching { manager.unregisterNetworkCallback(callback) } }
+        if (!registered) {
+            try {
+                manager.registerDefaultNetworkCallback(callback)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "registerDefaultNetworkCallback refused", e)
+            }
+        }
+        return AutoCloseable {
+            try {
+                manager.unregisterNetworkCallback(callback)
+            } catch (_: IllegalArgumentException) {
+                // Both registrations failed, so the callback was never registered.
+            }
+        }
     }
 
     /**
