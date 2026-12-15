@@ -148,7 +148,7 @@ internal object PluginScriptRunner {
             } catch (e: CancellationException) {
                 killTree(spawned, force = true)
                 spawned.killError?.let { e.addSuppressed(it) }
-                runCatching { spawned.process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS) }
+                waitAfterKill(spawned.process)
                 // Nobody will finish the drains now; closing the pipes ends their poll loop.
                 closePipes(spawned.process)
                 throw e
@@ -267,7 +267,7 @@ internal object PluginScriptRunner {
             } catch (e: CancellationException) {
                 killTree(spawned, force = true)
                 spawned.killError?.let { e.addSuppressed(it) }
-                runCatching { spawned.process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS) }
+                waitAfterKill(spawned.process)
                 // Nobody will finish the drains now; closing the pipes ends their poll loop.
                 closePipes(spawned.process)
                 throw e
@@ -679,7 +679,7 @@ internal object PluginScriptRunner {
                 val cancelled = Spawned(process, pidInFile(pidFile), spec, enginePidFile)
                 killTree(cancelled, force = true)
                 cancelled.killError?.let { e.addSuppressed(it) }
-                runCatching { process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS) }
+                waitAfterKill(process)
                 throw e
             }
         } finally {
@@ -726,13 +726,15 @@ internal object PluginScriptRunner {
     }
 
     /** The pid the wrapper dropped into [file], or null while it has not landed. */
-    private fun pidInFile(file: File): Long? = runCatching {
+    private fun pidInFile(file: File): Long? = try {
         file.takeIf { it.isFile && it.length() > 0 }
             ?.readText()
             ?.trim()
             ?.toLongOrNull()
             ?.takeIf { it > 0 }
-    }.getOrNull()
+    } catch (_: IOException) {
+        null
+    }
 
     /**
      * The engine identity the su shell dropped into [file]: `<pid> <start time>`.
@@ -740,7 +742,7 @@ internal object PluginScriptRunner {
      * not exist (macOS), in which case the root kill script cannot verify the
      * pid and skips the engine entirely.
      */
-    private fun engineInfoOf(file: File): Pair<Long, Long?>? = runCatching {
+    private fun engineInfoOf(file: File): Pair<Long, Long?>? = try {
         file.takeIf { it.isFile && it.length() > 0 }
             ?.readText()
             ?.trim()
@@ -749,7 +751,9 @@ internal object PluginScriptRunner {
                 fields.getOrNull(0)?.toLongOrNull()?.takeIf { it > 0 }
                     ?.let { it to fields.getOrNull(1)?.toLongOrNull() }
             }
-    }.getOrNull()
+    } catch (_: IOException) {
+        null
+    }
 
     /** Waits briefly for the wrapper to drop its pid into [file]; null when it never does. */
     private suspend fun readPid(file: File): Long? {
@@ -783,12 +787,12 @@ internal object PluginScriptRunner {
             signalSessionAsRoot(spawned, pids, force)
             // The su client itself is app-owned; when its pid never reached the
             // pid file it is not in [pids], so the direct child is signalled here.
-            runCatching { if (force) spawned.process.destroyForcibly() else spawned.process.destroy() }
+            destroyDirect(spawned.process, force)
             return
         }
         if (pids.isEmpty()) {
             // The pid never arrived: all that is left is the direct child handle.
-            runCatching { if (force) spawned.process.destroyForcibly() else spawned.process.destroy() }
+            destroyDirect(spawned.process, force)
             return
         }
         signal(pids, if (force) SIGNAL_KILL else SIGNAL_TERM)
@@ -822,7 +826,7 @@ internal object PluginScriptRunner {
         if (script.isEmpty()) {
             // Neither the pid set nor the engine identity named anything: all
             // that is left is the direct child handle.
-            runCatching { if (force) spawned.process.destroyForcibly() else spawned.process.destroy() }
+            destroyDirect(spawned.process, force)
             return
         }
         val su = try {
@@ -962,11 +966,27 @@ internal object PluginScriptRunner {
 
     /** Delivers [signal] to every pid in one `kill` invocation; missing pids are ignored. */
     private fun signal(pids: Collection<Long>, signal: Int) {
-        runCatching {
+        try {
             ProcessBuilder(listOf("kill", "-$signal") + pids.map { it.toString() })
                 .redirectErrorStream(true)
                 .start()
                 .waitFor()
+        } catch (_: IOException) {
+            // Best-effort cleanup signal; processes may have already exited.
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    private fun destroyDirect(process: Process, force: Boolean) {
+        if (force) process.destroyForcibly() else process.destroy()
+    }
+
+    private fun waitAfterKill(process: Process) {
+        try {
+            process.waitFor(KILL_WAIT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         }
     }
 
@@ -988,7 +1008,11 @@ internal object PluginScriptRunner {
     private fun procInfoOf(pid: Long): ProcInfo? {
         val proc = File("/proc")
         if (!proc.isDirectory) return null
-        val stat = runCatching { File(proc, "$pid/stat").readText() }.getOrNull() ?: return null
+        val stat = try {
+            File(proc, "$pid/stat").readText()
+        } catch (_: IOException) {
+            return null
+        }
         return procInfoFromStat(stat)
     }
 
@@ -1020,7 +1044,11 @@ internal object PluginScriptRunner {
             val pid = entry.name.toLongOrNull() ?: continue
             // stat looks like "1234 (cmd name) S 1 1234 ..."; the comm field may
             // itself contain spaces and parentheses, so parse after the last ')'.
-            val stat = runCatching { entry.resolve("stat").readText() }.getOrNull() ?: continue
+            val stat = try {
+                entry.resolve("stat").readText()
+            } catch (_: IOException) {
+                continue
+            }
             val info = procInfoFromStat(stat) ?: continue
             table[pid] = info
         }
@@ -1045,14 +1073,16 @@ internal object PluginScriptRunner {
     }
 
     private fun readPsTable(): Map<Long, ProcInfo>? {
-        val output = runCatching {
+        val output = try {
             // The header line and blank lines fail the numeric parse and are skipped.
             ProcessBuilder("ps", "-A", "-o", "pid,ppid")
                 .redirectErrorStream(true)
                 .start()
                 .inputStream.bufferedReader()
                 .readText()
-        }.getOrNull() ?: return null
+        } catch (_: IOException) {
+            return null
+        }
         val table = HashMap<Long, ProcInfo>()
         for (line in output.lineSequence()) {
             val fields = line.trim().split(Regex("\\s+"))

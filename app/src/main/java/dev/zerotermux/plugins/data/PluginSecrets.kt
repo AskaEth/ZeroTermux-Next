@@ -4,6 +4,9 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import dev.zerotermux.plugins.CONTRIBUTION_ID
 import dev.zerotermux.plugins.isPluginId
+import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 import java.util.Base64
 
 /**
@@ -176,9 +179,27 @@ internal class AndroidPluginSecrets(
         return result
     }
 
-    private fun opens(encoded: String): Boolean = runCatching {
-        sealer.open(Base64.getDecoder().decode(encoded))
-    }.isSuccess
+    private fun opens(encoded: String): Boolean {
+        val sealed = try {
+            Base64.getDecoder().decode(encoded)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        return try {
+            sealer.open(sealed)
+            true
+        } catch (_: GeneralSecurityException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: IllegalStateException) {
+            false
+        } catch (_: IOException) {
+            false
+        } catch (_: ProviderException) {
+            false
+        }
+    }
 
     private fun key(pluginId: String, name: String) = "$pluginId/$name"
 
