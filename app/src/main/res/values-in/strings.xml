@@ -297,6 +297,8 @@
     <string name="termux_default_environment">Termux native</string>
     <string name="confirm_environment">Konfirmasi lingkungan</string>
     <string name="local_import_preview">Pilih file cadangan lingkungan: ekspor dari aplikasi ini, cadangan ZeroTermux asli, atau paket rootfs.</string>
+    <string name="import_unreadable">File ini tidak dapat dibaca. Mungkin rusak; pilih lagi atau gunakan salinan lain.</string>
+    <string name="import_no_space">Ruang penyimpanan tidak cukup untuk menyalin file ini.</string>
     <string name="unsupported_import">File ini bukan cadangan lingkungan yang dapat dipulihkan aplikasi ini. Pilih file lain.</string>
     <string name="import_arch_mismatch">Cadangan ini untuk perangkat %1$s dan tidak dapat berjalan di perangkat %2$s ini.</string>
     <string name="choose_file">Pilih file</string>
@@ -682,6 +684,7 @@
     <string name="ai_testing">Menguji koneksi</string>
     <string name="ai_check_ok">Terhubung · %1$d ms</string>
     <string name="ai_check_no_key">Kunci API tidak ada.</string>
+    <string name="ai_fail_key_unreadable">Kunci API yang disimpan tidak dapat dibaca. Masukkan lagi.</string>
     <string name="ai_fail_no_connection">Belum ada koneksi yang diatur untuk asisten.</string>
     <string name="ai_fail_unreachable">Layanan tidak dapat dijangkau. Periksa alamat dan jaringan perangkat ini.</string>
     <string name="ai_fail_timeout">Layanan tidak menjawab tepat waktu.</string>

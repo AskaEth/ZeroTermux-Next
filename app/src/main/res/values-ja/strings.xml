@@ -297,6 +297,8 @@
     <string name="termux_default_environment">Termux ネイティブ環境</string>
     <string name="confirm_environment">環境を確認</string>
     <string name="local_import_preview">環境のバックアップファイルを選択してください。このアプリからのエクスポート、元の ZeroTermux バックアップ、または rootfs パッケージです。</string>
+    <string name="import_unreadable">このファイルを読み取れません。破損している可能性があります。もう一度選ぶか、別のコピーを使ってください。</string>
+    <string name="import_no_space">このファイルをコピーするための空き容量が足りません。</string>
     <string name="unsupported_import">このファイルはこのアプリで復元できる環境バックアップではありません。別のファイルを選択してください。</string>
     <string name="import_arch_mismatch">このバックアップは %1$s デバイス向けで、この %2$s デバイスでは実行できません。</string>
     <string name="choose_file">ファイルを選択</string>
@@ -682,6 +684,7 @@
     <string name="ai_testing">接続をテストしています</string>
     <string name="ai_check_ok">接続できました · %1$d ms</string>
     <string name="ai_check_no_key">API キーがありません。</string>
+    <string name="ai_fail_key_unreadable">保存されている API キーを読み取れません。もう一度入力してください。</string>
     <string name="ai_fail_no_connection">アシスタントの接続が設定されていません。</string>
     <string name="ai_fail_unreachable">サービスに接続できません。アドレスとこのデバイスのネットワークを確認してください。</string>
     <string name="ai_fail_timeout">サービスが時間内に応答しませんでした。</string>

@@ -297,6 +297,8 @@
     <string name="termux_default_environment">Termux natif</string>
     <string name="confirm_environment">Confirmer l\'environnement</string>
     <string name="local_import_preview">Choisissez un fichier de sauvegarde d\'environnement : un export de cette application, une sauvegarde ZeroTermux d\'origine ou une archive rootfs.</string>
+    <string name="import_unreadable">Impossible de lire ce fichier. Il est peut-être endommagé ; choisissez-le à nouveau ou utilisez une autre copie.</string>
+    <string name="import_no_space">L\'espace de stockage est insuffisant pour copier ce fichier.</string>
     <string name="unsupported_import">Ce fichier n\'est pas une sauvegarde d\'environnement que cette application peut restaurer. Choisissez un autre fichier.</string>
     <string name="import_arch_mismatch">Cette sauvegarde est destinée aux appareils %1$s et ne peut pas s\'exécuter sur cet appareil %2$s.</string>
     <string name="choose_file">Choisir un fichier</string>
@@ -682,6 +684,7 @@
     <string name="ai_testing">Test de la connexion en cours</string>
     <string name="ai_check_ok">Connecté · %1$d ms</string>
     <string name="ai_check_no_key">La clé d\'API est manquante.</string>
+    <string name="ai_fail_key_unreadable">La clé API enregistrée ne peut pas être lue. Saisissez-la à nouveau.</string>
     <string name="ai_fail_no_connection">Aucune connexion n\'est définie pour l\'assistant.</string>
     <string name="ai_fail_unreachable">Le service est inaccessible. Vérifiez l\'adresse et le réseau de cet appareil.</string>
     <string name="ai_fail_timeout">Le service n\'a pas répondu à temps.</string>

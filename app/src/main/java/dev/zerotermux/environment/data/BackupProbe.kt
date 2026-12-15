@@ -138,11 +138,14 @@ internal object BackupProbe {
             scan(file, compression, checkActive, limits)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            // A file that cannot be opened or read mid-scan is damaged, not "not a backup";
-            // the verdict stays Unsupported until BackupInspection can say otherwise.
-            runCatching { Log.w(TAG, "backup probe could not scan the archive", e) }
+        } catch (e: ProbeLimitExceeded) {
+            // Read through fine but shaped like nothing this app makes: a flood of entries
+            // is a different file, not a damaged copy.
             return BackupInspection.Unsupported
+        } catch (e: Exception) {
+            // A file that cannot be opened or read mid-scan is damaged, not "not a backup".
+            runCatching { Log.w(TAG, "backup probe could not scan the archive", e) }
+            return BackupInspection.Unreadable
         } ?: return BackupInspection.Unsupported
         return classify(scan, compression, file.length(), deviceArch)
     }

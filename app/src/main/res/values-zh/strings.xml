@@ -308,6 +308,8 @@
     <string name="termux_default_environment">Termux 原生环境</string>
     <string name="confirm_environment">确认环境</string>
     <string name="local_import_preview">选择环境备份文件：本应用的导出、原版 ZeroTermux 备份或 rootfs 安装包。</string>
+    <string name="import_unreadable">无法读取这个文件，它可能已损坏。请重新选择，或换一份副本。</string>
+    <string name="import_no_space">存储空间不足，无法复制这个文件。</string>
     <string name="unsupported_import">此文件不是本应用可以恢复的环境备份。请选择其他文件。</string>
     <string name="import_arch_mismatch">此备份适用于 %1$s 设备，无法在本机 %2$s 设备上运行。</string>
     <string name="choose_file">选择文件</string>
@@ -749,6 +751,7 @@
     <string name="ai_testing">正在测试连接</string>
     <string name="ai_check_ok">连接正常 · %1$d ms</string>
     <string name="ai_check_no_key">缺少 API 密钥。</string>
+    <string name="ai_fail_key_unreadable">保存的 API 密钥无法读取，请重新输入。</string>
     <string name="ai_fail_no_connection">未设置助手连接。</string>
     <string name="ai_fail_unreachable">无法连接服务，请检查地址和本机网络。</string>
     <string name="ai_fail_timeout">服务没有及时响应。</string>

@@ -331,6 +331,8 @@
     <string name="termux_default_environment">Native Termux</string>
     <string name="confirm_environment">Confirm environment</string>
     <string name="local_import_preview">Choose an environment backup file: an export from this app, an original ZeroTermux backup, or a rootfs package.</string>
+    <string name="import_unreadable">This file could not be read. It may be damaged; choose it again or use another copy.</string>
+    <string name="import_no_space">There is not enough storage space to copy this file.</string>
     <string name="unsupported_import">This file is not an environment backup this app can restore. Choose another file.</string>
     <string name="import_arch_mismatch">This backup is for %1$s devices and cannot run on this %2$s device.</string>
     <string name="choose_file">Choose file</string>
@@ -798,6 +800,7 @@
     <string name="ai_testing">Testing connection</string>
     <string name="ai_check_ok">Connected · %1$d ms</string>
     <string name="ai_check_no_key">The API key is missing.</string>
+    <string name="ai_fail_key_unreadable">The saved API key cannot be read. Enter it again.</string>
     <string name="ai_fail_no_connection">No connection is set for the assistant.</string>
     <string name="ai_fail_unreachable">The service could not be reached. Check the address and this device\'s network.</string>
     <string name="ai_fail_timeout">The service did not answer in time.</string>

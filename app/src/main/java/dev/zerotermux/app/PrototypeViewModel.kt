@@ -1206,7 +1206,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * time, which is what used to break large imports mid-flight. Copies nothing claims
      * any more are swept here and once at startup.
      */
-    suspend fun probeBackup(uri: Uri): ProbedBackup? = withContext(Dispatchers.IO) {
+    suspend fun probeBackup(uri: Uri): ProbedBackup = withContext(Dispatchers.IO) {
         val context = getApplication<Application>()
         val dir = PickedBackups.dir(context.filesDir)
         dir.mkdirs()
@@ -1215,8 +1215,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         // copied; a provider that reports no size still gets the copy, where a full
         // disk fails the write honestly instead of leaving a truncated pick behind.
         val size = documentSize(context, uri)
+        val displayName = documentDisplayName(context, uri)
         if (size != null && size > dir.usableSpace) {
-            return@withContext null
+            // Nothing is copied; a refusal never reaches the review page, which is the only
+            // reader of the file.
+            return@withContext ProbedBackup(BackupInspection.NoSpace, File(dir, "picked-none"), displayName)
         }
         // createTempFile's unique name keeps two picks in the same millisecond from
         // sharing — and overwriting or deleting — one staged copy.
@@ -1244,7 +1247,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         }
         if (!copied || file.length() == 0L) {
             file.delete()
-            return@withContext null
+            return@withContext ProbedBackup(BackupInspection.Unreadable, file, displayName)
         }
         val compression = BackupProbe.detectCompression(file)
         val inspection = BackupProbe.probe(
@@ -1257,17 +1260,13 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         ) {
             if (!job.isActive) throw CancellationException()
         }
-        if (inspection is BackupInspection.Unsupported) {
-            file.delete()
-            null
-        } else {
-            if (inspection is BackupInspection.ArchMismatch ||
-                inspection is BackupInspection.BootstrapMismatch
-            ) {
-                file.delete()
-            }
-            ProbedBackup(inspection, file, documentDisplayName(context, uri).ifBlank { file.name })
+        // Only a file that can go on to the review page keeps its copy.
+        when (inspection) {
+            BackupInspection.Unsupported, BackupInspection.Unreadable, BackupInspection.NoSpace,
+            is BackupInspection.ArchMismatch, BackupInspection.BootstrapMismatch -> file.delete()
+            is BackupInspection.Distro, is BackupInspection.TermuxEnv, is BackupInspection.Bootstrap -> Unit
         }
+        ProbedBackup(inspection, file, displayName.ifBlank { file.name })
     }
 
     /**

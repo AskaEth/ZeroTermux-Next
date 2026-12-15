@@ -10,8 +10,18 @@ import java.io.File
  */
 internal sealed interface BackupInspection {
 
-    /** Not a backup this app can restore, or an archive too broken to identify. */
+    /** Read through, but not a backup this app can restore. */
     data object Unsupported : BackupInspection
+
+    /**
+     * The file could not be read: the copy into app storage failed, or the archive could not
+     * be opened or broke off mid-scan. Said apart from [Unsupported], because the remedy is a
+     * good copy of the same file, not a different file.
+     */
+    data object Unreadable : BackupInspection
+
+    /** The file is larger than the free space it would be copied into. */
+    data object NoSpace : BackupInspection
 
     /**
      * The package's binaries are for a different CPU than this device's. Refused before any

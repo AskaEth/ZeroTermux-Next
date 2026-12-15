@@ -56,8 +56,11 @@ internal class RealAi(
      * stored key so the settings form can test a key that is not saved yet.
      */
     suspend fun check(connection: AiConnection, apiKey: String? = null): AiCheck {
-        val key = apiKey?.takeIf { it.isNotBlank() } ?: storedKey()
-            ?: return AiCheck.Failed(AiFailure.NoKey)
+        val key = apiKey?.takeIf { it.isNotBlank() }
+            ?: when (val stored = storedKey()) {
+                is StoredKey.Present -> stored.key
+                else -> return AiCheck.Failed(stored.failure())
+            }
         if (!isValidAiAddress(connection.address)) return AiCheck.Failed(AiFailure.Unreachable)
         val start = System.nanoTime()
         val response = try {
@@ -88,7 +91,7 @@ internal class RealAi(
      * the failure kinds cannot reach the caller through a bare list, so each is logged.
      */
     suspend fun models(format: AiFormat, address: String, apiKey: String? = null): List<String> {
-        val key = apiKey?.takeIf { it.isNotBlank() } ?: storedKey() ?: return emptyList()
+        val key = apiKey?.takeIf { it.isNotBlank() } ?: (storedKey() as? StoredKey.Present)?.key ?: return emptyList()
         if (!isValidAiAddress(address)) return emptyList()
         val response = try {
             AiHttp.call(AiApi.modelsCall(format, address, key), MODEL_TIMEOUT_MS, MODEL_TIMEOUT_MS)
@@ -132,7 +135,10 @@ internal class RealAi(
         val connection = current.connection ?: return AgentReply.Failed(AiFailure.NoConnection)
         // A connection saved before the address rules tightened still gets checked here.
         if (!isValidAiAddress(connection.address)) return AgentReply.Failed(AiFailure.Unreachable)
-        val apiKey = storedKey() ?: return AgentReply.Failed(AiFailure.NoKey)
+        val apiKey = when (val stored = storedKey()) {
+            is StoredKey.Present -> stored.key
+            else -> return AgentReply.Failed(stored.failure())
+        }
         val model = entries.lastModelSwitch() ?: connection.model
         val effective = connection.copy(model = model)
         val limit = contextLimit(effective)
@@ -205,7 +211,10 @@ internal class RealAi(
         val current = settings.value
         val connection = current.connection ?: return AiSummary.Failed(AiFailure.NoConnection)
         if (!isValidAiAddress(connection.address)) return AiSummary.Failed(AiFailure.Unreachable)
-        val apiKey = storedKey() ?: return AiSummary.Failed(AiFailure.NoKey)
+        val apiKey = when (val stored = storedKey()) {
+            is StoredKey.Present -> stored.key
+            else -> return AiSummary.Failed(stored.failure())
+        }
         val model = entries.lastModelSwitch() ?: connection.model
         val effective = connection.copy(model = model)
         val (previous, messages) = ChatMessages.conversation(connection.format, entries)
@@ -242,16 +251,26 @@ internal class RealAi(
 
     // region request assembly -------------------------------------------------
 
+    /** The stored key for a request, told apart from none and from one that cannot be opened. */
+    private sealed interface StoredKey {
+        data class Present(val key: String) : StoredKey
+        data object Missing : StoredKey
+        data object Unreadable : StoredKey
+    }
+
+    private fun StoredKey.failure(): AiFailure =
+        if (this == StoredKey.Unreadable) AiFailure.KeyUnreadable else AiFailure.NoKey
+
     /**
-     * The stored key for a request, or null when none is usable. An unreadable stored key is
-     * logged with its cause and counts as missing for this call; the settings page still
-     * reports the blob as saved through [AiKeyStore.hasStoredKey].
+     * Reads the stored key. An unreadable one is logged with its cause and answers
+     * [StoredKey.Unreadable], so the person is asked to enter it again rather than told
+     * there is none.
      */
-    private fun storedKey(): String? = try {
-        keys.apiKey()
+    private fun storedKey(): StoredKey = try {
+        keys.apiKey()?.let(StoredKey::Present) ?: StoredKey.Missing
     } catch (e: AiKeyUnreadable) {
         runCatching { Log.w(TAG, "stored AI API key cannot be opened", e) }
-        null
+        StoredKey.Unreadable
     }
 
     /**
@@ -332,7 +351,7 @@ internal class RealAi(
         val key = "${connection.address}|${connection.model}"
         contextLimits[key]?.let { return it }
         if (key in contextLimitMisses) return null
-        val apiKey = storedKey() ?: return null
+        val apiKey = (storedKey() as? StoredKey.Present)?.key ?: return null
         val response = try {
             AiHttp.call(
                 AiApi.modelDetailCall(connection.format, connection.address, apiKey, connection.model),
