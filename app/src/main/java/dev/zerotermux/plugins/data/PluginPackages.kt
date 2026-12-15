@@ -154,7 +154,11 @@ internal object PluginPackages {
      * the update. A same-version reinstall swaps the old directory aside first, so `current`
      * never names a missing directory for longer than one rename.
      */
-    fun install(zip: File, pluginsRoot: File, parse: (String) -> ManifestResult): PackageResult {
+    fun install(
+        zip: File,
+        pluginsRoot: File,
+        parse: (String) -> ManifestResult,
+    ): PackageResult {
         val inspected = inspect(zip, parse)
         if (inspected !is PackageResult.Success) return inspected
         val manifest = inspected.manifest
@@ -191,7 +195,7 @@ internal object PluginPackages {
             deleteTree(stagingPath)
             // A plugin directory left empty by the failed install is removed again.
             if (pluginDir.isDirectory && pluginDir.listFiles()?.isEmpty() == true) {
-                runCatching { pluginDir.delete() }
+                pluginDir.delete()
             }
         }
         return result
@@ -284,13 +288,17 @@ internal object PluginPackages {
             val target = File(dir, current)
             when {
                 staging.isDirectory -> {
-                    runCatching {
+                    try {
                         Files.move(staging.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    } catch (e: IOException) {
+                        Log.w(TAG, "plugin reconciliation could not promote ${staging.name}", e)
                     }
                     if (target.isDirectory) deleteTree(replaced.toPath())
                 }
-                replaced.isDirectory -> runCatching {
+                replaced.isDirectory -> try {
                     Files.move(replaced.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                } catch (e: IOException) {
+                    Log.w(TAG, "plugin reconciliation could not restore ${replaced.name}", e)
                 }
             }
         }
@@ -638,16 +646,14 @@ internal object PluginPackages {
                 // The install error still propagates, but a failed restore leaves the
                 // previous version stranded as `.replaced-`: log it so the lost rollback
                 // target is explainable instead of silent.
-                // Logcat is best-effort: the android.jar stubs unit tests run against throw here.
-                runCatching {
-                    Log.w(TAG, "plugin version ${target.fileName} could not be restored after a failed install", restore)
-                }
+                Log.w(TAG, "plugin version ${target.fileName} could not be restored after a failed install", restore)
             }
             throw e
         }
         // Janitorial only: the new version is already in place, a leftover is pruned later.
         deleteTree(replaced)
     }
+
 
     /**
      * `current` names the version just installed; the version it replaces moves to `previous`
