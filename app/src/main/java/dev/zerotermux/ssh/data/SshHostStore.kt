@@ -107,7 +107,8 @@ internal class SshHostStore(
         /**
          * A store over the app's persisted preferences. Each call reads the file once at
          * construction and never refreshes, so a caller wanting a current view builds one
-         * per read — what the MCP server's host listing does.
+         * per read — what the MCP server's host listing does. Writers that must stay
+         * coherent with the interface's store use [shared] instead.
          */
         fun create(context: Context): SshHostStore = SshHostStore(
             PreferencesKeyValueStorage(
@@ -117,5 +118,18 @@ internal class SshHostStore(
                 context.applicationContext.getSharedPreferences(LEGACY_PREFERENCES, Context.MODE_PRIVATE),
             ),
         )
+
+        @Volatile
+        private var instance: SshHostStore? = null
+
+        /**
+         * The process-wide store: the SSH backend and the sync engine's host import share
+         * one instance, so a synced host list is never stale for — or overwritten by — the
+         * other writer's in-memory copy.
+         */
+        fun shared(context: Context): SshHostStore =
+            instance ?: synchronized(this) {
+                instance ?: create(context.applicationContext).also { instance = it }
+            }
     }
 }

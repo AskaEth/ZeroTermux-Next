@@ -41,7 +41,7 @@ internal class RealSshBackend(
     private val pendingClaimTimeoutMs: Long = PENDING_CLAIM_TIMEOUT_MS,
 ) {
     constructor(context: Context, keyStore: SshKeyStore, scope: CoroutineScope) : this(
-        SshHostStore.create(context.applicationContext),
+        SshHostStore.shared(context.applicationContext),
         keyStore,
         SshSessions.host(context.applicationContext),
         scope,
@@ -60,6 +60,22 @@ internal class RealSshBackend(
             sessions.records.value.find { it.id == sessionId }?.hostId
                 ?.let { onReauthNeeded(sessionId, it) }
         }
+        // A wholesale host import — sync's — changes endpoints without passing through
+        // save() or delete(), so the parked-connection cleanup those paths run is repeated
+        // here for every writer of the shared store.
+        scope.launch {
+            hosts.collect { list ->
+                val stale = synchronized(this@RealSshBackend) {
+                    pendingConnections.entries
+                        .filter { (id, pending) ->
+                            val current = list.firstOrNull { it.id == id }
+                            current == null || !current.hasSameEndpointAs(pending.host)
+                        }
+                        .map { it.key }
+                }
+                stale.forEach(::dropPending)
+            }
+        }
     }
 
     val snapshot: StateFlow<SshPreviewState> =
@@ -73,6 +89,8 @@ internal class RealSshBackend(
     private class PendingConnection(
         val session: SshClientSession,
         val password: String?,
+        /** The endpoint the finished sign-in answered; a changed one makes it useless. */
+        val host: SshHost,
     ) {
         /** Drops the connection when [RealSshBackend.open] never claims it. */
         var timeoutJob: Job? = null
@@ -97,7 +115,7 @@ internal class RealSshBackend(
                 key?.let { hostStore.adoptKey(host.id, it.id) }
                 val target = reauthSessionId
                 if (target == null) {
-                    parkPending(host.id, session, password)
+                    parkPending(host, session, password)
                 } else if (!sessions.adoptClient(target, session, password, keyStore)) {
                     // The session was closed while the dialog was up; the connection is useless.
                     scope.launch { session.disconnect() }
@@ -241,53 +259,19 @@ internal class RealSshBackend(
      * The persisted hosts as the sync file's `sshHosts` array; the probed remote system and
      * the last connect time stay local so they cannot mark the synced configuration as changed.
      */
-    fun exportHosts(): String {
-        // An unreadable store reads as no hosts; exporting that would sync a deletion.
-        check(!hostStore.storedHostsUnreadable.value) {
-            "the stored host list is unreadable"
-        }
-        return SshHostJson.encodeForSync(hosts.value)
-    }
+    fun exportHosts(): String = SshHostSync.export(
+        hosts.value,
+        hostStore.storedHostsUnreadable.value,
+    )
 
     /**
-     * Replaces the host list with the synced [json]; the remote list wins for every configured
-     * field, including each host's trusted host key — the same server presents the same key on
-     * every device. The synced entries carry no device records, so a host keeps what this
-     * device already recorded for the same id — but only while the endpoint is unchanged,
-     * the same rule [save] applies: the probed system and last connect describe the server
-     * they were read from, not the id. A synced `keyId` that names no key this device
-     * holds is dropped: the reference would dangle while key sync is off or the key was
-     * never exchanged.
+     * Replaces the host list with the synced [json]; see [SshHostSync.import] for the merge
+     * rules. Afterwards the remembered password and any unclaimed sign-in connection of a
+     * host whose endpoint changed — or that is gone — is dropped, since they answered the
+     * old endpoint.
      */
     fun importHosts(json: String) {
-        val decoded = SshHostJson.decodeForSync(json)
-        // A synced keyId resolves only while this device holds the key: key sync being off
-        // or the key simply absent would leave a reference no sign-in can use, so it is
-        // dropped and the host asks for a sign-in method again.
-        val localKeyIds = keyStore.keys.value.mapTo(HashSet()) { it.id }
-        var previousHosts: List<SshHost> = emptyList()
-        var imported: List<SshHost> = emptyList()
-        hostStore.update { current ->
-            previousHosts = current
-            val localById = current.associateBy { it.id }
-            imported = decoded.map { entry ->
-                val synced = if (entry.authentication.keyId != null &&
-                    entry.authentication.keyId !in localKeyIds
-                ) {
-                    entry.copy(authentication = entry.authentication.copy(keyId = null))
-                } else {
-                    entry
-                }
-                localById[synced.id]?.let { local ->
-                    if (local.address.equals(synced.address, ignoreCase = true) && local.port == synced.port) {
-                        synced.copy(system = local.system, lastConnectedAt = local.lastConnectedAt)
-                    } else {
-                        synced
-                    }
-                } ?: synced
-            }
-            imported
-        }
+        val (previousHosts, imported) = SshHostSync.import(hostStore, keyStore, json)
         val importedById = imported.associateBy { it.id }
         for (old in previousHosts) {
             val next = importedById[old.id]
@@ -308,17 +292,22 @@ internal class RealSshBackend(
      * dialog instead leaves it unclaimed, so a timer drops it rather than letting an
      * authenticated session idle on the server forever.
      */
-    private fun parkPending(hostId: String, session: SshClientSession, password: String?) {
-        dropPending(hostId)
-        val pending = PendingConnection(session, password)
+    private fun parkPending(host: SshHost, session: SshClientSession, password: String?) {
+        dropPending(host.id)
+        val pending = PendingConnection(
+            session,
+            password,
+            // The freshest definition wins: the dialog's copy may predate an edit.
+            hosts.value.find { it.id == host.id } ?: host,
+        )
         synchronized(this) {
-            pendingConnections[hostId] = pending
+            pendingConnections[host.id] = pending
         }
         pending.timeoutJob = scope.launch {
             delay(pendingClaimTimeoutMs)
             val expired = synchronized(this) {
-                if (pendingConnections[hostId] === pending) {
-                    pendingConnections.remove(hostId)
+                if (pendingConnections[host.id] === pending) {
+                    pendingConnections.remove(host.id)
                     true
                 } else {
                     false

@@ -100,7 +100,7 @@ flowchart TD
 
 **后端**：`EnvironmentBackend` 只有真实实现 `RealEnvironmentBackend`（进程级单例 `EnvironmentListing`），SSH 主机经 cbssh 真实连接（`ssh/data/RealSshBackend` 与 `SshSessionHost`），AI 助手由 `ai/data/RealAi` 发送真实请求，同步由 `sync/data/SyncService` 提供真实实现（WebDAV、Workers、SFTP 三种传输）。
 
-与进程同寿命、生命周期长于 ViewModel 的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本地会话 `RealSessions`、SSH 会话 `SshSessions`、插件宿主 `PluginHosts` 与任务调度 `PluginTasks`、插件入口点的存储与快捷方式对账 `PluginEntryStore`/`PluginEntryShortcuts`/`PluginEntryHome`、开机目标 `PluginBoot` 等。`PrototypeViewModel` 按 `Context` 各取一次并持有引用；`ZeroTermuxApp` 与页面只从 ViewModel 读状态、调函数，不直接访问这些单例。
+与进程同寿命、生命周期长于 ViewModel 的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本地会话 `RealSessions`、SSH 会话 `SshSessions`、插件宿主 `PluginHosts` 与任务调度 `PluginTasks`、插件入口点的存储与快捷方式对账 `PluginEntryStore`/`PluginEntryShortcuts`/`PluginEntryHome`、开机目标 `PluginBoot`、同步服务 `SyncServices` 与外观行为设置 `AppSettings` 等；SSH 主机、密钥、同步配置与同步密钥的存储也各有一个进程级共享实例（`SshHostStore.shared`、`SshKeyStore.shared`、`LocalSyncSettings.shared`、`AndroidSyncSecrets.shared`）。`PrototypeViewModel` 按 `Context` 各取一次并持有引用；`ZeroTermuxApp` 与页面只从 ViewModel 读状态、调函数，不直接访问这些单例。
 
 ## 约束
 

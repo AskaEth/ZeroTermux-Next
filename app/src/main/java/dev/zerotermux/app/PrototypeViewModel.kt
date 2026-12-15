@@ -20,9 +20,9 @@ import dev.zerotermux.catalog.data.CatalogRepositories
 import dev.zerotermux.common.MotionScale
 import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.common.ThemeMode
+import dev.zerotermux.catalog.data.CatalogRepository
 import dev.zerotermux.common.documentDisplayName
 import dev.zerotermux.common.documentSize
-import dev.zerotermux.common.supportsSystemColors
 import dev.zerotermux.download.DownloadSite
 import dev.zerotermux.download.data.NetworkMonitor
 import dev.zerotermux.environment.BACKUP_MIME
@@ -135,10 +135,8 @@ import dev.zerotermux.report.parseProblemReport
 import dev.zerotermux.report.toJson
 import dev.zerotermux.runtime.data.TermuxBootstrap
 import dev.zerotermux.settings.AppearanceSettings
-import dev.zerotermux.settings.Destination
-import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.NavigationSettings
-import dev.zerotermux.settings.data.AppLanguages
+import dev.zerotermux.settings.data.AppSettings
 import dev.zerotermux.settings.data.PermissionReminders
 import dev.zerotermux.ssh.SshAuthFlow
 import dev.zerotermux.ssh.SshConnection
@@ -149,12 +147,8 @@ import dev.zerotermux.ssh.data.AndroidKeyStoreSealer
 import dev.zerotermux.ssh.data.RealSshBackend
 import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.ssh.data.importSshKey
-import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.data.AndroidSyncSecrets
 import dev.zerotermux.sync.data.LocalSyncSettings
-import dev.zerotermux.sync.data.SyncBaselineStore
-import dev.zerotermux.sync.data.SyncService
-import dev.zerotermux.sync.data.SyncSnapshotStore
 import dev.zerotermux.terminal.BuiltInSchemes
 import dev.zerotermux.terminal.TerminalWorkspace
 import dev.zerotermux.terminal.data.RealSessions
@@ -203,9 +197,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val catalogRepository = CatalogRepositories.repository(application)
     /** Rootfs download/install progress per environment id, shared with the environment backend. */
     val rootfsInstalls = RootfsInstalls.installer(application)
-    val sshKeys = SshKeyStore(
-        application.getSharedPreferences(SshKeyStore.PREFERENCES_NAME, Context.MODE_PRIVATE),
-    )
+    /** The process-wide key store the SSH backend and the sync engine share. */
+    val sshKeys = SshKeyStore.shared(application)
     /**
      * Who may reach the app from outside (MCP services and remote access) and the templates
      * they share: the running access server's own stores, so an edit here is what it serves.
@@ -305,22 +298,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
     )
-    val sync = LocalSyncSettings(application.getSharedPreferences("sync_config", Context.MODE_PRIVATE))
+    val sync = LocalSyncSettings.shared(application)
     /** Sync secrets (WebDAV password, Workers token) sealed like SSH key material, never in config. */
-    val syncSecrets = AndroidSyncSecrets(application.getSharedPreferences("sync_secrets", Context.MODE_PRIVATE))
-    /** The last exchanged sync content per destination and the pre-overwrite backups. */
-    private val syncBaseline = SyncBaselineStore(File(application.filesDir, "sync-baselines"))
-    private val syncSnapshots = SyncSnapshotStore(File(application.filesDir, "sync-snapshots"))
-    val syncService = SyncService(
-        settings = sync,
-        secrets = syncSecrets,
-        keyStore = sshKeys,
-        scope = viewModelScope,
-        exportConfig = { exportSyncConfig() },
-        importConfig = { applySyncConfig(it) },
-        baselineStore = syncBaseline,
-        snapshotStore = syncSnapshots,
-    )
+    val syncSecrets = AndroidSyncSecrets.shared(application)
+    /** The process-wide service the MCP sync tools share with this view model. */
+    val syncService = SyncServices.service(application)
     /** The process-lived session host the environment backend and the service share. */
     private val sessions = RealSessions.host(application)
     private val terminalStatusManager = PluginTerminalStatusManager(
@@ -401,71 +383,32 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val reportSession = reportSessionState.asStateFlow()
 
     private val preferences = application.getSharedPreferences("appearance", Context.MODE_PRIVATE)
-    private val savedMode = preferences.getString("mode", null)
-    private val savedColor = preferences.getString("color", null)
-    private val appearanceState = MutableStateFlow(
-        AppearanceSettings(
-            mode = ThemeMode.entries.firstOrNull { it.name == savedMode } ?: ThemeMode.System,
-            color = ThemeColor.entries.firstOrNull {
-                it.name == savedColor && (it != ThemeColor.System || supportsSystemColors)
-            } ?: if (supportsSystemColors) ThemeColor.System else ThemeColor.Blue,
-        ),
-    )
-    val appearance = appearanceState.asStateFlow()
+    // The settings pages and the sync engine share the process-wide store, so a save from
+    // either side — including a synced config.json — is what both read.
+    private val appSettings = AppSettings.store(application)
+    val appearance = appSettings.appearance
 
     /** How long transitions run, from the Interface and behavior page; kept on this device. */
-    private val motionScaleState = MutableStateFlow(
-        preferences.getFloat(KEY_MOTION_SCALE, 1f).takeIf { it in MotionScale.CHOICES } ?: 1f,
-    ).also { MotionScale.factor = it.value }
-    val motionScale = motionScaleState.asStateFlow()
+    val motionScale = appSettings.motionScale
 
     /** Whether terminal BEL triggers light haptic feedback; kept on this device. */
-    private val bellVibrateState = MutableStateFlow(preferences.getBoolean(KEY_BELL_VIBRATE, true))
-    val bellVibrate = bellVibrateState.asStateFlow()
+    val bellVibrate = appSettings.bellVibrate
 
     /** Whether tapping terminal extra keys triggers light haptic feedback; kept on this device. */
-    private val keyVibrateState = MutableStateFlow(preferences.getBoolean(KEY_KEY_VIBRATE, true))
-    val keyVibrate = keyVibrateState.asStateFlow()
+    val keyVibrate = appSettings.keyVibrate
 
     /** Whether optional terminal gesture mode (swipe up/down for arrows, double-tap for Tab) is enabled. */
-    private val gestureModeState = MutableStateFlow(preferences.getBoolean(KEY_GESTURE_MODE, false))
-    val gestureMode = gestureModeState.asStateFlow()
+    val gestureMode = appSettings.gestureMode
 
-    fun setMotionScale(factor: Float) {
-        motionScaleState.value = factor
-        MotionScale.factor = factor
-        preferences.edit { putFloat(KEY_MOTION_SCALE, factor) }
-    }
+    fun setMotionScale(factor: Float) = appSettings.setMotionScale(factor)
 
-    fun setBellVibrate(enabled: Boolean) {
-        bellVibrateState.value = enabled
-        preferences.edit { putBoolean(KEY_BELL_VIBRATE, enabled) }
-    }
+    fun setBellVibrate(enabled: Boolean) = appSettings.setBellVibrate(enabled)
 
-    fun setKeyVibrate(enabled: Boolean) {
-        keyVibrateState.value = enabled
-        preferences.edit { putBoolean(KEY_KEY_VIBRATE, enabled) }
-    }
+    fun setKeyVibrate(enabled: Boolean) = appSettings.setKeyVibrate(enabled)
 
-    fun setGestureMode(enabled: Boolean) {
-        gestureModeState.value = enabled
-        preferences.edit { putBoolean(KEY_GESTURE_MODE, enabled) }
-    }
-    private val navigationState = MutableStateFlow(
-        NavigationSettings(
-            startPage = Destination.entries.firstOrNull {
-                it.name == preferences.getString("start_page", null)
-            } ?: Destination.Environments,
-            home = HomeDisplaySettings(
-                // Older saves could hide both groups; one group always stays visible now.
-                showLocal = preferences.getBoolean("home_local", true) ||
-                    !preferences.getBoolean("home_ssh", true),
-                showSsh = preferences.getBoolean("home_ssh", true),
-                sshFirst = preferences.getBoolean("home_ssh_first", false),
-            ),
-        ),
-    )
-    val navigation = navigationState.asStateFlow()
+    fun setGestureMode(enabled: Boolean) = appSettings.setGestureMode(enabled)
+
+    val navigation = appSettings.navigation
 
     // The first run ends once; until then the app opens on it, statement included.
     private val onboardedState = MutableStateFlow(preferences.getBoolean("onboarded", false))
@@ -476,23 +419,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         preferences.edit { putBoolean("onboarded", true) }
     }
 
-    fun setAppearance(settings: AppearanceSettings) {
-        appearanceState.value = settings
-        preferences.edit {
-            putString("mode", settings.mode.name)
-            putString("color", settings.color.name)
-        }
-    }
+    fun setAppearance(settings: AppearanceSettings) = appSettings.setAppearance(settings)
 
-    fun setNavigation(settings: NavigationSettings) {
-        navigationState.value = settings
-        preferences.edit {
-            putString("start_page", settings.startPage.name)
-            putBoolean("home_local", settings.home.showLocal)
-            putBoolean("home_ssh", settings.home.showSsh)
-            putBoolean("home_ssh_first", settings.home.sshFirst)
-        }
-    }
+    fun setNavigation(settings: NavigationSettings) = appSettings.setNavigation(settings)
 
     /** The debug-tools switch letting chroot environments move back to PRoot or chroot-ng. */
     private val chrootLeave = ChrootLeave.settings(application)
@@ -507,26 +436,6 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         sync.configuration.value?.takeIf { it.authentication.keyId == id }?.let {
             sync.save(it.copy(authentication = it.authentication.copy(keyId = null)))
         }
-    }
-
-    /** Everything a sync file's `config.json` carries, gathered from the live stores. */
-    private fun exportSyncConfig() = SyncAppConfig(
-        sshHostsJson = ssh.exportHosts(),
-        runtimeProfilesJson = profiles.exportJson(),
-        plugins = plugins.exportSync(),
-        appearance = appearance.value,
-        navigation = navigation.value,
-        language = AppLanguages.current(getApplication()),
-    )
-
-    /** Applies a restored `config.json`; sections absent from it stay untouched. */
-    private suspend fun applySyncConfig(config: SyncAppConfig) {
-        config.sshHostsJson?.let(ssh::importHosts)
-        config.runtimeProfilesJson?.let(profiles::importJson)
-        config.plugins?.let { plugins.applySynced(it) }
-        config.appearance?.let(::setAppearance)
-        config.navigation?.let(::setNavigation)
-        config.language?.let { AppLanguages.apply(getApplication(), it) }
     }
 
     /** Values a stack trace must never carry, read live so a crash sees the current stores. */
@@ -1847,11 +1756,7 @@ internal sealed interface SshConnectResult {
     data class EditHost(val hostId: String) : SshConnectResult
 }
 
-private const val KEY_MOTION_SCALE = "motion_scale"
 private const val COPY_BUFFER_BYTES = 64 * 1024
-private const val KEY_BELL_VIBRATE = "terminal_bell_vibrate"
-private const val KEY_KEY_VIBRATE = "terminal_key_vibrate"
-private const val KEY_GESTURE_MODE = "terminal_gesture_mode"
 
 private const val PLUGIN_PAGE_TAG = "PluginPage"
 

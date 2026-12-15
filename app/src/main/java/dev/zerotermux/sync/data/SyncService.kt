@@ -32,11 +32,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 
 /**
@@ -45,7 +51,8 @@ import kotlinx.coroutines.withContext
  * request shaped like the SSH connect flow's.
  */
 internal class SyncService(
-    private val settings: LocalSyncSettings,
+    /** The saved destination and run bookkeeping; status readers outside the engine see it too. */
+    val settings: LocalSyncSettings,
     private val secrets: SyncSecrets,
     private val keyStore: SshKeyStore,
     private val scope: CoroutineScope,
@@ -94,6 +101,66 @@ internal class SyncService(
 
     fun syncNow() {
         scope.launch { engine.syncNow() }
+    }
+
+    /**
+     * Runs a sync pass and suspends until it settles — synced, conflicted, failed or
+     * canceled — or parks waiting for a person: a pending plan, conflict list,
+     * passphrase or SFTP sign-in means only the device can answer, so the caller gets
+     * control back while the engine keeps waiting for the answer. The run itself is
+     * never cancelled by this wait; a caller that walks away leaves it parked exactly
+     * like a dismissed dialog does.
+     */
+    suspend fun syncNowAwait() {
+        val run = scope.async { engine.syncNow() }
+        val parked = CompletableDeferred<Unit>()
+        val watcher = scope.launch {
+            combine(
+                status,
+                plan,
+                conflicts,
+                passphraseRequest,
+                authWaitingForPerson(),
+            ) { state, plan, conflicts, passphrase, authWaiting ->
+                state.running &&
+                    (plan != null || conflicts != null || passphrase != null || authWaiting)
+            }.first { it }
+            parked.complete(Unit)
+        }
+        try {
+            select<Unit> {
+                run.onAwait { }
+                parked.onAwait { }
+            }
+        } finally {
+            watcher.cancel()
+        }
+    }
+
+    /**
+     * Whether the live SFTP sign-in is at a step only the person can answer. The request
+     * itself spans the whole attempt — connecting and signing in resolve on their own —
+     * so the step, not the request's presence, decides whether the run is parked.
+     */
+    private fun authWaitingForPerson() = channelFlow {
+        val out = this
+        var inner: Job? = null
+        authRequest.collect { request ->
+            // Join before answering so a stale "waiting" emission cannot land after
+            // the request is already gone.
+            inner?.cancel()
+            inner?.join()
+            inner = null
+            if (request == null) {
+                out.send(false)
+            } else {
+                inner = launch {
+                    request.flow.state.collect { state ->
+                        out.send(state.step in PERSON_WAITING_STEPS)
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -336,6 +403,15 @@ internal class SyncService(
     private companion object {
         const val SYNC_HOST_ID = "sync"
         const val AUTO_HANDSHAKE_TIMEOUT_MS = 15_000L
+
+        /** The sign-in steps a sync run cannot pass without the person on the device. */
+        val PERSON_WAITING_STEPS = setOf(
+            AuthStep.HostKeyNew,
+            AuthStep.HostKeyChanged,
+            AuthStep.Password,
+            AuthStep.Passphrase,
+            AuthStep.Questions,
+        )
     }
 }
 
