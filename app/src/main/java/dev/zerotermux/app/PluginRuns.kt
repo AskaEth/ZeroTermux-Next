@@ -1,6 +1,7 @@
 package dev.zerotermux.app
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
@@ -77,6 +79,13 @@ internal class PluginRuns(
     private val cancelled = mutableSetOf<String>()
     private var nextId = store.nextId()
 
+    /**
+     * Set when the stored records cannot be decoded at all. While it is, [persist] stays
+     * frozen — saving the in-memory map would overwrite bytes this session could not
+     * read — and lifts on the next launch once the stored value decodes again.
+     */
+    private var runsUnreadable = false
+
     init {
         restore()
     }
@@ -96,7 +105,9 @@ internal class PluginRuns(
         session: PluginSessionContext? = null,
     ): PluginRunStart {
         val runId = "run-${nextId++}"
-        store.save(PluginRunRecordCodec.encode(_runs.value), nextId)
+        if (!runsUnreadable) {
+            store.save(PluginRunRecordCodec.encode(_runs.value), nextId)
+        }
         val request = runtime.pluginRequest(environment, profile, kind, values, terminal, session)
         return try {
             when (mode) {
@@ -463,28 +474,36 @@ internal class PluginRuns(
 
     /** Loads the saved records; anything still Running died with the last process. */
     private fun restore() {
-        val decoded = PluginRunRecordCodec.decode(store.loadRuns())
-        _runs.value = decoded
-        decoded.values.forEach { run ->
-            val finished = run.state as? PluginRunState.Finished
-            if (finished?.result == PluginRunResult.Interrupted) {
-                runtime.runRecords?.append(
-                    PluginRunRecord(
-                        pluginId = run.pluginId,
-                        kind = run.kind,
-                        contributionId = run.contributionId,
-                        environmentId = run.environmentId,
-                        startedAt = run.startedAt,
-                        durationMs = ((run.finishedAt ?: System.currentTimeMillis()) - run.startedAt).coerceAtLeast(0L),
-                        outcome = PluginRunOutcome.Interrupted,
-                    ),
-                )
+        when (val decoded = PluginRunRecordCodec.decode(store.loadRuns())) {
+            is PluginRunRecordCodec.Decoded.Loaded -> {
+                _runs.value = decoded.runs
+                decoded.runs.values.forEach { run ->
+                    val finished = run.state as? PluginRunState.Finished
+                    if (finished?.result == PluginRunResult.Interrupted) {
+                        runtime.runRecords?.append(
+                            PluginRunRecord(
+                                pluginId = run.pluginId,
+                                kind = run.kind,
+                                contributionId = run.contributionId,
+                                environmentId = run.environmentId,
+                                startedAt = run.startedAt,
+                                durationMs = ((run.finishedAt ?: System.currentTimeMillis()) - run.startedAt).coerceAtLeast(0L),
+                                outcome = PluginRunOutcome.Interrupted,
+                            ),
+                        )
+                    }
+                }
             }
+            // The unreadable bytes stay on disk: persist() is frozen while
+            // [runsUnreadable] is set, so the next save cannot overwrite what this
+            // session could not read.
+            PluginRunRecordCodec.Decoded.Unreadable -> runsUnreadable = true
         }
         persist()
     }
 
     private fun persist() {
+        if (runsUnreadable) return
         store.save(PluginRunRecordCodec.encode(_runs.value), nextId)
     }
 
@@ -535,19 +554,48 @@ internal object PluginRunRecordCodec {
         return array.toString()
     }
 
-    /** The saved runs; corrupt or missing data decodes to an empty registry. */
-    fun decode(raw: String?): Map<String, PluginRun> {
+    /** What the saved "plugin-runs" value decoded to. */
+    sealed interface Decoded {
+        /**
+         * The stored records that could be read. Entries that failed to decode are
+         * logged and skipped, so one corrupt record no longer takes the rest with it.
+         */
+        data class Loaded(val runs: Map<String, PluginRun>) : Decoded
+
+        /**
+         * The stored value is not a readable record array at all. It must be reported,
+         * never answered with an empty map: the next save would write "[]" over it.
+         */
+        data object Unreadable : Decoded
+    }
+
+    /**
+     * The saved runs; [Decoded.Unreadable] when the stored value is not a JSON array,
+     * and per-record failures are logged through [log] and skipped. Every record still
+     * `running` decodes as [PluginRunResult.Interrupted]: the processes behind them
+     * died with the last app process.
+     */
+    fun decode(
+        raw: String?,
+        log: (tag: String, message: String, error: Throwable?) -> Unit = ::logcatWarning,
+    ): Decoded {
+        val array = try {
+            JSONArray(raw ?: "[]")
+        } catch (e: JSONException) {
+            log(TAG, "plugin run records are not readable", e)
+            return Decoded.Unreadable
+        }
         val restored = mutableMapOf<String, PluginRun>()
-        runCatching {
-            val array = JSONArray(raw ?: "[]")
-            for (i in 0 until array.length()) {
+        for (i in 0 until array.length()) {
+            try {
                 val item = array.getJSONObject(i)
                 restored[item.getString("id")] = PluginRun(
                     id = item.getString("id"),
                     pluginId = item.getString("pluginId"),
                     contributionId = item.getString("contributionId"),
                     environmentId = item.getLong("environmentId"),
-                    kind = PluginKind.entries.first { it.wireName == item.getString("kind") },
+                    kind = PluginKind.entries.firstOrNull { it.wireName == item.getString("kind") }
+                        ?: throw JSONException("unknown run kind"),
                     mode = if (item.optString("mode") == "session") PluginRunMode.Session else PluginRunMode.Background,
                     title = item.optJSONObject("title")?.let { texts ->
                         val map = mutableMapOf<String, String>()
@@ -569,9 +617,11 @@ internal object PluginRunRecordCodec {
                     },
                     finishedAt = if (item.has("finishedAt")) item.getLong("finishedAt") else System.currentTimeMillis(),
                 )
+            } catch (e: JSONException) {
+                log(TAG, "plugin run record $i is not readable", e)
             }
         }
-        return restored
+        return Decoded.Loaded(restored)
     }
 
     private fun encodeResult(result: PluginRunResult): JSONObject = when (result) {
@@ -613,4 +663,11 @@ internal object PluginRunRecordCodec {
             else -> PluginRunResult.Interrupted
         }
     }
+
+    private const val TAG = "PluginRuns"
+}
+
+/** The production [PluginRunRecordCodec.decode] log: a warning to logcat. */
+private fun logcatWarning(tag: String, message: String, error: Throwable?) {
+    if (error == null) Log.w(tag, message) else Log.w(tag, message, error)
 }
