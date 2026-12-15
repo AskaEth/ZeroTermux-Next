@@ -223,13 +223,27 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             return
         }
         viewModelScope.launch(Dispatchers.Default) {
-            try {
-                RemoteCertificates(remoteAccess)
-                    .generateSelfSigned(ipAddresses = LanAddresses.current(getApplication()))
-            } catch (e: Exception) {
-                Log.e("RemoteAccess", "could not generate the remote access certificate", e)
-            }
+            generateRemoteCertificate()
             remoteAccess.setEnabled(true)
+        }
+    }
+
+    /**
+     * Replaces the remote access certificate with a fresh self-signed one; the server picks
+     * up the new certificate and rebinds by itself. Paired browsers stay paired and only have
+     * to trust the new fingerprint.
+     */
+    fun regenerateRemoteCertificate() {
+        viewModelScope.launch(Dispatchers.Default) { generateRemoteCertificate() }
+    }
+
+    /** A failed generation is logged; the page keeps saying the certificate cannot be used. */
+    private fun generateRemoteCertificate() {
+        try {
+            RemoteCertificates(remoteAccess)
+                .generateSelfSigned(ipAddresses = LanAddresses.current(getApplication()))
+        } catch (e: Exception) {
+            Log.e("RemoteAccess", "could not generate the remote access certificate", e)
         }
     }
     /** The key screens' actions, wired to the store. */

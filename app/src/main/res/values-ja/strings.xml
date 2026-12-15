@@ -945,7 +945,6 @@
     <string name="web_pair_unavailable">スマートフォンでペアリングが開始されていません。先に「リモートアクセス」で「ブラウザーをペアリング」を選んでください。</string>
     <string name="web_pair_already_paired">このブラウザーはすでにペアリングされています。</string>
     <string name="web_pair_wrong_code_locked">誤ったコードが多すぎます。スマートフォンで新しいコードを取得してください。</string>
-    <string name="web_style_credit">ウェブページのスタイルは PurevEP / PureLXC / PureVM プロジェクトのもので、MPL-2.0 に基づいて使用しています。</string>
     <string name="remote_access">リモートアクセス</string>
     <string name="access_templates">権限テンプレート</string>
     <string name="access_template_name">名前</string>
@@ -1048,6 +1047,9 @@
     <string name="access_no_network">使用できるネットワークがありません。Wi-Fi に接続するかテザリングをオンにすると自動で起動します。</string>
     <string name="access_bind_failed">ポート %1$d は使用中のため、サービスを起動できません。</string>
     <string name="access_accept_failed">サービスが予期せず停止しました。オフにしてから再度オンにしてください。</string>
+    <string name="remote_access_certificate_regenerate">証明書を再生成</string>
+    <string name="remote_access_certificate_regenerate_body">ペアリング済みのブラウザーはそのまま使えますが、次にページを開くときに新しい証明書のフィンガープリントを確認して信頼する必要があります。</string>
+    <string name="remote_access_certificate_regenerate_confirm">再生成</string>
     <string name="remote_access_no_certificate">証明書を使用できないため、リモートアクセスを起動できません。</string>
     <string name="remote_access_running">実行中 · %1$s</string>
     <string name="remote_access_pair">新しいデバイスをペア設定</string>

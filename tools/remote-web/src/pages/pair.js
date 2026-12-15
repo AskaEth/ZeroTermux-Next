@@ -1,7 +1,8 @@
 // Pairing page: the six-digit code flow. Errors use the same human wording
 // as the phone — never the internal error kind.
 
-import { h, centeredList } from "../ui.js";
+import { h } from "../ui.js";
+import { icon } from "../icons.js";
 import { t, tp } from "../i18n.js";
 import { store } from "../store.js";
 import { navigate } from "../router.js";
@@ -9,7 +10,7 @@ import { navigate } from "../router.js";
 export function pairPage(mount) {
   const view = document.getElementById("view");
   const input = h("input", {
-    class: "zt-pair-code-input",
+    class: "field-input zt-pair-code-input",
     type: "text",
     inputmode: "numeric",
     autocomplete: "one-time-code",
@@ -26,6 +27,8 @@ export function pairPage(mount) {
   }
 
   const form = h("form", { class: "zt-pair-form" },
+    h("span", { class: "zt-mark" }, icon("ic_launcher_foreground", "")),
+    h("h1", { class: "zt-pair-title", text: t("web_pair_title") }),
     h("p", { class: "zt-pair-lead", text: t("web_pair_lead") }),
     h("label", { class: "field" },
       h("span", { class: "field-label-text", text: t("web_pair_code") }),
@@ -72,10 +75,6 @@ export function pairPage(mount) {
     input.value = input.value.replace(/\D/g, "").slice(0, 6);
   });
 
-  view.replaceChildren(centeredList([
-    h("div", { class: "zt-pair-shell" },
-      h("h1", { class: "zt-page-title", text: t("web_pair_title") }),
-      form),
-  ]));
+  view.replaceChildren(h("div", { class: "zt-pair-shell" }, form));
   input.focus();
 }

@@ -17,7 +17,7 @@ const backend = () => store.backend;
 
 export function sshConnectPage(params) {
   const hostId = params.hostId;
-  mountPage(async () => {
+  return mountPage(async () => {
     const b = backend();
     if (!supports(b, "ssh/connect")) {
       const err = new Error(t("err_unsupported"));

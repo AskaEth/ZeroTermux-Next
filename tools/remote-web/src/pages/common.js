@@ -4,7 +4,8 @@
 
 import { h, appIcon, badge, centeredList, groupHeading, sectionHeading, actionRow, textButton, emptyPanel, unreadableNotice } from "../ui.js";
 import { t, tp, relativeTime, durationText, facts, onNowTick } from "../i18n.js";
-import { store } from "../store.js";
+import { store, onInvalidate } from "../store.js";
+import { onPageLeave } from "../lifecycle.js";
 import { can, supports } from "../backend.js";
 import { navigate } from "../router.js";
 
@@ -268,6 +269,7 @@ export function environmentRow(env, { sessions = 0, now = Date.now(), selected =
     role: "button",
     tabindex: 0,
     attrs: { "aria-label": env.name },
+    dataset: { env: String(env.id) },
   });
 
   const mark = h("span", { class: "zt-select-space" });
@@ -371,25 +373,49 @@ export function sshEndpoint(host) {
 
 // --- page scaffolding ---------------------------------------------------------
 
-/** Renders a page into #view with loading → content/error handling. */
-export function mountPage(render) {
-  const view = document.getElementById("view");
+/**
+ * Renders a page with loading → content/error handling, into #view or the given
+ * container (the detail pane of the split view). While the page is shown, a server push
+ * for any domain renders it again in place, keeping the scroll position, so what the
+ * person sees follows the phone without a reload. Resolves once the first content is in.
+ */
+export function mountPage(render, { into = null, stillHere = null } = {}) {
+  const view = into ?? document.getElementById("view");
   // A page that finishes loading after the person moved on must not paint over the
   // page they went to: only the route that started this load may show its result.
   const route = location.hash;
-  const current = () => location.hash === route;
+  const current = stillHere ?? (() => location.hash === route && view.isConnected);
+  const scroller = into ?? view;
   view.replaceChildren(h("div", { class: "zt-page is-loading" }, h("span", { class: "zt-spinner is-large" })));
-  Promise.resolve()
+  let refreshing = false;
+  const refresh = () => {
+    if (!current() || refreshing) return;
+    refreshing = true;
+    const top = scroller.scrollTop;
+    Promise.resolve()
+      .then(render)
+      .then((node) => {
+        if (!current()) return;
+        view.replaceChildren(node ?? h("div"));
+        scroller.scrollTop = top;
+      })
+      .catch((error) => console.error(error))
+      .finally(() => { refreshing = false; });
+  };
+  // Every domain a page can show; the AI transcript refreshes only its own panel.
+  const off = onInvalidate(["environments", "sessions", "plugins", "settings", "sync", "profiles", "ssh", "access", "all"], refresh);
+  onPageLeave(off);
+  return Promise.resolve()
     .then(render)
     .then((node) => {
       if (!current()) return;
       view.replaceChildren(node ?? h("div"));
-      view.scrollTop = 0;
+      scroller.scrollTop = 0;
     })
     .catch((error) => {
       console.error(error);
       if (!current()) return;
-      view.replaceChildren(errorView(error, () => mountPage(render)));
+      view.replaceChildren(errorView(error, () => mountPage(render, { into, stillHere })));
     });
 }
 

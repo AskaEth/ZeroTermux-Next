@@ -79,7 +79,7 @@ let profilesSummary = null;
 let aiSummary = null;
 
 function settingsIndex() {
-  mountPage(async () => {
+  return mountPage(async () => {
     // Row values come from the phone; a zone the transport cannot read shows no value.
     sshKeysSummary = syncSummary = profilesSummary = aiSummary = null;
     const b = backend();
@@ -118,7 +118,6 @@ const SOURCE_URL = "https://github.com/hanxinhao000/ZeroTermux-Next";
 // What the web page ships besides its own code; the texts are copied into the build
 // (build.mjs copies licenses/), so each entry opens its full text.
 const WEB_LICENSES = [
-  { name: "PureLXC web styles", license: "MPL-2.0", file: "licenses/purelxc-MPL-2.0.txt", creditKey: "web_style_credit" },
   { name: "xterm.js", license: "MIT", file: "licenses/xterm-MIT.txt" },
 ];
 
@@ -166,7 +165,6 @@ async function openLicense(entry) {
     title: entry.name,
     wide: true,
     body: h("div", { class: "zt-dialog-body" },
-      entry.creditKey ? h("p", { class: "zt-dialog-text", text: t(entry.creditKey) }) : null,
       h("pre", { class: "zt-license-text", text })),
     actions: [{ label: t("close") }],
   });
@@ -253,7 +251,7 @@ function keyFacts(key) {
 }
 
 function sshKeysPage() {
-  mountPage(async () => {
+  return mountPage(async () => {
     const keys = await backend().listSshKeys();
     setTopbarTitle(null);
     setTopbarActions(null);
@@ -272,7 +270,7 @@ function sshKeysPage() {
 
 function sshKeyDetailPage(params) {
   const id = decodeURIComponent(params.id);
-  mountPage(async () => {
+  return mountPage(async () => {
     const [keys, hosts] = await Promise.all([
       backend().listSshKeys(),
       backend().listSshHosts().catch(loggedFallback([])),
@@ -395,7 +393,7 @@ function syncOutcomeText(sync) {
 }
 
 function syncPage() {
-  mountPage(async () => {
+  return mountPage(async () => {
     const sync = await backend().syncStatus();
     frameTop();
     const failed = sync.at && !String(sync.outcome ?? "").match(/^(synced|restored|up_to_date|canceled|remote_newer|conflicts)$/i);
@@ -434,7 +432,7 @@ function frameTop() {
 // stays on the phone until the web has its editor.
 
 function profilesPage() {
-  mountPage(async () => {
+  return mountPage(async () => {
     const profiles = await backend().listProfiles();
     frameTop();
     return h("div", { class: "zt-page zt-settings" }, centeredList([
@@ -457,7 +455,7 @@ const APPROVALS = [
 ];
 
 function aiPage() {
-  mountPage(async () => {
+  return mountPage(async () => {
     const ai = await backend().aiRead();
     frameTop();
     const editable = supports(backend(), "ai/modify");

@@ -153,7 +153,7 @@ const FILTERS = [
 ];
 
 export function pluginsPage() {
-  mountPage(async () => {
+  return mountPage(async () => {
     const b = backend();
     const [catalog, installed, envs] = await Promise.all([
       can(b, "plugins") ? b.pluginCatalog().catch(loggedFallback(null)) : Promise.resolve(null),
@@ -367,7 +367,7 @@ function pluginRow(entry, install, last) {
 // --- detail -------------------------------------------------------------------
 
 export function pluginDetailPage(params) {
-  mountPage(async () => {
+  return mountPage(async () => {
     const b = backend();
     const id = decodeURIComponent(params.id);
     const [catalog, installed, envs, contributions] = await Promise.all([
@@ -841,7 +841,7 @@ function optionsFor(entry, component) {
 export function pluginPageRoute(params) {
   const pluginId = decodeURIComponent(params.id);
   const targetId = decodeURIComponent(params.pageId ?? params.target ?? "main");
-  mountPage(async () => {
+  return mountPage(async () => {
     pruneStack(pluginId);
     let entry = findEntry(pluginId, targetId);
     if (!entry) {

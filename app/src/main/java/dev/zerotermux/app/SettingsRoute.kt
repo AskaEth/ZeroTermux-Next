@@ -378,6 +378,7 @@ internal fun SettingsRoute(
                 onStartPairing = { model.accessPairing.start().let { PairingCode(it.code, it.expiresAt) } },
                 onCancelPairing = model.accessPairing::cancel,
                 onEnabled = model::setRemoteAccessEnabled,
+                onRegenerateCertificate = model::regenerateRemoteCertificate,
                 onPermission = { nav.page = Page.RemoteAccessPermission },
                 onRemoveBrowser = { model.remoteAccess.removePairedBrowser(it.id) },
                 onRemoveAllBrowsers = model.remoteAccess::clearPairedBrowsers,

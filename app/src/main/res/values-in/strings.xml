@@ -945,7 +945,6 @@
     <string name="web_pair_unavailable">Pemasangan belum dibuka di ponsel. Pilih Pasangkan browser di Akses jarak jauh terlebih dahulu.</string>
     <string name="web_pair_already_paired">Browser ini sudah dipasangkan.</string>
     <string name="web_pair_wrong_code_locked">Terlalu banyak kode salah. Dapatkan kode baru di ponsel.</string>
-    <string name="web_style_credit">Gaya halaman web berasal dari proyek PurevEP / PureLXC / PureVM dan digunakan di bawah MPL-2.0.</string>
     <string name="remote_access">Akses jarak jauh</string>
     <string name="access_templates">Templat izin</string>
     <string name="access_template_name">Nama</string>
@@ -1048,6 +1047,9 @@
     <string name="access_no_network">Tidak ada jaringan yang bisa dipakai. Sambungkan ke Wi-Fi atau nyalakan hotspot, layanan akan mulai sendiri.</string>
     <string name="access_bind_failed">Port %1$d sedang dipakai, layanan tidak dapat dimulai.</string>
     <string name="access_accept_failed">Layanan berhenti tanpa diduga. Matikan lalu nyalakan lagi.</string>
+    <string name="remote_access_certificate_regenerate">Buat ulang sertifikat</string>
+    <string name="remote_access_certificate_regenerate_body">Browser yang sudah dipasangkan tetap terpasang, tetapi saat membuka halaman berikutnya harus memeriksa dan memercayai sidik jari sertifikat yang baru.</string>
+    <string name="remote_access_certificate_regenerate_confirm">Buat ulang</string>
     <string name="remote_access_no_certificate">Sertifikat tidak dapat dipakai, akses jarak jauh tidak dapat dimulai.</string>
     <string name="remote_access_running">Berjalan · %1$s</string>
     <string name="remote_access_pair">Pasangkan perangkat baru</string>

@@ -54,7 +54,7 @@ gradle/, gradlew     Gradle Wrapper
 | `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是本地伪终端 `PtyProcess`（JNI `libztpty.so`）、进程级会话宿主 `SessionHost`/`RealSessions` 与前台服务 `TerminalSessionService` |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、API 密钥封存、真实后端（`RealAi`/`AiApi`/`AiHttp`）、连接测试；`ui/` 设置页、终端里布置任务的面板 |
 | `access` | 外部访问（MCP 服务与远程访问）的权限模型：功能区与档位、作用范围、权限模板（内置三个与用户模板）、服务权限（引用模板或修改副本）；`data/` 模板、MCP 服务与令牌、远程访问配置与已配对浏览器的存储，密钥材料经 Android Keystore 封存。尚无 `ui/`，全部配置只存本机、不参与同步 |
-| `remote` | 远程网页访问的传输无关核心：浏览器配对（六位配对码与一次性凭据）、证书（Keystore 自签名生成、PEM/PKCS#12 导入与校验）、TLS 材料与配对/工具入口/WebSocket 附加的请求处理器；`data/` 存配对管理、证书编解码与导入、自签名证书构建、TLS 密钥材料与请求处理。HTTP/HTTPS 服务与 WebSocket 收发在 `server` 包，接口规格见 [remote-access.md](remote-access.md) |
+| `remote` | 远程网页访问的传输无关核心：浏览器配对（六位配对码与一次性凭据）、证书（设备上生成自签名证书、私钥封存，PEM/PKCS#12 导入与校验）、TLS 材料与配对/工具入口/WebSocket 附加的请求处理器；`data/` 存配对管理、证书编解码与导入、自签名证书构建、TLS 密钥材料与请求处理。HTTP/HTTPS 服务与 WebSocket 收发在 `server` 包，接口规格见 [remote-access.md](remote-access.md) |
 | `mcp` | MCP 服务的协议层与工具目录：JSON-RPC 2.0 与 Streamable HTTP 的请求/应答模型（2026-07-28 版：无会话、`server/discover`、`Mcp-Method`/`Mcp-Name` 头校验、进度走 SSE）、39 个内置工具的定义、按权限过滤与 `tools/call` 的目标解析、命令确认门；`data/` 是各功能区的操作接口（环境、会话、文件、SSH、插件、同步、运行配置、设置）与请求处理器，供 `app` 层接真实后端。HTTP 监听在 `server` 包 |
 | `server` | 本地网络服务：MCP 端点与远程网页访问共用的 HTTP/1.1 与 WebSocket（RFC 6455）收发（不引第三方网络库）、按 LAN 地址逐个绑定与重绑的监听器、LAN 地址发现、`/mcp/{段}` 与 `/api/*` 两条路由、终端 WebSocket 泵与状态 StateFlow；`data/` 存协议编解码、监听与路由、编排 `AccessServer`，包根是状态类型与 MCP 协议处理器的接缝 |
 | `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 真实主机的后端与会话托管（cbssh 连接、事件驱动的认证流、断线重连）、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |

@@ -945,7 +945,6 @@
     <string name="web_pair_unavailable">휴대전화에서 페어링이 열려 있지 않습니다. 먼저 원격 액세스에서 브라우저 페어링을 선택하세요.</string>
     <string name="web_pair_already_paired">이 브라우저는 이미 페어링되어 있습니다.</string>
     <string name="web_pair_wrong_code_locked">잘못된 코드를 너무 많이 입력했습니다. 휴대전화에서 새 코드를 받으세요.</string>
-    <string name="web_style_credit">웹 페이지 스타일은 PurevEP / PureLXC / PureVM 프로젝트에서 가져왔으며 MPL-2.0에 따라 사용합니다.</string>
     <string name="remote_access">원격 액세스</string>
     <string name="access_templates">권한 템플릿</string>
     <string name="access_template_name">이름</string>
@@ -1048,6 +1047,9 @@
     <string name="access_no_network">사용할 수 있는 네트워크가 없습니다. Wi-Fi에 연결하거나 핫스팟을 켜면 자동으로 시작됩니다.</string>
     <string name="access_bind_failed">포트 %1$d이(가) 사용 중이어서 서비스를 시작할 수 없습니다.</string>
     <string name="access_accept_failed">서비스가 예기치 않게 중지되었습니다. 껐다가 다시 켜 주세요.</string>
+    <string name="remote_access_certificate_regenerate">인증서 다시 생성</string>
+    <string name="remote_access_certificate_regenerate_body">이미 페어링된 브라우저는 페어링이 유지되지만, 다음에 페이지를 열 때 새 인증서 지문을 확인하고 신뢰해야 합니다.</string>
+    <string name="remote_access_certificate_regenerate_confirm">다시 생성</string>
     <string name="remote_access_no_certificate">인증서를 사용할 수 없어 원격 액세스를 시작할 수 없습니다.</string>
     <string name="remote_access_running">실행 중 · %1$s</string>
     <string name="remote_access_pair">새 기기 페어링</string>

@@ -39,7 +39,7 @@ function wire() {
 }
 
 export function sessionsPage() {
-  mountPage(async () => {
+  return mountPage(async () => {
     wire();
     const b = backend();
     const [sessions, envs, hosts] = await Promise.all([
