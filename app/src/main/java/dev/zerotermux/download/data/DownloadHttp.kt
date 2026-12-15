@@ -81,7 +81,7 @@ internal suspend fun fetchRange(
     } finally {
         segment.activeConn = null
         control.untrack(conn)
-        runCatching { conn.disconnect() }
+        conn.disconnect()
     }
 }
 
@@ -191,7 +191,7 @@ internal suspend fun streamAttempt(control: DownloadControl, ctx: DownloadContex
         }
     } finally {
         control.untrack(conn)
-        runCatching { conn.disconnect() }
+        conn.disconnect()
     }
 }
 
