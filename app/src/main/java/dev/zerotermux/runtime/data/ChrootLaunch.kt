@@ -6,6 +6,7 @@ import dev.zerotermux.runtime.ChrootTeardownStep
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import java.io.File
+import java.io.IOException
 
 /**
  * Launch arguments for ruri (https://github.com/RuriOSS/ruri), the
@@ -407,7 +408,11 @@ internal object ChrootLaunch {
         // /proc/mounts and ruri's own tracking both record resolved paths; the stored path may
         // reach the same directory through a symlink (/data/user/0/<pkg> -> /data/data/<pkg>),
         // so every consumer compares canonical paths.
-        return runCatching { File(trimmed).canonicalPath }.getOrDefault(trimmed)
+        return try {
+            File(trimmed).canonicalPath
+        } catch (_: IOException) {
+            trimmed
+        }
     }
 
     private fun binds(options: ChrootOptions): List<ChrootBind> {
