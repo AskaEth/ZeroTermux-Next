@@ -1225,6 +1225,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
             file.delete()
             throw e
         } catch (e: Exception) {
+            Log.w(BACKUP_IO_TAG, "could not copy the picked backup into app storage", e)
             false
         }
         if (!copied || file.length() == 0L) {
@@ -1387,6 +1388,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 // to be addressed through the tree, and handing it the tree form is what
                 // made every batch export write nothing.
                 val folderUri = exportFolderDocumentUri(treeUri.toString())?.let(Uri::parse)
+                if (folderUri == null) {
+                    Log.w(BACKUP_IO_TAG, "the picked export folder is not a tree document URI")
+                }
                 for (environment in environments) {
                     val displayName = names[environment.id]
                         ?: environment.customName
@@ -1408,12 +1412,15 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                         continue
                     }
                     val doc = folderUri?.let { dir ->
-                        runCatching {
+                        try {
                             DocumentsContract.createDocument(
                                 resolver, dir,
                                 BACKUP_MIME, backupFilename(displayName),
-                            )
-                        }.getOrNull()
+                            ) ?: throw IOException("provider returned no document")
+                        } catch (e: Exception) {
+                            Log.w(BACKUP_IO_TAG, "could not create the export document in the picked folder", e)
+                            null
+                        }
                     }
                     if (doc == null) break
                     PendingExportDocuments.track(app, doc)
@@ -1763,6 +1770,8 @@ internal sealed interface SshConnectResult {
 }
 
 private const val COPY_BUFFER_BYTES = 64 * 1024
+
+private const val BACKUP_IO_TAG = "BackupIO"
 
 private const val PLUGIN_PAGE_TAG = "PluginPage"
 
