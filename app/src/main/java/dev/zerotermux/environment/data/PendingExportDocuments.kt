@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.util.Log
 import dev.zerotermux.common.writeFileAtomic
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 
 /** What the pending-export record file decoded to. */
@@ -47,24 +48,25 @@ internal object PendingExportDocuments {
      */
     fun track(context: Context, uri: Uri) {
         val resolver = context.contentResolver
-        val granted = runCatching {
+        val granted = try {
             resolver.takePersistableUriPermission(uri, GRANT_FLAGS)
-        }.isSuccess
+            true
+        } catch (_: SecurityException) {
+            false
+        }
         if (!granted) {
             Log.w(TAG, "provider does not persist grants; export document stays untracked")
             return
         }
         if (!record(context.filesDir, uri.toString())) {
-            runCatching { resolver.releasePersistableUriPermission(uri, GRANT_FLAGS) }
+            releasePersistableGrant(resolver, uri)
         }
     }
 
     /** The export ended: forget [uri] and drop the grant the tracker took on it. */
     fun settle(context: Context, uri: Uri) {
         if (forget(context.filesDir, uri.toString())) {
-            runCatching {
-                context.contentResolver.releasePersistableUriPermission(uri, GRANT_FLAGS)
-            }
+            releasePersistableGrant(context.contentResolver, uri)
         }
     }
 
@@ -80,12 +82,28 @@ internal object PendingExportDocuments {
 
     /** Removes [uri]'s document and its persisted grant; false while the document remains. */
     private fun removeDocument(resolver: ContentResolver, uri: Uri): Boolean {
-        val deleted = runCatching {
+        val deleted = try {
             DocumentsContract.deleteDocument(resolver, uri) != null
-        }.getOrDefault(false)
+        } catch (_: FileNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: UnsupportedOperationException) {
+            false
+        }
         if (!deleted && documentExists(resolver, uri)) return false
-        runCatching { resolver.releasePersistableUriPermission(uri, GRANT_FLAGS) }
+        releasePersistableGrant(resolver, uri)
         return true
+    }
+
+    private fun releasePersistableGrant(resolver: ContentResolver, uri: Uri) {
+        try {
+            resolver.releasePersistableUriPermission(uri, GRANT_FLAGS)
+        } catch (_: SecurityException) {
+            // The persisted grant may already have been revoked by the provider or system.
+        }
     }
 
     /** Whether the provider still lists [uri]; a document the export already removed counts as gone. */
@@ -109,7 +127,7 @@ internal object PendingExportDocuments {
             try {
                 remove(uri)
             } catch (e: Exception) {
-                runCatching { Log.w(TAG, "sweep could not remove a pending export document", e) }
+                Log.w(TAG, "sweep could not remove a pending export document", e)
                 false
             }
         }.toSet()
@@ -149,7 +167,7 @@ internal object PendingExportDocuments {
                 file.readText().lineSequence().filter { it.isNotEmpty() }.toSet(),
             )
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "pending export record is unreadable", e) }
+            Log.w(TAG, "pending export record is unreadable", e)
             PendingExportRecords.Unreadable
         }
     }
@@ -166,7 +184,7 @@ internal object PendingExportDocuments {
             }
             true
         } catch (e: Exception) {
-            runCatching { Log.w(TAG, "could not write the pending export record", e) }
+            Log.w(TAG, "could not write the pending export record", e)
             false
         }
     }
