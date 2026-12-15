@@ -1,0 +1,162 @@
+package dev.zerotermux.app
+
+import dev.zerotermux.environment.data.FakePreferences
+import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.ssh.SshConnectCallbacks
+import dev.zerotermux.ssh.data.PreferencesKeyValueStorage
+import dev.zerotermux.ssh.data.PrivateKeySealer
+import dev.zerotermux.ssh.data.SshClientSession
+import dev.zerotermux.ssh.data.SshFileStore
+import dev.zerotermux.ssh.data.SshKeyStore
+import dev.zerotermux.sync.SyncAppConfig
+import dev.zerotermux.sync.SyncConfiguration
+import dev.zerotermux.sync.SyncFailure
+import dev.zerotermux.sync.SyncMethod
+import dev.zerotermux.sync.SyncOutcome
+import dev.zerotermux.sync.data.AndroidSyncSecrets
+import dev.zerotermux.sync.data.LocalSyncSettings
+import dev.zerotermux.sync.data.SyncBaselineStore
+import dev.zerotermux.sync.data.SyncService
+import dev.zerotermux.sync.data.SyncSnapshotStore
+import dev.zerotermux.terminal.TerminalSize
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class AppMcpSyncOpsTest {
+    @get:Rule val directory = TemporaryFolder()
+
+    private val settings = LocalSyncSettings(FakePreferences(emptyMap()))
+    private val secrets = AndroidSyncSecrets(FakePreferences(emptyMap()))
+    private val sealer = object : PrivateKeySealer {
+        override fun seal(plain: ByteArray) = plain.copyOf()
+        override fun open(sealed: ByteArray) = sealed.copyOf()
+    }
+    private val keys = SshKeyStore(PreferencesKeyValueStorage(FakePreferences(emptyMap())), sealer)
+
+    private fun service(
+        scope: CoroutineScope,
+        connect: suspend (SshConnectCallbacks, Long) -> SshClientSession = { _, _ ->
+            error("no SFTP connect expected")
+        },
+    ): SyncService {
+        val root = directory.root
+        return SyncService(
+            settings = settings,
+            secrets = secrets,
+            keyStore = keys,
+            scope = scope,
+            exportConfig = { SyncAppConfig() },
+            importConfig = {},
+            baselineStore = SyncBaselineStore(File(root, "baseline")),
+            snapshotStore = SyncSnapshotStore(File(root, "snapshots")),
+            connectSsh = { _, callbacks, timeout -> connect(callbacks, timeout) },
+        )
+    }
+
+    private fun <T> ok(result: McpOpResult<T>): T =
+        (result as? McpOpResult.Ok)?.value ?: error("expected Ok, got $result")
+
+    @Test
+    fun `status before any configuration reports unconfigured`() = runBlocking {
+        val ops = AppMcpSyncOps(service(this))
+
+        val status = ok(ops.status())
+
+        assertFalse(status.configured)
+        assertFalse(status.running)
+        assertNull(status.outcome)
+        assertNull(status.at)
+        assertFalse(status.keysSkippedForPassphrase)
+        assertNull(status.configuration)
+    }
+
+    @Test
+    fun `status reports the configured target without secrets`() = runBlocking {
+        val ops = AppMcpSyncOps(service(this))
+        settings.save(
+            SyncConfiguration(
+                method = SyncMethod.Sftp,
+                address = "sync.example.com",
+                username = "sync",
+                directory = "zt-sync",
+                port = 2222,
+            ),
+        )
+
+        val status = ok(ops.status())
+
+        assertTrue(status.configured)
+        val configuration = status.configuration!!
+        assertEquals("sftp", configuration.method)
+        assertEquals("sync.example.com", configuration.address)
+        assertEquals("sync", configuration.username)
+        assertEquals("zt-sync", configuration.directory)
+        assertEquals(2222, configuration.port)
+    }
+
+    @Test
+    fun `status maps every sync method to its wire word`() = runBlocking {
+        val ops = AppMcpSyncOps(service(this))
+
+        mapOf(
+            SyncMethod.WebDav to "webdav",
+            SyncMethod.Workers to "workers",
+            SyncMethod.Sftp to "sftp",
+        ).forEach { (method, word) ->
+            settings.save(SyncConfiguration(method = method, address = "target.example.com"))
+            assertEquals(word, ok(ops.status()).configuration?.method)
+        }
+    }
+
+    @Test
+    fun `status reports the last finished run's bookkeeping`() = runBlocking {
+        val ops = AppMcpSyncOps(service(this))
+        settings.save(SyncConfiguration(SyncMethod.WebDav, "https://dav.example.com"))
+
+        settings.recordSync(1_700_000_000_000, SyncOutcome.Synced)
+        var status = ok(ops.status())
+        assertEquals("synced", status.outcome)
+        assertEquals(1_700_000_000_000L, status.at)
+        assertFalse(status.keysSkippedForPassphrase)
+
+        settings.recordSync(
+            1_700_000_100_000,
+            SyncOutcome.Failed(SyncFailure.Network),
+            keysSkippedForPassphrase = true,
+        )
+        status = ok(ops.status())
+        assertEquals("failed:Network", status.outcome)
+        assertEquals(1_700_000_100_000L, status.at)
+        assertTrue(status.keysSkippedForPassphrase)
+    }
+
+    @Test(timeout = 30_000)
+    fun `status reports a run in flight`() = runBlocking {
+        settings.save(SyncConfiguration(SyncMethod.Sftp, "sync.example.com"))
+        val service = service(this) { _, _ ->
+            CompletableDeferred<SshClientSession>().await()
+        }
+        try {
+            service.syncNow()
+            service.status.first { it.running }
+
+            val status = ok(AppMcpSyncOps(service).status())
+
+            assertTrue(status.running)
+            assertTrue(status.configured)
+        } finally {
+            coroutineContext.cancelChildren()
+        }
+    }
+}

@@ -45,7 +45,8 @@ import kotlinx.coroutines.withContext
  * request shaped like the SSH connect flow's.
  */
 internal class SyncService(
-    private val settings: LocalSyncSettings,
+    /** The saved destination and run bookkeeping; status readers outside the engine see it too. */
+    val settings: LocalSyncSettings,
     private val secrets: SyncSecrets,
     private val keyStore: SshKeyStore,
     private val scope: CoroutineScope,
