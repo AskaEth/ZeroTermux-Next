@@ -1,5 +1,6 @@
 package dev.zerotermux.terminal
 
+import android.util.Log
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -203,6 +204,7 @@ internal class TerminalAgent(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                runCatching { Log.w(TAG, "ai backend request failed", e) }
                 AgentReply.Failed(AiFailure.Unexpected)
             }
             reply.meta.entries.forEach { entries += it }
@@ -603,6 +605,7 @@ internal class TerminalAgent(
     private enum class PromptProbe { AtPrompt, Busy, Gone }
 
     private companion object {
+        const val TAG = "TerminalAgent"
         const val AI_TYPING_MS = 18L
         const val OUTPUT_POLL_MS = 250L
         const val SESSION_WATCH_MS = 400L
