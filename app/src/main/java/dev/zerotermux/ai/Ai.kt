@@ -125,6 +125,11 @@ internal data class AgentContext(
 internal enum class AiFailure(val label: Int) {
     /** No API key is stored for the saved connection. */
     NoKey(R.string.ai_check_no_key),
+    /**
+     * A key is stored but can no longer be opened (the Keystore key behind it is gone); the
+     * remedy is entering it again, not adding one.
+     */
+    KeyUnreadable(R.string.ai_fail_key_unreadable),
     /** The connection was removed while a task was still running. */
     NoConnection(R.string.ai_fail_no_connection),
     /** DNS, refused connection, TLS or cleartext policy kept the request from arriving. */

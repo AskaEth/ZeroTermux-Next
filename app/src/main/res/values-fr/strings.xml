@@ -684,6 +684,7 @@
     <string name="ai_testing">Test de la connexion en cours</string>
     <string name="ai_check_ok">Connecté · %1$d ms</string>
     <string name="ai_check_no_key">La clé d\'API est manquante.</string>
+    <string name="ai_fail_key_unreadable">La clé API enregistrée ne peut pas être lue. Saisissez-la à nouveau.</string>
     <string name="ai_fail_no_connection">Aucune connexion n\'est définie pour l\'assistant.</string>
     <string name="ai_fail_unreachable">Le service est inaccessible. Vérifiez l\'adresse et le réseau de cet appareil.</string>
     <string name="ai_fail_timeout">Le service n\'a pas répondu à temps.</string>

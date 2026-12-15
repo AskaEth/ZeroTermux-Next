@@ -684,6 +684,7 @@
     <string name="ai_testing">接続をテストしています</string>
     <string name="ai_check_ok">接続できました · %1$d ms</string>
     <string name="ai_check_no_key">API キーがありません。</string>
+    <string name="ai_fail_key_unreadable">保存されている API キーを読み取れません。もう一度入力してください。</string>
     <string name="ai_fail_no_connection">アシスタントの接続が設定されていません。</string>
     <string name="ai_fail_unreachable">サービスに接続できません。アドレスとこのデバイスのネットワークを確認してください。</string>
     <string name="ai_fail_timeout">サービスが時間内に応答しませんでした。</string>

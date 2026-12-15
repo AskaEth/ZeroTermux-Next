@@ -751,6 +751,7 @@
     <string name="ai_testing">正在测试连接</string>
     <string name="ai_check_ok">连接正常 · %1$d ms</string>
     <string name="ai_check_no_key">缺少 API 密钥。</string>
+    <string name="ai_fail_key_unreadable">保存的 API 密钥无法读取，请重新输入。</string>
     <string name="ai_fail_no_connection">未设置助手连接。</string>
     <string name="ai_fail_unreachable">无法连接服务，请检查地址和本机网络。</string>
     <string name="ai_fail_timeout">服务没有及时响应。</string>

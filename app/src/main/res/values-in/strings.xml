@@ -684,6 +684,7 @@
     <string name="ai_testing">Menguji koneksi</string>
     <string name="ai_check_ok">Terhubung · %1$d ms</string>
     <string name="ai_check_no_key">Kunci API tidak ada.</string>
+    <string name="ai_fail_key_unreadable">Kunci API yang disimpan tidak dapat dibaca. Masukkan lagi.</string>
     <string name="ai_fail_no_connection">Belum ada koneksi yang diatur untuk asisten.</string>
     <string name="ai_fail_unreachable">Layanan tidak dapat dijangkau. Periksa alamat dan jaringan perangkat ini.</string>
     <string name="ai_fail_timeout">Layanan tidak menjawab tepat waktu.</string>

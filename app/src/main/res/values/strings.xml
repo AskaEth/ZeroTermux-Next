@@ -800,6 +800,7 @@
     <string name="ai_testing">Testing connection</string>
     <string name="ai_check_ok">Connected · %1$d ms</string>
     <string name="ai_check_no_key">The API key is missing.</string>
+    <string name="ai_fail_key_unreadable">The saved API key cannot be read. Enter it again.</string>
     <string name="ai_fail_no_connection">No connection is set for the assistant.</string>
     <string name="ai_fail_unreachable">The service could not be reached. Check the address and this device\'s network.</string>
     <string name="ai_fail_timeout">The service did not answer in time.</string>
