@@ -109,9 +109,6 @@ internal object RemoteErrorKind {
     /** The browser already holds a paired credential; unpair on the phone first. */
     const val PAIRING_ALREADY_PAIRED = "pairing.already_paired"
 
-    /** The environment cannot open a session right now (not running or still installing). */
-    const val ENVIRONMENT_NOT_RUNNING = "environment.not_running"
-
     /** The session or its environment vanished between lookup and attach. */
     const val SESSION_UNAVAILABLE = "session.unavailable"
 

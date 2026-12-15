@@ -17,7 +17,6 @@ import dev.zerotermux.mcp.data.McpConfirmationGate
 import dev.zerotermux.mcp.data.McpRequestHandler
 import dev.zerotermux.mcp.data.fakeBackend
 import dev.zerotermux.remote.RemoteBackend
-import dev.zerotermux.remote.RemoteEnvironment
 import dev.zerotermux.remote.RemoteEvents
 import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
@@ -65,13 +64,7 @@ class RemoteHttpRouteTest {
     }
 
     private class FakeBackend : RemoteBackend {
-        override fun environments(): List<RemoteEnvironment> = emptyList()
-        override fun environment(id: Long): RemoteEnvironment? = null
-        override suspend fun startEnvironment(id: Long) = Unit
-        override fun stopEnvironment(id: Long) = Unit
         override fun sessions(): List<RemoteSession> = emptyList()
-        override fun openSession(environmentId: Long): RemoteSession? = null
-        override fun newSession(environmentId: Long): RemoteSession? = null
         override fun attachTerminal(sessionId: Long): RemoteTerminalObserver? = null
     }
 
