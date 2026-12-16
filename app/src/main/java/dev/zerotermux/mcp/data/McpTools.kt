@@ -1273,18 +1273,38 @@ internal object McpToolCatalog {
         McpTool(
             name = "profiles/save",
             title = "Save runtime profile",
-            description = "Creates or updates a runtime profile. Pass the full profile object as reported by profiles/list.",
+            description = "Creates or updates a runtime profile and returns the saved profile. Built-in default profiles can be edited (their id and runtime stay fixed). Omit or leave id blank to create a new profile with a generated id.",
             zone = AccessZone.RuntimeProfiles,
             level = AccessLevel.Operate,
             inputSchema = schema(
                 listOf("profile"),
-                "profile" to prop("object", "The complete profile: id, runtime, binds, dns and the rest of the profiles/list shape."),
+                "profile" to prop("object", "The complete profile: runtime, binds, dns and the rest of the profiles/list shape; omit id to create a new profile."),
             ),
             annotations = ann(idempotent = true),
             call = { ctx ->
                 val profileJson = ctx.args.obj("profile") ?: return@McpTool invalid("profile is required")
                 val profile = parseRuntimeProfile(profileJson) ?: return@McpTool invalid("profile is malformed")
-                ctx.backend.profiles.save(profile).done("Saved profile ${profile.id}")
+                ctx.backend.profiles.save(profile).toResult(
+                    text = { saved -> "Saved profile ${saved.id}" },
+                    structured = { saved -> JSONObject().put("profile", saved.toJson()) },
+                )
+            },
+        ),
+        McpTool(
+            name = "profiles/delete",
+            title = "Delete runtime profile",
+            description = "Deletes a custom runtime profile and returns environments using it to their runtime's default. Built-in default profiles cannot be deleted.",
+            zone = AccessZone.RuntimeProfiles,
+            level = AccessLevel.Manage,
+            inputSchema = schema(
+                listOf("profileId"),
+                "profileId" to prop("string", "Profile id, as reported by profiles/list."),
+            ),
+            annotations = ann(destructive = true),
+            call = { ctx ->
+                val profileId = ctx.args.str("profileId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("profileId is required")
+                ctx.backend.profiles.delete(profileId).done("Deleted profile $profileId")
             },
         ),
 

@@ -18,8 +18,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppMcpProfileOpsTest {
+    private val forgottenProfiles = mutableListOf<String>()
     private val store = RuntimeProfileStore(FakePreferences(emptyMap()))
-    private val ops = AppMcpProfileOps(store)
+    private val ops = AppMcpProfileOps(store, forgottenProfiles::add)
 
     private fun <T> ok(result: McpOpResult<T>): T =
         (result as? McpOpResult.Ok)?.value ?: error("expected Ok, got $result")
@@ -73,7 +74,7 @@ class AppMcpProfileOpsTest {
 
     @Test
     fun `save creates custom profile with fresh id when blank`() = runBlocking {
-        ok(
+        val returned = ok(
             ops.save(
                 sampleProfile(
                     id = "",
@@ -90,6 +91,7 @@ class AppMcpProfileOpsTest {
         )
 
         val saved = ok(ops.list()).first { !it.builtIn }
+        assertEquals(saved, returned)
         assertTrue(saved.id.isNotBlank())
         assertEquals("Sandboxed", saved.name)
         assertEquals(1, saved.binds.size)
@@ -166,5 +168,84 @@ class AppMcpProfileOpsTest {
         assertTrue(invalidDetail(ops.save(sampleProfile(dns = listOf("not-an-ip")))).isNotEmpty())
         assertTrue(invalidDetail(ops.save(sampleProfile(memoryLimitMb = 0))).isNotEmpty())
         assertTrue(invalidDetail(ops.save(sampleProfile(cpuLimitPercent = 101))).isNotEmpty())
+    }
+
+    @Test
+    fun `save updates built-in default profile even when builtIn flag is false`() = runBlocking {
+        val defaultId = defaultProfileId(RuntimeKind.Chroot)
+        ok(
+            ops.save(
+                sampleProfile(
+                    id = defaultId,
+                    runtime = "chroot",
+                    name = "Custom Name",
+                    builtIn = false,
+                    isolate = true,
+                    hostname = "my-chroot",
+                ),
+            ),
+        )
+
+        val updated = ok(ops.list()).first { it.id == defaultId }
+        assertTrue(updated.builtIn)
+        assertNull(updated.name)
+        assertEquals("chroot", updated.runtime)
+        assertTrue(updated.isolate)
+        assertEquals("my-chroot", updated.hostname)
+    }
+
+    @Test
+    fun `save rejects changing runtime of an existing custom profile`() = runBlocking {
+        ok(ops.save(sampleProfile(id = "custom-keep-rt", runtime = "proot", name = "PRoot box")))
+
+        val result = ops.save(sampleProfile(id = "custom-keep-rt", runtime = "chroot", name = "PRoot box"))
+        assertTrue(invalidDetail(result).isNotEmpty())
+    }
+
+    @Test
+    fun `save reports io failure when stored profiles are unreadable`() = runBlocking {
+        val corruptedStore = RuntimeProfileStore(FakePreferences(mapOf("profiles" to "{not-json")))
+        val corruptedOps = AppMcpProfileOps(corruptedStore)
+
+        val result = corruptedOps.save(sampleProfile(id = "custom-1", runtime = "proot", name = "Test"))
+        val failed = (result as? McpOpResult.Failed)?.error as? McpToolError.Failed
+            ?: error("expected Failed, got $result")
+        assertEquals(McpFailReason.Io, failed.reason)
+    }
+
+    @Test
+    fun `delete removes custom profile and forgets its id`() = runBlocking {
+        ok(ops.save(sampleProfile(id = "custom-del", runtime = "proot", name = "Disposable")))
+
+        ok(ops.delete("custom-del"))
+
+        assertFalse(ok(ops.list()).any { it.id == "custom-del" })
+        assertEquals(listOf("custom-del"), forgottenProfiles)
+    }
+
+    @Test
+    fun `delete rejects built-in default profiles with invalid argument`() = runBlocking {
+        val result = ops.delete(defaultProfileId(RuntimeKind.PRoot))
+        assertTrue(invalidDetail(result).isNotEmpty())
+        assertTrue(forgottenProfiles.isEmpty())
+    }
+
+    @Test
+    fun `delete returns not found for unknown profile id`() = runBlocking {
+        val result = ops.delete("missing-profile")
+        val error = (result as? McpOpResult.Failed)?.error
+        assertEquals(McpToolError.NotFound("profile missing-profile"), error)
+        assertTrue(forgottenProfiles.isEmpty())
+    }
+
+    @Test
+    fun `delete reports io failure when stored profiles are unreadable`() = runBlocking {
+        val corruptedStore = RuntimeProfileStore(FakePreferences(mapOf("profiles" to "{not-json")))
+        val corruptedOps = AppMcpProfileOps(corruptedStore)
+
+        val result = corruptedOps.delete("custom-1")
+        val failed = (result as? McpOpResult.Failed)?.error as? McpToolError.Failed
+            ?: error("expected Failed, got $result")
+        assertEquals(McpFailReason.Io, failed.reason)
     }
 }

@@ -5,8 +5,10 @@ import dev.zerotermux.environment.DirectoryBind
 import dev.zerotermux.environment.ROOTFS_RUNTIMES
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.RuntimeProfileStore
 import dev.zerotermux.environment.data.RuntimeProfiles
+import dev.zerotermux.environment.data.deleteRuntimeProfile
 import dev.zerotermux.environment.defaultProfileId
 import dev.zerotermux.environment.isValidBindGuest
 import dev.zerotermux.environment.parseDnsServers
@@ -30,12 +32,18 @@ import dev.zerotermux.mcp.data.McpProfileOps
  */
 internal class AppMcpProfileOps(
     private val store: RuntimeProfileStore,
+    private val forgetProfile: (String) -> Unit = {},
 ) : McpProfileOps {
 
     override suspend fun list(): McpOpResult<List<McpRuntimeProfile>> =
         McpOpResult.Ok(store.profiles.value.map { it.toMcp() })
 
-    override suspend fun save(profile: McpRuntimeProfile): McpOpResult<Unit> {
+    override suspend fun save(profile: McpRuntimeProfile): McpOpResult<McpRuntimeProfile> {
+        if (store.storedProfilesUnreadable.value) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Io, "stored runtime profiles are unreadable"),
+            )
+        }
         val runtime = ROOTFS_RUNTIMES.firstOrNull { it.toMcpRuntime().wireName == profile.runtime }
             ?: return invalid("profiles are only supported for rootfs runtimes")
 
@@ -43,6 +51,10 @@ internal class AppMcpProfileOps(
         val isBuiltIn = resolvedId == defaultProfileId(runtime)
         if (!isBuiltIn && ROOTFS_RUNTIMES.any { defaultProfileId(it) == resolvedId }) {
             return invalid("default profile id does not match runtime ${profile.runtime}")
+        }
+        val existing = store.profiles.value.firstOrNull { it.id == resolvedId }
+        if (existing != null && existing.runtime != runtime) {
+            return invalid("profile runtime cannot be changed")
         }
 
         val resolvedName = if (isBuiltIn) {
@@ -82,26 +94,45 @@ internal class AppMcpProfileOps(
             return invalid("cpuLimitPercent must be between 1 and 100")
         }
 
-        store.save(
-            RuntimeProfile(
-                id = resolvedId,
-                runtime = runtime,
-                name = resolvedName,
-                sharedStorage = profile.sharedStorage,
-                binds = binds,
-                dns = dns,
-                fakeRoot = profile.fakeRoot,
-                isolate = profile.isolate,
-                memoryLimitMb = memoryLimitMb,
-                cpuLimitPercent = cpuLimitPercent,
-                hostname = profile.hostname?.trim()?.takeIf { it.isNotEmpty() && profile.isolate },
-                readOnlyRoot = profile.readOnlyRoot,
-            ),
+        val saved = RuntimeProfile(
+            id = resolvedId,
+            runtime = runtime,
+            name = resolvedName,
+            sharedStorage = profile.sharedStorage,
+            binds = binds,
+            dns = dns,
+            fakeRoot = profile.fakeRoot,
+            isolate = profile.isolate,
+            memoryLimitMb = memoryLimitMb,
+            cpuLimitPercent = cpuLimitPercent,
+            hostname = profile.hostname?.trim()?.takeIf { it.isNotEmpty() && profile.isolate },
+            readOnlyRoot = profile.readOnlyRoot,
         )
+        store.save(saved)
+        return McpOpResult.Ok(saved.toMcp())
+    }
+
+    override suspend fun delete(profileId: String): McpOpResult<Unit> {
+        val id = profileId.trim()
+        if (id.isEmpty()) return invalid("profileId is required")
+        if (store.storedProfilesUnreadable.value) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Io, "stored runtime profiles are unreadable"),
+            )
+        }
+        if (ROOTFS_RUNTIMES.any { defaultProfileId(it) == id }) {
+            return invalid("built-in default profiles cannot be deleted")
+        }
+        val existing = store.profiles.value.firstOrNull { it.id == id }
+            ?: return McpOpResult.Failed(McpToolError.NotFound("profile $id"))
+        if (existing.builtIn) {
+            return invalid("built-in default profiles cannot be deleted")
+        }
+        deleteRuntimeProfile(store, forgetProfile, id)
         return McpOpResult.Ok(Unit)
     }
 
-    private fun invalid(detail: String): McpOpResult<Unit> =
+    private fun <T> invalid(detail: String): McpOpResult<T> =
         McpOpResult.Failed(McpToolError.Failed(McpFailReason.InvalidArgument, detail))
 
     private fun RuntimeProfile.toMcp() = McpRuntimeProfile(
@@ -130,7 +161,12 @@ internal class AppMcpProfileOps(
     }
 
     companion object {
-        fun create(context: Context): AppMcpProfileOps =
-            AppMcpProfileOps(RuntimeProfiles.store(context.applicationContext))
+        fun create(context: Context): AppMcpProfileOps {
+            val app = context.applicationContext
+            return AppMcpProfileOps(
+                store = RuntimeProfiles.store(app),
+                forgetProfile = EnvironmentListing.backend(app)::forgetProfile,
+            )
+        }
     }
 }

@@ -14,8 +14,10 @@ internal interface McpProfileOps {
 
     /**
      * Creates or replaces the profile [McpRuntimeProfile.id] names; a blank id
-     * asks the implementation for a fresh one. The tool layer only exposes
-     * editing — the app decides whether creation through this path is allowed.
+     * asks the implementation to generate a fresh one and return the saved profile.
      */
-    suspend fun save(profile: McpRuntimeProfile): McpOpResult<Unit>
+    suspend fun save(profile: McpRuntimeProfile): McpOpResult<McpRuntimeProfile>
+
+    /** Deletes a custom profile; built-in default profiles cannot be deleted. */
+    suspend fun delete(profileId: String): McpOpResult<Unit>
 }

@@ -465,7 +465,11 @@ internal fun parseEnvironmentEdit(args: JSONObject): McpEnvironmentEdit? = try {
 
 /** `profiles/save` profile object; null when required fields are missing or mistyped. */
 internal fun parseRuntimeProfile(value: JSONObject): McpRuntimeProfile? {
-    val id = value.str("id") ?: return null
+    val id = if (!value.has("id") || value.isNull("id")) {
+        ""
+    } else {
+        value.str("id") ?: return null
+    }
     val runtimeName = value.str("runtime") ?: return null
     val runtime = McpRuntime.parse(runtimeName)?.wireName ?: return null
     val bindsValue = value.opt("binds") as? JSONArray ?: return null
@@ -478,11 +482,16 @@ internal fun parseRuntimeProfile(value: JSONObject): McpRuntimeProfile? {
         binds += McpDirectoryBind(host = host, guest = guest, readOnly = readOnly)
     }
     val dns = value.strings("dns") ?: return null
+    val builtIn = if (!value.has("builtIn") || value.isNull("builtIn")) {
+        false
+    } else {
+        value.bool("builtIn") ?: return null
+    }
     return McpRuntimeProfile(
         id = id,
         runtime = runtime,
         name = value.str("name"),
-        builtIn = value.bool("builtIn") ?: return null,
+        builtIn = builtIn,
         sharedStorage = value.bool("sharedStorage") ?: return null,
         binds = binds,
         dns = dns,

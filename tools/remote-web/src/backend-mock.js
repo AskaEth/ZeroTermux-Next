@@ -778,10 +778,50 @@ export function createMockBackend(scenario = "normal") {
     },
 
     async saveProfile(profile) {
-      const index = state.profiles.findIndex((p) => p.id === profile.id);
-      if (index >= 0) state.profiles[index] = clone(profile);
-      else state.profiles.push(clone(profile));
+      const trimmedId = (profile.id ?? "").trim();
+      const id = trimmedId || `prof-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const index = state.profiles.findIndex((p) => p.id === id);
+      const existing = index >= 0 ? state.profiles[index] : null;
+      if (existing && existing.runtime !== profile.runtime) {
+        const err = new Error("profile runtime cannot be changed");
+        err.kind = "invalid-argument";
+        throw err;
+      }
+      const builtIn = Boolean(existing?.builtIn);
+      const saved = {
+        ...clone(profile),
+        id,
+        builtIn,
+        name: builtIn ? null : profile.name,
+      };
+      if (index >= 0) state.profiles[index] = saved;
+      else state.profiles.push(saved);
       emit("profiles");
+      return clone(saved);
+    },
+
+    async deleteProfile(profileId) {
+      const index = state.profiles.findIndex((p) => p.id === profileId);
+      if (index < 0) {
+        const err = new Error(`profile ${profileId} not found`);
+        err.kind = "not_found";
+        throw err;
+      }
+      if (state.profiles[index].builtIn) {
+        const err = new Error("built-in default profiles cannot be deleted");
+        err.kind = "invalid-argument";
+        throw err;
+      }
+      state.profiles.splice(index, 1);
+      let touchedEnvs = false;
+      for (const env of state.environments) {
+        if (env.profileId === profileId) {
+          env.profileId = null;
+          touchedEnvs = true;
+        }
+      }
+      emit("profiles");
+      if (touchedEnvs) emit("environments");
     },
 
     async readSettings() {

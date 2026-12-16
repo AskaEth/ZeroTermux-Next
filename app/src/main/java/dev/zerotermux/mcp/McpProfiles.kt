@@ -13,7 +13,7 @@ internal data class McpRuntimeProfile(
     /** "proot", "chroot-ng", "chroot", "termux" or "plugin". */
     val runtime: String,
     val name: String?,
-    /** Built-in profiles cannot be edited or deleted, only cloned by naming. */
+    /** Built-in default profiles can be edited, but cannot be deleted or renamed. */
     val builtIn: Boolean,
     val sharedStorage: Boolean,
     val binds: List<McpDirectoryBind>,
