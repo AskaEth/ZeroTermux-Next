@@ -226,7 +226,7 @@ export function dialog({ title, body, actions = [], wide = false, onClose } = {}
     };
     const actionButtons = actions.map((a) => {
       const btn = h("button", {
-        class: `button ${a.primary ? "button-primary" : a.danger ? "button-danger" : "button-ghost"}`,
+        class: `zt-text-button ${a.primary ? "button-primary" : a.danger ? "is-danger button-danger" : "is-muted button-ghost"}`,
         type: "button",
         disabled: a.disabled,
       }, a.label);

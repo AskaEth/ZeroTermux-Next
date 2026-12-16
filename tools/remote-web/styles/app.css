@@ -99,6 +99,8 @@ h1, h2, h3, p { margin: 0; }
 svg { display: block; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+/* A dialog takes focus itself only so a screen reader starts inside it; the ring belongs on its controls. */
+.dialog:focus-visible { outline: none; }
 .hidden { display: none !important; }
 .zt-mono { font-family: var(--mono); font-size: 12.5px; }
 
@@ -472,6 +474,9 @@ svg { display: block; }
 .badge.warn, .zt-badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); box-shadow: none; }
 .badge.danger, .zt-badge.danger { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); box-shadow: none; }
 
+.zt-field-row { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0; }
+.zt-field-row > .field { flex: 1; min-width: 0; margin: 0; }
+.zt-field-row > .field.is-narrow { flex: 0 0 88px; }
 .field { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
 .field-label-text, .zt-field-label { font-size: 12.5px; font-weight: 560; color: var(--muted); }
 .field-help { font-size: 12.5px; color: var(--muted); }
@@ -831,6 +836,16 @@ textarea.field-input { min-height: 96px; resize: vertical; line-height: 1.5; }
 .zt-dialog-text { color: var(--ink-2); }
 .zt-dialog-list { margin: 4px 0; padding-left: 18px; color: var(--ink-2); }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 16px 22px 20px; }
+.dialog-actions .button-primary,
+.dialog-actions .button-danger,
+.dialog-actions .button-ghost { background: none; box-shadow: none; padding: 0 10px; }
+.dialog-actions .button-primary { color: var(--brand); }
+.dialog-actions .button-primary:hover { background: color-mix(in srgb, var(--brand) 9%, transparent); }
+.dialog-actions .button-danger,
+:root[data-theme="dark"] .dialog-actions .button-danger { color: var(--bad); }
+.dialog-actions .button-danger:hover { background: color-mix(in srgb, var(--bad) 9%, transparent); filter: none; }
+.dialog-actions .button-ghost { color: var(--ink-2); }
+.dialog-actions .button-ghost:hover { background: var(--hover); }
 
 .zt-sheet-backdrop { place-items: end center; padding: 0; }
 .zt-sheet {
