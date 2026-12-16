@@ -402,7 +402,7 @@ async function runtimeDialog(env) {
   const declared = (env.declaredRuntimes ?? []).map((rt) => (rt === "chrootNg" ? "chroot-ng" : rt));
   const options = (await b.environmentRuntimes())
     .filter((o) => o.runtime !== "plugin")
-    .map((o) => (declared.length && !declared.includes(o.runtime) ? { ...o, support: "device_unsupported" } : o));
+    .map((o) => (declared.length && !declared.includes(o.runtime) ? { ...o, support: "environment_unsupported" } : o));
   let selected = env.runtime;
   const chrootInvolved = (rt) => rt === "chroot" || env.runtime === "chroot";
   const stopsFirst = env.status === "running";
