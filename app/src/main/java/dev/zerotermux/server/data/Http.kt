@@ -219,7 +219,7 @@ internal class HttpConnection(
                         // The socket's read timeout is an HTTP-phase guard; a WebSocket
                         // session may idle for hours between frames.
                         socket.soTimeout = 0
-                        val ws = WebSocketSession(input, output)
+                        val ws = WebSocketSession(input, output, onClose = ::closeSocketQuietly)
                         try {
                             runWebSocketSession(ws, reply.session)
                         } catch (e: WsException) {

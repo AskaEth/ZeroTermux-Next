@@ -78,6 +78,7 @@ internal class WebSocketSession(
     private val input: InputStream,
     private val output: OutputStream,
     private val nowNanos: () -> Long = System::nanoTime,
+    private val onClose: () -> Unit = {},
 ) {
     private val writeMutex = Mutex()
 
@@ -156,10 +157,16 @@ internal class WebSocketSession(
         sendRaw(OPCODE_CLOSE, payload)
     }
 
-    /** Ends the session; best-effort close frame, then the caller closes the socket. */
+    /** Ends the session; best-effort close frame, then closes the underlying transport. */
     suspend fun close() {
         peerClosed = true
-        sendClose()
+        try {
+            sendClose()
+        } catch (_: IOException) {
+            // The peer may already be gone; closing the transport still unblocks readers.
+        } finally {
+            onClose()
+        }
     }
 
     private suspend fun sendData(opcode: Int, payload: ByteArray) {
