@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -579,7 +580,7 @@ class SocketListenerTest {
         try {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also(scopes::add)
             val staging = McpBackupStaging(stagingDir, scope)
-            val file = java.io.File(stagingDir, "export.tmp").apply { writeText("backup-payload") }
+            val file = runBlocking { staging.createFile() }.apply { writeText("backup-payload") }
             val entry = staging.publish(file, "export.tar.zst")
             val downloadRoute = McpBackupDownloadRoute(staging)
             val port = newListener(route = { head, _ -> downloadRoute.route(head) })
@@ -597,9 +598,9 @@ class SocketListenerTest {
                 )
                 socket.getOutputStream().flush()
                 val response = socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
-                assertTrue(response.startsWith("HTTP/1.1 200"))
-                assertTrue(response.contains("0\r\n\r\n"))
-                assertTrue(response.contains("backup-payload"))
+                assertTrue("Expected 200 OK, got:\n$response", response.startsWith("HTTP/1.1 200"))
+                assertTrue("Expected terminal chunk, got:\n$response", response.contains("0\r\n\r\n"))
+                assertTrue("Expected payload, got:\n$response", response.contains("backup-payload"))
             }
             val deadline = System.currentTimeMillis() + 2_000
             while (file.exists() && System.currentTimeMillis() < deadline) {
