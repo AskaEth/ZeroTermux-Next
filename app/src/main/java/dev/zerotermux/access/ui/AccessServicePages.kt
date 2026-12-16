@@ -55,6 +55,7 @@ import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SectionHeading
@@ -143,7 +144,13 @@ internal fun McpPage(
                 )
             }
         }
-        problem?.let { item(key = "problem") { ProblemLine(it) } }
+        item(key = "problem") {
+            var lastProblem by remember { mutableStateOf(problem) }
+            if (problem != null) lastProblem = problem
+            Reveal(visible = problem != null) {
+                lastProblem?.let { ProblemLine(it) }
+            }
+        }
         if (services.isEmpty()) {
             item(key = "services-heading") { HomeGroupHeading(stringResource(R.string.mcp_services)) }
             item(key = "empty") {
@@ -589,7 +596,13 @@ internal fun RemoteAccessPage(
                 )
             }
         }
-        problem?.let { item(key = "problem") { ProblemLine(it) } }
+        item(key = "problem") {
+            var lastProblem by remember { mutableStateOf(problem) }
+            if (problem != null) lastProblem = problem
+            Reveal(visible = problem != null) {
+                lastProblem?.let { ProblemLine(it) }
+            }
+        }
         if (addresses.isNotEmpty()) {
             item(key = "addresses") { AddressRows(addresses) }
         }

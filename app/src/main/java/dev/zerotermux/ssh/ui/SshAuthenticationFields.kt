@@ -48,6 +48,7 @@ import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.FieldLabel
+import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.StateSwap
@@ -397,7 +398,7 @@ private fun SecretField(
         modifier = Modifier.fillMaxWidth(),
         label = { Text(label) },
         isError = error != null,
-        supportingText = error?.let { { Text(it) } },
+        supportingText = { FieldSupportingText(error) },
         keyboardOptions = KeyboardOptions(
             keyboardType = if (hidden) KeyboardType.Password else KeyboardType.Text,
             imeAction = if (last) ImeAction.Done else ImeAction.Next,

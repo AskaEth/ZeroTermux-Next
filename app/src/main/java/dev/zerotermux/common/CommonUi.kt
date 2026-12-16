@@ -777,6 +777,17 @@ internal fun Reveal(
 }
 
 /**
+ * Supporting text slot for [OutlinedTextField] that always reserves its line so validation
+ * errors fade in without shifting fields below.
+ */
+@Composable
+internal fun FieldSupportingText(text: String?) {
+    StateSwap(targetState = text, label = "field supporting") { shown ->
+        if (shown != null) Text(shown)
+    }
+}
+
+/**
  * A row's supporting line that may change while shown, such as a root check going from
  * "Checking" to its result: the new text fades in over the old one.
  */

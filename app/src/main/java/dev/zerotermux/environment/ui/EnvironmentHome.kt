@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.LineMark
@@ -590,7 +591,7 @@ private fun EnvironmentRow(
                         EnvironmentAction(environment.status, onPrimary, sessionCount > 0, compactFor = name, install = environment.install)
                     }
                 }
-                if (busyLabel == null && environment.status == EnvironmentStatus.Failed) {
+                Reveal(visible = busyLabel == null && environment.status == EnvironmentStatus.Failed) {
                     Column(
                         Modifier.padding(start = 72.dp, end = 16.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),

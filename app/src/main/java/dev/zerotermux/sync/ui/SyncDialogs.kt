@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import kotlinx.coroutines.launch
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SegmentOption
@@ -385,7 +386,7 @@ private fun PassphraseField(
         label = { Text(stringResource(label)) },
         enabled = enabled,
         isError = error != null || tooShort,
-        supportingText = (error ?: supporting)?.let { { Text(it) } },
+        supportingText = { FieldSupportingText(error ?: supporting) },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

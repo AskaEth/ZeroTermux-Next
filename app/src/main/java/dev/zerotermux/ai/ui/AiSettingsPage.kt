@@ -60,6 +60,7 @@ import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.FieldLabel
+import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.StateSwap
@@ -308,10 +309,10 @@ private fun ConnectionForm(
             label = { Text(stringResource(R.string.ai_address)) },
             placeholder = { Text(stringResource(format.addressHint)) },
             isError = address.isNotEmpty() && !addressValid,
-            supportingText = if (address.isNotEmpty() && !addressValid) {
-                { Text(stringResource(R.string.ai_address_invalid)) }
-            } else {
-                null
+            supportingText = {
+                FieldSupportingText(
+                    if (address.isNotEmpty() && !addressValid) stringResource(R.string.ai_address_invalid) else null,
+                )
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),

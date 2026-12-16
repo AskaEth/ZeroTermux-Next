@@ -46,6 +46,7 @@ import dev.zerotermux.common.LEADING_ICON_SIZE
 import dev.zerotermux.common.AppTopBar
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
@@ -389,9 +390,11 @@ private fun RuntimeProfileEditor(
                             placeholder = { Text(stringResource(R.string.profile_dns_hint)) },
                             isError = dnsText.isNotBlank() && dnsServers == null,
                             supportingText = {
-                                if (dnsText.isNotBlank() && dnsServers == null) {
-                                    Text(stringResource(R.string.profile_dns_invalid))
-                                }
+                                FieldSupportingText(
+                                    if (dnsText.isNotBlank() && dnsServers == null) {
+                                        stringResource(R.string.profile_dns_invalid)
+                                    } else null,
+                                )
                             },
                             singleLine = true,
                         )
@@ -505,9 +508,11 @@ private fun BindDialog(onDismiss: () -> Unit, onAdd: (DirectoryBind) -> Unit) {
                     placeholder = { Text("/root/projects") },
                     isError = guest.isNotBlank() && !guestValid,
                     supportingText = {
-                        if (guest.isNotBlank() && !guestValid) {
-                            Text(stringResource(R.string.profile_bind_guest_invalid))
-                        }
+                        FieldSupportingText(
+                            if (guest.isNotBlank() && !guestValid) {
+                                stringResource(R.string.profile_bind_guest_invalid)
+                            } else null,
+                        )
                     },
                     singleLine = true,
                 )

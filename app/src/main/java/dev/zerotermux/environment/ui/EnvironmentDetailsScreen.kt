@@ -65,6 +65,7 @@ import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.LabeledValue
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StateSwap
@@ -246,7 +247,7 @@ internal fun EnvironmentDetails(
                         EnvironmentState(environment.status, activitySummary(environment, sessions.size, now), environment.install)
                     }
                 }
-                if (environment.status == EnvironmentStatus.Failed) {
+                Reveal(visible = environment.status == EnvironmentStatus.Failed) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             environment.failureMessage(),

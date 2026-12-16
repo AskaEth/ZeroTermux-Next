@@ -40,6 +40,7 @@ import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.EmptyState
+import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.StateSwap
@@ -187,7 +188,9 @@ internal fun SyncSettingsPage(
                         modifier = input,
                         label = { Text(stringResource(addressLabel)) },
                         isError = addressProblem(method, address) != null,
-                        supportingText = addressProblem(method, address)?.let { { Text(stringResource(it)) } },
+                        supportingText = {
+                            FieldSupportingText(addressProblem(method, address)?.let { stringResource(it) })
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                     )
@@ -199,10 +202,10 @@ internal fun SyncSettingsPage(
                             modifier = input,
                             label = { Text(stringResource(R.string.sync_api_token)) },
                             placeholder = if (workersTokenSet) { { Text("••••••••••••") } } else null,
-                            supportingText = if (workersTokenUnreadable) {
-                                { Text(stringResource(R.string.sync_secret_unreadable)) }
-                            } else {
-                                null
+                            supportingText = {
+                                FieldSupportingText(
+                                    if (workersTokenUnreadable) stringResource(R.string.sync_secret_unreadable) else null,
+                                )
                             },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
@@ -221,7 +224,9 @@ internal fun SyncSettingsPage(
                             modifier = input,
                             label = { Text(stringResource(R.string.ssh_port)) },
                             isError = portProblem(port) != null,
-                            supportingText = portProblem(port)?.let { { Text(stringResource(it)) } },
+                            supportingText = {
+                                FieldSupportingText(portProblem(port)?.let { stringResource(it) })
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
@@ -237,8 +242,12 @@ internal fun SyncSettingsPage(
                                 ))
                             },
                             isError = method == SyncMethod.Sftp && usernameProblem(username) != null,
-                            supportingText = usernameProblem(username)?.takeIf { method == SyncMethod.Sftp }
-                                ?.let { { Text(stringResource(it)) } },
+                            supportingText = {
+                                FieldSupportingText(
+                                    usernameProblem(username)?.takeIf { method == SyncMethod.Sftp }
+                                        ?.let { stringResource(it) },
+                                )
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                         )
@@ -257,10 +266,10 @@ internal fun SyncSettingsPage(
                             modifier = input,
                             label = { Text(stringResource(R.string.sync_webdav_password)) },
                             placeholder = if (webdavPasswordSet) { { Text("••••••••••••") } } else null,
-                            supportingText = if (webdavPasswordUnreadable) {
-                                { Text(stringResource(R.string.sync_secret_unreadable)) }
-                            } else {
-                                null
+                            supportingText = {
+                                FieldSupportingText(
+                                    if (webdavPasswordUnreadable) stringResource(R.string.sync_secret_unreadable) else null,
+                                )
                             },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
