@@ -18,7 +18,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +49,7 @@ import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StoredDataUnreadableNotice
-import dev.zerotermux.common.actionCheckbox
+import dev.zerotermux.common.CheckRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.keepTogether
@@ -519,13 +518,12 @@ private fun BindDialog(onDismiss: () -> Unit, onAdd: (DirectoryBind) -> Unit) {
                     },
                     singleLine = true,
                 )
-                Row(
-                    Modifier.fillMaxWidth().actionCheckbox(readOnly) { readOnly = !readOnly },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = readOnly, onCheckedChange = null)
-                    Text(stringResource(R.string.profile_bind_read_only), Modifier.padding(start = 8.dp))
-                }
+                CheckRow(
+                    label = stringResource(R.string.profile_bind_read_only),
+                    checked = readOnly,
+                    modifier = Modifier.rowBleed(),
+                    onChecked = { readOnly = it },
+                )
             }
         },
         dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },

@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -68,7 +67,7 @@ import dev.zerotermux.common.AppTopBar
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SearchField
 import dev.zerotermux.common.SectionHeading
-import dev.zerotermux.common.actionCheckbox
+import dev.zerotermux.common.CheckRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.plainText
@@ -636,16 +635,12 @@ internal fun CreateEnvironmentScreen(
                         } else {
                             Text(stringResource(R.string.selected_backup_file, filename))
                             if ((probedDistro?.inspection as? BackupInspection.Distro)?.termuxOffered == true) {
-                                Row(
-                                    Modifier.fillMaxWidth().actionCheckbox(alsoTermux) { alsoTermux = !alsoTermux },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Checkbox(checked = alsoTermux, onCheckedChange = null)
-                                    Text(
-                                        stringResource(R.string.import_termux_along),
-                                        Modifier.padding(start = 8.dp),
-                                    )
-                                }
+                                CheckRow(
+                                    label = stringResource(R.string.import_termux_along),
+                                    checked = alsoTermux,
+                                    modifier = Modifier.rowBleed(),
+                                    onChecked = { alsoTermux = it },
+                                )
                             }
                         }
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {

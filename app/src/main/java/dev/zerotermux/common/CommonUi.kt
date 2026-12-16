@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
@@ -635,6 +636,38 @@ internal fun SwitchRow(
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = modifier.actionSwitch(checked = checked, enabled = enabled, onValueChange = onChecked),
+    )
+}
+
+/** A list row that toggles a checkbox; the whole row is the click target and the box stays on the left. */
+@Composable
+internal fun CheckRow(
+    label: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    enabled: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+    onChecked: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    ListItem(
+        headlineContent = { Text(label) },
+        supportingContent = supporting?.let { { InPlaceText(it) } },
+        leadingContent = { Checkbox(checked = checked, onCheckedChange = null, enabled = enabled) },
+        trailingContent = trailing,
+        colors = if (enabled) {
+            ListItemDefaults.colors(containerColor = Color.Transparent)
+        } else {
+            ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = colors.onSurface.copy(alpha = DISABLED_CONTENT_ALPHA),
+                supportingColor = colors.onSurfaceVariant.copy(alpha = DISABLED_CONTENT_ALPHA),
+            )
+        },
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .actionCheckbox(checked = checked, enabled = enabled) { onChecked(!checked) },
     )
 }
 

@@ -183,11 +183,11 @@ internal fun Modifier.actionRepeatableRow(
 }
 
 @Composable
-internal fun Modifier.actionCheckbox(checked: Boolean, onToggle: () -> Unit): Modifier {
+internal fun Modifier.actionCheckbox(checked: Boolean, enabled: Boolean = true, onToggle: () -> Unit): Modifier {
     val interactions = remember { MutableInteractionSource() }
     return pressHighlight(interactions, PressShape, PressInset).toggleable(
         value = checked, interactionSource = interactions, indication = null,
-        role = Role.Checkbox, onValueChange = { onToggle() },
+        enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() },
     )
 }
 

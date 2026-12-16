@@ -36,7 +36,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -66,7 +65,7 @@ import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SearchField
 import dev.zerotermux.common.SectionHeading
-import dev.zerotermux.common.actionCheckbox
+import dev.zerotermux.common.CheckRow
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.facts
@@ -1465,14 +1464,13 @@ internal fun PluginTargetsDialog(
                 Column(Modifier.rowBleed()) {
                     targets.forEach { environment ->
                         val checked = environment.id in chosen
-                        ListItem(
-                            modifier = Modifier.actionCheckbox(checked) {
-                                chosen = if (checked) chosen - environment.id else chosen + environment.id
+                        CheckRow(
+                            label = environment.displayName(),
+                            checked = checked,
+                            trailing = { DistributionIcon(environment.distribution, size = 32.dp) },
+                            onChecked = { on ->
+                                chosen = if (on) chosen + environment.id else chosen - environment.id
                             },
-                            leadingContent = { DistributionIcon(environment.distribution, size = 32.dp) },
-                            headlineContent = { Text(environment.displayName()) },
-                            trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
                     }
                 }

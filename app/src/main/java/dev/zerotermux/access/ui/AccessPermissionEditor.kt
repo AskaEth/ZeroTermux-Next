@@ -5,10 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,8 +28,8 @@ import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
+import dev.zerotermux.common.CheckRow
 import dev.zerotermux.common.SwitchRow
-import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.inactiveWhile
 import dev.zerotermux.common.stringResource
 
@@ -160,12 +157,13 @@ private fun <Id : Any> ScopeChoice(
         if (scope is AccessScope.Selected) {
             objects.forEach { item ->
                 val checked = item.id in scope.ids
-                ListItem(
-                    headlineContent = { Text(item.name) },
-                    leadingContent = { Checkbox(checked = checked, onCheckedChange = null) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.padding(start = 40.dp).actionCheckbox(checked) {
-                        if (!locked) onChange(AccessScope.Selected(if (checked) scope.ids - item.id else scope.ids + item.id))
+                CheckRow(
+                    label = item.name,
+                    checked = checked,
+                    enabled = !locked,
+                    modifier = Modifier.padding(start = 40.dp),
+                    onChecked = { on ->
+                        onChange(AccessScope.Selected(if (on) scope.ids + item.id else scope.ids - item.id))
                     },
                 )
             }
