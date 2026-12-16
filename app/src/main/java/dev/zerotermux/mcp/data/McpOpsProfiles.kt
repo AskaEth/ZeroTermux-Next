@@ -18,4 +18,7 @@ internal interface McpProfileOps {
      * editing — the app decides whether creation through this path is allowed.
      */
     suspend fun save(profile: McpRuntimeProfile): McpOpResult<Unit>
+
+    /** Deletes a custom profile; built-in default profiles cannot be deleted. */
+    suspend fun delete(profileId: String): McpOpResult<Unit>
 }

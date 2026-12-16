@@ -133,6 +133,19 @@ internal object RuntimeProfiles {
         }
 }
 
+/**
+ * Deletes a custom runtime profile from [store] and resets any environments
+ * referencing it via [forgetProfile] back to their runtime's default profile.
+ */
+internal fun deleteRuntimeProfile(
+    store: RuntimeProfileStore,
+    forgetProfile: (String) -> Unit,
+    profileId: String,
+) {
+    store.delete(profileId)
+    forgetProfile(profileId)
+}
+
 private fun RuntimeProfile.toJson(): JSONObject = JSONObject()
     .put("id", id)
     .put("runtime", runtime.name)

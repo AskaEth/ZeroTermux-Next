@@ -13,6 +13,7 @@ import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpPluginTool
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpReply
+import dev.zerotermux.mcp.McpRuntimeProfile
 import dev.zerotermux.mcp.McpToolError
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -708,6 +709,43 @@ class McpToolsPermissionTest {
             assertTrue("$toolName should be denied without $zone", denied.getBoolean("isError"))
             assertEquals("permission_denied", structuredError(denied).getString("kind"))
         }
+    }
+
+    @Test
+    fun profilesDeleteRequiresManageLevel() = runBlocking {
+        val custom = McpRuntimeProfile(
+            id = "custom-1",
+            runtime = "proot",
+            name = "Custom",
+            builtIn = false,
+            sharedStorage = true,
+            binds = emptyList(),
+            dns = emptyList(),
+            fakeRoot = true,
+            isolate = false,
+            memoryLimitMb = null,
+            cpuLimitPercent = null,
+            hostname = null,
+            readOnlyRoot = false,
+        )
+        val profileOps = FakeProfileOps(profiles = listOf(custom))
+        val handler = fakeHandler(fakeBackend(profiles = profileOps))
+        val args = JSONObject().put("profileId", "custom-1")
+
+        val operateCaller = FakeData.caller(
+            AccessPermission(zones = mapOf(AccessZone.RuntimeProfiles to AccessLevel.Operate)),
+        )
+        val denied = callTool(handler, operateCaller, "profiles/delete", args)
+        assertTrue(denied.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(denied).getString("kind"))
+        assertTrue(profileOps.calls.isEmpty())
+
+        val manageCaller = FakeData.caller(
+            AccessPermission(zones = mapOf(AccessZone.RuntimeProfiles to AccessLevel.Manage)),
+        )
+        val allowed = callTool(handler, manageCaller, "profiles/delete", args)
+        assertFalse(allowed.getBoolean("isError"))
+        assertTrue(profileOps.calls.contains("profiles.delete:custom-1"))
     }
 
     @Test

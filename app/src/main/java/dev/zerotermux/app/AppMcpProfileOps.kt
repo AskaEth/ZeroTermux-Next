@@ -5,8 +5,10 @@ import dev.zerotermux.environment.DirectoryBind
 import dev.zerotermux.environment.ROOTFS_RUNTIMES
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.environment.data.RuntimeProfileStore
 import dev.zerotermux.environment.data.RuntimeProfiles
+import dev.zerotermux.environment.data.deleteRuntimeProfile
 import dev.zerotermux.environment.defaultProfileId
 import dev.zerotermux.environment.isValidBindGuest
 import dev.zerotermux.environment.parseDnsServers
@@ -30,6 +32,7 @@ import dev.zerotermux.mcp.data.McpProfileOps
  */
 internal class AppMcpProfileOps(
     private val store: RuntimeProfileStore,
+    private val forgetProfile: (String) -> Unit = {},
 ) : McpProfileOps {
 
     override suspend fun list(): McpOpResult<List<McpRuntimeProfile>> =
@@ -110,6 +113,26 @@ internal class AppMcpProfileOps(
         return McpOpResult.Ok(Unit)
     }
 
+    override suspend fun delete(profileId: String): McpOpResult<Unit> {
+        val id = profileId.trim()
+        if (id.isEmpty()) return invalid("profileId is required")
+        if (store.storedProfilesUnreadable.value) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Io, "stored runtime profiles are unreadable"),
+            )
+        }
+        if (ROOTFS_RUNTIMES.any { defaultProfileId(it) == id }) {
+            return invalid("built-in default profiles cannot be deleted")
+        }
+        val existing = store.profiles.value.firstOrNull { it.id == id }
+            ?: return McpOpResult.Failed(McpToolError.NotFound("profile $id"))
+        if (existing.builtIn) {
+            return invalid("built-in default profiles cannot be deleted")
+        }
+        deleteRuntimeProfile(store, forgetProfile, id)
+        return McpOpResult.Ok(Unit)
+    }
+
     private fun invalid(detail: String): McpOpResult<Unit> =
         McpOpResult.Failed(McpToolError.Failed(McpFailReason.InvalidArgument, detail))
 
@@ -139,7 +162,12 @@ internal class AppMcpProfileOps(
     }
 
     companion object {
-        fun create(context: Context): AppMcpProfileOps =
-            AppMcpProfileOps(RuntimeProfiles.store(context.applicationContext))
+        fun create(context: Context): AppMcpProfileOps {
+            val app = context.applicationContext
+            return AppMcpProfileOps(
+                store = RuntimeProfiles.store(app),
+                forgetProfile = EnvironmentListing.backend(app)::forgetProfile,
+            )
+        }
     }
 }

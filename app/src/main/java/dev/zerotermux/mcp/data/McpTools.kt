@@ -1287,6 +1287,23 @@ internal object McpToolCatalog {
                 ctx.backend.profiles.save(profile).done("Saved profile ${profile.id}")
             },
         ),
+        McpTool(
+            name = "profiles/delete",
+            title = "Delete runtime profile",
+            description = "Deletes a custom runtime profile and returns environments using it to their runtime's default. Built-in default profiles cannot be deleted.",
+            zone = AccessZone.RuntimeProfiles,
+            level = AccessLevel.Manage,
+            inputSchema = schema(
+                listOf("profileId"),
+                "profileId" to prop("string", "Profile id, as reported by profiles/list."),
+            ),
+            annotations = ann(destructive = true),
+            call = { ctx ->
+                val profileId = ctx.args.str("profileId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("profileId is required")
+                ctx.backend.profiles.delete(profileId).done("Deleted profile $profileId")
+            },
+        ),
 
         // -- settings ---------------------------------------------------------------------
         McpTool(

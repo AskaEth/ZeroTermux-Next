@@ -583,6 +583,19 @@ internal class FakeProfileOps(
         calls += "profiles.save:${profile.id}"
         return McpOpResult.Ok(Unit)
     }
+
+    override suspend fun delete(profileId: String): McpOpResult<Unit> {
+        calls += "profiles.delete:$profileId"
+        val index = profiles.indexOfFirst { it.id == profileId }
+        if (index < 0) return McpOpResult.Failed(McpToolError.NotFound("profile $profileId"))
+        if (profiles[index].builtIn) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.InvalidArgument, "built-in default profiles cannot be deleted"),
+            )
+        }
+        profiles.removeAt(index)
+        return McpOpResult.Ok(Unit)
+    }
 }
 
 internal class FakeSettingsOps(

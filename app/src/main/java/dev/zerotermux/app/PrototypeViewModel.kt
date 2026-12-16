@@ -53,6 +53,7 @@ import dev.zerotermux.environment.data.PickedBackups
 import dev.zerotermux.environment.data.RootfsInstalls
 import dev.zerotermux.environment.data.RuntimeProbes
 import dev.zerotermux.environment.data.RuntimeProfiles
+import dev.zerotermux.environment.data.deleteRuntimeProfile
 import dev.zerotermux.environment.data.TermuxInstalls
 import dev.zerotermux.environment.data.deleteExportDocument
 import dev.zerotermux.environment.data.safUriInsideEnvironment
@@ -293,10 +294,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val profiles = RuntimeProfiles.store(application)
     val profileActions = RuntimeProfileActions(
         save = profiles::save,
-        delete = { id ->
-            profiles.delete(id)
-            backend.forgetProfile(id)
-        },
+        delete = { id -> deleteRuntimeProfile(profiles, backend::forgetProfile, id) },
         newId = profiles::newId,
     )
     val aiKeys = AppAiHost.keys(application)
