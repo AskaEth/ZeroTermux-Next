@@ -157,13 +157,22 @@ const SHORT_FACT_SPACES = 2;
  * spaces a short fact is bound with no-break spaces and a longer one may wrap between words.
  */
 export function keepTogether(fact) {
-  if (fact.includes(NO_BREAK_SPACE) || fact.includes(WORD_JOINER)) return fact;
-  if (BREAKS_BETWEEN_CHARACTERS.test(fact)) {
-    return [...fact].map((c) => (c === " " ? NO_BREAK_SPACE : c)).join(WORD_JOINER);
+  // Parts that arrive bound (a plural's "1 min") are bound again with the rest; the
+  // phone's keepTogether() follows the same rule. A list may still wrap after ", " or "、".
+  const chars = [...fact.replaceAll(WORD_JOINER, "")];
+  const breakable = (i) => i > 0 && LIST_SEPARATORS.has(chars[i - 1]);
+  if (chars.some((c) => BREAKS_BETWEEN_CHARACTERS.test(c))) {
+    const breakBefore = (i) => breakable(i) || (chars[i - 1] === " " && breakable(i - 1));
+    return chars.map((c, i) => (i > 0 && !breakBefore(i) ? WORD_JOINER : "")
+      + (c === " " && !breakable(i) ? NO_BREAK_SPACE : c)).join("");
   }
-  if ((fact.match(/ /g) ?? []).length <= SHORT_FACT_SPACES) return fact.replaceAll(" ", NO_BREAK_SPACE);
-  return fact;
+  const gaps = chars.filter((c, i) => (c === " " || c === NO_BREAK_SPACE) && !breakable(i)).length;
+  if (gaps > SHORT_FACT_SPACES) return chars.join("");
+  return chars.map((c, i) => (c === " " && !breakable(i) ? NO_BREAK_SPACE : c)).join("");
 }
+
+/** After these a list inside a fact may wrap: the comma of ", " and the Chinese and Japanese "、". */
+const LIST_SEPARATORS = new Set([",", "，", "、", ";", "；"]);
 
 /** Joins short facts with " · "; a line breaks only between facts, never inside one. */
 export function facts(...parts) {
