@@ -14,6 +14,7 @@ import dev.zerotermux.server.MCP_HEADER_NAME
 import dev.zerotermux.server.MCP_HEADER_PROTOCOL_VERSION
 import dev.zerotermux.server.McpEndpointCall
 import dev.zerotermux.server.McpEndpointHandler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
@@ -60,7 +61,13 @@ internal class RemoteHttpRoute(
                             pumpTerminalSession(ws, attach.observer, sessionId)
                         }
                         val accessJob = launch {
-                            handler.observeTerminalAccess(credential, sessionId).first { !it }
+                            try {
+                                handler.observeTerminalAccess(credential, sessionId).first { !it }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: NoSuchElementException) {
+                                // 观察流提前结束时同样视为不再持有有效授权。
+                            }
                             ws.close()
                             attach.observer.close()
                             pumpJob.cancel()
