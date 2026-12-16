@@ -33,6 +33,8 @@ class McpBackupDownloadRouteTest {
         assertEquals(404, (route.route(request) as HttpReply.Fixed).status)
         val downloaded = ByteArrayOutputStream()
         reply.chunks.collect { downloaded.write(it) }
+        assertTrue(file.exists())
+        reply.onComplete?.invoke(true)
 
         assertEquals(200, reply.status)
         assertTrue("Content-Disposition" to "attachment; filename*=UTF-8''%E5%A4%87%E4%BB%BD%201.tar.zst" in reply.headers)
@@ -60,6 +62,7 @@ class McpBackupDownloadRouteTest {
         assertTrue(file.exists())
         val retry = route.route(request) as HttpReply.Stream
         retry.chunks.collect { assertEquals("backup", it.toString(Charsets.UTF_8)) }
+        retry.onComplete?.invoke(true)
         assertFalse(file.exists())
     }
 

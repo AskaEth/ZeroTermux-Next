@@ -26,8 +26,9 @@ internal class McpBackupUploadRoute(private val staging: McpBackupStaging) {
         servicePath: String,
         permission: AccessPermission?,
         copyBodyTo: suspend (OutputStream, Long) -> Unit,
+        expectedPath: String = "/mcp/$servicePath/backups/upload",
     ): HttpReply {
-        if (head.path != "/mcp/$servicePath/backups/upload") return HttpReply.Fixed(404)
+        if (head.path != expectedPath) return HttpReply.Fixed(404)
         if (head.method != "POST") return HttpReply.Fixed(405, listOf("Allow" to "POST"))
         if (permission == null) return HttpReply.Fixed(401, listOf("WWW-Authenticate" to "Bearer"))
         if (!permission.allows(AccessZone.Environments, AccessLevel.Manage)) return HttpReply.Fixed(403)

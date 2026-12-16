@@ -10,15 +10,21 @@ import kotlinx.coroutines.flow.flow
 
 /** Redeems a short-lived export ticket on the MCP listener. */
 internal class McpBackupDownloadRoute(private val staging: McpBackupStaging) {
-    fun route(head: HttpRequestHead): HttpReply {
-        if (head.path != PATH) return HttpReply.Fixed(404)
+    fun route(
+        head: HttpRequestHead,
+        expectedPath: String = PATH,
+        ticketOverride: String? = null,
+    ): HttpReply {
+        if (head.path != expectedPath) return HttpReply.Fixed(404)
         if (head.method != "GET") return HttpReply.Fixed(405, listOf("Allow" to "GET"))
         if (head.chunked || head.contentLength > 0) throw HttpError(400)
-        val bearer = head.header("Authorization")
-        if (bearer == null || !bearer.startsWith("Bearer ", ignoreCase = true)) {
-            return HttpReply.Fixed(401, listOf("WWW-Authenticate" to "Bearer"))
+        val ticket = ticketOverride ?: run {
+            val bearer = head.header("Authorization")
+            if (bearer == null || !bearer.startsWith("Bearer ", ignoreCase = true)) {
+                return HttpReply.Fixed(401, listOf("WWW-Authenticate" to "Bearer"))
+            }
+            bearer.substringAfter(' ')
         }
-        val ticket = bearer.substringAfter(' ')
         if (!ticket.endsWith(TICKET_SUFFIX)) return HttpReply.Fixed(404)
         val entry = staging.reserve(ticket.removeSuffix(TICKET_SUFFIX), deferReading = true)
             ?: return HttpReply.Fixed(404)
@@ -44,9 +50,12 @@ internal class McpBackupDownloadRoute(private val staging: McpBackupStaging) {
                     }
                     complete = true
                 } finally {
-                    staging.finish(entry, consumed = complete)
+                    // On read/emit failure release immediately; normal completion deletes
+                    // only after HttpConnection flushes the terminal chunk in onComplete.
+                    if (!complete) staging.finish(entry, consumed = false)
                 }
             },
+            onComplete = { completed -> staging.finish(entry, consumed = completed) },
         )
     }
 
