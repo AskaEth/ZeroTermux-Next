@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.EmptyState
+import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
@@ -556,7 +557,7 @@ internal fun CreateEnvironmentScreen(
                         // runtime and configuration choices would change nothing.
                         if (probedTermux == null && probedBootstrap == null) {
                             Column {
-                                Text(stringResource(R.string.runtime_method), style = MaterialTheme.typography.labelLarge)
+                                FieldLabel(stringResource(R.string.runtime_method))
                                 // Plugin runtimes need the environment's real files, so they only
                                 // appear for a catalog package that really downloads.
                                 val pluginOptions = pluginRuntimes.takeIf {

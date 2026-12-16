@@ -48,7 +48,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.CenteredList
-import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.keepTogether
@@ -131,11 +131,8 @@ internal fun PermissionsPage(
     CenteredList(modifier) {
         PermissionGroup.entries.forEach { group ->
         item(key = group.name) {
-            Column {
-            HomeGroupHeading(stringResource(group.title))
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column {
-                    AppPermission.entries.filter { it.group == group }.forEach { permission ->
+            RowGroup(stringResource(group.title)) {
+                AppPermission.entries.filter { it.group == group }.forEach { permission ->
                         val granted = permission.checkable && states[permission] == true
                         // Own row rather than ListItem: the state and the button stay vertically centred
                         // however many lines the purpose takes, and both end 16 dp from the card edge.
@@ -185,8 +182,6 @@ internal fun PermissionsPage(
                             }
                         }
                     }
-                }
-            }
             }
         }
         }

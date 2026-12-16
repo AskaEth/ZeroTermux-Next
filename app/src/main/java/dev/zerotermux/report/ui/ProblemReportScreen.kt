@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.CenteredList
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.report.ProblemKind
@@ -56,7 +57,7 @@ internal fun ProblemReportScreen(
             )
         }
         item(key = "fields") {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            RowGroup(title = null) {
                 Column(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

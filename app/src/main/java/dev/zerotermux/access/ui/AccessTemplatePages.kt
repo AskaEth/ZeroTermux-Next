@@ -40,7 +40,8 @@ import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
-import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.FieldLabel
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.actionRow
@@ -138,13 +139,11 @@ internal fun AccessTemplatesPage(
         listOf(true, false).forEach { builtIn ->
             val group = templates.filter { (it is BuiltInAccessTemplate) == builtIn }
             if (group.isNotEmpty()) item(key = "group-$builtIn") {
-                Column(Modifier.animateItem()) {
-                    HomeGroupHeading(stringResource(if (builtIn) R.string.access_templates_builtin else R.string.access_templates_mine))
-                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        Column {
-                            group.forEach { template -> TemplateRow(template) { onOpen(template.id) } }
-                        }
-                    }
+                RowGroup(
+                    title = stringResource(if (builtIn) R.string.access_templates_builtin else R.string.access_templates_mine),
+                    modifier = Modifier.animateItem(),
+                ) {
+                    group.forEach { template -> TemplateRow(template) { onOpen(template.id) } }
                 }
             }
         }
@@ -322,7 +321,7 @@ internal fun NewAccessTemplateDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(stringResource(R.string.access_template_based_on), style = MaterialTheme.typography.labelLarge)
+                FieldLabel(stringResource(R.string.access_template_based_on))
                 Column(Modifier.rowBleed().selectableGroup()) {
                     templates.forEach { template ->
                         ChoiceRow(

@@ -54,7 +54,8 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AddButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
-import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.FieldLabel
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
@@ -251,7 +252,7 @@ private fun GenerateKeyDialog(onDismiss: () -> Unit, onGenerate: (String, SshKey
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.ssh_key_type), style = MaterialTheme.typography.labelLarge)
+                    FieldLabel(stringResource(R.string.ssh_key_type))
                     val types = listOf(SshKeyType.EcdsaP384, SshKeyType.Ed25519, SshKeyType.Rsa)
                     SegmentedChoice(
                         options = types.map { SegmentOption(it.label) },
@@ -314,33 +315,28 @@ internal fun SshKeysPage(
             }
         }
         if (keys.isNotEmpty()) item(key = "keys") {
-            Column(Modifier.animateItem()) {
-                HomeGroupHeading(stringResource(R.string.ssh_key_files))
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column {
-                        keys.forEach { key ->
-                            val used = hosts.count { it.authentication.keyId == key.id }
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = 72.dp).actionRow(onClick = { onOpen(key.id) })
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                SshKeyIcon(key)
-                                Column(Modifier.weight(1f)) {
-                                    Text(key.name, style = MaterialTheme.typography.bodyLarge)
-                                    Text(
-                                        facts(
-                                            key.summary(),
-                                            if (used > 0) pluralStringResource(R.plurals.ssh_key_used_by, used, used) else null,
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                AppIcon(R.drawable.ic_chevron)
-                            }
+            RowGroup(stringResource(R.string.ssh_key_files), modifier = Modifier.animateItem()) {
+                keys.forEach { key ->
+                    val used = hosts.count { it.authentication.keyId == key.id }
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 72.dp).actionRow(onClick = { onOpen(key.id) })
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        SshKeyIcon(key)
+                        Column(Modifier.weight(1f)) {
+                            Text(key.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                facts(
+                                    key.summary(),
+                                    if (used > 0) pluralStringResource(R.plurals.ssh_key_used_by, used, used) else null,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
+                        AppIcon(R.drawable.ic_chevron)
                     }
                 }
             }
@@ -388,79 +384,90 @@ internal fun SshKeyDetailPage(
             }
         }
         item(key = "public") {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeading(stringResource(R.string.ssh_public_key), style = MaterialTheme.typography.titleSmall)
-                Text(
-                    stringResource(R.string.ssh_public_key_purpose),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Surface(shape = RoundedCornerShape(12.dp), color = TerminalBackground) {
-                    SelectionContainer {
-                        Text(
-                            key.publicKey,
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            style = TerminalTextStyle,
-                            color = TerminalForeground,
-                            maxLines = 4,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
+            RowGroup(stringResource(R.string.ssh_public_key)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.ssh_public_key_purpose),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(shape = RoundedCornerShape(12.dp), color = TerminalBackground) {
+                        SelectionContainer {
+                            Text(
+                                key.publicKey,
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                style = TerminalTextStyle,
+                                color = TerminalForeground,
+                                maxLines = 4,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    ActionTextButton(onClick = {
-                        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, key.publicKey)
-                        context.startActivity(Intent.createChooser(share, null))
-                    }) { Text(stringResource(R.string.share)) }
-                    ActionTextButton(onClick = { clipboard.copy(key.name, key.publicKey) }) {
-                        AnimatedContent(
-                            targetState = clipboard.copied == key.publicKey,
-                            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-                            label = "copy public key",
-                        ) { copied ->
-                            Text(stringResource(if (copied) R.string.copied else R.string.ssh_copy_public_key))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        ActionTextButton(onClick = {
+                            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, key.publicKey)
+                            context.startActivity(Intent.createChooser(share, null))
+                        }) { Text(stringResource(R.string.share)) }
+                        ActionTextButton(onClick = { clipboard.copy(key.name, key.publicKey) }) {
+                            AnimatedContent(
+                                targetState = clipboard.copied == key.publicKey,
+                                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                                label = "copy public key",
+                            ) { copied ->
+                                Text(stringResource(if (copied) R.string.copied else R.string.ssh_copy_public_key))
+                            }
                         }
                     }
                 }
-                SectionHeading(stringResource(R.string.ssh_fingerprint), style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        item(key = "fingerprint") {
+            RowGroup(stringResource(R.string.ssh_fingerprint)) {
                 SelectionContainer {
-                    Text(key.fingerprint, style = TerminalTextStyle, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        key.fingerprint,
+                        modifier = Modifier.padding(16.dp),
+                        style = TerminalTextStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }
         item(key = "hosts") {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeading(stringResource(R.string.ssh_key_hosts), style = MaterialTheme.typography.titleSmall)
-                if (userNames.isEmpty()) {
-                    Text(
-                        stringResource(R.string.ssh_key_hosts_none),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    usedBy.forEach { host ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SshHostIcon(host, size = 32.dp)
-                            Text(facts(host.name, "${host.username}@${host.address}"), style = MaterialTheme.typography.bodyMedium)
+            RowGroup(stringResource(R.string.ssh_key_hosts)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (userNames.isEmpty()) {
+                        Text(
+                            stringResource(R.string.ssh_key_hosts_none),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        usedBy.forEach { host ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                SshHostIcon(host, size = 32.dp)
+                                Text(facts(host.name, "${host.username}@${host.address}"), style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
-                    }
-                    if (usedBySync) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { AppIcon(R.drawable.ic_cloud_upload) }
-                            Text(syncName, style = MaterialTheme.typography.bodyMedium)
+                        if (usedBySync) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { AppIcon(R.drawable.ic_cloud_upload) }
+                                Text(syncName, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
             }
         }
         item(key = "delete") {
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            AppActionRow(
-                stringResource(R.string.ssh_key_delete),
-                onClick = { confirmDelete = true },
-                icon = R.drawable.ic_delete,
-                destructive = true,
-            )
+            RowGroup(title = null) {
+                AppActionRow(
+                    stringResource(R.string.ssh_key_delete),
+                    onClick = { confirmDelete = true },
+                    icon = R.drawable.ic_delete,
+                    destructive = true,
+                )
+            }
         }
     }
 

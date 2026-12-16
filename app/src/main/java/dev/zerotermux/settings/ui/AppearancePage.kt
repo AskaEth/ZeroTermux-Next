@@ -46,9 +46,10 @@ import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.MotionScale
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
-import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.SwitchRow
@@ -113,164 +114,149 @@ internal fun AppearancePage(
     var advanced by rememberSaveable { mutableStateOf(false) }
     CenteredList(modifier) {
         item {
-            SectionHeading(
-                stringResource(R.string.appearance_app),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            SectionHeading(
-                stringResource(R.string.appearance),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            AppearanceModes(appearance.mode) { onAppearance(appearance.copy(mode = it)) }
-            SectionHeading(
-                stringResource(R.string.theme_color),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            AppearanceColors(appearance.color, dark) { onAppearance(appearance.copy(color = it)) }
-            AppActionRow(
-                label = stringResource(R.string.start_page),
-                value = stringResource(startPage.label),
-                onClick = onStartPage,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            AppActionRow(label = stringResource(R.string.home_display), onClick = onHomeDisplay)
+            RowGroup(stringResource(R.string.appearance_app)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    FieldLabel(stringResource(R.string.appearance))
+                    AppearanceModes(
+                        appearance.mode,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ) { onAppearance(appearance.copy(mode = it)) }
+                    FieldLabel(
+                        stringResource(R.string.theme_color),
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                    AppearanceColors(appearance.color, dark) { onAppearance(appearance.copy(color = it)) }
+                }
+                AppActionRow(
+                    label = stringResource(R.string.start_page),
+                    value = stringResource(startPage.label),
+                    onClick = onStartPage,
+                )
+                AppActionRow(label = stringResource(R.string.home_display), onClick = onHomeDisplay)
+            }
         }
         item {
-            SectionHeading(
-                stringResource(R.string.terminal),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            TerminalSample(colors, fontSize)
-        }
-        item {
-            SectionHeading(
-                stringResource(R.string.terminal_bar),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            SegmentedChoice(
-                options = listOf(
-                    SegmentOption(stringResource(R.string.terminal_bar_app), R.drawable.ic_theme_system),
-                    SegmentOption(stringResource(R.string.dark_theme), R.drawable.ic_theme_dark),
-                ),
-                selected = if (barDark) 1 else 0,
-                onSelect = { onBarDark(it == 1) },
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            SectionHeading(
-                stringResource(R.string.terminal_color_scheme),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            SegmentedChoice(
-                options = listOf(
-                    SegmentOption(stringResource(R.string.light_theme), R.drawable.ic_theme_light),
-                    SegmentOption(stringResource(R.string.dark_theme), R.drawable.ic_theme_dark),
-                ),
-                // Neither is lit while a plugin scheme or custom colors are in use; Advanced options shows which.
-                selected = when (selection) {
-                    BuiltInSchemes.LIGHT_KEY -> 0
-                    null -> 1
-                    else -> -1
-                },
-                onSelect = { onColorScheme(if (it == 0) BuiltInSchemes.LIGHT_KEY else null) },
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-        item {
-            val sizeLabel = stringResource(R.string.terminal_font_size)
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SectionHeading(sizeLabel, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            RowGroup(stringResource(R.string.terminal)) {
+                TerminalSample(colors, fontSize)
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    FieldLabel(stringResource(R.string.terminal_bar))
+                    SegmentedChoice(
+                        options = listOf(
+                            SegmentOption(stringResource(R.string.terminal_bar_app), R.drawable.ic_theme_system),
+                            SegmentOption(stringResource(R.string.dark_theme), R.drawable.ic_theme_dark),
+                        ),
+                        selected = if (barDark) 1 else 0,
+                        onSelect = { onBarDark(it == 1) },
+                        modifier = Modifier.padding(top = 8.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    )
+                    FieldLabel(
+                        stringResource(R.string.terminal_color_scheme),
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                    SegmentedChoice(
+                        options = listOf(
+                            SegmentOption(stringResource(R.string.light_theme), R.drawable.ic_theme_light),
+                            SegmentOption(stringResource(R.string.dark_theme), R.drawable.ic_theme_dark),
+                        ),
+                        // Neither is lit while a plugin scheme or custom colors are in use; Advanced options shows which.
+                        selected = when (selection) {
+                            BuiltInSchemes.LIGHT_KEY -> 0
+                            null -> 1
+                            else -> -1
+                        },
+                        onSelect = { onColorScheme(if (it == 0) BuiltInSchemes.LIGHT_KEY else null) },
+                        modifier = Modifier.padding(top = 8.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    )
+                }
+                val sizeLabel = stringResource(R.string.terminal_font_size)
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FieldLabel(sizeLabel, modifier = Modifier.weight(1f))
+                    Text(
+                        stringResource(R.string.terminal_font_size_value, fontSize),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Slider(
+                    value = fontSize.toFloat(),
+                    onValueChange = { onFontSize(Math.round(it)) },
+                    valueRange = TERMINAL_FONT_SIZES.first.toFloat()..TERMINAL_FONT_SIZES.last.toFloat(),
+                    steps = TERMINAL_FONT_SIZES.last - TERMINAL_FONT_SIZES.first - 1,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = sizeLabel },
+                )
                 Text(
-                    stringResource(R.string.terminal_font_size_value, fontSize),
-                    style = MaterialTheme.typography.bodyMedium,
+                    stringResource(R.string.terminal_font_size_body),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-            Slider(
-                value = fontSize.toFloat(),
-                onValueChange = { onFontSize(Math.round(it)) },
-                valueRange = TERMINAL_FONT_SIZES.first.toFloat()..TERMINAL_FONT_SIZES.last.toFloat(),
-                steps = TERMINAL_FONT_SIZES.last - TERMINAL_FONT_SIZES.first - 1,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = sizeLabel },
-            )
-            Text(
-                stringResource(R.string.terminal_font_size_body),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            SwitchRow(
-                label = stringResource(R.string.terminal_bell_vibrate),
-                checked = bellVibrate,
-                onChecked = onBellVibrate,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            SwitchRow(
-                label = stringResource(R.string.terminal_key_vibrate),
-                checked = keyVibrate,
-                onChecked = onKeyVibrate,
-            )
-        }
-        item {
-            AdvancedToggle(advanced) {
-                advanced = !advanced
-            }
-            AnimatedVisibility(
-                visible = advanced,
-                enter = androidx.compose.animation.expandVertically(tween(SHORT_UI_TRANSITION_MS)) +
-                    androidx.compose.animation.fadeIn(tween(SHORT_UI_TRANSITION_MS)),
-                exit = androidx.compose.animation.shrinkVertically(tween(SHORT_UI_TRANSITION_MS)) +
-                    androidx.compose.animation.fadeOut(tween(SHORT_UI_TRANSITION_MS)),
-            ) {
-                Column(Modifier.selectableGroup()) {
-                    MotionScaleSlider(motionScale, onMotionScale)
-                    SectionHeading(
-                        stringResource(R.string.terminal_colors_heading),
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    BuiltInSchemes.extraSchemes.forEach { entry ->
-                        ChoiceRow(
-                            label = entry.name,
-                            selected = selection == entry.key,
-                            onClick = { onColorScheme(entry.key) },
-                            trailingContent = { SchemeSwatches(entry.colors) },
+                SwitchRow(
+                    label = stringResource(R.string.terminal_bell_vibrate),
+                    checked = bellVibrate,
+                    onChecked = onBellVibrate,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                SwitchRow(
+                    label = stringResource(R.string.terminal_key_vibrate),
+                    checked = keyVibrate,
+                    onChecked = onKeyVibrate,
+                )
+                AdvancedToggle(advanced) {
+                    advanced = !advanced
+                }
+                AnimatedVisibility(
+                    visible = advanced,
+                    enter = androidx.compose.animation.expandVertically(tween(SHORT_UI_TRANSITION_MS)) +
+                        androidx.compose.animation.fadeIn(tween(SHORT_UI_TRANSITION_MS)),
+                    exit = androidx.compose.animation.shrinkVertically(tween(SHORT_UI_TRANSITION_MS)) +
+                        androidx.compose.animation.fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+                ) {
+                    Column(Modifier.selectableGroup()) {
+                        MotionScaleSlider(motionScale, onMotionScale)
+                        FieldLabel(
+                            stringResource(R.string.terminal_colors_heading),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
                         )
-                    }
-                    if (colorSchemes.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.plugin_color_schemes),
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        colorSchemes.forEach { entry ->
+                        BuiltInSchemes.extraSchemes.forEach { entry ->
                             ChoiceRow(
-                                label = entry.name.resolve(),
+                                label = entry.name,
                                 selected = selection == entry.key,
                                 onClick = { onColorScheme(entry.key) },
                                 trailingContent = { SchemeSwatches(entry.colors) },
                             )
                         }
-                    }
-                    ChoiceRow(
-                        label = stringResource(R.string.custom_colors),
-                        selected = selection == BuiltInSchemes.CUSTOM_KEY,
-                        onClick = onCustomColors,
-                        trailingContent = {
-                            ActionIconButton(onClick = onEditCustomColors) {
-                                AppIcon(R.drawable.ic_edit, description = stringResource(R.string.edit_custom_colors))
+                        if (colorSchemes.isNotEmpty()) {
+                            Text(
+                                stringResource(R.string.plugin_color_schemes),
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            colorSchemes.forEach { entry ->
+                                ChoiceRow(
+                                    label = entry.name.resolve(),
+                                    selected = selection == entry.key,
+                                    onClick = { onColorScheme(entry.key) },
+                                    trailingContent = { SchemeSwatches(entry.colors) },
+                                )
                             }
-                        },
-                    )
+                        }
+                        ChoiceRow(
+                            label = stringResource(R.string.custom_colors),
+                            selected = selection == BuiltInSchemes.CUSTOM_KEY,
+                            onClick = onCustomColors,
+                            trailingContent = {
+                                ActionIconButton(onClick = onEditCustomColors) {
+                                    AppIcon(R.drawable.ic_edit, description = stringResource(R.string.edit_custom_colors))
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -348,7 +334,7 @@ private fun MotionScaleSlider(factor: Float, onChange: (Float) -> Unit) {
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SectionHeading(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        FieldLabel(label, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Slider(

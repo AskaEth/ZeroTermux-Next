@@ -29,7 +29,7 @@ import dev.zerotermux.access.AccessZone
 import dev.zerotermux.ai.AiApproval
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.ChoiceRow
-import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.actionCheckbox
@@ -55,13 +55,14 @@ internal fun LazyListScope.accessPermissionItems(
     onChange: (AccessPermission) -> Unit,
 ) {
     item(key = "full-access") {
-        FullAccessRow(permission.fullAccess, enabled) { onChange(permission.copy(fullAccess = it)) }
+        RowGroup(title = null) {
+            FullAccessRow(permission.fullAccess, enabled) { onChange(permission.copy(fullAccess = it)) }
+        }
     }
     val locked = permission.fullAccess || !enabled
     AccessZone.entries.forEach { zone ->
         item(key = "zone-${zone.name}") {
-            Column(Modifier.inactiveWhile(locked)) {
-                HomeGroupHeading(stringResource(zone.label))
+            RowGroup(stringResource(zone.label), modifier = Modifier.inactiveWhile(locked)) {
                 val level = if (permission.fullAccess) AccessLevel.Manage else permission.level(zone)
                 SegmentedChoice(
                     options = AccessLevel.entries.map { SegmentOption(stringResource(it.label)) },
@@ -69,7 +70,8 @@ internal fun LazyListScope.accessPermissionItems(
                     onSelect = { index ->
                         if (!locked) onChange(permission.copy(zones = permission.zones + (zone to AccessLevel.entries[index])))
                     },
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(16.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 )
                 if (level != AccessLevel.Unavailable) {
                     when (zone) {
@@ -93,8 +95,7 @@ internal fun LazyListScope.accessPermissionItems(
         }
     }
     item(key = "approval") {
-        Column(Modifier.inactiveWhile(locked)) {
-            HomeGroupHeading(stringResource(R.string.access_approval))
+        RowGroup(stringResource(R.string.access_approval), modifier = Modifier.inactiveWhile(locked)) {
             val approval = permission.effectiveApproval
             AiApproval.entries.forEach { mode ->
                 ChoiceRow(

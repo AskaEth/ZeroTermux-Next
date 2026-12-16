@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.CenteredList
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.stringResource
 
@@ -29,15 +30,17 @@ internal class DebugToggle(
 internal fun DebugPage(toggles: List<DebugToggle>, modifier: Modifier = Modifier) {
     var confirming by rememberSaveable { mutableStateOf<Int?>(null) }
     CenteredList(modifier) {
-        toggles.forEach { toggle ->
-            item {
-                SwitchRow(
-                    label = stringResource(toggle.label),
-                    checked = toggle.checked,
-                    onChecked = { on ->
-                        if (on && toggle.warning != null) confirming = toggle.label else toggle.onChange(on)
-                    },
-                )
+        item {
+            RowGroup(title = null) {
+                toggles.forEach { toggle ->
+                    SwitchRow(
+                        label = stringResource(toggle.label),
+                        checked = toggle.checked,
+                        onChecked = { on ->
+                            if (on && toggle.warning != null) confirming = toggle.label else toggle.onChange(on)
+                        },
+                    )
+                }
             }
         }
     }

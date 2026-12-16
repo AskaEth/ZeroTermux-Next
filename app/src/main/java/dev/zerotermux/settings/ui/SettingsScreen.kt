@@ -46,8 +46,8 @@ import dev.zerotermux.ai.AiSettings
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
-import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.SwitchRow
@@ -173,7 +173,7 @@ internal fun SettingsPage(
 internal fun LanguageSettings(selected: AppLanguage, onChange: (AppLanguage) -> Unit, modifier: Modifier = Modifier) {
     CenteredList(modifier) {
         item {
-            Column(Modifier.selectableGroup()) {
+            RowGroup(title = null, modifier = Modifier.selectableGroup()) {
                 AppLanguage.entries.forEach { language ->
                     ChoiceRow(stringResource(language.label), selected = selected == language, onClick = { onChange(language) })
                 }
@@ -186,7 +186,7 @@ internal fun LanguageSettings(selected: AppLanguage, onChange: (AppLanguage) -> 
 internal fun StartPageSettings(selected: Destination, onChange: (Destination) -> Unit, modifier: Modifier = Modifier) {
     CenteredList(modifier) {
         item {
-            Column(Modifier.selectableGroup()) {
+            RowGroup(title = null, modifier = Modifier.selectableGroup()) {
                 Destination.entries.forEach { page ->
                     ChoiceRow(stringResource(page.label), selected = selected == page, onClick = { onChange(page) })
                 }
@@ -203,12 +203,14 @@ internal fun HomeDisplayPage(
 ) {
     CenteredList(modifier) {
         item {
-            // One group always stays on: turning off the only one left switches the other on.
-            SwitchRow(stringResource(R.string.show_local_environments), settings.showLocal) {
-                onChange(settings.copy(showLocal = it, showSsh = settings.showSsh || !it))
-            }
-            SwitchRow(stringResource(R.string.show_ssh_hosts), settings.showSsh) {
-                onChange(settings.copy(showSsh = it, showLocal = settings.showLocal || !it))
+            RowGroup(title = null) {
+                // One group always stays on: turning off the only one left switches the other on.
+                SwitchRow(stringResource(R.string.show_local_environments), settings.showLocal) {
+                    onChange(settings.copy(showLocal = it, showSsh = settings.showSsh || !it))
+                }
+                SwitchRow(stringResource(R.string.show_ssh_hosts), settings.showSsh) {
+                    onChange(settings.copy(showSsh = it, showLocal = settings.showLocal || !it))
+                }
             }
         }
         item {
@@ -217,13 +219,7 @@ internal fun HomeDisplayPage(
                 enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
                 exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
             ) {
-              Column {
-                SectionHeading(
-                    stringResource(R.string.home_group_order),
-                    modifier = Modifier.padding(start = 16.dp, top = 12.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Column(Modifier.selectableGroup()) {
+                RowGroup(stringResource(R.string.home_group_order), modifier = Modifier.selectableGroup()) {
                     ChoiceRow(
                         stringResource(R.string.local_first),
                         selected = !settings.sshFirst,
@@ -235,7 +231,6 @@ internal fun HomeDisplayPage(
                         onClick = { onChange(settings.copy(sshFirst = true)) },
                     )
                 }
-              }
             }
         }
     }
@@ -259,7 +254,11 @@ internal val ThemeMode.label: Int
     }
 
 @Composable
-internal fun AppearanceModes(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+internal fun AppearanceModes(
+    selected: ThemeMode,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    onSelect: (ThemeMode) -> Unit,
+) {
     SegmentedChoice(
         options = listOf(
             SegmentOption(stringResource(ThemeMode.System.label), R.drawable.ic_theme_system,
@@ -270,6 +269,7 @@ internal fun AppearanceModes(selected: ThemeMode, onSelect: (ThemeMode) -> Unit)
         selected = selected.ordinal,
         onSelect = { onSelect(ThemeMode.entries[it]) },
         modifier = Modifier.padding(top = 8.dp),
+        containerColor = containerColor,
     )
 }
 

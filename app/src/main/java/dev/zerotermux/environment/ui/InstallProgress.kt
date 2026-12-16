@@ -45,6 +45,7 @@ import dev.zerotermux.R
 import dev.zerotermux.common.formatTransferRate
 import dev.zerotermux.common.rememberTransferRate
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.FACT_SEPARATOR
@@ -156,7 +157,7 @@ internal fun InstallProgress(
                 }
             }
         }
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        RowGroup(title = null) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 phases.forEach { phase ->
                     PhaseRow(

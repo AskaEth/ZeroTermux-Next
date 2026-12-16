@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedContent
-import dev.zerotermux.common.HomeGroupHeading
 import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
@@ -35,6 +34,7 @@ import dev.zerotermux.BuildConfig
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.facts
@@ -89,16 +89,14 @@ internal fun AboutPage(onLicenses: () -> Unit, onCommunity: () -> Unit, modifier
             )
         }
         item(key = "links") {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column {
-                    LinkRow(
-                        stringResource(R.string.source_code),
-                        "github.com/hanxinhao000/ZeroTermux-Next",
-                        R.drawable.ic_open_in_new,
-                    ) { context.openLink("https://github.com/hanxinhao000/ZeroTermux-Next") }
-                    LinkRow(stringResource(R.string.community_groups), null, R.drawable.ic_chevron, onClick = onCommunity)
-                    LinkRow(stringResource(R.string.open_source_licenses), null, R.drawable.ic_chevron, onClick = onLicenses)
-                }
+            RowGroup(title = null) {
+                LinkRow(
+                    stringResource(R.string.source_code),
+                    "github.com/hanxinhao000/ZeroTermux-Next",
+                    R.drawable.ic_open_in_new,
+                ) { context.openLink("https://github.com/hanxinhao000/ZeroTermux-Next") }
+                LinkRow(stringResource(R.string.community_groups), null, R.drawable.ic_chevron, onClick = onCommunity)
+                LinkRow(stringResource(R.string.open_source_licenses), null, R.drawable.ic_chevron, onClick = onLicenses)
             }
         }
     }
@@ -122,34 +120,26 @@ internal fun CommunityPage(modifier: Modifier = Modifier) {
     val clipboard = rememberCopyConfirmation(context)
     CenteredList(modifier) {
         item(key = "qq") {
-            Column {
-                HomeGroupHeading(stringResource(R.string.community_qq))
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column {
-                        QQ_GROUPS.forEach { group ->
-                            val name = stringResource(group.name)
-                            val copied = clipboard.copied == group.number
-                            LinkRow(
-                                name,
-                                facts(
-                                    group.number,
-                                    if (copied) stringResource(R.string.copied) else group.note?.let { stringResource(it) },
-                                ),
-                                if (copied) R.drawable.ic_check else R.drawable.ic_copy,
-                                onClickLabel = stringResource(R.string.community_copy_number),
-                            ) { clipboard.copy(name, group.number) }
-                        }
-                    }
+            RowGroup(stringResource(R.string.community_qq)) {
+                QQ_GROUPS.forEach { group ->
+                    val name = stringResource(group.name)
+                    val copied = clipboard.copied == group.number
+                    LinkRow(
+                        name,
+                        facts(
+                            group.number,
+                            if (copied) stringResource(R.string.copied) else group.note?.let { stringResource(it) },
+                        ),
+                        if (copied) R.drawable.ic_check else R.drawable.ic_copy,
+                        onClickLabel = stringResource(R.string.community_copy_number),
+                    ) { clipboard.copy(name, group.number) }
                 }
             }
         }
         item(key = "telegram") {
-            Column {
-                HomeGroupHeading(stringResource(R.string.community_telegram))
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    LinkRow("@$TELEGRAM_HANDLE", null, R.drawable.ic_open_in_new) {
-                        context.openLink("https://t.me/$TELEGRAM_HANDLE")
-                    }
+            RowGroup(stringResource(R.string.community_telegram)) {
+                LinkRow("@$TELEGRAM_HANDLE", null, R.drawable.ic_open_in_new) {
+                    context.openLink("https://t.me/$TELEGRAM_HANDLE")
                 }
             }
         }
@@ -193,17 +183,15 @@ internal fun LicensesPage(
 ) {
     CenteredList(modifier) {
         item {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column {
-                    components.forEach { component ->
-                        val purpose = component.purpose?.let { it.resolved() }
-                        LinkRow(
-                            component.name,
-                            facts(purpose, component.license.resolved(), component.version),
-                            R.drawable.ic_chevron,
-                            onClick = { onOpen(component.id) },
-                        )
-                    }
+            RowGroup(title = null) {
+                components.forEach { component ->
+                    val purpose = component.purpose?.let { it.resolved() }
+                    LinkRow(
+                        component.name,
+                        facts(purpose, component.license.resolved(), component.version),
+                        R.drawable.ic_chevron,
+                        onClick = { onOpen(component.id) },
+                    )
                 }
             }
         }
@@ -220,7 +208,7 @@ internal fun LicenseDetailPage(
     val context = LocalContext.current
     CenteredList(modifier) {
         item(key = "summary") {
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            RowGroup(title = null) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(component.name, style = MaterialTheme.typography.titleLarge)
                     Text(
@@ -236,7 +224,7 @@ internal fun LicenseDetailPage(
         }
         component.source?.let { url ->
             item(key = "source") {
-                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                RowGroup(title = null) {
                     LinkRow(
                         stringResource(R.string.source_code),
                         linkDetail(url),
@@ -247,7 +235,7 @@ internal fun LicenseDetailPage(
         }
         if (component.modified) {
             item(key = "modifications") {
-                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                RowGroup(title = null) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeading(stringResource(R.string.license_modifications), style = MaterialTheme.typography.titleMedium)
                         component.modifications?.let {
@@ -258,7 +246,7 @@ internal fun LicenseDetailPage(
             }
             releasePage?.let { url ->
                 item(key = "corresponding-source") {
-                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    RowGroup(title = null) {
                         LinkRow(
                             stringResource(R.string.license_corresponding_source),
                             linkDetail(url),
@@ -269,7 +257,7 @@ internal fun LicenseDetailPage(
             }
         }
         item(key = "text") {
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            RowGroup(title = null) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeading(stringResource(R.string.license_full_text), style = MaterialTheme.typography.titleMedium)
                     SelectionContainer {

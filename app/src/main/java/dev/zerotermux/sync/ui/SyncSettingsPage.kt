@@ -43,7 +43,7 @@ import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.EmptyState
-import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.inPlaceFade
@@ -156,16 +156,14 @@ internal fun SyncSettingsPage(
 
     CenteredList(modifier) {
         item(key = "method") {
-            Column(Modifier.selectableGroup()) {
-                HomeGroupHeading(stringResource(R.string.sync_group_method))
+            RowGroup(stringResource(R.string.sync_group_method), modifier = Modifier.selectableGroup()) {
                 SyncMethod.entries.forEach { choice ->
                     ChoiceRow(stringResource(choice.label), selected = method == choice, onClick = { method = choice })
                 }
             }
         }
         item(key = "connection") {
-            Column {
-                HomeGroupHeading(stringResource(R.string.sync_group_connection))
+            RowGroup(stringResource(R.string.sync_group_connection)) {
                 // A Workers endpoint only exists after Cloudflare's deploy flow, which also sets the
                 // token, so deploying comes before the fields it fills.
                 AnimatedVisibility(visible = method == SyncMethod.Workers, enter = reveal, exit = hide) {
@@ -179,7 +177,7 @@ internal fun SyncSettingsPage(
                         onClick = onDeployToCloudflare,
                     )
                 }
-                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val input = Modifier.fillMaxWidth()
                     val addressLabel = when (method) {
                         SyncMethod.WebDav -> R.string.sync_webdav_url
@@ -308,10 +306,9 @@ internal fun SyncSettingsPage(
         item(key = "status") {
             // Syncing needs a saved configuration; until then the section does not exist.
             AnimatedVisibility(visible = saved != null, enter = reveal, exit = hide) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HomeGroupHeading(stringResource(R.string.sync_group_status))
+                RowGroup(stringResource(R.string.sync_group_status)) {
                     Column(
-                        Modifier.padding(horizontal = 16.dp),
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (status.running) {
@@ -362,8 +359,7 @@ internal fun SyncSettingsPage(
         }
         item(key = "snapshots") {
             AnimatedVisibility(visible = saved != null, enter = reveal, exit = hide) {
-                Column {
-                    HomeGroupHeading(stringResource(R.string.sync_snapshots))
+                RowGroup(stringResource(R.string.sync_snapshots)) {
                     AnimatedContent(
                         targetState = snapshots.isEmpty(),
                         transitionSpec = { inPlaceFade() },
@@ -405,9 +401,8 @@ internal fun SyncSettingsPage(
             }
         }
         item(key = "keys") {
-            Column {
-                HomeGroupHeading(stringResource(R.string.sync_key_sync))
-                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            RowGroup(stringResource(R.string.sync_key_sync)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         stringResource(R.string.sync_key_sync_hint),
                         style = MaterialTheme.typography.bodyMedium,
