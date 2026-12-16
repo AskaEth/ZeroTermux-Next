@@ -308,10 +308,10 @@ function openAdd() {
     wide: true,
     body: h("div", { class: "zt-dialog-body" },
       choices.environment
-        ? actionRow({ label: t("add_environment"), iconName: "ic_layers", onClick: () => { closeAllDialogs(); navigate("/environments/new"); } })
+        ? actionRow({ label: t("add_environment"), iconName: "ic_layers", inPlace: true, onClick: () => { closeAllDialogs(); navigate("/environments/new"); } })
         : null,
       choices.sshHost
-        ? actionRow({ label: t("add_ssh_host"), iconName: "ic_add", onClick: () => { closeAllDialogs(); sshHostDialog(null); } })
+        ? actionRow({ label: t("add_ssh_host"), iconName: "ic_add", inPlace: true, onClick: () => { closeAllDialogs(); sshHostDialog(null); } })
         : null),
     actions: [{ label: t("cancel"), onClick: () => false }],
   });

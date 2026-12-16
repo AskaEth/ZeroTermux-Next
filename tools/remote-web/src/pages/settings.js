@@ -308,8 +308,8 @@ function sshKeyDetailPage(params) {
         : h("p", { class: "zt-dialog-text zt-settings-block", text: t("ssh_key_hosts_none") }));
     if (can(backend(), "ssh", "operate")) {
       children.push(h("div", { class: "zt-row-group zt-manage" },
-        supports(backend(), "ssh/keys/save") ? actionRow({ label: t("rename"), iconName: "ic_edit", onClick: () => renameKey(key) }) : null,
-        supports(backend(), "ssh/keys/delete") ? actionRow({ label: t("ssh_key_delete"), iconName: "ic_delete", danger: true, onClick: () => deleteKey(key, hostNames) }) : null));
+        supports(backend(), "ssh/keys/save") ? actionRow({ label: t("rename"), iconName: "ic_edit", inPlace: true, onClick: () => renameKey(key) }) : null,
+        supports(backend(), "ssh/keys/delete") ? actionRow({ label: t("ssh_key_delete"), iconName: "ic_delete", danger: true, inPlace: true, onClick: () => deleteKey(key, hostNames) }) : null));
     }
     return h("div", { class: "zt-page zt-settings" }, centeredList(children));
   });

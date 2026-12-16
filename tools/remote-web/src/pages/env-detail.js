@@ -152,6 +152,7 @@ function view(env, sessions, allPlugins) {
       label: t("runtime_method"),
       value: runtimeLabel(env.runtime, { pluginName: env.runtimeName }),
       iconName: "ic_layers",
+      inPlace: true,
       onClick: () => runtimeDialog(env),
     }));
   }
@@ -161,6 +162,7 @@ function view(env, sessions, allPlugins) {
       label: t("runtime_profile"),
       value: env.profileName ?? t("runtime_profile_default"),
       iconName: "ic_settings",
+      inPlace: true,
       onClick: () => profileDialog(env),
     }));
   }
@@ -169,19 +171,20 @@ function view(env, sessions, allPlugins) {
     manage.append(actionRow({
       label: t("export_environment"),
       iconName: "ic_export",
+      inPlace: true,
       onClick: () => exportEnv(env),
     }));
   }
   // clone + delete
   if (envOperate && supports(b, "environments/clone")) {
     manage.append(actionRow({
-      label: t("action_clone"), iconName: "ic_copy",
+      label: t("action_clone"), iconName: "ic_copy", inPlace: true,
       onClick: () => cloneEnv(env),
     }));
   }
   if (env.canDelete !== false && envManage && supports(b, "environments/delete")) {
     manage.append(actionRow({
-      label: t("delete_environment"), iconName: "ic_delete", danger: true,
+      label: t("delete_environment"), iconName: "ic_delete", danger: true, inPlace: true,
       onClick: () => deleteEnv(env),
     }));
   }
