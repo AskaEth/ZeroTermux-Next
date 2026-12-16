@@ -178,10 +178,38 @@ function seedState() {
     },
     profiles: [
       {
-        id: "default", runtime: "proot", name: null, builtIn: true,
-        sharedStorage: true, binds: [], dns: [], fakeRoot: false,
+        id: "default-proot", runtime: "proot", name: null, builtIn: true,
+        sharedStorage: true, binds: [], dns: [], fakeRoot: true,
         isolate: false, memoryLimitMb: null, cpuLimitPercent: null,
         hostname: null, readOnlyRoot: false,
+      },
+      {
+        id: "prof-proot-work", runtime: "proot", name: "Work", builtIn: false,
+        sharedStorage: true,
+        binds: [{ host: "/sdcard/Projects", guest: "/root/projects", readOnly: false }],
+        dns: ["1.1.1.1", "8.8.8.8"], fakeRoot: true, isolate: false,
+        memoryLimitMb: null, cpuLimitPercent: null, hostname: null,
+        readOnlyRoot: false,
+      },
+      {
+        id: "default-chroot-ng", runtime: "chroot-ng", name: null, builtIn: true,
+        sharedStorage: true, binds: [], dns: [], fakeRoot: true,
+        isolate: false, memoryLimitMb: null, cpuLimitPercent: null,
+        hostname: null, readOnlyRoot: false,
+      },
+      {
+        id: "default-chroot", runtime: "chroot", name: null, builtIn: true,
+        sharedStorage: true, binds: [], dns: [], fakeRoot: true,
+        isolate: false, memoryLimitMb: null, cpuLimitPercent: null,
+        hostname: null, readOnlyRoot: false,
+      },
+      {
+        id: "prof-chroot-isolated", runtime: "chroot", name: "Isolated box", builtIn: false,
+        sharedStorage: false,
+        binds: [{ host: "/sdcard/Download", guest: "/mnt/download", readOnly: true }],
+        dns: ["9.9.9.9"], fakeRoot: false, isolate: true,
+        memoryLimitMb: 2048, cpuLimitPercent: 75, hostname: "box.local",
+        readOnlyRoot: true,
       },
       {
         id: "prof-fedora", runtime: "plugin", name: "Fedora server", builtIn: false,

@@ -1140,6 +1140,9 @@
     <plurals name="plugin_apply_keys">
         <item quantity="other">追加キー：プラグインの配置、%d 行</item>
     </plurals>
+    <plurals name="plugin_entry_environments">
+        <item quantity="other">%1$d 個の環境</item>
+    </plurals>
     <plurals name="web_pair_wrong_code">
         <item quantity="other">コードが正しくありません。残り %1$d 回です。</item>
     </plurals>

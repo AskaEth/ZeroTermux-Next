@@ -1140,6 +1140,9 @@
     <plurals name="plugin_apply_keys">
         <item quantity="other">Tombol tambahan: tata letak dari plugin, %d baris</item>
     </plurals>
+    <plurals name="plugin_entry_environments">
+        <item quantity="other">%1$d lingkungan</item>
+    </plurals>
     <plurals name="web_pair_wrong_code">
         <item quantity="other">Kode salah. Sisa %1$d percobaan.</item>
     </plurals>

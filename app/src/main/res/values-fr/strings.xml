@@ -1198,6 +1198,11 @@
         <item quantity="many">Touches supplémentaires : disposition du plugin, %d de lignes</item>
         <item quantity="other">Touches supplémentaires : disposition du plugin, %d lignes</item>
     </plurals>
+    <plurals name="plugin_entry_environments">
+        <item quantity="one">%1$d environnement</item>
+        <item quantity="many">%1$d environnements</item>
+        <item quantity="other">%1$d environnements</item>
+    </plurals>
     <plurals name="web_pair_wrong_code">
         <item quantity="one">Code erroné. %1$d essai restant.</item>
         <item quantity="many">Code erroné. %1$d essais restants.</item>

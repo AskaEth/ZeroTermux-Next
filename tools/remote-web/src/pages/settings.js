@@ -422,20 +422,445 @@ function frameTop() {
   renderShell();
 }
 
-// --- Runtime profiles: listed with their runtime; editing the binds, limits and the rest
-// stays on the phone until the web has its editor.
+// --- Runtime profiles: grouped by runtime, with an editor dialog matching the phone ---
+
+const ROOTFS_RUNTIMES = ["proot", "chroot-ng", "chroot"];
+
+function profileDisplayName(profile) {
+  return profile.builtIn || !profile.name ? t("runtime_profile_default") : profile.name;
+}
+
+function profileUsageText(count) {
+  return count > 0 ? tp("runtime_profile_used_by", count, count) : null;
+}
+
+function computeProfileUsage(profiles, environments) {
+  const usage = new Map();
+  for (const env of environments) {
+    if (!ROOTFS_RUNTIMES.includes(env.runtime)) continue;
+    const match = profiles.find((p) => p.id === env.profileId && p.runtime === env.runtime)
+      ?? profiles.find((p) => p.runtime === env.runtime && (p.builtIn || p.id === `default-${env.runtime}`));
+    if (match) usage.set(match.id, (usage.get(match.id) ?? 0) + 1);
+  }
+  return usage;
+}
+
+function isIpv4Literal(token) {
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(token)) return false;
+  return token.split(".").every((part) => Number(part) <= 255);
+}
+
+function isIpv6Literal(token) {
+  if (!token.includes(":") || !/^[0-9A-Fa-f:.]+$/.test(token)) return false;
+  try {
+    new URL(`http://[${token}]`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function parseDnsServers(text) {
+  const tokens = text.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+  return tokens.every((token) => isIpv4Literal(token) || isIpv6Literal(token)) ? tokens : null;
+}
+
+function isValidBindGuest(path) {
+  return path.startsWith("/") && path !== "/";
+}
+
+function parsePositiveInt(text, min, max = Infinity) {
+  const trimmed = text.trim();
+  if (!trimmed) return { valid: true, value: null };
+  if (!/^\d+$/.test(trimmed)) return { valid: false, value: null };
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < min || value > max) return { valid: false, value: null };
+  return { valid: true, value };
+}
+
+function openBindDialog(onAdd) {
+  let host = "";
+  let guest = "";
+  let readOnly = false;
+  let addButton = null;
+
+  const guestHelp = h("span", { class: "field-help is-error" });
+  const syncGuestHelp = () => {
+    const trimmed = guest.trim();
+    const showErr = trimmed.length > 0 && !isValidBindGuest(trimmed);
+    guestHelp.textContent = showErr ? t("profile_bind_guest_invalid") : "";
+  };
+  const syncAdd = () => {
+    if (!addButton) return;
+    addButton.disabled = !(host.trim().startsWith("/") && isValidBindGuest(guest.trim()));
+  };
+
+  dialog({
+    title: t("profile_bind_add"),
+    body: h("div", { class: "zt-dialog-body" },
+      field({ label: t("profile_bind_host") }, textInput({
+        value: host,
+        placeholder: "/sdcard/Projects",
+        onInput: (v) => { host = v; syncAdd(); },
+      })),
+      field({ label: t("profile_bind_guest") }, textInput({
+        value: guest,
+        placeholder: "/root/projects",
+        onInput: (v) => { guest = v; syncGuestHelp(); syncAdd(); },
+      }), guestHelp),
+      h("div", { class: "zt-row-group" },
+        switchRow({
+          label: t("profile_bind_read_only"),
+          checked: readOnly,
+          onChange: (checked) => { readOnly = checked; },
+        }))),
+    actions: [
+      { label: t("cancel") },
+      {
+        label: t("add"),
+        primary: true,
+        disabled: true,
+        onClick: () => {
+          onAdd({ host: host.trim(), guest: guest.trim(), readOnly });
+          return true;
+        },
+      },
+    ],
+  });
+  addButton = document.getElementById("dialogRegion")?.lastElementChild?.querySelector(".dialog-actions .button-primary") ?? null;
+}
+
+function openProfileEditor(initial, { isNew, usedBy, editable, deletable }) {
+  const draft = {
+    id: initial.id ?? null,
+    runtime: initial.runtime,
+    name: initial.builtIn ? "" : (initial.name ?? ""),
+    builtIn: Boolean(initial.builtIn),
+    sharedStorage: initial.sharedStorage ?? true,
+    binds: (initial.binds ?? []).map((b) => ({ host: b.host, guest: b.guest, readOnly: Boolean(b.readOnly) })),
+    dns: [...(initial.dns ?? [])],
+    fakeRoot: initial.fakeRoot ?? true,
+    isolate: initial.isolate ?? false,
+    memoryLimitMb: initial.memoryLimitMb ?? null,
+    cpuLimitPercent: initial.cpuLimitPercent ?? null,
+    hostname: initial.hostname ?? "",
+    readOnlyRoot: initial.readOnlyRoot ?? false,
+  };
+  let dnsText = draft.dns.join(", ");
+  let memoryText = draft.memoryLimitMb != null ? String(draft.memoryLimitMb) : "";
+  let cpuText = draft.cpuLimitPercent != null ? String(draft.cpuLimitPercent) : "";
+  let saving = false;
+  let saveButton = null;
+
+  const chroot = draft.runtime === "chroot";
+  const proot = draft.runtime === "proot";
+
+  const validation = () => {
+    const dnsServers = parseDnsServers(dnsText);
+    const memory = parsePositiveInt(memoryText, 1);
+    const cpu = parsePositiveInt(cpuText, 1, 100);
+    const nameValid = draft.builtIn || draft.name.trim().length > 0;
+    return {
+      dnsServers,
+      memory,
+      cpu,
+      canSave: editable && !saving && nameValid && dnsServers !== null && memory.valid && cpu.valid,
+    };
+  };
+
+  const syncSave = () => {
+    if (!saveButton) return;
+    saveButton.disabled = !validation().canSave;
+  };
+
+  const buildPayload = () => {
+    const { dnsServers, memory, cpu } = validation();
+    const payload = {
+      runtime: draft.runtime,
+      name: draft.builtIn ? null : draft.name.trim(),
+      sharedStorage: Boolean(draft.sharedStorage),
+      binds: draft.binds.map((b) => ({ host: b.host, guest: b.guest, readOnly: Boolean(b.readOnly) })),
+      dns: dnsServers ?? [],
+      fakeRoot: Boolean(draft.fakeRoot),
+      isolate: Boolean(draft.isolate),
+      memoryLimitMb: memory.value,
+      cpuLimitPercent: cpu.value,
+      // Hostname only applies when isolated into its own namespace.
+      hostname: draft.isolate && draft.hostname.trim() ? draft.hostname.trim() : null,
+      readOnlyRoot: Boolean(draft.readOnlyRoot),
+    };
+    if (!isNew && draft.id) payload.id = draft.id;
+    return payload;
+  };
+
+  const dnsHelp = h("span", { class: "field-help is-error" });
+  const syncDnsHelp = () => {
+    const showErr = dnsText.trim().length > 0 && parseDnsServers(dnsText) === null;
+    dnsHelp.textContent = showErr ? t("profile_dns_invalid") : "";
+  };
+
+  const container = h("div", { class: "zt-dialog-body" });
+  const bindsGroup = h("div", { class: "zt-row-group" });
+  const hostnameSlot = h("div");
+
+  const renderBinds = () => {
+    const rows = draft.binds.map((bind, index) => actionRow({
+      label: bind.guest,
+      supporting: facts(bind.host, bind.readOnly ? t("profile_bind_read_only") : null),
+      trailing: editable
+        ? textButton(t("delete"), () => {
+            draft.binds.splice(index, 1);
+            renderBinds();
+          }, { tone: "danger", iconName: "ic_delete" })
+        : h("span"),
+    }));
+    if (editable) {
+      rows.push(actionRow({
+        label: t("profile_bind_add"),
+        iconName: "ic_add",
+        inPlace: true,
+        onClick: () => openBindDialog((newBind) => {
+          draft.binds.push(newBind);
+          renderBinds();
+        }),
+      }));
+    }
+    bindsGroup.replaceChildren(...rows.filter(Boolean));
+  };
+
+  const renderHostname = () => {
+    if (!chroot || !draft.isolate) {
+      hostnameSlot.replaceChildren();
+      return;
+    }
+    hostnameSlot.replaceChildren(
+      field({ label: t("profile_hostname") }, textInput({
+        value: draft.hostname,
+        placeholder: t("profile_hostname_hint"),
+        attrs: editable ? {} : { disabled: "" },
+        onInput: (v) => { draft.hostname = v; },
+      })),
+    );
+  };
+
+  let closeDialog = () => {};
+
+  const buildBody = (close) => {
+    closeDialog = close;
+    const switches = [
+      switchRow({
+        label: t("profile_storage"),
+        supporting: t("profile_storage_body"),
+        checked: draft.sharedStorage,
+        disabled: !editable,
+        onChange: (v) => { draft.sharedStorage = v; },
+      }),
+    ];
+    if (proot) {
+      switches.push(switchRow({
+        label: t("profile_fake_root"),
+        supporting: t("profile_fake_root_body"),
+        checked: draft.fakeRoot,
+        disabled: !editable,
+        onChange: (v) => { draft.fakeRoot = v; },
+      }));
+    }
+    if (chroot) {
+      switches.push(
+        switchRow({
+          label: t("profile_isolate"),
+          supporting: t("profile_isolate_body"),
+          checked: draft.isolate,
+          disabled: !editable,
+          onChange: (v) => {
+            draft.isolate = v;
+            renderHostname();
+          },
+        }),
+        switchRow({
+          label: t("profile_read_only_root"),
+          supporting: t("profile_read_only_root_body"),
+          checked: draft.readOnlyRoot,
+          disabled: !editable,
+          onChange: (v) => { draft.readOnlyRoot = v; },
+        }),
+      );
+    }
+
+    renderBinds();
+    syncDnsHelp();
+    renderHostname();
+
+    const currentName = draft.name.trim() || t("runtime_profile_default");
+    const children = [
+      h("p", { class: "zt-dialog-text", text: runtimeLabel(draft.runtime) }),
+      draft.builtIn
+        ? h("p", { class: "zt-row-label", text: t("runtime_profile_default") })
+        : field({ label: t("runtime_profile_name") }, textInput({
+            value: draft.name,
+            attrs: editable ? {} : { disabled: "" },
+            onInput: (v) => { draft.name = v; syncSave(); },
+          })),
+      usedBy > 1 ? h("p", { class: "zt-dialog-text", text: tp("runtime_profile_shared", usedBy, usedBy) }) : null,
+      h("div", { class: "zt-row-group" }, switches),
+      groupHeading(t("profile_binds")),
+      bindsGroup,
+      field({ label: t("profile_dns") }, textInput({
+        value: dnsText,
+        placeholder: t("profile_dns_hint"),
+        attrs: editable ? {} : { disabled: "" },
+        onInput: (v) => { dnsText = v; syncDnsHelp(); syncSave(); },
+      }), dnsHelp),
+      chroot
+        ? [
+            field({ label: t("profile_memory") }, textInput({
+              value: memoryText,
+              placeholder: t("profile_no_limit"),
+              type: "number",
+              attrs: { min: "1", step: "1", ...(editable ? {} : { disabled: "" }) },
+              onInput: (v) => { memoryText = v; syncSave(); },
+            })),
+            field({ label: t("profile_cpu") }, textInput({
+              value: cpuText,
+              placeholder: t("profile_no_limit"),
+              type: "number",
+              attrs: { min: "1", max: "100", step: "1", ...(editable ? {} : { disabled: "" }) },
+              onInput: (v) => { cpuText = v; syncSave(); },
+            })),
+            hostnameSlot,
+          ]
+        : null,
+      !isNew && editable
+        ? h("div", { class: "zt-row-group zt-manage" },
+            actionRow({
+              label: t("runtime_profile_copy"),
+              iconName: "ic_copy",
+              inPlace: true,
+              onClick: () => {
+                const base = buildPayload();
+                closeDialog();
+                openProfileEditor(
+                  { ...base, id: null, builtIn: false, name: t("runtime_profile_copy_name", currentName) },
+                  { isNew: true, usedBy: 0, editable, deletable },
+                );
+              },
+            }),
+            !draft.builtIn && deletable
+              ? actionRow({
+                  label: t("runtime_profile_delete"),
+                  iconName: "ic_delete",
+                  danger: true,
+                  inPlace: true,
+                  onClick: async () => {
+                    const confirmed = await confirmDialog({
+                      title: t("runtime_profile_delete_confirm", profileDisplayName(initial)),
+                      body: t("runtime_profile_delete_body"),
+                      confirmLabel: t("delete"),
+                      danger: true,
+                    });
+                    if (!confirmed) return;
+                    try {
+                      await backend().deleteProfile(initial.id);
+                      closeDialog();
+                      profilesPage();
+                    } catch (error) {
+                      toast(error?.message || t("err_generic"), { error: true });
+                    }
+                  },
+                })
+              : null)
+        : null,
+    ];
+
+    container.replaceChildren(...children.flat().filter(Boolean));
+    return container;
+  };
+
+  const actions = [{ label: t(editable ? "cancel" : "close") }];
+  if (editable) {
+    actions.push({
+      label: t("save"),
+      primary: true,
+      disabled: !validation().canSave,
+      onClick: () => {
+        if (!validation().canSave) return false;
+        saving = true;
+        syncSave();
+        backend().saveProfile(buildPayload())
+          .then(() => {
+            closeDialog();
+            profilesPage();
+          })
+          .catch((error) => {
+            saving = false;
+            syncSave();
+            toast(error?.message || t("err_generic"), { error: true });
+          });
+        return false;
+      },
+    });
+  }
+
+  dialog({
+    title: t(isNew ? "runtime_profile_new" : "runtime_profile_edit"),
+    wide: true,
+    body: buildBody,
+    actions,
+  });
+  saveButton = document.getElementById("dialogRegion")?.lastElementChild?.querySelector(".dialog-actions .button-primary") ?? null;
+  syncSave();
+}
 
 function profilesPage() {
   return mountPage(async () => {
-    const profiles = await backend().listProfiles();
+    const b = backend();
+    const [profiles, environments] = await Promise.all([
+      b.listProfiles(),
+      can(b, "environments") && supports(b, "environments/list")
+        ? b.listEnvironments().catch(loggedFallback([]))
+        : [],
+    ]);
     frameTop();
-    return h("div", { class: "zt-page zt-settings" }, centeredList([
-      h("div", { class: "zt-row-group" }, profiles.map((profile) => actionRow({
-        label: profile.builtIn ? t("runtime_profile_default") : (profile.name ?? t("runtime_profile")),
-        value: runtimeLabel(profile.runtime),
-        trailing: h("span"),
-      }))),
-    ]));
+    const usage = computeProfileUsage(profiles, environments);
+    const editable = can(b, "profiles", "operate") && supports(b, "profiles/save");
+    const deletable = can(b, "profiles", "manage") && supports(b, "profiles/delete");
+
+    const sections = ROOTFS_RUNTIMES.map((runtime) => {
+      const group = profiles.filter((p) => p.runtime === runtime);
+      const rows = group.map((profile) => actionRow({
+        label: profileDisplayName(profile),
+        value: profileUsageText(usage.get(profile.id) ?? 0),
+        inPlace: true,
+        onClick: () => openProfileEditor(profile, {
+          isNew: false,
+          usedBy: usage.get(profile.id) ?? 0,
+          editable,
+          deletable,
+        }),
+      }));
+      if (editable) {
+        rows.push(actionRow({
+          label: t("runtime_profile_new"),
+          iconName: "ic_add",
+          inPlace: true,
+          onClick: () => openProfileEditor(
+            {
+              id: null, runtime, name: "", builtIn: false,
+              sharedStorage: true, binds: [], dns: [], fakeRoot: true,
+              isolate: false, memoryLimitMb: null, cpuLimitPercent: null,
+              hostname: null, readOnlyRoot: false,
+            },
+            { isNew: true, usedBy: 0, editable, deletable },
+          ),
+        }));
+      }
+      return [
+        groupHeading(runtimeLabel(runtime)),
+        h("div", { class: "zt-row-group" }, rows),
+      ];
+    });
+
+    return h("div", { class: "zt-page zt-settings" }, centeredList(sections.flat()));
   });
 }
 

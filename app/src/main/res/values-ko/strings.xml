@@ -1140,6 +1140,9 @@
     <plurals name="plugin_apply_keys">
         <item quantity="other">추가 키: 플러그인 배열, %d줄</item>
     </plurals>
+    <plurals name="plugin_entry_environments">
+        <item quantity="other">%1$d개 환경</item>
+    </plurals>
     <plurals name="web_pair_wrong_code">
         <item quantity="other">코드가 올바르지 않습니다. %1$d번 남았습니다.</item>
     </plurals>
