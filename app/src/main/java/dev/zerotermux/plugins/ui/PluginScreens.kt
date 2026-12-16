@@ -57,7 +57,9 @@ import dev.zerotermux.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.zerotermux.common.CenteredList
+import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.LineMark
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
@@ -221,10 +223,11 @@ internal fun PluginMarket(
             state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
-            item {
+            item(key = "card") {
                 // The top bar's two buttons open these cards; neither shows until asked for.
                 AnimatedContent(
                     targetState = card,
+                    modifier = Modifier.animateItem(),
                     transitionSpec = {
                         fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) using
                             SizeTransform(clip = false)
@@ -246,48 +249,56 @@ internal fun PluginMarket(
                     }
                 }
             }
-            when (catalogState) {
-                PluginCatalogState.Unreachable -> item {
-                    Column(
-                        Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.catalog_unreachable),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        ActionTextButton(onClick = onRefreshCatalog) {
-                            Text(stringResource(R.string.retry))
+            item(key = "catalog-state") {
+                StateSwap(
+                    targetState = catalogState,
+                    modifier = Modifier.animateItem(),
+                    contentKey = { it::class to ((it as? PluginCatalogState.Ready)?.cachedAt != null) },
+                    label = "plugin catalog state",
+                ) { shownCatalog ->
+                    when (shownCatalog) {
+                        PluginCatalogState.Loading -> {
+                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
                         }
+                        PluginCatalogState.Unreachable -> Column(
+                            Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.catalog_unreachable),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            ActionTextButton(onClick = onRefreshCatalog) {
+                                Text(stringResource(R.string.retry))
+                            }
+                        }
+                        is PluginCatalogState.Ready -> shownCatalog.cachedAt?.let { writtenAt ->
+                            Text(
+                                stringResource(
+                                    R.string.catalog_cached,
+                                    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                        .format(Date(writtenAt)),
+                                ),
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        PluginCatalogState.Unconfigured -> Unit
                     }
                 }
-                is PluginCatalogState.Ready -> catalogState.cachedAt?.let { writtenAt ->
-                    item {
-                        Text(
-                            stringResource(
-                                R.string.catalog_cached,
-                                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                                    .format(Date(writtenAt)),
-                            ),
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                else -> Unit
             }
-            item {
+            item(key = "search") {
                 SearchField(
                     query = query,
                     onQueryChange = { query = it },
                     placeholder = stringResource(R.string.plugin_search),
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.animateItem().padding(top = 8.dp),
                 )
             }
-            item {
+            item(key = "filters") {
                 FlowRow(
-                    Modifier.padding(vertical = 8.dp),
+                    Modifier.animateItem().padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     PluginFilter.entries.forEach { option ->
@@ -305,11 +316,11 @@ internal fun PluginMarket(
                     )
                 }
             }
-            if (shown.isEmpty()) {
-                item {
+            if (shown.isEmpty() && catalogState !is PluginCatalogState.Loading) {
+                item(key = "empty") {
                     Text(
                         stringResource(R.string.plugin_no_results),
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.animateItem().padding(16.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -441,10 +452,10 @@ internal fun PluginDetail(
     }
     val colors = MaterialTheme.colorScheme
     CenteredList(modifier) {
-        item {
+        item(key = "header") {
             // The same 16 dp inset as the environment and key details: the name lines up with the rows.
             Row(
-                Modifier.padding(horizontal = 16.dp),
+                Modifier.animateItem().padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -468,93 +479,102 @@ internal fun PluginDetail(
                 }
             }
         }
-        item {
-            when (download) {
-                is PluginDownloadState.Downloading -> Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LinearProgressIndicator(
-                        progress = {
-                            if (download.totalBytes > 0) {
-                                (download.downloadedBytes.toFloat() / download.totalBytes).coerceIn(0f, 1f)
-                            } else {
-                                0f
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    val rate = rememberTransferRate(download.downloadedBytes)
-                    Row {
-                        Text(
-                            text = stringResource(
-                                R.string.install_bytes,
-                                formatBytes(download.downloadedBytes),
-                                formatBytes(download.totalBytes),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                        AnimatedVisibility(visible = rate != null, enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)), exit = fadeOut(tween(SHORT_UI_TRANSITION_MS))) {
-                            Row {
-                                Text(FACT_SEPARATOR, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                Text(
-                                    text = formatTransferRate(rate ?: 0L),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
-                        }
+        item(key = "download") {
+            StateSwap(
+                targetState = download,
+                modifier = Modifier.animateItem(),
+                contentKey = {
+                    when (it) {
+                        is PluginDownloadState.Downloading -> 0
+                        is PluginDownloadState.Failed -> 1
+                        null -> 2
                     }
-                    ActionTextButton(onClick = onCancelDownload) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                }
-                else -> Column(Modifier.padding(horizontal = 16.dp)) {
-                    (download as? PluginDownloadState.Failed)?.let { failed ->
-                        Text(
-                            pluginDownloadFailureText(failed.kind),
-                            modifier = Modifier.padding(bottom = 8.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error,
-                        )
-                    }
-                    // Install, update and the enabled switch replace each other in place.
-                    AnimatedContent(
-                        targetState = install,
-                        contentKey = { it == null to (it?.version == entry.version) },
-                        transitionSpec = {
-                            fadeIn(tween(SHORT_UI_TRANSITION_MS * 2)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) using
-                                SizeTransform(clip = false)
-                        },
-                        label = "plugin install state",
-                    ) { shown ->
-                        when {
-                            shown == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = ::requestInstall,
-                                    enabled = !needsChoice || targets.isNotEmpty(),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    elevation = null,
-                                ) {
-                                    Text(stringResource(R.string.install))
+                },
+                label = "plugin download state",
+            ) { shownDownload ->
+                when (shownDownload) {
+                    is PluginDownloadState.Downloading -> Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LinearProgressIndicator(
+                            progress = {
+                                if (shownDownload.totalBytes > 0) {
+                                    (shownDownload.downloadedBytes.toFloat() / shownDownload.totalBytes).coerceIn(0f, 1f)
+                                } else {
+                                    0f
                                 }
-                                if (needsChoice && targets.isEmpty()) {
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        val rate = rememberTransferRate(shownDownload.downloadedBytes)
+                        Row {
+                            Text(
+                                text = stringResource(
+                                    R.string.install_bytes,
+                                    formatBytes(shownDownload.downloadedBytes),
+                                    formatBytes(shownDownload.totalBytes),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                            AnimatedVisibility(visible = rate != null, enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)), exit = fadeOut(tween(SHORT_UI_TRANSITION_MS))) {
+                                Row {
+                                    Text(FACT_SEPARATOR, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                                     Text(
-                                        stringResource(R.string.plugin_no_target, worksInText(entry)),
+                                        text = formatTransferRate(rate ?: 0L),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
                                 }
                             }
-                            else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (entry.updateAvailable(shown)) {
+                        }
+                        ActionTextButton(onClick = onCancelDownload) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                    else -> Column(Modifier.padding(horizontal = 16.dp)) {
+                        (shownDownload as? PluginDownloadState.Failed)?.let { failed ->
+                            Text(
+                                pluginDownloadFailureText(failed.kind),
+                                modifier = Modifier.padding(bottom = 8.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                        }
+                        // Install, update and the enabled switch replace each other in place.
+                        StateSwap(
+                            targetState = install,
+                            contentKey = { it == null to (it?.version == entry.version) },
+                            label = "plugin install state",
+                        ) { shown ->
+                            when {
+                                shown == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
-                                        onClick = { onInstall(shown.environments) },
+                                        onClick = ::requestInstall,
+                                        enabled = !needsChoice || targets.isNotEmpty(),
                                         modifier = Modifier.fillMaxWidth(),
                                         elevation = null,
                                     ) {
-                                        Text(stringResource(R.string.update_to, entry.version))
+                                        Text(stringResource(R.string.install))
+                                    }
+                                    if (needsChoice && targets.isEmpty()) {
+                                        Text(
+                                            stringResource(R.string.plugin_no_target, worksInText(entry)),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (entry.updateAvailable(shown)) {
+                                        Button(
+                                            onClick = { onInstall(shown.environments) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            elevation = null,
+                                        ) {
+                                            Text(stringResource(R.string.update_to, entry.version))
+                                        }
                                     }
                                 }
                             }
@@ -564,146 +584,170 @@ internal fun PluginDetail(
             }
         }
         if (install != null && !tampered && (entries.isNotEmpty() || bootEntries.isNotEmpty())) {
-            item {
-                PluginEntriesSection(entries, bootEntries, canPin, onPin, onShowOnHome, onBoot)
+            item(key = "entries") {
+                Box(Modifier.animateItem()) {
+                    PluginEntriesSection(entries, bootEntries, canPin, onPin, onShowOnHome, onBoot)
+                }
             }
         }
         if (tampered) {
-            item {
-                DetailSection(stringResource(R.string.plugin_tampered_title)) {
-                    Text(
-                        stringResource(R.string.plugin_tampered_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
+            item(key = "tampered") {
+                Box(Modifier.animateItem()) {
+                    DetailSection(stringResource(R.string.plugin_tampered_title)) {
+                        Text(
+                            stringResource(R.string.plugin_tampered_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
         entry.installed?.let { installed ->
             if (installed.manifest.dependencies.isNotEmpty()) {
-                item {
-                    DetailSection(stringResource(R.string.plugin_dependencies)) {
-                        installed.manifest.dependencies.forEach { dependency ->
-                            val issue = installed.dependencyIssues.firstOrNull { it.dependency == dependency }
-                            DependencyLine(
-                                name = pluginNames[dependency.pluginId]?.resolve() ?: dependency.pluginId,
-                                status = when (issue?.reason) {
-                                    null -> stringResource(R.string.plugin_dep_met)
-                                    RuntimeDependencyReason.NotInstalled -> stringResource(R.string.plugin_dep_not_installed)
-                                    RuntimeDependencyReason.VersionTooLow ->
-                                        stringResource(R.string.plugin_dep_needs_version, dependency.minVersion)
-                                    RuntimeDependencyReason.DependencyInactive -> stringResource(R.string.plugin_dep_inactive)
-                                },
-                                problem = issue != null,
+                item(key = "dependencies") {
+                    Box(Modifier.animateItem()) {
+                        DetailSection(stringResource(R.string.plugin_dependencies)) {
+                            installed.manifest.dependencies.forEach { dependency ->
+                                val issue = installed.dependencyIssues.firstOrNull { it.dependency == dependency }
+                                DependencyLine(
+                                    name = pluginNames[dependency.pluginId]?.resolve() ?: dependency.pluginId,
+                                    status = when (issue?.reason) {
+                                        null -> stringResource(R.string.plugin_dep_met)
+                                        RuntimeDependencyReason.NotInstalled -> stringResource(R.string.plugin_dep_not_installed)
+                                        RuntimeDependencyReason.VersionTooLow ->
+                                            stringResource(R.string.plugin_dep_needs_version, dependency.minVersion)
+                                        RuntimeDependencyReason.DependencyInactive -> stringResource(R.string.plugin_dep_inactive)
+                                    },
+                                    problem = issue != null,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "works-in") {
+            Box(Modifier.animateItem()) {
+                DetailSection(stringResource(R.string.plugin_works_in)) {
+                    Text(worksInText(entry), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        // Termux environments isolate nothing, so a plugin that can run scripts in one
+        // gets told plainly what they can reach before anyone installs it.
+        if (environments.any { it.distribution == Distribution.Termux && entry.appliesTo(it) }) {
+            item(key = "termux-access") {
+                Box(Modifier.animateItem()) {
+                    DetailSection(stringResource(R.string.plugin_termux_access)) {
+                        Text(
+                            stringResource(R.string.plugin_termux_access_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "changes") {
+            Box(Modifier.animateItem()) {
+                DetailSection(stringResource(R.string.plugin_changes)) {
+                    Text(
+                        stringResource(R.string.plugin_changes_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    if (entry.uiChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_ui), entry.uiChanges)
+                    if (entry.execChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_exec), entry.execChanges)
+                }
+            }
+        }
+        if (install != null && tasks.isNotEmpty()) {
+            item(key = "tasks") {
+                Box(Modifier.animateItem()) {
+                    DetailSection(stringResource(R.string.plugin_tasks)) {
+                        tasks.forEach { task ->
+                            SwitchRow(
+                                label = task.title.resolve(),
+                                modifier = Modifier.rowBleed(),
+                                checked = !task.stopped,
+                                supporting = taskStatusText(task),
+                                onChecked = { onTaskStop(task.taskId, !it) },
                             )
                         }
                     }
                 }
             }
         }
-        item {
-            DetailSection(stringResource(R.string.plugin_works_in)) {
-                Text(worksInText(entry), style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        // Termux environments isolate nothing, so a plugin that can run scripts in one
-        // gets told plainly what they can reach before anyone installs it.
-        if (environments.any { it.distribution == Distribution.Termux && entry.appliesTo(it) }) {
-            item {
-                DetailSection(stringResource(R.string.plugin_termux_access)) {
-                    Text(
-                        stringResource(R.string.plugin_termux_access_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        item {
-            DetailSection(stringResource(R.string.plugin_changes)) {
-                Text(
-                    stringResource(R.string.plugin_changes_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-                if (entry.uiChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_ui), entry.uiChanges)
-                if (entry.execChanges.isNotEmpty()) ChangeGroup(stringResource(R.string.plugin_changes_exec), entry.execChanges)
-            }
-        }
-        if (install != null && tasks.isNotEmpty()) {
-            item {
-                DetailSection(stringResource(R.string.plugin_tasks)) {
-                    tasks.forEach { task ->
-                        SwitchRow(
-                            label = task.title.resolve(),
-                            modifier = Modifier.rowBleed(),
-                            checked = !task.stopped,
-                            supporting = taskStatusText(task),
-                            onChecked = { onTaskStop(task.taskId, !it) },
-                        )
-                    }
-                }
-            }
-        }
         if (install != null && secrets.isNotEmpty()) {
-            item {
-                DetailSection(stringResource(R.string.plugin_secrets)) {
-                    secrets.forEach { secret ->
-                        AppActionRow(
-                            label = secret.description.resolve(),
-                            modifier = Modifier.rowBleed(),
-                            value = stringResource(
-                                when (secret.state) {
-                                    PluginSecretState.Saved -> R.string.plugin_secret_saved
-                                    PluginSecretState.NotSet -> R.string.plugin_secret_not_set
-                                    PluginSecretState.Unreadable -> R.string.plugin_secret_enter_again
-                                },
-                            ),
-                            valueColor = if (secret.state == PluginSecretState.Unreadable) colors.error else null,
-                            onClick = { editingSecret = secret.name },
-                        )
+            item(key = "secrets") {
+                Box(Modifier.animateItem()) {
+                    DetailSection(stringResource(R.string.plugin_secrets)) {
+                        secrets.forEach { secret ->
+                            AppActionRow(
+                                label = secret.description.resolve(),
+                                modifier = Modifier.rowBleed(),
+                                value = stringResource(
+                                    when (secret.state) {
+                                        PluginSecretState.Saved -> R.string.plugin_secret_saved
+                                        PluginSecretState.NotSet -> R.string.plugin_secret_not_set
+                                        PluginSecretState.Unreadable -> R.string.plugin_secret_enter_again
+                                    },
+                                ),
+                                valueColor = if (secret.state == PluginSecretState.Unreadable) colors.error else null,
+                                onClick = { editingSecret = secret.name },
+                            )
+                        }
                     }
                 }
             }
         }
-        item {
-            DetailSection(stringResource(R.string.plugin_about)) {
-                Text(entry.about.resolve(), style = MaterialTheme.typography.bodyMedium)
+        item(key = "about") {
+            Box(Modifier.animateItem()) {
+                DetailSection(stringResource(R.string.plugin_about)) {
+                    Text(entry.about.resolve(), style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
         entry.whatsNew?.let { whatsNew ->
-            item {
-                DetailSection(stringResource(R.string.plugin_changelog)) {
-                    Text(whatsNew.resolve(), style = MaterialTheme.typography.bodyMedium)
+            item(key = "changelog") {
+                Box(Modifier.animateItem()) {
+                    DetailSection(stringResource(R.string.plugin_changelog)) {
+                        Text(whatsNew.resolve(), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         }
-        item {
-            DetailSection(stringResource(R.string.plugin_source)) {
-                LinkLine(stringResource(R.string.source_code), entry.sourceUrl)
-                entry.feedbackUrl?.let { feedback ->
-                    LinkLine(stringResource(R.string.plugin_feedback), feedback)
+        item(key = "source") {
+            Box(Modifier.animateItem()) {
+                DetailSection(stringResource(R.string.plugin_source)) {
+                    LinkLine(stringResource(R.string.source_code), entry.sourceUrl)
+                    entry.feedbackUrl?.let { feedback ->
+                        LinkLine(stringResource(R.string.plugin_feedback), feedback)
+                    }
+                    AppInfoRow(stringResource(R.string.plugin_license), value = entry.license, modifier = Modifier.rowBleed())
                 }
-                AppInfoRow(stringResource(R.string.plugin_license), value = entry.license, modifier = Modifier.rowBleed())
             }
         }
         if (install != null) {
-            item {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                entry.installed?.previousVersion?.let { previous ->
+            item(key = "actions") {
+                Column(Modifier.animateItem()) {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    entry.installed?.previousVersion?.let { previous ->
+                        AppActionRow(
+                            stringResource(R.string.plugin_rollback),
+                            value = previous,
+                            onClick = onRollback,
+                            icon = R.drawable.ic_history,
+                        )
+                    }
                     AppActionRow(
-                        stringResource(R.string.plugin_rollback),
-                        value = previous,
-                        onClick = onRollback,
-                        icon = R.drawable.ic_history,
+                        stringResource(R.string.uninstall),
+                        onClick = { confirmUninstall = true },
+                        icon = R.drawable.ic_delete,
+                        destructive = true,
                     )
                 }
-                AppActionRow(
-                    stringResource(R.string.uninstall),
-                    onClick = { confirmUninstall = true },
-                    icon = R.drawable.ic_delete,
-                    destructive = true,
-                )
             }
         }
     }
@@ -832,171 +876,190 @@ internal fun PluginImportConfirm(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    CenteredList(modifier) {
-        when (val result = inspection) {
-            null -> item {
-                Text(
-                    stringResource(R.string.plugin_panel_loading),
-                    modifier = Modifier.padding(16.dp),
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            is PluginInspection.Rejected -> item {
-                Text(
-                    pluginImportErrorText(PluginImportResult.Rejected(result.reason)),
-                    modifier = Modifier.padding(16.dp),
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            is PluginInspection.NeedsNewerApp -> item {
-                Text(
-                    stringResource(R.string.plugin_import_needs_newer),
-                    modifier = Modifier.padding(16.dp),
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            is PluginInspection.Ready -> {
-                val manifest = result.manifest
-                val existing = result.existing
-                val changes = declaredChanges(manifest)
-                item {
-                    val name = manifest.name.resolve()
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = colors.primary.copy(alpha = 0.14f),
+    StateSwap(
+        targetState = inspection,
+        modifier = modifier,
+        contentKey = { it?.let { state -> state::class } },
+        label = "plugin inspection",
+    ) { result ->
+        CenteredList(Modifier.fillMaxWidth()) {
+            when (result) {
+                null -> item(key = "loading") {
+                    Text(
+                        stringResource(R.string.plugin_panel_loading),
+                        modifier = Modifier.animateItem().padding(16.dp),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                is PluginInspection.Rejected -> item(key = "rejected") {
+                    Text(
+                        pluginImportErrorText(PluginImportResult.Rejected(result.reason)),
+                        modifier = Modifier.animateItem().padding(16.dp),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                is PluginInspection.NeedsNewerApp -> item(key = "needs-newer") {
+                    Text(
+                        stringResource(R.string.plugin_import_needs_newer),
+                        modifier = Modifier.animateItem().padding(16.dp),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                is PluginInspection.Ready -> {
+                    val manifest = result.manifest
+                    val existing = result.existing
+                    val changes = declaredChanges(manifest)
+                    item(key = "header") {
+                        val name = manifest.name.resolve()
+                        Row(
+                            Modifier.animateItem(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                Text(name.take(1), style = MaterialTheme.typography.titleMedium, color = colors.primary)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.primary.copy(alpha = 0.14f),
+                            ) {
+                                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                    Text(name.take(1), style = MaterialTheme.typography.titleMedium, color = colors.primary)
+                                }
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                SectionHeading(name, style = MaterialTheme.typography.headlineSmall)
+                                Text(
+                                    facts(
+                                        manifest.developer,
+                                        stringResource(R.string.plugin_version, manifest.version),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
                             }
                         }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            SectionHeading(name, style = MaterialTheme.typography.headlineSmall)
+                    }
+                    item(key = "summary") {
+                        Text(manifest.summary.resolve(), modifier = Modifier.animateItem(), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (existing != null) {
+                        val relation = compareVersions(manifest.version, existing.manifest.version)
+                        item(key = "version-relation") {
                             Text(
-                                facts(
-                                    manifest.developer,
-                                    stringResource(R.string.plugin_version, manifest.version),
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
+                                when {
+                                    relation > 0 -> stringResource(
+                                        R.string.plugin_import_upgrade,
+                                        existing.manifest.version, manifest.version,
+                                    )
+                                    relation < 0 -> stringResource(
+                                        R.string.plugin_import_downgrade,
+                                        existing.manifest.version, manifest.version,
+                                    )
+                                    else -> stringResource(R.string.plugin_import_same_version, manifest.version)
+                                },
+                                modifier = Modifier.animateItem(),
+                                color = if (relation < 0) colors.error else colors.onSurfaceVariant,
                             )
                         }
                     }
-                }
-                item {
-                    Text(manifest.summary.resolve(), style = MaterialTheme.typography.bodyMedium)
-                }
-                if (existing != null) {
-                    val relation = compareVersions(manifest.version, existing.manifest.version)
-                    item {
-                        Text(
-                            when {
-                                relation > 0 -> stringResource(
-                                    R.string.plugin_import_upgrade,
-                                    existing.manifest.version, manifest.version,
-                                )
-                                relation < 0 -> stringResource(
-                                    R.string.plugin_import_downgrade,
-                                    existing.manifest.version, manifest.version,
-                                )
-                                else -> stringResource(R.string.plugin_import_same_version, manifest.version)
-                            },
-                            color = if (relation < 0) colors.error else colors.onSurfaceVariant,
-                        )
-                    }
-                }
-                val added = existing?.let { capabilityChanges(it.manifest, manifest) }
-                val addedItems = added?.let {
-                    it.addedCapabilities.map { capability -> capability.labelRes } +
-                        listOfNotNull(R.string.plugin_exec_modify_environment.takeIf { _ -> it.addedModifyEnvironment }) +
-                        it.addedContributions.map { kind -> kind.labelRes }
-                }.orEmpty()
-                if (addedItems.isNotEmpty()) {
-                    item {
-                        DetailSection(stringResource(R.string.plugin_import_added)) {
-                            addedItems.forEach { label ->
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    LineMark(MaterialTheme.typography.bodyMedium) {
-                                        Box(Modifier.size(5.dp).background(colors.primary, CircleShape))
+                    val added = existing?.let { capabilityChanges(it.manifest, manifest) }
+                    val addedItems = added?.let {
+                        it.addedCapabilities.map { capability -> capability.labelRes } +
+                            listOfNotNull(R.string.plugin_exec_modify_environment.takeIf { _ -> it.addedModifyEnvironment }) +
+                            it.addedContributions.map { kind -> kind.labelRes }
+                    }.orEmpty()
+                    if (addedItems.isNotEmpty()) {
+                        item(key = "added") {
+                            Box(Modifier.animateItem()) {
+                                DetailSection(stringResource(R.string.plugin_import_added)) {
+                                    addedItems.forEach { label ->
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            LineMark(MaterialTheme.typography.bodyMedium) {
+                                                Box(Modifier.size(5.dp).background(colors.primary, CircleShape))
+                                            }
+                                            Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+                                        }
                                     }
-                                    Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }
                     }
-                }
-                item {
-                    DetailSection(stringResource(R.string.plugin_changes)) {
-                        Text(
-                            stringResource(R.string.plugin_changes_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                        if (changes.ui.isNotEmpty()) {
-                            ChangeGroup(
-                                stringResource(R.string.plugin_changes_ui),
-                                changes.ui.map { it.labelRes },
-                            )
-                        }
-                        if (changes.exec.isNotEmpty()) {
-                            ChangeGroup(
-                                stringResource(R.string.plugin_changes_exec),
-                                changes.exec.map { it.labelRes },
-                            )
+                    item(key = "changes") {
+                        Box(Modifier.animateItem()) {
+                            DetailSection(stringResource(R.string.plugin_changes)) {
+                                Text(
+                                    stringResource(R.string.plugin_changes_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                if (changes.ui.isNotEmpty()) {
+                                    ChangeGroup(
+                                        stringResource(R.string.plugin_changes_ui),
+                                        changes.ui.map { it.labelRes },
+                                    )
+                                }
+                                if (changes.exec.isNotEmpty()) {
+                                    ChangeGroup(
+                                        stringResource(R.string.plugin_changes_exec),
+                                        changes.exec.map { it.labelRes },
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-                item {
-                    DetailSection(stringResource(R.string.plugin_works_in)) {
-                        Text(
-                            pluginScopeText(
-                                environments = environmentWordsText(manifest.environments),
-                                runtimes = null,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-                val resolution = result.dependencyResolution
-                if (manifest.dependencies.isNotEmpty() && resolution != null) {
-                    item {
-                        DependencyPlan(manifest.id, manifest.dependencies.map { it.pluginId }, resolution, pluginNames, installedVersions)
-                    }
-                }
-                dependencyProgress?.let { progress ->
-                    item { DependencyProgressLine(progress, pluginNames) }
-                }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // Dependencies nothing can supply make the install impossible; the
-                        // rows above say which, so the button does not appear at all.
-                        if (resolution?.satisfied != false) Button(
-                            onClick = onConfirm,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                            elevation = null,
-                        ) {
-                            Text(
-                                if (existing != null &&
-                                    compareVersions(manifest.version, existing.manifest.version) > 0
-                                ) {
-                                    stringResource(R.string.update_to, manifest.version)
-                                } else {
-                                    stringResource(R.string.install)
-                                },
-                            )
+                    item(key = "works-in") {
+                        Box(Modifier.animateItem()) {
+                            DetailSection(stringResource(R.string.plugin_works_in)) {
+                                Text(
+                                    pluginScopeText(
+                                        environments = environmentWordsText(manifest.environments),
+                                        runtimes = null,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
                         }
-                        ActionTextButton(
-                            onClick = onCancel,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(stringResource(R.string.cancel)) }
+                    }
+                    val resolution = result.dependencyResolution
+                    if (manifest.dependencies.isNotEmpty() && resolution != null) {
+                        item(key = "dependencies") {
+                            Box(Modifier.animateItem()) {
+                                DependencyPlan(manifest.id, manifest.dependencies.map { it.pluginId }, resolution, pluginNames, installedVersions)
+                            }
+                        }
+                    }
+                    dependencyProgress?.let { progress ->
+                        item(key = "dependency-progress") {
+                            Box(Modifier.animateItem()) { DependencyProgressLine(progress, pluginNames) }
+                        }
+                    }
+                    item(key = "actions") {
+                        Column(Modifier.animateItem(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Dependencies nothing can supply make the install impossible; the
+                            // rows above say which, so the button does not appear at all.
+                            if (resolution?.satisfied != false) Button(
+                                onClick = onConfirm,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                elevation = null,
+                            ) {
+                                Text(
+                                    if (existing != null &&
+                                        compareVersions(manifest.version, existing.manifest.version) > 0
+                                    ) {
+                                        stringResource(R.string.update_to, manifest.version)
+                                    } else {
+                                        stringResource(R.string.install)
+                                    },
+                                )
+                            }
+                            ActionTextButton(
+                                onClick = onCancel,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(stringResource(R.string.cancel)) }
+                        }
                     }
                 }
             }
@@ -1266,10 +1329,14 @@ private fun PluginSecretDialog(
                 label = { Text(stringResource(R.string.plugin_secret_value)) },
                 placeholder = if (secret.state == PluginSecretState.Saved) { { Text("••••••••••••") } } else null,
                 isError = secret.state == PluginSecretState.Unreadable,
-                supportingText = if (secret.state == PluginSecretState.Unreadable) {
-                    { Text(stringResource(R.string.plugin_secret_unreadable)) }
-                } else {
-                    null
+                supportingText = {
+                    FieldSupportingText(
+                        if (secret.state == PluginSecretState.Unreadable) {
+                            stringResource(R.string.plugin_secret_unreadable)
+                        } else {
+                            null
+                        },
+                    )
                 },
                 singleLine = true,
                 visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
