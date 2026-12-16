@@ -467,10 +467,23 @@ function mcpServicePermissionPage(params) {
 
     const choiceRows = templates.map((tpl) => {
       const isFull = tpl.permission?.fullAccess === true;
+      const name = templateDisplayName(tpl);
+      // The trailing button opens the template itself; it stops the click so the row does not also select it.
+      const openButton = h("button", {
+        class: "icon-button",
+        type: "button",
+        attrs: { "aria-label": tpl.builtin ? t("access_template_view_for", name) : t("access_template_edit_for", name) },
+        title: tpl.builtin ? t("access_template_view_for", name) : t("access_template_edit_for", name),
+        onClick: (event) => {
+          event.stopPropagation();
+          navigate(`/settings/templates/${encodeURIComponent(tpl.id)}`);
+        },
+      }, appIcon(tpl.builtin ? "ic_visibility" : "ic_edit"));
       const row = choiceRow({
-        label: templateDisplayName(tpl),
+        label: name,
         selected: !isCustom && permission?.templateId === tpl.id,
         disabled: !editable || isFull,
+        trailing: openButton,
         onClick: () => {
           if (editable && !isFull) applyPermission({ templateId: tpl.id });
         },

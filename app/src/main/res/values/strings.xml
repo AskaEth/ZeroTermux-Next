@@ -1119,6 +1119,8 @@
     <string name="access_template_mine_note">Services that use this template change with it.</string>
     <string name="access_template_duplicate">Copy as new template</string>
     <string name="access_template_copy_name">%1$s copy</string>
+    <string name="access_template_edit_for">Edit %1$s</string>
+    <string name="access_template_view_for">View %1$s</string>
     <string name="access_template_create">Add</string>
     <string name="access_template_delete">Delete template</string>
     <string name="access_template_delete_confirm">Delete %1$s? This cannot be undone.</string>
