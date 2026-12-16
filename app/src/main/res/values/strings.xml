@@ -305,7 +305,7 @@
     <string name="ssh_authentication">Authentication</string>
     <string name="ssh_auth_password">Password</string>
     <string name="ssh_auth_key">SSH key</string>
-    <string name="ssh_password_preview">You enter the password when connecting. ZeroTermux does not store it.</string>
+    <string name="ssh_password_preview">Entered when connecting</string>
     <string name="edit_ssh_host">Edit SSH host</string>
     <string name="ssh_host_delete">Delete host</string>
     <string name="ssh_host_delete_title">Delete %1$s?</string>

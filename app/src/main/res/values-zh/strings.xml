@@ -282,7 +282,7 @@
     <string name="ssh_authentication">认证方式</string>
     <string name="ssh_auth_password">密码</string>
     <string name="ssh_auth_key">SSH 密钥</string>
-    <string name="ssh_password_preview">连接时输入密码，ZeroTermux 不保存密码。</string>
+    <string name="ssh_password_preview">连接时输入密码</string>
     <string name="edit_ssh_host">编辑 SSH 主机</string>
     <string name="ssh_host_delete">删除主机</string>
     <string name="ssh_host_delete_title">删除 %1$s？</string>
