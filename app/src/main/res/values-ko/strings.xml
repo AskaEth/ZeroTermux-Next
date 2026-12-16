@@ -58,7 +58,7 @@
     <string name="profile_bind_read_only">읽기 전용</string>
     <string name="profile_bind_remove">%1$s 제거</string>
     <string name="profile_dns">DNS 서버</string>
-    <string name="profile_dns_hint">쉼표로 구분합니다. 비워 두면 네트워크 설정을 따릅니다.</string>
+    <string name="profile_dns_hint">네트워크 따름, 쉼표로 구분</string>
     <string name="profile_dns_invalid">IP 주소만 입력하세요. 쉼표 또는 공백으로 구분합니다.</string>
     <string name="profile_fake_root">root로 동작</string>
     <string name="profile_fake_root_body">프로그램이 자신을 root로 인식하게 합니다. 패키지 관리자가 필요로 하는 동작입니다.</string>
@@ -68,7 +68,7 @@
     <string name="profile_cpu">CPU 제한(1~100%)</string>
     <string name="profile_no_limit">제한 없음</string>
     <string name="profile_hostname">호스트 이름</string>
-    <string name="profile_hostname_hint">비워 두면 기기의 호스트 이름을 사용합니다</string>
+    <string name="profile_hostname_hint">기기 호스트 이름</string>
     <string name="profile_read_only_root">읽기 전용 시스템</string>
     <string name="profile_read_only_root_body">추가한 폴더에만 파일을 쓸 수 있습니다.</string>
     <string name="runtime_experimental">실험적</string>
@@ -116,7 +116,7 @@
     <string name="stop">중지</string>
     <string name="stop_environment">환경 중지</string>
     <string name="stop_confirmation">%1$s을(를) 중지할까요?</string>
-    <string name="stop_confirmation_idle">다음에 사용할 때 이 환경을 다시 시작해야 합니다.</string>
+    <string name="stop_confirmation_idle">다음에 사용할 때 다시 시작해야 합니다.</string>
     <string name="cancel">취소</string>
     <string name="environment_details">환경 세부정보</string>
     <string name="back">뒤로</string>
@@ -134,7 +134,8 @@
     <string name="motion_scale">애니메이션 길이</string>
     <string name="motion_scale_standard">표준</string>
     <string name="motion_scale_value">%1$s배</string>
-    <string name="motion_scale_body">왼쪽은 더 빠르고 오른쪽은 더 느립니다.</string>
+    <string name="motion_scale_quicker">빠르게</string>
+    <string name="motion_scale_slower">느리게</string>
     <string name="terminal_colors_heading">터미널 색상</string>
     <string name="system_colors">시스템 색상</string>
     <string name="blue_theme">미스트 블루</string>
@@ -209,7 +210,7 @@
     <string name="sync_passphrase_label">동기화 암호문</string>
     <string name="sync_passphrase_confirm_label">암호문 확인</string>
     <string name="sync_passphrase_mismatch">암호문이 일치하지 않습니다</string>
-    <string name="sync_passphrase_hint">모든 기기가 같은 암호 문구를 씁니다. 암호 문구는 저장되지 않으며 동기화되는 키를 암호화하는 데만 쓰입니다.</string>
+    <string name="sync_passphrase_hint">모든 기기에서 같은 암호 문구를 사용하세요.</string>
     <string name="sync_passphrase_encrypt_body">개인 키를 암호화하여 업로드하려면 동기화 암호문을 입력하세요</string>
     <string name="sync_passphrase_decrypt_body">개인 키를 복호화하여 가져오려면 동기화 암호문을 입력하세요</string>
     <string name="sync_passphrase_submit">계속</string>
@@ -270,11 +271,11 @@
     <string name="ssh_authentication">인증 방식</string>
     <string name="ssh_auth_password">비밀번호</string>
     <string name="ssh_auth_key">SSH 키</string>
-    <string name="ssh_password_preview">연결할 때 비밀번호를 입력합니다. ZeroTermux는 저장하지 않습니다.</string>
+    <string name="ssh_password_preview">연결할 때 입력</string>
     <string name="edit_ssh_host">SSH 호스트 수정</string>
     <string name="ssh_host_delete">호스트 삭제</string>
     <string name="ssh_host_delete_title">%1$s을(를) 삭제할까요?</string>
-    <string name="ssh_host_delete_body">이 호스트의 세션이 종료되고 신뢰한 호스트 키가 삭제됩니다. 로그인에 쓰는 키는 SSH 키에 남습니다.</string>
+    <string name="ssh_host_delete_body">이 호스트의 세션이 종료되고 신뢰한 호스트 키가 삭제됩니다. 로그인에 쓰는 SSH 키는 유지됩니다.</string>
     <string name="edit_ssh_host_for">SSH 호스트 %1$s 수정</string>
     <string name="ssh_passphrase_prompt">SSH 키 패스프레이즈</string>
     <string name="ssh_passphrase_body">키 “%1$s”에 패스프레이즈가 설정되어 있습니다. 계속하려면 입력하세요.</string>
@@ -332,7 +333,7 @@
     <string name="action_export">내보내기</string>
     <string name="action_delete">삭제</string>
     <string name="batch_delete_configs_only">선택한 환경의 파일도 함께 삭제되며 복구할 수 없습니다.</string>
-    <string name="batch_delete_ssh_hosts">선택한 SSH 호스트의 세션이 종료되고 신뢰한 호스트 키가 삭제됩니다. 로그인에 쓰는 키는 SSH 키에 남습니다.</string>
+    <string name="batch_delete_ssh_hosts">선택한 SSH 호스트의 세션이 종료되고 신뢰한 호스트 키가 삭제됩니다. 로그인에 쓰는 SSH 키는 유지됩니다.</string>
     <string name="add_environment">환경 추가</string>
     <string name="session_number">세션 %1$d</string>
     <string name="running_for">가동 시간 %1$s</string>
@@ -410,7 +411,7 @@
     <string name="plugin_verified">확인된 신원</string>
     <string name="plugin_details">플러그인 세부정보</string>
     <string name="uninstall_confirm">%1$s을(를) 제거할까요?</string>
-    <string name="uninstall_body">플러그인의 설정과 데이터가 삭제됩니다. 당분간 사용하지 않으려면 “사용”을 끄세요.</string>
+    <string name="uninstall_body">설정과 데이터가 삭제됩니다.</string>
     <string name="plugin_no_results">일치하는 플러그인이 없습니다</string>
     <string name="all_environments">모든 환경</string>
     <string name="plugin_installs">%1$s회 설치</string>
@@ -590,7 +591,7 @@
     <string name="ssh_key_used_by_sync">SFTP 동기화</string>
     <string name="ssh_key_delete">키 삭제</string>
     <string name="ssh_key_delete_title">“%1$s”을(를) 삭제할까요?</string>
-    <string name="ssh_key_delete_body">되돌릴 수 없습니다. 서버의 공개 키는 직접 삭제하기 전까지 남아 있습니다.</string>
+    <string name="ssh_key_delete_body">되돌릴 수 없습니다. 서버의 공개 키는 유지됩니다.</string>
     <string name="ssh_key_delete_body_hosts">되돌릴 수 없습니다. %1$s의 인증 방식을 다시 선택해야 합니다.</string>
     <string name="rename">이름 바꾸기</string>
     <string name="ssh_choose_key">키 선택</string>
@@ -755,8 +756,6 @@
     <string name="onboarding_exit">종료</string>
     <string name="onboarding_accept">확인했습니다. 계속</string>
     <string name="onboarding_personalize">개인 설정</string>
-    <string name="onboarding_personalize_body">앱의 모양을 선택하세요. 나중에 설정에서 바꿀 수 있습니다.</string>
-    <string name="onboarding_permissions_body">이 권한이 있어야 환경이 백그라운드에서 계속 실행되고 파일에 접근할 수 있습니다. 나중에 설정에서 허용할 수도 있습니다.</string>
     <string name="onboarding_skip">건너뛰기</string>
     <string name="onboarding_done">완료</string>
     <string name="onboarding_step">%2$d단계 중 %1$d단계</string>
@@ -781,7 +780,6 @@
     <string name="terminal_bar_app">앱 따르기</string>
     <string name="terminal_font_size">글자 크기</string>
     <string name="terminal_font_size_value">%1$d</string>
-    <string name="terminal_font_size_body">터미널을 두 손가락으로 오므리거나 벌려서 바꿀 수도 있습니다.</string>
     <string name="terminal_bell_vibrate">벨 진동</string>
     <string name="terminal_key_vibrate">키 입력 진동</string>
     <string name="terminal_gesture_mode">제스처 모드</string>
@@ -811,9 +809,9 @@
     <string name="terminal_cursor_blink">커서 깜박임</string>
     <string name="terminal_cursor_blink_body">끄면 프로그램이 깜박임을 요청해도 커서가 계속 표시됩니다.</string>
     <string name="terminal_a11y_controls">화면 낭독기 컨트롤</string>
-    <string name="terminal_a11y_controls_body">터미널 아래에 출력 다시 보기, 출력 검색, 텍스트 칸에서 명령 작성, 입력으로 돌아가기 버튼을 표시합니다. 버튼이 없어도 화면 낭독기로 이 작업을 사용할 수 있습니다.</string>
+    <string name="terminal_a11y_controls_body">터미널 아래에 출력 검토, 검색, 텍스트 입력란에서 명령 작성, 입력으로 돌아가기 버튼을 표시합니다.</string>
     <string name="terminal_scrollback">되돌아보기 줄 수</string>
-    <string name="terminal_scrollback_body">터미널이 위로 스크롤해 볼 수 있도록 남겨 두는 출력 줄 수입니다. 새 세션부터 적용됩니다.</string>
+    <string name="terminal_scrollback_body">새 세션에 적용됩니다.</string>
     <string name="ai_chat_hint">답하거나 AI에게 새 작업 맡기기</string>
     <string name="ai_chat_send">보내기</string>
     <string name="ai_chat_open">대화 열기</string>

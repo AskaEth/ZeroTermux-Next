@@ -58,7 +58,7 @@
     <string name="profile_bind_read_only">読み取り専用</string>
     <string name="profile_bind_remove">%1$s を削除</string>
     <string name="profile_dns">DNS サーバー</string>
-    <string name="profile_dns_hint">カンマで区切ります。空欄の場合はネットワークに従います</string>
+    <string name="profile_dns_hint">ネットワークに従う（カンマ区切り）</string>
     <string name="profile_dns_invalid">IP アドレスのみを入力してください。カンマまたはスペースで区切ります。</string>
     <string name="profile_fake_root">root として動作</string>
     <string name="profile_fake_root_body">プログラムは自身を root として認識します。パッケージマネージャーの動作に必要です。</string>
@@ -68,7 +68,7 @@
     <string name="profile_cpu">CPU 上限（1〜100%）</string>
     <string name="profile_no_limit">無制限</string>
     <string name="profile_hostname">ホスト名</string>
-    <string name="profile_hostname_hint">空欄の場合はデバイスのホスト名を使います</string>
+    <string name="profile_hostname_hint">デバイスのホスト名</string>
     <string name="profile_read_only_root">読み取り専用のシステム</string>
     <string name="profile_read_only_root_body">追加したフォルダのみ書き込みできます。</string>
     <string name="runtime_experimental">実験的</string>
@@ -116,7 +116,7 @@
     <string name="stop">停止</string>
     <string name="stop_environment">環境を停止</string>
     <string name="stop_confirmation">%1$s を停止しますか？</string>
-    <string name="stop_confirmation_idle">次回使用するときに、この環境をもう一度起動する必要があります。</string>
+    <string name="stop_confirmation_idle">次回使用時に再起動する必要があります。</string>
     <string name="cancel">キャンセル</string>
     <string name="environment_details">環境の詳細</string>
     <string name="back">戻る</string>
@@ -134,7 +134,8 @@
     <string name="motion_scale">アニメーションの長さ</string>
     <string name="motion_scale_standard">標準</string>
     <string name="motion_scale_value">%1$s 倍</string>
-    <string name="motion_scale_body">左ほど速く、右ほどゆっくりになります。</string>
+    <string name="motion_scale_quicker">速い</string>
+    <string name="motion_scale_slower">遅い</string>
     <string name="terminal_colors_heading">ターミナルの配色</string>
     <string name="system_colors">システムカラー</string>
     <string name="blue_theme">霞色</string>
@@ -209,7 +210,7 @@
     <string name="sync_passphrase_label">同期パスフレーズ</string>
     <string name="sync_passphrase_confirm_label">パスフレーズの確認</string>
     <string name="sync_passphrase_mismatch">パスフレーズが一致しません</string>
-    <string name="sync_passphrase_hint">すべてのデバイスで同じパスフレーズを使います。パスフレーズは保存されず、同期する鍵の暗号化にだけ使われます。</string>
+    <string name="sync_passphrase_hint">すべてのデバイスで同じパスフレーズを使用してください。</string>
     <string name="sync_passphrase_encrypt_body">秘密鍵を暗号化してアップロードするには同期パスフレーズを入力してください</string>
     <string name="sync_passphrase_decrypt_body">秘密鍵を復号してインポートするには同期パスフレーズを入力してください</string>
     <string name="sync_passphrase_submit">続ける</string>
@@ -270,11 +271,11 @@
     <string name="ssh_authentication">認証方式</string>
     <string name="ssh_auth_password">パスワード</string>
     <string name="ssh_auth_key">SSH 鍵</string>
-    <string name="ssh_password_preview">パスワードは接続時に入力します。ZeroTermux には保存されません。</string>
+    <string name="ssh_password_preview">接続時に入力</string>
     <string name="edit_ssh_host">SSH ホストを編集</string>
     <string name="ssh_host_delete">ホストを削除</string>
     <string name="ssh_host_delete_title">%1$s を削除しますか？</string>
-    <string name="ssh_host_delete_body">このホストのセッションは終了し、信頼済みのホスト鍵は削除されます。ログインに使う鍵は「SSH 鍵」に残ります。</string>
+    <string name="ssh_host_delete_body">このホストのセッションは終了し、信頼済みのホスト鍵は削除されます。ログインに使う SSH 鍵は残ります。</string>
     <string name="edit_ssh_host_for">SSH ホスト %1$s を編集</string>
     <string name="ssh_passphrase_prompt">SSH 鍵のパスフレーズ</string>
     <string name="ssh_passphrase_body">鍵「%1$s」はパスフレーズで保護されています。続行するには入力してください。</string>
@@ -332,7 +333,7 @@
     <string name="action_export">エクスポート</string>
     <string name="action_delete">削除</string>
     <string name="batch_delete_configs_only">選択した環境内のファイルは一緒に削除され、復元できません。</string>
-    <string name="batch_delete_ssh_hosts">選択した SSH ホストのセッションは終了し、信頼済みのホスト鍵は削除されます。ログインに使う鍵は「SSH 鍵」に残ります。</string>
+    <string name="batch_delete_ssh_hosts">選択した SSH ホストのセッションは終了し、信頼済みのホスト鍵は削除されます。ログインに使う SSH 鍵は残ります。</string>
     <string name="add_environment">環境を追加</string>
     <string name="session_number">セッション %1$d</string>
     <string name="running_for">稼働時間：%1$s</string>
@@ -410,7 +411,7 @@
     <string name="plugin_verified">本人確認済み</string>
     <string name="plugin_details">プラグインの詳細</string>
     <string name="uninstall_confirm">%1$s をアンインストールしますか？</string>
-    <string name="uninstall_body">プラグインの設定とデータは削除されます。一時的に使わない場合は、「有効」をオフにしてください。</string>
+    <string name="uninstall_body">設定とデータは削除されます。</string>
     <string name="plugin_no_results">条件に合うプラグインがありません</string>
     <string name="all_environments">すべての環境</string>
     <string name="plugin_installs">%1$s 回インストール</string>
@@ -590,7 +591,7 @@
     <string name="ssh_key_used_by_sync">SFTP 同期</string>
     <string name="ssh_key_delete">鍵を削除</string>
     <string name="ssh_key_delete_title">「%1$s」を削除しますか？</string>
-    <string name="ssh_key_delete_body">この操作は元に戻せません。サーバー上の公開鍵は、そちらで削除するまで残ります。</string>
+    <string name="ssh_key_delete_body">この操作は元に戻せません。サーバー上の公開鍵は残ります。</string>
     <string name="ssh_key_delete_body_hosts">この操作は元に戻せません。%1$s には新しいログイン方法を設定する必要があります。</string>
     <string name="rename">名前を変更</string>
     <string name="ssh_choose_key">鍵を選択</string>
@@ -755,8 +756,6 @@
     <string name="onboarding_exit">終了</string>
     <string name="onboarding_accept">理解しました。続ける</string>
     <string name="onboarding_personalize">カスタマイズ</string>
-    <string name="onboarding_personalize_body">アプリの外観を選びます。あとから設定で変更できます。</string>
-    <string name="onboarding_permissions_body">これらの権限があると、環境はバックグラウンドで動き続け、ファイルにアクセスできます。あとから設定で許可することもできます。</string>
     <string name="onboarding_skip">スキップ</string>
     <string name="onboarding_done">完了</string>
     <string name="onboarding_step">ステップ %1$d / %2$d</string>
@@ -781,7 +780,6 @@
     <string name="terminal_bar_app">アプリに合わせる</string>
     <string name="terminal_font_size">文字サイズ</string>
     <string name="terminal_font_size_value">%1$d</string>
-    <string name="terminal_font_size_body">ターミナルをピンチして変えることもできます。</string>
     <string name="terminal_bell_vibrate">ベルの振動</string>
     <string name="terminal_key_vibrate">キー入力の振動</string>
     <string name="terminal_gesture_mode">ジェスチャーモード</string>
@@ -811,9 +809,9 @@
     <string name="terminal_cursor_blink">カーソルの点滅</string>
     <string name="terminal_cursor_blink_body">オフにすると、プログラムが点滅を指定してもカーソルは点灯したままになります。</string>
     <string name="terminal_a11y_controls">読み上げ用コントロール</string>
-    <string name="terminal_a11y_controls_body">端末の下に、出力の見直し、出力の検索、テキスト欄でのコマンド作成、入力に戻る、のボタンを表示します。ボタンがなくても読み上げ機能からこれらの操作を使えます。</string>
+    <string name="terminal_a11y_controls_body">ターミナルの下に、出力の確認、検索、テキスト欄でのコマンド作成、入力への復帰を行うボタンを表示します。</string>
     <string name="terminal_scrollback">さかのぼれる行数</string>
-    <string name="terminal_scrollback_body">ターミナルがさかのぼって見られるように残す出力の行数です。新しいセッションから反映されます。</string>
+    <string name="terminal_scrollback_body">新しいセッションに適用されます。</string>
     <string name="ai_chat_hint">返信するか、AI に新しいタスクを渡す</string>
     <string name="ai_chat_send">送信</string>
     <string name="ai_chat_open">会話を開く</string>

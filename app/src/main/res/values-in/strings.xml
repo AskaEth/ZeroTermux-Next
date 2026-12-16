@@ -58,7 +58,7 @@
     <string name="profile_bind_read_only">Hanya baca</string>
     <string name="profile_bind_remove">Hapus %1$s</string>
     <string name="profile_dns">Server DNS</string>
-    <string name="profile_dns_hint">Pisahkan dengan koma; kosongkan untuk mengikuti jaringan</string>
+    <string name="profile_dns_hint">Ikuti jaringan, pisahkan dengan koma</string>
     <string name="profile_dns_invalid">Masukkan hanya alamat IP, dipisahkan dengan koma atau spasi.</string>
     <string name="profile_fake_root">Bertindak sebagai root</string>
     <string name="profile_fake_root_body">Program menganggap dirinya root, seperti yang diharapkan manajer paket.</string>
@@ -68,7 +68,7 @@
     <string name="profile_cpu">Batas CPU (1 sampai 100%)</string>
     <string name="profile_no_limit">Tanpa batas</string>
     <string name="profile_hostname">Nama host</string>
-    <string name="profile_hostname_hint">Kosongkan untuk memakai nama host perangkat</string>
+    <string name="profile_hostname_hint">Nama host perangkat</string>
     <string name="profile_read_only_root">Sistem hanya baca</string>
     <string name="profile_read_only_root_body">Hanya folder yang Anda tambahkan yang dapat ditulis.</string>
     <string name="runtime_experimental">Eksperimental</string>
@@ -116,7 +116,7 @@
     <string name="stop">Hentikan</string>
     <string name="stop_environment">Hentikan lingkungan</string>
     <string name="stop_confirmation">Hentikan %1$s?</string>
-    <string name="stop_confirmation_idle">Anda perlu memulai lingkungan ini lagi saat menggunakannya nanti.</string>
+    <string name="stop_confirmation_idle">Anda perlu memulainya lagi nanti.</string>
     <string name="cancel">Batal</string>
     <string name="environment_details">Detail lingkungan</string>
     <string name="back">Kembali</string>
@@ -134,7 +134,8 @@
     <string name="motion_scale">Durasi animasi</string>
     <string name="motion_scale_standard">Standar</string>
     <string name="motion_scale_value">%1$s×</string>
-    <string name="motion_scale_body">Ke kiri lebih cepat, ke kanan lebih lambat.</string>
+    <string name="motion_scale_quicker">Cepat</string>
+    <string name="motion_scale_slower">Lambat</string>
     <string name="terminal_colors_heading">Warna terminal</string>
     <string name="system_colors">Warna sistem</string>
     <string name="blue_theme">Biru kabut</string>
@@ -209,7 +210,7 @@
     <string name="sync_passphrase_label">Frasa sinkronisasi</string>
     <string name="sync_passphrase_confirm_label">Konfirmasi frasa</string>
     <string name="sync_passphrase_mismatch">Frasa tidak sama</string>
-    <string name="sync_passphrase_hint">Semua perangkat memakai frasa sandi yang sama. Frasa ini tidak disimpan dan hanya mengenkripsi kunci yang disinkronkan.</string>
+    <string name="sync_passphrase_hint">Gunakan frasa sandi yang sama di setiap perangkat.</string>
     <string name="sync_passphrase_encrypt_body">Masukkan frasa sinkronisasi untuk mengenkripsi dan mengunggah kunci privat</string>
     <string name="sync_passphrase_decrypt_body">Masukkan frasa sinkronisasi untuk mendekripsi dan mengimpor kunci privat</string>
     <string name="sync_passphrase_submit">Lanjutkan</string>
@@ -270,11 +271,11 @@
     <string name="ssh_authentication">Autentikasi</string>
     <string name="ssh_auth_password">Kata sandi</string>
     <string name="ssh_auth_key">Kunci SSH</string>
-    <string name="ssh_password_preview">Anda memasukkan kata sandi saat menghubungkan. ZeroTermux tidak menyimpannya.</string>
+    <string name="ssh_password_preview">Dimasukkan saat terhubung</string>
     <string name="edit_ssh_host">Edit host SSH</string>
     <string name="ssh_host_delete">Hapus host</string>
     <string name="ssh_host_delete_title">Hapus %1$s?</string>
-    <string name="ssh_host_delete_body">Sesinya berakhir dan kunci host tepercayanya dihapus. Kunci yang dipakainya untuk masuk tetap ada di Kunci SSH.</string>
+    <string name="ssh_host_delete_body">Sesinya berakhir dan kunci host tepercayanya dihapus. Kunci SSH yang dipakai untuk masuk tetap disimpan.</string>
     <string name="edit_ssh_host_for">Edit host SSH %1$s</string>
     <string name="ssh_passphrase_prompt">Frasa sandi kunci SSH</string>
     <string name="ssh_passphrase_body">Kunci “%1$s” dilindungi frasa sandi. Masukkan untuk melanjutkan.</string>
@@ -332,7 +333,7 @@
     <string name="action_export">Ekspor</string>
     <string name="action_delete">Hapus</string>
     <string name="batch_delete_configs_only">File di lingkungan yang dipilih akan ikut terhapus dan tidak dapat dipulihkan.</string>
-    <string name="batch_delete_ssh_hosts">Sesi host SSH yang dipilih berakhir dan kunci host tepercayanya dihapus. Kunci yang dipakai untuk masuk tetap ada di Kunci SSH.</string>
+    <string name="batch_delete_ssh_hosts">Sesi pada host SSH yang dipilih berakhir dan kunci host tepercayanya dihapus. Kunci SSH yang dipakai untuk masuk tetap disimpan.</string>
     <string name="add_environment">Tambah lingkungan</string>
     <string name="session_number">Sesi %1$d</string>
     <string name="running_for">Waktu aktif %1$s</string>
@@ -410,7 +411,7 @@
     <string name="plugin_verified">Identitas terverifikasi</string>
     <string name="plugin_details">Detail plugin</string>
     <string name="uninstall_confirm">Copot %1$s?</string>
-    <string name="uninstall_body">Setelan dan data plugin akan dihapus. Untuk menghentikan penggunaannya sementara, nonaktifkan opsi “Aktif”.</string>
+    <string name="uninstall_body">Setelan dan datanya akan dihapus.</string>
     <string name="plugin_no_results">Tidak ada plugin yang cocok</string>
     <string name="all_environments">Semua lingkungan</string>
     <string name="plugin_installs">%1$s kali instalasi</string>
@@ -590,7 +591,7 @@
     <string name="ssh_key_used_by_sync">Sinkronisasi SFTP</string>
     <string name="ssh_key_delete">Hapus kunci</string>
     <string name="ssh_key_delete_title">Hapus “%1$s”?</string>
-    <string name="ssh_key_delete_body">Tindakan ini tidak dapat dibatalkan. Kunci publik tetap ada di server sampai Anda menghapusnya di sana.</string>
+    <string name="ssh_key_delete_body">Tindakan ini tidak dapat dibatalkan. Kunci publik tetap ada di server.</string>
     <string name="ssh_key_delete_body_hosts">Tindakan ini tidak dapat dibatalkan. %1$s perlu metode masuk baru.</string>
     <string name="rename">Ubah nama</string>
     <string name="ssh_choose_key">Pilih kunci</string>
@@ -755,8 +756,6 @@
     <string name="onboarding_exit">Keluar</string>
     <string name="onboarding_accept">Saya mengerti, lanjutkan</string>
     <string name="onboarding_personalize">Personalisasi</string>
-    <string name="onboarding_personalize_body">Pilih tampilan aplikasi. Anda bisa mengubahnya nanti di Setelan.</string>
-    <string name="onboarding_permissions_body">Dengan izin ini, lingkungan tetap berjalan di latar belakang dan dapat mengakses berkas Anda. Anda bisa memberikannya nanti di Setelan.</string>
     <string name="onboarding_skip">Lewati</string>
     <string name="onboarding_done">Selesai</string>
     <string name="onboarding_step">Langkah %1$d dari %2$d</string>
@@ -781,7 +780,6 @@
     <string name="terminal_bar_app">Ikuti aplikasi</string>
     <string name="terminal_font_size">Ukuran huruf</string>
     <string name="terminal_font_size_value">%1$d</string>
-    <string name="terminal_font_size_body">Anda juga dapat mencubit terminal untuk mengubahnya.</string>
     <string name="terminal_bell_vibrate">Getaran bel</string>
     <string name="terminal_key_vibrate">Getaran tombol</string>
     <string name="terminal_gesture_mode">Mode gestur</string>
@@ -811,9 +809,9 @@
     <string name="terminal_cursor_blink">Kursor berkedip</string>
     <string name="terminal_cursor_blink_body">Matikan agar kursor tetap menyala, bahkan saat program memintanya berkedip.</string>
     <string name="terminal_a11y_controls">Kontrol pembaca layar</string>
-    <string name="terminal_a11y_controls_body">Menampilkan tombol di bawah terminal untuk meninjau keluaran, mencarinya, menyusun perintah di kolom teks, dan kembali mengetik. Pembaca layar tetap dapat memakai tindakan ini tanpa tombol.</string>
+    <string name="terminal_a11y_controls_body">Menampilkan tombol di bawah terminal untuk meninjau keluaran, mencarinya, menyusun perintah di kolom teks, dan kembali mengetik.</string>
     <string name="terminal_scrollback">Baris riwayat</string>
-    <string name="terminal_scrollback_body">Jumlah baris keluaran yang disimpan terminal untuk digulir kembali. Sesi baru memakai nilai yang baru.</string>
+    <string name="terminal_scrollback_body">Berlaku untuk sesi baru.</string>
     <string name="ai_chat_hint">Balas atau beri AI tugas baru</string>
     <string name="ai_chat_send">Kirim</string>
     <string name="ai_chat_open">Buka percakapan</string>
