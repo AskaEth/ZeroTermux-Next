@@ -24,6 +24,7 @@ import { envDetailRoute } from "./pages/env-detail.js";
 import { sshConnectRoute } from "./pages/ssh-connect.js";
 import { terminalRoute } from "./pages/terminal.js";
 import { settingsRoute, appearanceRoute, aboutRoute, licensesRoute, sshKeysRoute, sshKeyDetailRoute, syncRoute, profilesRoute, aiRoute } from "./pages/settings.js";
+import { mcpRoute, mcpServiceRoute, mcpServicePermissionRoute, accessTemplatesRoute, accessTemplateDetailRoute } from "./pages/access.js";
 
 // Specific patterns first: "/environments/new" would otherwise match
 // "/environments/:id".
@@ -43,6 +44,11 @@ register("/settings/about", aboutRoute);
 register("/settings/sync", syncRoute);
 register("/settings/profiles", profilesRoute);
 register("/settings/ai", aiRoute);
+register("/settings/mcp/:id/permission", mcpServicePermissionRoute);
+register("/settings/mcp/:id", mcpServiceRoute);
+register("/settings/mcp", mcpRoute);
+register("/settings/templates/:id", accessTemplateDetailRoute);
+register("/settings/templates", accessTemplatesRoute);
 register("/settings/ssh-keys/:id", sshKeyDetailRoute);
 register("/settings/ssh-keys", sshKeysRoute);
 register("/settings/licenses", licensesRoute);

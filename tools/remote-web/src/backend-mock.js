@@ -974,14 +974,30 @@ export function createMockBackend(scenario = "normal") {
     },
 
     async saveTemplate(template) {
-      const index = state.templates.findIndex((tpl) => tpl.id === template.id);
-      if (index >= 0) state.templates[index] = clone(template);
-      else state.templates.push(clone(template));
+      const id = template.id && template.id.trim() ? template.id.trim() : `tpl-${Date.now()}`;
+      const saved = { ...clone(template), id, builtin: false };
+      const index = state.templates.findIndex((tpl) => tpl.id === id);
+      if (index >= 0) state.templates[index] = saved;
+      else state.templates.push(saved);
       emit("access");
+      return normPermissionSafe(clone(saved));
     },
 
     async deleteTemplate(templateId) {
-      state.templates = state.templates.filter((tpl) => tpl.id !== templateId && !tpl.builtin);
+      state.templates = state.templates.filter((tpl) => tpl.builtin || tpl.id !== templateId);
+      emit("access");
+    },
+
+    async setServiceDisabled(serviceId, disabled) {
+      const found = state.services.find((s) => s.id === serviceId);
+      if (found) {
+        found.disabled = Boolean(disabled);
+        emit("access");
+      }
+    },
+
+    async deleteService(serviceId) {
+      state.services = state.services.filter((s) => s.id !== serviceId);
       emit("access");
     },
 

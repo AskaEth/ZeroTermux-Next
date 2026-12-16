@@ -531,7 +531,8 @@ export function createToolsBackend() {
 
     async saveTemplate(template) {
       requireTool("access/templates/save");
-      await tool("access/templates/save", { template });
+      const result = await tool("access/templates/save", { template });
+      return result?.template ? normTemplate(result.template) : null;
     },
 
     async deleteTemplate(templateId) {
@@ -618,6 +619,10 @@ export function createToolsBackend() {
       requireTool("ai/chat-answer");
       return tool("ai/chat-answer", { sessionId: String(sessionKey), approved: Boolean(approved) });
     },
+
+    // --- access: service lifecycle ops not in the catalog yet ---------------------
+    setServiceDisabled: unsupportedOp("access/services/set-disabled"),
+    deleteService: unsupportedOp("access/services/delete"),
 
     // The interactive connect flow rides the same ssh/connect tool; the backend
     // ticket defines the state-carrying response. A bare session result means

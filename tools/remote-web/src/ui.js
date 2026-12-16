@@ -143,7 +143,7 @@ export function switchRow({ label, supporting, checked, onChange, disabled = fal
 }
 
 /** ChoiceRow: radio-style option row with optional supporting text and tag. */
-export function choiceRow({ label, supporting, tag, selected, onClick, disabled = false } = {}) {
+export function choiceRow({ label, supporting, tag, selected, onClick, disabled = false, trailing = null } = {}) {
   const row = h(
     "div",
     {
@@ -156,6 +156,7 @@ export function choiceRow({ label, supporting, tag, selected, onClick, disabled 
       h("span", { class: "zt-row-label", text: label }),
       supporting ? h("span", { class: "zt-row-support", text: supporting }) : null),
     tag ? h("span", { class: "zt-tag", text: tag }) : null,
+    trailing,
   );
   if (!disabled && onClick) {
     row.addEventListener("click", onClick);
