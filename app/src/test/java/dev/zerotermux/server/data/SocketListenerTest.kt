@@ -39,6 +39,7 @@ class SocketListenerTest {
         sseKeepaliveMs: Long = 15_000,
         wsPingIntervalMs: Long = 15_000,
         wsPongTimeoutMs: Long = 15_000,
+        routeDisconnectPollMs: Long = 200,
     ): Int {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also(scopes::add)
         val listener = SocketListener(
@@ -49,6 +50,7 @@ class SocketListenerTest {
             sseKeepaliveMs = sseKeepaliveMs,
             wsPingIntervalMs = wsPingIntervalMs,
             wsPongTimeoutMs = wsPongTimeoutMs,
+            routeDisconnectPollMs = routeDisconnectPollMs,
         ).also(listeners::add)
         val port = ServerSocket(0).use { it.localPort }
         val bound = listener.bind(listOf(InetAddress.getByName("127.0.0.1")), port, null)
@@ -424,6 +426,43 @@ class SocketListenerTest {
             Thread.sleep(20)
         }
         assertEquals(0, listener.runtime.value.connectedClients)
+    }
+
+    @Test
+    fun suspendedRouteIsCancelledWhenPeerDisconnects() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val cancelled = java.util.concurrent.CountDownLatch(1)
+        val port = newListener(
+            route = { _, body ->
+                body.read(HttpLimits.MAX_BODY_BYTES)
+                entered.countDown()
+                try {
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    cancelled.countDown()
+                }
+            },
+            routeDisconnectPollMs = 30,
+        )
+        val listener = listeners.single()
+
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+            val payload = "{\"cmd\":\"sleep 10\"}"
+            socket.getOutputStream().write(
+                (
+                    "POST /api/tools/call HTTP/1.1\r\n" +
+                        "Host: t\r\n" +
+                        "Content-Length: ${payload.length}\r\n\r\n" +
+                        payload
+                    ).toByteArray(Charsets.ISO_8859_1),
+            )
+            socket.getOutputStream().flush()
+            assertTrue("route did not start", entered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        }
+
+        assertTrue("suspended route was not cancelled on disconnect", cancelled.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        awaitZeroClients(listener)
     }
 
     private companion object {

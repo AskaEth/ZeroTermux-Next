@@ -65,6 +65,7 @@ internal class SocketListener(
     private val sseKeepaliveMs: Long = SSE_KEEPALIVE_MS,
     private val wsPingIntervalMs: Long = WS_PING_INTERVAL_MS,
     private val wsPongTimeoutMs: Long = WS_PONG_TIMEOUT_MS,
+    private val routeDisconnectPollMs: Long = ROUTE_DISCONNECT_POLL_MS,
 ) {
     private val lock = Any()
     private var servers = emptyList<ServerSocket>()
@@ -217,6 +218,7 @@ internal class SocketListener(
                         sseKeepaliveMs = sseKeepaliveMs,
                         wsPingIntervalMs = wsPingIntervalMs,
                         wsPongTimeoutMs = wsPongTimeoutMs,
+                        routeDisconnectPollMs = routeDisconnectPollMs,
                     ).serve()
                 } catch (e: CancellationException) {
                     throw e
@@ -266,5 +268,6 @@ internal class SocketListener(
         const val SSE_KEEPALIVE_MS = 15_000L
         const val WS_PING_INTERVAL_MS = 15_000L
         const val WS_PONG_TIMEOUT_MS = 15_000L
+        const val ROUTE_DISCONNECT_POLL_MS = 200L
     }
 }

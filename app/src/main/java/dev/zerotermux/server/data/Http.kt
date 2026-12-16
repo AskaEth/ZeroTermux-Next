@@ -11,6 +11,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -163,6 +164,7 @@ internal class HttpConnection(
     private val sseKeepaliveMs: Long = DEFAULT_SSE_KEEPALIVE_MS,
     private val wsPingIntervalMs: Long = DEFAULT_WS_PING_INTERVAL_MS,
     private val wsPongTimeoutMs: Long = DEFAULT_WS_PONG_TIMEOUT_MS,
+    private val routeDisconnectPollMs: Long = DEFAULT_ROUTE_DISCONNECT_POLL_MS,
 ) {
     /** End of the in-flight request's head+body budget, in System.nanoTime() units. */
     private var requestDeadlineNanos = 0L
@@ -182,22 +184,18 @@ internal class HttpConnection(
                 val head = parser.readHead() ?: return
                 if (head.expectContinue) writeInterim100(output)
                 var bodyRead = false
+                val hasBody = head.chunked || head.contentLength > 0
+                val bodyReady = CompletableDeferred<Unit>()
+                if (!hasBody) bodyReady.complete(Unit)
                 val body = HttpBodyReader { maxBytes ->
                     if (bodyRead) throw IllegalStateException("request body already read")
                     bodyRead = true
-                    parser.readBody(head, maxBytes)
+                    val bytes = parser.readBody(head, maxBytes)
+                    bodyReady.complete(Unit)
+                    bytes
                 }
-                val reply = try {
-                    route(head, body)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: HttpError) {
-                    // A body that hit its cap or a malformed frame leaves the stream
-                    // desynchronized; the outer handler answers once and closes.
-                    throw e
-                } catch (e: Exception) {
-                    HttpReply.Fixed(500)
-                }
+                val reply = runRouteWithDisconnectProbe(head, body, bodyReady, input)
+                    ?: return
                 // A route that answered from the head alone leaves an announced body
                 // unread; consume it inside the anonymous budget so the next request on
                 // a keep-alive connection still parses at a frame boundary. Past the
@@ -283,6 +281,80 @@ internal class HttpConnection(
         if (remaining <= 0) throw SocketTimeoutException("request deadline exceeded")
         val remainingMs = TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1)
         socket.soTimeout = minOf(remainingMs, HTTP_READ_TIMEOUT_MS).toInt()
+    }
+
+    /**
+     * Runs [route] while polling the socket for peer disconnect once any request body has
+     * been consumed. Returns null if the peer disconnected while the route was suspended.
+     */
+    private suspend fun runRouteWithDisconnectProbe(
+        head: HttpRequestHead,
+        body: HttpBodyReader,
+        bodyReady: CompletableDeferred<Unit>,
+        input: InputStream,
+    ): HttpReply? {
+        if (routeDisconnectPollMs <= 0L) {
+            return try {
+                route(head, body)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpError) {
+                throw e
+            } catch (e: Exception) {
+                HttpReply.Fixed(500)
+            }
+        }
+        var peerDisconnected = false
+        var routeReply: HttpReply = HttpReply.Fixed(500)
+        var routeFailure: Throwable? = null
+        coroutineScope {
+            val routeJob = launch {
+                try {
+                    routeReply = route(head, body)
+                } catch (e: CancellationException) {
+                    routeFailure = e
+                    throw e
+                } catch (e: Throwable) {
+                    routeFailure = e
+                }
+            }
+            val probeJob = launch {
+                bodyReady.await()
+                delay(routeDisconnectPollMs)
+                val pollMs = routeDisconnectPollMs.toInt().coerceAtLeast(1)
+                while (isActive) {
+                    socket.soTimeout = pollMs
+                    if (input.markSupported()) input.mark(1)
+                    val byteOrEof = try {
+                        input.read()
+                    } catch (_: SocketTimeoutException) {
+                        continue
+                    } catch (_: IOException) {
+                        -1
+                    }
+                    if (byteOrEof < 0) {
+                        peerDisconnected = true
+                        routeJob.cancel()
+                        return@launch
+                    }
+                    if (input.markSupported()) input.reset()
+                    return@launch
+                }
+            }
+            routeJob.join()
+            probeJob.cancel()
+        }
+        socket.soTimeout = HTTP_READ_TIMEOUT_MS.toInt()
+        if (peerDisconnected) return null
+        routeFailure?.let { failure ->
+            when (failure) {
+                is CancellationException -> throw failure
+                is HttpError -> throw failure
+                is Exception -> return HttpReply.Fixed(500)
+                else -> throw failure
+            }
+        }
+        return routeReply
     }
 
     private suspend fun runWebSocketSession(
@@ -496,6 +568,7 @@ internal class HttpConnection(
         const val DEFAULT_SSE_KEEPALIVE_MS = 15_000L
         const val DEFAULT_WS_PING_INTERVAL_MS = 15_000L
         const val DEFAULT_WS_PONG_TIMEOUT_MS = 15_000L
+        const val DEFAULT_ROUTE_DISCONNECT_POLL_MS = 200L
         val SSE_KEEPALIVE_BYTES = ": keepalive\n\n".toByteArray(Charsets.UTF_8)
     }
 
