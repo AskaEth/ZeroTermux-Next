@@ -6,7 +6,7 @@
     <string name="sessions">세션</string>
     <string name="sessions_compact">세션</string>
     <string name="plugins">플러그인</string>
-    <string name="plugin_entry_source">플러그인 %1$s 제공</string>
+    <string name="plugin_entry_source">제공 플러그인: %1$s</string>
     <string name="settings">설정</string>
     <string name="runtime_avf">AVF 가상화(VM)</string>
     <string name="runtime_proot">PRoot 환경(User)</string>

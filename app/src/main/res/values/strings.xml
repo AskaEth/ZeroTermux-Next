@@ -6,7 +6,7 @@
     <string name="sessions">Sessions</string>
     <string name="sessions_compact">Sessions</string>
     <string name="plugins">Plugins</string>
-    <string name="plugin_entry_source">From the plugin %1$s</string>
+    <string name="plugin_entry_source">From plugin: %1$s</string>
     <string name="settings">Settings</string>
     <string name="runtime_avf">AVF (VM)</string>
     <string name="runtime_proot">PRoot (User)</string>

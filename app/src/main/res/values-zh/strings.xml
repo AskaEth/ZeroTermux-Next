@@ -5,7 +5,7 @@
     <string name="sessions">会话</string>
     <string name="sessions_compact">会话</string>
     <string name="plugins">插件</string>
-    <string name="plugin_entry_source">来源于插件 %1$s</string>
+    <string name="plugin_entry_source">来源于插件：%1$s</string>
     <string name="settings">设置</string>
     <string name="runtime_avf">AVF 虚拟化（VM）</string>
     <string name="runtime_proot">PRoot 环境（User）</string>
