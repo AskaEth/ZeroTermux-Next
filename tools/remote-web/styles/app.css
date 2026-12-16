@@ -99,6 +99,8 @@ h1, h2, h3, p { margin: 0; }
 svg { display: block; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+/* A dialog takes focus itself only so a screen reader starts inside it; the ring belongs on its controls. */
+.dialog:focus-visible { outline: none; }
 .hidden { display: none !important; }
 .zt-mono { font-family: var(--mono); font-size: 12.5px; }
 
