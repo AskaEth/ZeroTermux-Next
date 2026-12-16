@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
@@ -63,6 +64,8 @@ import androidx.compose.animation.core.tween
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.platform.LocalDensity
 
 /**
  * Stored settings that no longer read: nothing can be saved over them, so the page says so and
@@ -165,13 +168,16 @@ internal fun McpPage(
 /** A permission's name under a service, led by the warning icon when it grants full access. */
 @Composable
 private fun ServicePermissionLine(label: String, fullAccess: Boolean) {
+    // The icon is one text line tall: at its default 24 dp it made this line taller than a
+    // plain supporting line, opening a wider gap under the row's label than other rows have.
+    val lineHeight = with(LocalDensity.current) { LocalTextStyle.current.lineHeight.toDp() }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (fullAccess) {
             Icon(
                 painterResource(R.drawable.ic_warning),
                 contentDescription = stringResource(R.string.access_full_access),
                 tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(end = 2.dp),
+                modifier = Modifier.padding(end = 2.dp).size(lineHeight),
             )
         }
         Text(label, color = if (fullAccess) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
