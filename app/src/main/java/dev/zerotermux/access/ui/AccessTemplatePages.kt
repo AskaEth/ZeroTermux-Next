@@ -50,6 +50,7 @@ import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.facts
+import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 
@@ -155,6 +156,7 @@ internal fun AccessTemplatesPage(
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.access_templates_clear_title)) },
             text = { Text(stringResource(R.string.access_templates_clear_confirm)) },
             confirmButton = {
                 ActionTextButton(onClick = { confirmClear = false; onClearDamaged() }) {
@@ -264,6 +266,7 @@ internal fun AccessTemplateDetailPage(
         if (users.isEmpty()) {
             AlertDialog(
                 onDismissRequest = { deleting = false },
+                title = { Text(stringResource(R.string.access_template_delete_title, keepTogether(name))) },
                 text = { Text(stringResource(R.string.access_template_delete_confirm, name)) },
                 confirmButton = {
                     ActionTextButton(onClick = { deleting = false; onDelete() }) {

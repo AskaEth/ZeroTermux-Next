@@ -644,6 +644,7 @@
     <string name="ssh_key_import_unsupported">Jenis kunci ini tidak dapat diimpor.</string>
     <string name="ssh_key_import_ecdsa_only">Hanya kunci ECDSA P-384 yang dapat diimpor.</string>
     <string name="ssh_key_import_unreadable">Berkas bukan kunci privat yang dapat dibaca.</string>
+    <string name="ssh_key_error_title">Kesalahan kunci SSH</string>
     <string name="ssh_connecting">Menghubungkan</string>
     <string name="ssh_signing_in">Sedang masuk</string>
     <string name="ssh_host_key_new">Konfirmasi host</string>
@@ -977,12 +978,14 @@
     <string name="access_templates_unreadable_title">Templat izin tidak dapat dibaca</string>
     <string name="access_templates_unreadable_body">Templat yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
     <string name="access_templates_clear">Hapus dan atur ulang</string>
+    <string name="access_templates_clear_title">Hapus templat yang tidak dapat dibaca?</string>
     <string name="access_templates_clear_confirm">Hapus templat yang tidak dapat dibaca? Tindakan ini tidak dapat dibatalkan, dan layanan yang memakainya kehilangan izin sampai Anda memilih yang lain.</string>
     <string name="access_template_mine_note">Layanan yang memakai templat ini ikut berubah.</string>
     <string name="access_template_duplicate">Salin sebagai templat baru</string>
     <string name="access_template_copy_name">Salinan %1$s</string>
     <string name="access_template_create">Tambah</string>
     <string name="access_template_delete">Hapus templat</string>
+    <string name="access_template_delete_title">Hapus “%1$s”?</string>
     <string name="access_template_delete_confirm">Hapus %1$s? Tindakan ini tidak dapat dibatalkan.</string>
     <string name="access_template_in_use_title">Templat sedang dipakai</string>
     <string name="access_template_in_use_body">Pilih izin lain terlebih dahulu untuk:</string>
@@ -1019,6 +1022,7 @@
     <string name="mcp_confirm_title">%1$s ingin menjalankan perintah</string>
     <string name="mcp_confirm_deny">Tolak</string>
     <string name="mcp_confirm_channel">Konfirmasi perintah</string>
+    <string name="mcp_service_delete_title">Hapus “%1$s”?</string>
     <string name="mcp_service_delete_confirm">Hapus %1$s? Tindakan ini tidak dapat dibatalkan, dan klien yang memakainya tidak dapat terhubung lagi.</string>
     <string name="mcp_service_new">Tambah layanan MCP</string>
     <string name="mcp_service_name">Nama</string>
@@ -1036,6 +1040,8 @@
     <string name="remote_access_browsers_empty">Belum ada browser yang dipasangkan</string>
     <string name="remote_access_browsers_empty_body">Aktifkan akses jarak jauh, lalu masukkan kode pemasangan yang ditampilkan di ponsel ke browser untuk terhubung.</string>
     <string name="remote_access_remove_all">Hapus semua browser</string>
+    <string name="remote_access_remove_title">Keluarkan “%1$s”?</string>
+    <string name="remote_access_remove_all_title">Keluarkan semua peramban?</string>
     <string name="remote_access_remove_confirm">Hapus %1$s? Browser itu harus dipasangkan lagi untuk terhubung.</string>
     <string name="remote_access_remove_all_confirm">Hapus semua browser? Masing-masing harus dipasangkan lagi untuk terhubung.</string>
     <string name="remote_access_last_access">Akses terakhir: %1$s</string>
@@ -1046,6 +1052,7 @@
     <string name="remote_access_unreadable_title">Pengaturan akses jarak jauh tidak dapat dibaca</string>
     <string name="remote_access_unreadable_body">Pengaturan yang tersimpan rusak. Akses jarak jauh tetap nonaktif sampai dihapus, lalu setiap browser harus dipasangkan lagi.</string>
     <string name="access_settings_clear">Hapus dan atur ulang</string>
+    <string name="access_settings_clear_title">Hapus setelan yang rusak?</string>
     <string name="access_settings_clear_confirm">Hapus pengaturan yang rusak? Tindakan ini tidak dapat dibatalkan.</string>
     <string name="ai_long_conversation_mcp">Percakapan ini berakhir bersama sesi terminalnya dan tidak disimpan. Untuk percakapan panjang yang berkelanjutan, hubungkan klien AI lain ke ZeroTermux melalui MCP.</string>
     <string name="ai_open_mcp">Atur MCP</string>

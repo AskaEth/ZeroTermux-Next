@@ -769,6 +769,7 @@
     <string name="ssh_key_import_unsupported">This key type cannot be imported.</string>
     <string name="ssh_key_import_ecdsa_only">Only ECDSA P-384 keys can be imported.</string>
     <string name="ssh_key_import_unreadable">The file is not a readable private key.</string>
+    <string name="ssh_key_error_title">SSH key error</string>
     <string name="ssh_connecting">Connecting</string>
     <string name="ssh_signing_in">Signing in</string>
     <string name="ssh_host_key_new">Confirm the host</string>
@@ -1134,12 +1135,14 @@
     <string name="access_templates_unreadable_title">Permission templates could not be read</string>
     <string name="access_templates_unreadable_body">The saved templates could not be read. Nothing has been changed or deleted.</string>
     <string name="access_templates_clear">Clear and start over</string>
+    <string name="access_templates_clear_title">Clear unreadable templates?</string>
     <string name="access_templates_clear_confirm">Clear the unreadable templates? This cannot be undone, and services that used them lose their permission until you choose another.</string>
     <string name="access_template_mine_note">Services that use this template change with it.</string>
     <string name="access_template_duplicate">Copy as new template</string>
     <string name="access_template_copy_name">%1$s copy</string>
     <string name="access_template_create">Add</string>
     <string name="access_template_delete">Delete template</string>
+    <string name="access_template_delete_title">Delete “%1$s”?</string>
     <string name="access_template_delete_confirm">Delete %1$s? This cannot be undone.</string>
     <string name="access_template_in_use_title">Template in use</string>
     <string name="access_template_in_use_body">Choose another permission for these first:</string>
@@ -1188,6 +1191,7 @@
     <string name="mcp_confirm_title">%1$s wants to run a command</string>
     <string name="mcp_confirm_deny">Deny</string>
     <string name="mcp_confirm_channel">Command confirmations</string>
+    <string name="mcp_service_delete_title">Delete “%1$s”?</string>
     <string name="mcp_service_delete_confirm">Delete %1$s? This cannot be undone, and clients using it can no longer connect.</string>
     <string name="mcp_service_new">Add MCP service</string>
     <string name="mcp_service_name">Name</string>
@@ -1205,6 +1209,8 @@
     <string name="remote_access_browsers_empty">No browsers paired yet</string>
     <string name="remote_access_browsers_empty_body">Turn on remote access, then enter the pairing code shown on the phone in a browser to connect.</string>
     <string name="remote_access_remove_all">Remove all browsers</string>
+    <string name="remote_access_remove_title">Remove “%1$s”?</string>
+    <string name="remote_access_remove_all_title">Remove all browsers?</string>
     <string name="remote_access_remove_confirm">Remove %1$s? It has to pair again to connect.</string>
     <string name="remote_access_remove_all_confirm">Remove all browsers? Each has to pair again to connect.</string>
     <string name="remote_access_last_access">Last access: %1$s</string>
@@ -1219,6 +1225,7 @@
     <string name="remote_access_unreadable_title">Remote access settings cannot be read</string>
     <string name="remote_access_unreadable_body">The stored settings are damaged. Remote access stays off until they are cleared, and every browser then pairs again.</string>
     <string name="access_settings_clear">Clear and start over</string>
+    <string name="access_settings_clear_title">Clear damaged settings?</string>
     <string name="access_settings_clear_confirm">Clear the damaged settings? This cannot be undone.</string>
     <string name="ai_long_conversation_mcp">This conversation ends with its terminal session and is not saved. For a long, continuing conversation, connect another AI client to ZeroTermux through MCP.</string>
     <string name="ai_open_mcp">Set up MCP</string>

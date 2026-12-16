@@ -644,6 +644,7 @@
     <string name="ssh_key_import_unsupported">Ce type de clé ne peut pas être importé.</string>
     <string name="ssh_key_import_ecdsa_only">Seules les clés ECDSA P-384 peuvent être importées.</string>
     <string name="ssh_key_import_unreadable">Le fichier n\'est pas une clé privée lisible.</string>
+    <string name="ssh_key_error_title">Erreur de clé SSH</string>
     <string name="ssh_connecting">Connexion en cours</string>
     <string name="ssh_signing_in">Authentification en cours</string>
     <string name="ssh_host_key_new">Confirmer l\'hôte</string>
@@ -977,12 +978,14 @@
     <string name="access_templates_unreadable_title">Impossible de lire les modèles d’autorisation</string>
     <string name="access_templates_unreadable_body">Les modèles enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.</string>
     <string name="access_templates_clear">Effacer et recommencer</string>
+    <string name="access_templates_clear_title">Effacer les modèles illisibles ?</string>
     <string name="access_templates_clear_confirm">Effacer les modèles illisibles ? Cette action est irréversible, et les services qui les utilisaient perdent leur autorisation jusqu’à ce que vous en choisissiez une autre.</string>
     <string name="access_template_mine_note">Les services qui utilisent ce modèle changent avec lui.</string>
     <string name="access_template_duplicate">Copier comme nouveau modèle</string>
     <string name="access_template_copy_name">Copie de %1$s</string>
     <string name="access_template_create">Ajouter</string>
     <string name="access_template_delete">Supprimer le modèle</string>
+    <string name="access_template_delete_title">Supprimer « %1$s » ?</string>
     <string name="access_template_delete_confirm">Supprimer %1$s ? Cette action est irréversible.</string>
     <string name="access_template_in_use_title">Modèle utilisé</string>
     <string name="access_template_in_use_body">Choisissez d’abord une autre autorisation pour :</string>
@@ -1019,6 +1022,7 @@
     <string name="mcp_confirm_title">%1$s veut exécuter une commande</string>
     <string name="mcp_confirm_deny">Refuser</string>
     <string name="mcp_confirm_channel">Confirmations de commandes</string>
+    <string name="mcp_service_delete_title">Supprimer « %1$s » ?</string>
     <string name="mcp_service_delete_confirm">Supprimer %1$s ? Cette action est irréversible, et les clients qui l’utilisent ne pourront plus se connecter.</string>
     <string name="mcp_service_new">Ajouter un service MCP</string>
     <string name="mcp_service_name">Nom</string>
@@ -1036,6 +1040,8 @@
     <string name="remote_access_browsers_empty">Aucun navigateur associé</string>
     <string name="remote_access_browsers_empty_body">Activez l’accès à distance, puis saisissez dans un navigateur le code d’association affiché sur le téléphone pour vous connecter.</string>
     <string name="remote_access_remove_all">Retirer tous les navigateurs</string>
+    <string name="remote_access_remove_title">Retirer « %1$s » ?</string>
+    <string name="remote_access_remove_all_title">Retirer tous les navigateurs ?</string>
     <string name="remote_access_remove_confirm">Retirer %1$s ? Il devra s’associer à nouveau pour se connecter.</string>
     <string name="remote_access_remove_all_confirm">Retirer tous les navigateurs ? Chacun devra s’associer à nouveau pour se connecter.</string>
     <string name="remote_access_last_access">Dernier accès : %1$s</string>
@@ -1046,6 +1052,7 @@
     <string name="remote_access_unreadable_title">Les réglages d’accès à distance sont illisibles</string>
     <string name="remote_access_unreadable_body">Les réglages enregistrés sont endommagés. L’accès à distance reste désactivé jusqu’à leur effacement, puis chaque navigateur doit s’associer à nouveau.</string>
     <string name="access_settings_clear">Effacer et recommencer</string>
+    <string name="access_settings_clear_title">Effacer les paramètres endommagés ?</string>
     <string name="access_settings_clear_confirm">Effacer les réglages endommagés ? Cette action est irréversible.</string>
     <string name="ai_long_conversation_mcp">Cette conversation se termine avec sa session de terminal et n’est pas enregistrée. Pour une conversation longue et continue, connectez un autre client d’IA à ZeroTermux via MCP.</string>
     <string name="ai_open_mcp">Configurer MCP</string>

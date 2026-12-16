@@ -644,6 +644,7 @@
     <string name="ssh_key_import_unsupported">この種類の鍵はインポートできません。</string>
     <string name="ssh_key_import_ecdsa_only">インポートできるのは ECDSA P-384 鍵のみです。</string>
     <string name="ssh_key_import_unreadable">このファイルは読み取り可能な秘密鍵ではありません。</string>
+    <string name="ssh_key_error_title">SSH 鍵のエラー</string>
     <string name="ssh_connecting">接続中</string>
     <string name="ssh_signing_in">ログイン中</string>
     <string name="ssh_host_key_new">ホストを確認</string>
@@ -977,12 +978,14 @@
     <string name="access_templates_unreadable_title">権限テンプレートを読み込めませんでした</string>
     <string name="access_templates_unreadable_body">保存されたテンプレートを読み込めませんでした。データは変更も削除もされていません。</string>
     <string name="access_templates_clear">消去してやり直す</string>
+    <string name="access_templates_clear_title">読み取れないテンプレートを消去しますか？</string>
     <string name="access_templates_clear_confirm">読み取れないテンプレートを消去しますか？元に戻せません。これを使っていたサービスは、別の権限を選ぶまで権限を失います。</string>
     <string name="access_template_mine_note">このテンプレートを使うサービスの権限も一緒に変わります。</string>
     <string name="access_template_duplicate">新しいテンプレートとしてコピー</string>
     <string name="access_template_copy_name">%1$s のコピー</string>
     <string name="access_template_create">追加</string>
     <string name="access_template_delete">テンプレートを削除</string>
+    <string name="access_template_delete_title">「%1$s」を削除しますか？</string>
     <string name="access_template_delete_confirm">%1$s を削除しますか？元に戻せません。</string>
     <string name="access_template_in_use_title">使用中のテンプレート</string>
     <string name="access_template_in_use_body">先に次の項目の権限を変更してください：</string>
@@ -1019,6 +1022,7 @@
     <string name="mcp_confirm_title">%1$s がコマンドの実行を求めています</string>
     <string name="mcp_confirm_deny">拒否</string>
     <string name="mcp_confirm_channel">コマンドの確認</string>
+    <string name="mcp_service_delete_title">「%1$s」を削除しますか？</string>
     <string name="mcp_service_delete_confirm">%1$s を削除しますか？元に戻せません。これを使うクライアントは接続できなくなります。</string>
     <string name="mcp_service_new">MCP サービスを追加</string>
     <string name="mcp_service_name">名前</string>
@@ -1036,6 +1040,8 @@
     <string name="remote_access_browsers_empty">ペア設定したブラウザはまだありません</string>
     <string name="remote_access_browsers_empty_body">リモートアクセスをオンにしてから、スマートフォンに表示されたペアリングコードをブラウザに入力して接続してください。</string>
     <string name="remote_access_remove_all">すべてのブラウザを削除</string>
+    <string name="remote_access_remove_title">「%1$s」を削除しますか？</string>
+    <string name="remote_access_remove_all_title">すべてのブラウザを削除しますか？</string>
     <string name="remote_access_remove_confirm">%1$s を削除しますか？接続するには再度ペア設定が必要です。</string>
     <string name="remote_access_remove_all_confirm">すべてのブラウザを削除しますか？それぞれ再度ペア設定が必要です。</string>
     <string name="remote_access_last_access">最終アクセス：%1$s</string>
@@ -1046,6 +1052,7 @@
     <string name="remote_access_unreadable_title">リモートアクセスの設定を読み取れません</string>
     <string name="remote_access_unreadable_body">保存された設定が壊れています。消去するまでリモートアクセスはオフのままで、消去後は各ブラウザの再ペア設定が必要です。</string>
     <string name="access_settings_clear">消去してやり直す</string>
+    <string name="access_settings_clear_title">破損した設定を消去しますか？</string>
     <string name="access_settings_clear_confirm">壊れた設定を消去しますか？元に戻せません。</string>
     <string name="ai_long_conversation_mcp">この会話は端末セッションとともに終わり、保存されません。長く続く会話には、別の AI クライアントから MCP で ZeroTermux に接続してください。</string>
     <string name="ai_open_mcp">MCP を設定</string>

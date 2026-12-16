@@ -235,6 +235,7 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
     actionError?.let { message ->
         AlertDialog(
             onDismissRequest = { actionError = null; onFinished(null) },
+            title = { Text(stringResource(R.string.ssh_key_error_title)) },
             text = { Text(stringResource(message)) },
             confirmButton = {
                 ActionTextButton(onClick = { actionError = null; onFinished(null) }) { Text(stringResource(R.string.close)) }

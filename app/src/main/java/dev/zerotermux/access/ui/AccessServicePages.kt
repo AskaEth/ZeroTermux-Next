@@ -62,6 +62,7 @@ import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.facts
+import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.rememberCopyConfirmation
 import dev.zerotermux.common.stringResource
 import androidx.compose.animation.animateContentSize
@@ -92,6 +93,7 @@ private fun DamagedNotice(title: Int, body: Int, onClear: () -> Unit) {
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
+            title = { Text(stringResource(R.string.access_settings_clear_title)) },
             text = { Text(stringResource(R.string.access_settings_clear_confirm)) },
             confirmButton = {
                 ActionTextButton(onClick = { confirming = false; onClear() }) { Text(stringResource(R.string.access_settings_clear)) }
@@ -324,6 +326,7 @@ internal fun McpServicePage(
     if (deleting) {
         AlertDialog(
             onDismissRequest = { deleting = false },
+            title = { Text(stringResource(R.string.mcp_service_delete_title, keepTogether(service.name))) },
             text = { Text(stringResource(R.string.mcp_service_delete_confirm, service.name)) },
             confirmButton = {
                 ActionTextButton(onClick = { deleting = false; onDelete() }) {
@@ -762,6 +765,7 @@ internal fun RemoteAccessPage(
         } else {
             AlertDialog(
                 onDismissRequest = { removing = null },
+                title = { Text(stringResource(R.string.remote_access_remove_title, keepTogether(browser.displayName))) },
                 text = { Text(stringResource(R.string.remote_access_remove_confirm, browser.displayName)) },
                 confirmButton = {
                     ActionTextButton(onClick = { removing = null; onRemoveBrowser(browser) }) {
@@ -775,6 +779,7 @@ internal fun RemoteAccessPage(
     if (removingAll) {
         AlertDialog(
             onDismissRequest = { removingAll = false },
+            title = { Text(stringResource(R.string.remote_access_remove_all_title)) },
             text = { Text(stringResource(R.string.remote_access_remove_all_confirm)) },
             confirmButton = {
                 ActionTextButton(onClick = { removingAll = false; onRemoveAllBrowsers() }) {
