@@ -623,15 +623,28 @@ textarea.field-input { min-height: 96px; resize: vertical; line-height: 1.5; }
 /* ---------- settings ---------- */
 
 .zt-settings-block { margin-bottom: 4px; }
-.zt-swatches { display: flex; gap: 10px; padding: 12px 14px; }
+.zt-swatches { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 6px; }
+/* As on the phone: the color as a circle, its name under it, the chosen one ringed. */
 .zt-swatch {
-  width: 34px; height: 34px; border-radius: 50%;
-  display: grid; place-items: center;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  min-width: 76px; padding: 6px 4px; border: 0; border-radius: 12px; background: none;
+  color: var(--muted); font-size: 12.5px; white-space: nowrap; cursor: pointer;
+  transition: color var(--fast);
+}
+.zt-swatch.is-selected { color: var(--ink); font-weight: 560; }
+.zt-swatch-dot {
+  width: 36px; height: 36px; border-radius: 50%;
   box-shadow: inset 0 0 0 1px var(--line);
   transition: box-shadow var(--fast);
 }
-.zt-swatch.is-active { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--brand); }
-.zt-swatch-dot { width: 22px; height: 22px; border-radius: 50%; }
+.zt-swatch.is-selected .zt-swatch-dot { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--brand); }
+/* Each dot shows its own color's brand tone, whichever color the page is using now. */
+.zt-swatch[data-color="blue"] .zt-swatch-dot { background: #405f91; }
+.zt-swatch[data-color="green"] .zt-swatch-dot { background: #33683a; }
+.zt-swatch[data-color="terracotta"] .zt-swatch-dot { background: #8d4733; }
+:root[data-theme="dark"] .zt-swatch[data-color="blue"] .zt-swatch-dot { background: #a9c7ff; }
+:root[data-theme="dark"] .zt-swatch[data-color="green"] .zt-swatch-dot { background: #9ad49b; }
+:root[data-theme="dark"] .zt-swatch[data-color="terracotta"] .zt-swatch-dot { background: #ffb4a0; }
 .zt-about-hero { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 0 12px; text-align: center; }
 .zt-about-icon { width: 64px; height: 64px; border-radius: 16px; overflow: hidden; background: #f9fbfd; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06); }
 .zt-about-icon svg { width: 150%; height: 150%; margin: -25%; }
