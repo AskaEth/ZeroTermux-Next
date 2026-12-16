@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
  */
 internal class CatalogRepository(
     private val cacheDir: File,
+    private val baselineDir: File = cacheDir,
     private val scope: CoroutineScope,
     private val sites: List<DownloadSite>,
     /** The build's catalog signing key, injected like the site addresses; empty without sites. */
@@ -72,13 +73,14 @@ internal class CatalogRepository(
             return
         }
         val (cached, recordedBaseline) = withContext(dispatcher) {
+            migrateBaselineIfNeeded()
             val cached = CatalogStore.readCache(cacheDir, publicKey)
             // A cache file that no longer verifies reads exactly like no cache; without
             // this line an offline launch's Unreachable hides a corrupted record.
             if (cached == null && File(cacheDir, CatalogStore.CACHE_FILE).isFile) {
                 logWarn("cached catalog rejected: signature or contents failed verification")
             }
-            cached to CatalogStore.readBaseline(cacheDir)
+            cached to CatalogStore.readBaseline(baselineDir)
         }
         if (cached != null) _state.value = CatalogState.Ready(cached.catalog, cached.writtenAt)
         // Rollback protection: a catalog is only adopted when it is at least as new as the
@@ -93,7 +95,7 @@ internal class CatalogRepository(
             // write can only make the next refresh re-adopt the same catalog, never
             // accept an older one.
             withContext(dispatcher) {
-                if (!CatalogStore.writeBaseline(cacheDir, fresh.catalog.generatedAt)) {
+                if (!CatalogStore.writeBaseline(baselineDir, fresh.catalog.generatedAt)) {
                     logWarn("catalog baseline write failed")
                 }
                 if (!CatalogStore.writeCache(cacheDir, fresh.bytes, fresh.signature, publicKey)) {
@@ -193,6 +195,22 @@ internal class CatalogRepository(
         }
     }
 
+    /**
+     * Moves any pre-existing `catalog.baseline` out of [cacheDir] into [baselineDir] once,
+     * so clearing the app cache no longer resets rollback protection.
+     */
+    private fun migrateBaselineIfNeeded() {
+        if (baselineDir.absolutePath == cacheDir.absolutePath) return
+        val legacyFile = File(cacheDir, CatalogStore.BASELINE_FILE)
+        if (!legacyFile.isFile) return
+        val legacyBaseline = CatalogStore.readBaseline(cacheDir)
+        if (legacyBaseline == 0L || CatalogStore.writeBaseline(baselineDir, legacyBaseline)) {
+            legacyFile.delete()
+        } else {
+            logWarn("legacy catalog baseline migration failed")
+        }
+    }
+
     private data class VerifiedCatalog(val catalog: Catalog, val bytes: ByteArray, val signature: String)
 
     companion object {
@@ -202,6 +220,12 @@ internal class CatalogRepository(
          * copy back through [CatalogStore.readCache].
          */
         fun cacheDir(context: Context): File = File(context.cacheDir, "catalog")
+
+        /**
+         * The persistent directory for the rollback baseline (`catalog.baseline`), stored under
+         * `filesDir` so clearing the app cache never resets rollback protection.
+         */
+        fun baselineDir(context: Context): File = File(context.filesDir, "catalog")
     }
 }
 
@@ -217,10 +241,12 @@ internal object CatalogRepositories {
     private var instance: CatalogRepository? = null
 
     fun repository(context: Context): CatalogRepository = instance ?: synchronized(this) {
+        val app = context.applicationContext
         instance ?: CatalogRepository(
-            cacheDir = CatalogRepository.cacheDir(context.applicationContext),
+            cacheDir = CatalogRepository.cacheDir(app),
+            baselineDir = CatalogRepository.baselineDir(app),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            sites = DownloadSite.all(context.applicationContext),
+            sites = DownloadSite.all(app),
         ).also { instance = it }
     }
 }
