@@ -10,7 +10,7 @@
     <string name="runtime_avf">AVF 虚拟化（VM）</string>
     <string name="runtime_proot">PRoot 环境（User）</string>
     <string name="runtime_proot_choice">PRoot 环境</string>
-    <string name="runtime_termux">本地运行</string>
+    <string name="runtime_termux">本机运行</string>
     <string name="edit_environment">编辑环境</string>
     <string name="edit_environment_for">编辑 %1$s</string>
     <string name="runtime_method">运行方式</string>
@@ -123,7 +123,7 @@
     <string name="environment_details">环境详情</string>
     <string name="back">返回</string>
     <string name="no_sessions">还没有会话</string>
-    <string name="local_sessions">本地会话</string>
+    <string name="local_sessions">本机会话</string>
     <string name="my_ssh_sessions">远程 SSH 会话</string>
     <string name="no_sessions_body">从任一环境打开终端，会话就会出现在这里。</string>
     <string name="back_to_environments">返回环境</string>
@@ -309,7 +309,7 @@
     <string name="catalog_empty_title">没有可用的发行版</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">%1$s 分享</string>
-    <string name="from_local">从本地导入</string>
+    <string name="from_local">从文件导入</string>
     <string name="termux_default_environment">Termux 原生环境</string>
     <string name="confirm_environment">确认环境</string>
     <string name="local_import_preview">选择环境备份文件：本应用的导出、原版 ZeroTermux 备份或 rootfs 安装包。</string>
@@ -328,7 +328,7 @@
     <string name="export_environment">导出环境</string>
     <string name="export_in_progress">正在导出环境</string>
     <string name="export_config_saved">环境已导出</string>
-    <string name="export_config_only">在其他设备上用“从本地导入”打开这个文件，即可恢复此环境。</string>
+    <string name="export_config_only">在其他设备上用“从文件导入”打开这个文件，即可恢复此环境。</string>
     <string name="export_cancel">取消导出</string>
     <string name="export_packed_bytes">已打包 %1$s</string>
     <string name="export_failed">导出失败</string>
@@ -367,7 +367,7 @@
     </plurals>
     <string name="batch_delete_ssh_hosts">所选 SSH 主机的会话会结束，已信任的主机密钥会删除。登录用的 SSH 密钥会保留。</string>
     <plurals name="batch_delete_sessions">
-        <item quantity="other">这也会结束 %d 个本地终端会话。</item>
+        <item quantity="other">这也会结束 %d 个本机终端会话。</item>
     </plurals>
     <plurals name="batch_export_success">
         <item quantity="other">已导出 %d 个环境。</item>
@@ -398,7 +398,7 @@
     <string name="install_distro">安装 %1$s</string>
     <string name="other_ways">其他方式</string>
     <string name="home_empty_title">没有可显示的内容</string>
-    <string name="home_empty_body">本地环境和 SSH 主机在显示设置中被隐藏，或者还没有添加。</string>
+    <string name="home_empty_body">本机环境和 SSH 主机在显示设置中被隐藏，或者还没有添加。</string>
     <string name="add_termux">添加 Termux 原生环境</string>
     <string name="other_distributions">下载其他发行版</string>
     <string name="from_cloud_body">下载 Ubuntu、Debian 等发行版。需要联网。</string>

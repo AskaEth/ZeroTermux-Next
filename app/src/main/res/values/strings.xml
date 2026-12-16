@@ -13,7 +13,7 @@
     <string name="runtime_proot_choice">PRoot</string>
     <string name="runtime_avf_short" translatable="false">AVF</string>
     <string name="runtime_proot_short" translatable="false">PRoot</string>
-    <string name="runtime_termux">Local runtime</string>
+    <string name="runtime_termux">Runs on this device</string>
     <string name="edit_environment">Edit environment</string>
     <string name="edit_environment_for">Edit %1$s</string>
     <string name="runtime_method">Runtime</string>
@@ -130,7 +130,7 @@
     <string name="environment_details">Environment details</string>
     <string name="back">Back</string>
     <string name="no_sessions">No sessions yet</string>
-    <string name="local_sessions">Local sessions</string>
+    <string name="local_sessions">Sessions on this device</string>
     <string name="my_ssh_sessions">Remote SSH sessions</string>
     <string name="no_sessions_body">Open a terminal from an environment to see its session here.</string>
     <string name="back_to_environments">Back to environments</string>
@@ -254,7 +254,7 @@
     <string name="sync_confirm_outgoing">The remote will receive: %1$s</string>
     <string name="sync_confirm_keys_clear">Will clear the remote private keys</string>
     <string name="sync_confirm_keys_clear_local">Will clear this device\'s private keys</string>
-    <string name="sync_confirm_keys_removed">Will delete local SSH keys: %1$s</string>
+    <string name="sync_confirm_keys_removed">Will delete SSH keys on this device: %1$s</string>
     <string name="sync_confirm_action">Sync</string>
     <string name="sync_confirm_restore_action">Overwrite device</string>
     <string name="sync_conflicts_title">Sync conflicts</string>
@@ -397,8 +397,8 @@
     </plurals>
     <string name="batch_delete_ssh_hosts">Sessions on the selected SSH hosts end and their trusted host keys are removed. The SSH keys they sign in with are kept.</string>
     <plurals name="batch_delete_sessions">
-        <item quantity="one">This also ends %d local terminal session.</item>
-        <item quantity="other">This also ends %d local terminal sessions.</item>
+        <item quantity="one">This also ends %d terminal session on this device.</item>
+        <item quantity="other">This also ends %d terminal sessions on this device.</item>
     </plurals>
     <plurals name="batch_export_success">
         <item quantity="one">Exported %d environment.</item>
@@ -431,7 +431,7 @@
     <string name="install_distro">Install %1$s</string>
     <string name="other_ways">Other options</string>
     <string name="home_empty_title">Nothing to show</string>
-    <string name="home_empty_body">Local environments and SSH hosts are hidden in display settings, or there are none yet.</string>
+    <string name="home_empty_body">Environments on this device and SSH hosts are hidden in display settings, or there are none yet.</string>
     <string name="add_termux">Add Native Termux</string>
     <string name="other_distributions">Download another distribution</string>
     <string name="from_cloud_body">Download Ubuntu, Debian, or another distribution. Requires internet.</string>
