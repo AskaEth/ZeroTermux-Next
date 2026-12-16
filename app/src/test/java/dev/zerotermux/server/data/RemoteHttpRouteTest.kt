@@ -35,9 +35,12 @@ import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -435,8 +438,12 @@ class RemoteHttpRouteTest {
         val collector = launch(Dispatchers.Default) {
             stream.chunks.collect()
         }
-        store.removePairedBrowser(browser.id)
-        withTimeout(3_000) { collector.join() }
+        try {
+            store.removePairedBrowser(browser.id)
+            withTimeout(3_000) { collector.join() }
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
@@ -459,16 +466,9 @@ class RemoteHttpRouteTest {
             ByteArray(0)
         }
         assertTrue(reply is HttpReply.Upgrade)
-        val upgrade = reply as HttpReply.Upgrade
-
-        val (ws, closePipes) = newPipedWebSocket()
-        val sessionJob = launch(Dispatchers.IO) {
-            upgrade.session(ws)
+        assertTerminalSessionCloses(reply as HttpReply.Upgrade, observer) {
+            store.removePairedBrowser(browser.id)
         }
-        store.removePairedBrowser(browser.id)
-        withTimeout(3_000) { sessionJob.join() }
-        assertTrue(observer.closed.await(1, TimeUnit.SECONDS))
-        closePipes()
     }
 
     @Test
@@ -490,23 +490,16 @@ class RemoteHttpRouteTest {
             ByteArray(0)
         }
         assertTrue(reply is HttpReply.Upgrade)
-        val upgrade = reply as HttpReply.Upgrade
-
-        val (ws, closePipes) = newPipedWebSocket()
-        val sessionJob = launch(Dispatchers.IO) {
-            upgrade.session(ws)
-        }
-        store.setPermission(
-            ServicePermission.Custom(
-                AccessPermission(
-                    zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
-                    environments = AccessScope.Selected(setOf(2L)),
+        assertTerminalSessionCloses(reply as HttpReply.Upgrade, observer) {
+            store.setPermission(
+                ServicePermission.Custom(
+                    AccessPermission(
+                        zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                        environments = AccessScope.Selected(setOf(2L)),
+                    ),
                 ),
-            ),
-        )
-        withTimeout(3_000) { sessionJob.join() }
-        assertTrue(observer.closed.await(1, TimeUnit.SECONDS))
-        closePipes()
+            )
+        }
     }
 
     @Test
@@ -536,22 +529,37 @@ class RemoteHttpRouteTest {
             ByteArray(0)
         }
         assertTrue(reply is HttpReply.Upgrade)
-        val upgrade = reply as HttpReply.Upgrade
+        assertTerminalSessionCloses(reply as HttpReply.Upgrade, observer) {
+            templatesFlow.value = listOf(
+                UserAccessTemplate(
+                    id = templateId,
+                    name = "ReadOnly",
+                    permission = AccessPermission(zones = mapOf(AccessZone.Sessions to AccessLevel.View)),
+                ),
+            )
+        }
+    }
 
+    private suspend fun assertTerminalSessionCloses(
+        upgrade: HttpReply.Upgrade,
+        observer: FakeTerminalObserver,
+        triggerRevoke: () -> Unit,
+    ) {
         val (ws, closePipes) = newPipedWebSocket()
-        val sessionJob = launch(Dispatchers.IO) {
+        // 使用独立作用域运行会话，防止超时取消时 runBlocking 等待阻塞的管道读取而挂死。
+        val sessionScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val sessionJob = sessionScope.launch {
             upgrade.session(ws)
         }
-        templatesFlow.value = listOf(
-            UserAccessTemplate(
-                id = templateId,
-                name = "ReadOnly",
-                permission = AccessPermission(zones = mapOf(AccessZone.Sessions to AccessLevel.View)),
-            ),
-        )
-        withTimeout(3_000) { sessionJob.join() }
-        assertTrue(observer.closed.await(1, TimeUnit.SECONDS))
-        closePipes()
+        try {
+            triggerRevoke()
+            withTimeout(3_000) { sessionJob.join() }
+            assertTrue(observer.closed.await(1, TimeUnit.SECONDS))
+        } finally {
+            closePipes()
+            sessionJob.cancel()
+            sessionScope.cancel()
+        }
     }
 
     private fun newPipedWebSocket(): Pair<WebSocketSession, () -> Unit> {
@@ -563,6 +571,8 @@ class RemoteHttpRouteTest {
             serverIn,
             serverOut,
             onClose = {
+                // JDK PipedInputStream.read() 等待时不检查 closedByReader，需同时关闭写端才能唤醒读协程。
+                runCatching { clientOut.close() }
                 runCatching { serverIn.close() }
                 runCatching { serverOut.close() }
             },
@@ -570,6 +580,8 @@ class RemoteHttpRouteTest {
         return ws to {
             runCatching { clientOut.close() }
             runCatching { clientIn.close() }
+            runCatching { serverIn.close() }
+            runCatching { serverOut.close() }
         }
     }
 }

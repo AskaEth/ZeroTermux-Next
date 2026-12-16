@@ -149,24 +149,41 @@ internal class WebSocketSession(
     suspend fun sendClose(code: Int = 1000, reason: String = "") {
         if (closeSent) return
         closeSent = true
-        val reasonBytes = reason.toByteArray(Charsets.UTF_8).copyOf(MAX_CLOSE_REASON_BYTES)
-        val payload = ByteArray(2 + reasonBytes.size)
-        payload[0] = (code shr 8).toByte()
-        payload[1] = code.toByte()
-        reasonBytes.copyInto(payload, 2)
-        sendRaw(OPCODE_CLOSE, payload)
+        sendRaw(OPCODE_CLOSE, buildClosePayload(code, reason))
     }
 
     /** Ends the session; best-effort close frame, then closes the underlying transport. */
     suspend fun close() {
         peerClosed = true
         try {
-            sendClose()
+            // 若 writeMutex 正被阻塞在写操作上的协程持有，不等待锁，直接关闭底层传输以打断读写阻塞。
+            if (!closeSent && writeMutex.tryLock()) {
+                try {
+                    if (!closeSent) {
+                        closeSent = true
+                        val payload = buildClosePayload(1000, "")
+                        output.write(header(OPCODE_CLOSE, payload.size))
+                        output.write(payload)
+                        output.flush()
+                    }
+                } finally {
+                    writeMutex.unlock()
+                }
+            }
         } catch (_: IOException) {
             // The peer may already be gone; closing the transport still unblocks readers.
         } finally {
             onClose()
         }
+    }
+
+    private fun buildClosePayload(code: Int, reason: String): ByteArray {
+        val reasonBytes = reason.toByteArray(Charsets.UTF_8).copyOf(MAX_CLOSE_REASON_BYTES)
+        val payload = ByteArray(2 + reasonBytes.size)
+        payload[0] = (code shr 8).toByte()
+        payload[1] = code.toByte()
+        reasonBytes.copyInto(payload, 2)
+        return payload
     }
 
     private suspend fun sendData(opcode: Int, payload: ByteArray) {
@@ -213,7 +230,7 @@ internal class WebSocketSession(
             }
             127L -> {
                 val buf = ByteArray(8)
-                readFully(buf)
+                if (!readFullyOrNull(buf)) return null
                 length = ByteBuffer.wrap(buf).long
                 if (length < 0 || length < 65536) throw WsException(1002)
             }
@@ -224,9 +241,10 @@ internal class WebSocketSession(
         // append() cannot help a single frame that would not fit in memory.
         if (opcode < OPCODE_CLOSE && length > MAX_MESSAGE_BYTES) throw WsException(1009)
         if (length > Int.MAX_VALUE) throw WsException(1009)
-        val mask = ByteArray(4).also { readFully(it) }
+        val mask = ByteArray(4)
+        if (!readFullyOrNull(mask)) return null
         val payload = ByteArray(length.toInt())
-        readFully(payload)
+        if (!readFullyOrNull(payload)) return null
         for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
         lastInboundNanos = nowNanos()
         if (opcode == OPCODE_CLOSE) {
@@ -299,17 +317,23 @@ internal class WebSocketSession(
 
     private fun readByte(): Int? = readByteOrNull()
 
-    private fun readFully(out: ByteArray) {
+    /** 读满 [out]；若连接已主动关闭则返回 false，意外断开则按协议错误抛出。 */
+    private fun readFullyOrNull(out: ByteArray): Boolean {
         var offset = 0
         while (offset < out.size) {
             val read = try {
                 input.read(out, offset, out.size - offset)
-            } catch (e: IOException) {
+            } catch (_: IOException) {
+                if (isClosed) return false
                 throw WsException(1002)
             }
-            if (read < 0) throw WsException(1002)
+            if (read < 0) {
+                if (isClosed) return false
+                throw WsException(1002)
+            }
             offset += read
         }
+        return true
     }
 
     private companion object {
