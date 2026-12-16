@@ -427,36 +427,43 @@ internal fun CreateEnvironmentScreen(
                     }
                 }
                 CreationStage.CloudCatalog -> {
-                    when (catalogState) {
-                        CatalogState.Loading -> item {
-                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                        }
-                        CatalogState.Unreachable -> item {
-                            // Plain text takes the rows' 16 dp inset, on the line of the catalog rows' text.
-                            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    stringResource(R.string.catalog_unreachable),
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                                ActionTextButton(onClick = onRefreshCatalog) {
-                                    Text(stringResource(R.string.retry))
+                    item(key = "catalog-state") {
+                        StateSwap(
+                            targetState = catalogState,
+                            contentKey = { it::class },
+                            label = "catalog state",
+                        ) { shownCatalog ->
+                            when (shownCatalog) {
+                                CatalogState.Loading -> {
+                                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                                }
+                                CatalogState.Unreachable -> {
+                                    // Plain text takes the rows' 16 dp inset, on the line of the catalog rows' text.
+                                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            stringResource(R.string.catalog_unreachable),
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                        ActionTextButton(onClick = onRefreshCatalog) {
+                                            Text(stringResource(R.string.retry))
+                                        }
+                                    }
+                                }
+                                is CatalogState.Ready -> {
+                                    shownCatalog.cachedAt?.let { writtenAt ->
+                                        Text(
+                                            stringResource(
+                                                R.string.catalog_cached,
+                                                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                                    .format(Date(writtenAt)),
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        else -> Unit
-                    }
-                    (catalogState as? CatalogState.Ready)?.cachedAt?.let { writtenAt ->
-                        item {
-                            Text(
-                                stringResource(
-                                    R.string.catalog_cached,
-                                    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                                        .format(Date(writtenAt)),
-                                ),
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     }
                     item {

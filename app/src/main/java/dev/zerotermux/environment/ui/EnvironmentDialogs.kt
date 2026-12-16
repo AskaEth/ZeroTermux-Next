@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.CloneJob
@@ -209,31 +210,42 @@ internal fun BatchCloneDialog(
                     val result = results?.firstOrNull { it.sourceId == source.id }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(source.displayName(), style = MaterialTheme.typography.bodyLarge)
-                        when {
-                            result != null -> CloneOutcomeLine(result, cloneNames)
-                            else -> when (val job = jobs[source.id]) {
-                                is CloneJob.Running -> {
-                                    val fraction = if (job.totalBytes > 0) {
-                                        (job.copiedBytes.toFloat() / job.totalBytes).coerceIn(0f, 1f)
-                                    } else {
-                                        null
+                        val job = jobs[source.id]
+                        val clonePhase = when {
+                            result != null -> 2
+                            job is CloneJob.Running -> 1
+                            else -> 0
+                        }
+                        StateSwap(targetState = clonePhase, label = "clone phase") { phase ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                when (phase) {
+                                    2 -> result?.let { CloneOutcomeLine(it, cloneNames) }
+                                    1 -> {
+                                        val runningJob = job as? CloneJob.Running
+                                        if (runningJob != null) {
+                                            val fraction = if (runningJob.totalBytes > 0) {
+                                                (runningJob.copiedBytes.toFloat() / runningJob.totalBytes).coerceIn(0f, 1f)
+                                            } else {
+                                                null
+                                            }
+                                            if (fraction == null) {
+                                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                            } else {
+                                                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                                            }
+                                            Text(
+                                                stringResource(R.string.clone_copied, formatBytes(runningJob.copiedBytes), formatBytes(runningJob.totalBytes)),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
-                                    if (fraction == null) {
-                                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                                    } else {
-                                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                                    }
-                                    Text(
-                                        stringResource(R.string.clone_copied, formatBytes(job.copiedBytes), formatBytes(job.totalBytes)),
+                                    else -> Text(
+                                        stringResource(R.string.clone_waiting),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                else -> Text(
-                                    stringResource(R.string.clone_waiting),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
                         }
                     }
@@ -241,15 +253,19 @@ internal fun BatchCloneDialog(
             }
         },
         confirmButton = {
-            if (results == null) {
-                ActionTextButton(onClick = onCancel) { Text(stringResource(R.string.clone_cancel)) }
-            } else {
-                ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+            StateSwap(targetState = results == null, label = "clone confirm") { active ->
+                if (active) {
+                    ActionTextButton(onClick = onCancel) { Text(stringResource(R.string.clone_cancel)) }
+                } else {
+                    ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+                }
             }
         },
         dismissButton = {
-            if (results == null) {
-                ActionTextButton(onClick = onHide) { Text(stringResource(R.string.clone_hide)) }
+            StateSwap(targetState = results == null, label = "clone dismiss") { active ->
+                if (active) {
+                    ActionTextButton(onClick = onHide) { Text(stringResource(R.string.clone_hide)) }
+                }
             }
         },
     )

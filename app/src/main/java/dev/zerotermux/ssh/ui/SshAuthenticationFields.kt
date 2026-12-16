@@ -50,6 +50,7 @@ import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.ssh.AuthStep
@@ -232,66 +233,74 @@ internal fun SshAuthenticationDialog(
     val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = ::dismiss,
-        title = { Text(title, color = if (step == AuthStep.HostKeyChanged) colors.error else Color.Unspecified) },
+        title = {
+            StateSwap(targetState = step, label = "ssh auth title") { shownStep ->
+                Text(title, color = if (shownStep == AuthStep.HostKeyChanged) colors.error else Color.Unspecified)
+            }
+        },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(host.endpoint(), color = colors.onSurfaceVariant)
-                body?.let { Text(it) }
-                when (step) {
-                    AuthStep.HostKeyNew -> presented?.let { HostKeyBox(it) }
-                    AuthStep.HostKeyChanged -> {
-                        host.hostKey?.let { HostKeyBox(it, label = stringResource(R.string.ssh_host_key_previous)) }
-                        presented?.let { HostKeyBox(it, label = stringResource(R.string.ssh_host_key_current)) }
-                    }
-                    AuthStep.Password, AuthStep.Passphrase -> SecretField(
-                        value = secret,
-                        onValueChange = {
-                            secret = it
-                            // The message was about the previous entry, not the one being typed.
-                        },
-                        label = stringResource(
-                            when (step) {
-                                AuthStep.Password -> R.string.ssh_auth_password
-                                else -> R.string.ssh_passphrase_label
-                            },
-                        ),
-                        error = if (wrongSecret) {
-                            stringResource(
-                                when (step) {
-                                    AuthStep.Password -> R.string.ssh_password_wrong
-                                    else -> R.string.ssh_passphrase_wrong
+                StateSwap(targetState = step, label = "ssh auth body") { shownStep ->
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        body?.let { Text(it) }
+                        when (shownStep) {
+                            AuthStep.HostKeyNew -> presented?.let { HostKeyBox(it) }
+                            AuthStep.HostKeyChanged -> {
+                                host.hostKey?.let { HostKeyBox(it, label = stringResource(R.string.ssh_host_key_previous)) }
+                                presented?.let { HostKeyBox(it, label = stringResource(R.string.ssh_host_key_current)) }
+                            }
+                            AuthStep.Password, AuthStep.Passphrase -> SecretField(
+                                value = secret,
+                                onValueChange = {
+                                    secret = it
+                                    // The message was about the previous entry, not the one being typed.
                                 },
+                                label = stringResource(
+                                    when (shownStep) {
+                                        AuthStep.Password -> R.string.ssh_auth_password
+                                        else -> R.string.ssh_passphrase_label
+                                    },
+                                ),
+                                error = if (wrongSecret) {
+                                    stringResource(
+                                        when (shownStep) {
+                                            AuthStep.Password -> R.string.ssh_password_wrong
+                                            else -> R.string.ssh_passphrase_wrong
+                                        },
+                                    )
+                                } else null,
+                                last = true,
+                                onDone = { if (canSubmit) submit() },
                             )
-                        } else null,
-                        last = true,
-                        onDone = { if (canSubmit) submit() },
-                    )
-                    AuthStep.Questions -> questions?.prompts?.forEachIndexed { index, prompt ->
-                        SecretField(
-                            value = answers.getOrElse(index) { "" },
-                            onValueChange = { answers[index] = it },
-                            // Prompts usually end with ": ", which reads oddly as a field label.
-                            label = prompt.text.trim().removeSuffix(":"),
-                            error = if (wrongSecret && index == answers.lastIndex) stringResource(R.string.ssh_answers_wrong) else null,
-                            hidden = !prompt.echo,
-                            last = index == answers.lastIndex,
-                            onDone = { if (canSubmit) submit() },
-                        )
-                    }
-                    else -> Unit
-                }
-                if (step == AuthStep.Connecting || step == AuthStep.SigningIn) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-                if (finished) {
-                    ActionTextButton(onClick = onChangeMethod) { Text(stringResource(R.string.ssh_change_method)) }
-                    if (step == AuthStep.Failed) {
-                        onSendReport?.let { report ->
-                            ActionTextButton(onClick = { report(auth.failure) }) {
-                                Text(stringResource(R.string.problem_report_entry))
+                            AuthStep.Questions -> questions?.prompts?.forEachIndexed { index, prompt ->
+                                SecretField(
+                                    value = answers.getOrElse(index) { "" },
+                                    onValueChange = { answers[index] = it },
+                                    // Prompts usually end with ": ", which reads oddly as a field label.
+                                    label = prompt.text.trim().removeSuffix(":"),
+                                    error = if (wrongSecret && index == answers.lastIndex) stringResource(R.string.ssh_answers_wrong) else null,
+                                    hidden = !prompt.echo,
+                                    last = index == answers.lastIndex,
+                                    onDone = { if (canSubmit) submit() },
+                                )
+                            }
+                            else -> Unit
+                        }
+                        if (shownStep == AuthStep.Connecting || shownStep == AuthStep.SigningIn) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
+                        if (finished) {
+                            ActionTextButton(onClick = onChangeMethod) { Text(stringResource(R.string.ssh_change_method)) }
+                            if (shownStep == AuthStep.Failed) {
+                                onSendReport?.let { report ->
+                                    ActionTextButton(onClick = { report(auth.failure) }) {
+                                        Text(stringResource(R.string.problem_report_entry))
+                                    }
+                                }
                             }
                         }
                     }
@@ -299,34 +308,43 @@ internal fun SshAuthenticationDialog(
             }
         },
         dismissButton = {
-            when (step) {
-                // Connecting anyway is possible but never the default; it sits on the left in the error color.
-                AuthStep.HostKeyChanged -> ActionTextButton(onClick = { flow.trustHostKey() }, contentColor = colors.error) {
-                    Text(stringResource(R.string.ssh_host_key_replace))
-                }
-                else -> ActionTextButton(onClick = ::dismiss) {
-                    Text(stringResource(if (finished) R.string.close else R.string.cancel))
+            val dismissMode = when {
+                step == AuthStep.HostKeyChanged -> 0
+                finished -> 1
+                else -> 2
+            }
+            StateSwap(targetState = dismissMode, label = "ssh auth dismiss") { mode ->
+                when (mode) {
+                    // Connecting anyway is possible but never the default; it sits on the left in the error color.
+                    0 -> ActionTextButton(onClick = { flow.trustHostKey() }, contentColor = colors.error) {
+                        Text(stringResource(R.string.ssh_host_key_replace))
+                    }
+                    else -> ActionTextButton(onClick = ::dismiss) {
+                        Text(stringResource(if (mode == 1) R.string.close else R.string.cancel))
+                    }
                 }
             }
         },
         confirmButton = {
-            when (step) {
-                AuthStep.HostKeyNew -> ActionTextButton(onClick = { flow.trustHostKey() }) {
-                    Text(stringResource(R.string.ssh_host_key_trust))
+            StateSwap(targetState = step, label = "ssh auth confirm") { shownStep ->
+                when (shownStep) {
+                    AuthStep.HostKeyNew -> ActionTextButton(onClick = { flow.trustHostKey() }) {
+                        Text(stringResource(R.string.ssh_host_key_trust))
+                    }
+                    AuthStep.HostKeyChanged -> ActionTextButton(onClick = onClose) {
+                        Text(stringResource(R.string.ssh_host_key_dont_connect))
+                    }
+                    AuthStep.Password, AuthStep.Passphrase -> ActionTextButton(enabled = canSubmit, onClick = ::submit) {
+                        Text(stringResource(if (shownStep == AuthStep.Password) R.string.ssh_continue else R.string.ssh_unlock))
+                    }
+                    AuthStep.Questions -> ActionTextButton(enabled = canSubmit, onClick = ::submit) {
+                        Text(stringResource(R.string.ssh_continue))
+                    }
+                    AuthStep.Canceled, AuthStep.Failed -> ActionTextButton(
+                        onClick = { flow.retry() },
+                    ) { Text(stringResource(R.string.retry)) }
+                    AuthStep.Connecting, AuthStep.SigningIn -> Unit
                 }
-                AuthStep.HostKeyChanged -> ActionTextButton(onClick = onClose) {
-                    Text(stringResource(R.string.ssh_host_key_dont_connect))
-                }
-                AuthStep.Password, AuthStep.Passphrase -> ActionTextButton(enabled = canSubmit, onClick = ::submit) {
-                    Text(stringResource(if (step == AuthStep.Password) R.string.ssh_continue else R.string.ssh_unlock))
-                }
-                AuthStep.Questions -> ActionTextButton(enabled = canSubmit, onClick = ::submit) {
-                    Text(stringResource(R.string.ssh_continue))
-                }
-                AuthStep.Canceled, AuthStep.Failed -> ActionTextButton(
-                    onClick = { flow.retry() },
-                ) { Text(stringResource(R.string.retry)) }
-                AuthStep.Connecting, AuthStep.SigningIn -> Unit
             }
         },
     )

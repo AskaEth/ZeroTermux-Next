@@ -28,6 +28,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.RowGroup
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.report.ProblemKind
@@ -138,59 +139,64 @@ internal fun ProblemReportScreen(
             )
         }
         item(key = "actions") {
-            when (state) {
-                SendState.Sending -> Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
-                    Text(
-                        stringResource(R.string.problem_report_sending),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                SendState.Sent -> Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.problem_report_sent),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = onClose, elevation = null) {
-                        Text(stringResource(R.string.problem_report_done))
-                    }
-                }
-                else -> Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (state == SendState.Failed) {
-                        Text(
-                            stringResource(R.string.problem_report_failed),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            StateSwap(
+                targetState = state,
+                label = "report actions",
+            ) { shownState ->
+                when (shownState) {
+                    SendState.Sending -> Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ActionTextButton(onClick = onClose) {
-                            Text(stringResource(R.string.cancel))
+                        CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
+                        Text(
+                            stringResource(R.string.problem_report_sending),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    SendState.Sent -> Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.problem_report_sent),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(onClick = onClose, elevation = null) {
+                            Text(stringResource(R.string.problem_report_done))
                         }
-                        Button(onClick = onSend, elevation = null) {
+                    }
+                    else -> Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (shownState == SendState.Failed) {
                             Text(
-                                stringResource(
-                                    if (state == SendState.Failed) R.string.retry
-                                    else R.string.problem_report_confirm,
-                                ),
+                                stringResource(R.string.problem_report_failed),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium,
                             )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ActionTextButton(onClick = onClose) {
+                                Text(stringResource(R.string.cancel))
+                            }
+                            Button(onClick = onSend, elevation = null) {
+                                Text(
+                                    stringResource(
+                                        if (shownState == SendState.Failed) R.string.retry
+                                        else R.string.problem_report_confirm,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }

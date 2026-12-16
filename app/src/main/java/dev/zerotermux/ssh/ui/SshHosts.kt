@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.SelectionMark
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.hiddenWhile
@@ -296,10 +297,16 @@ private fun SshHostRow(
                             .semantics { contentDescription = connectLabel },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        if (connecting) {
-                            CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
-                        } else {
-                            Text(stringResource(R.string.connect), Modifier.clearAndSetSemantics {})
+                        StateSwap(
+                            targetState = connecting,
+                            contentAlignment = Alignment.Center,
+                            label = "ssh connect",
+                        ) { isConnecting ->
+                            if (isConnecting) {
+                                CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
+                            } else {
+                                Text(stringResource(R.string.connect), Modifier.clearAndSetSemantics {})
+                            }
                         }
                     }
                     SelectionMark(visible = selected != null, checked = selected == true)

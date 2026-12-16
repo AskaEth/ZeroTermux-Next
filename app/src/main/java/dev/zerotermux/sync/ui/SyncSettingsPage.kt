@@ -308,19 +308,23 @@ internal fun SyncSettingsPage(
                         Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (status.running) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Text(stringResource(R.string.sync_running), style = MaterialTheme.typography.bodyMedium)
-                        } else {
-                            Text(
-                                syncStatusText(status),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (status.outcome is SyncOutcome.Failed) {
-                                    MaterialTheme.colorScheme.error
+                        StateSwap(targetState = status.running, label = "sync status") { running ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (running) {
+                                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    Text(stringResource(R.string.sync_running), style = MaterialTheme.typography.bodyMedium)
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
+                                    Text(
+                                        syncStatusText(status),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (status.outcome is SyncOutcome.Failed) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
                         }
                         val reportable = (status.outcome as? SyncOutcome.Failed)?.kind
                             ?.takeIf { !status.running && !status.keysSkippedForPassphrase && it.reportable }

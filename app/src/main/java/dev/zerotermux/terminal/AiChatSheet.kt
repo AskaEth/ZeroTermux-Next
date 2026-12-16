@@ -61,6 +61,7 @@ import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.AppInfoRow
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.facts
@@ -169,13 +170,19 @@ internal fun AiChatSheet(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send() }),
                 )
-                if (busy) {
-                    ActionTextButton(onClick = onStop, contentColor = MaterialTheme.colorScheme.error) {
-                        Text(stringResource(R.string.ai_stop))
-                    }
-                } else {
-                    Button(onClick = { send() }, enabled = draft.isNotBlank(), elevation = null) {
-                        Text(stringResource(if (entries.isEmpty()) R.string.ai_start else R.string.ai_chat_send))
+                StateSwap(
+                    targetState = busy,
+                    contentAlignment = Alignment.CenterEnd,
+                    label = "send or stop",
+                ) { isBusy ->
+                    if (isBusy) {
+                        ActionTextButton(onClick = onStop, contentColor = MaterialTheme.colorScheme.error) {
+                            Text(stringResource(R.string.ai_stop))
+                        }
+                    } else {
+                        Button(onClick = { send() }, enabled = draft.isNotBlank(), elevation = null) {
+                            Text(stringResource(if (entries.isEmpty()) R.string.ai_start else R.string.ai_chat_send))
+                        }
                     }
                 }
             }
