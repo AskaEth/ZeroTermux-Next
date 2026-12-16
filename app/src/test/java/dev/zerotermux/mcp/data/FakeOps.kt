@@ -58,6 +58,7 @@ import dev.zerotermux.mcp.McpSyncStatus
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.McpToolResult
 import dev.zerotermux.mcp.McpReply
+import dev.zerotermux.mcp.McpFailReason
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
