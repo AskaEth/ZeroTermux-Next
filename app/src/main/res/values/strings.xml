@@ -2,9 +2,9 @@
 <resources>
     <string name="app_name" translatable="false">ZeroTermux</string>
     <string name="environments">Environments</string>
-    <string name="environments_compact">Linux</string>
+    <string name="environments_compact">Environments</string>
     <string name="sessions">Sessions</string>
-    <string name="sessions_compact">Shells</string>
+    <string name="sessions_compact">Sessions</string>
     <string name="plugins">Plugins</string>
     <string name="plugin_entry_source">From the plugin %1$s</string>
     <string name="settings">Settings</string>
