@@ -326,7 +326,9 @@ class SocketListenerTest {
     @Test
     fun sseStreamEmitsKeepaliveCommentsAndReleasesSlotsAcrossReconnects() {
         val port = newListener(
-            route = { _, _ ->
+            // Only the events path streams: the closing plain request must get a reply that ends.
+            route = { head, _ ->
+                if (head.path != "/api/events") return@newListener HttpReply.Fixed(200, body = OK_BODY)
                 HttpReply.Stream(
                     200,
                     SSE_HEADERS,
