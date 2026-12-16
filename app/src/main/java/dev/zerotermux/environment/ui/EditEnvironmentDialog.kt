@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.plainText
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.RuntimeChecks
@@ -141,9 +142,8 @@ internal fun RuntimeDialog(
                 },
                 enabled = changed,
             ) {
-                AnimatedContent(
+                StateSwap(
                     targetState = stopsFirst,
-                    transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                     label = "save label",
                 ) { stopping ->
                     Text(stringResource(if (stopping) R.string.stop_and_save else R.string.save))

@@ -63,6 +63,7 @@ import dev.zerotermux.common.keepWordsTogether
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.settings.AppearanceSettings
@@ -364,9 +365,8 @@ private fun StepDots(current: Int) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         OnboardingStep.entries.indices.forEach { i ->
-            AnimatedContent(
+            StateSwap(
                 targetState = i == current,
-                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                 label = "step dot",
             ) { active ->
                 Box(

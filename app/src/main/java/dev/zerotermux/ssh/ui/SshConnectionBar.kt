@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.terminal.ExtraKeysBackground
@@ -44,10 +45,9 @@ internal fun SshConnectionBar(
     /** Shown on the disconnected state only; null when the build has no report endpoint. */
     onSendReport: (() -> Unit)? = null,
 ) {
-    AnimatedContent(
+    StateSwap(
         targetState = connection,
         contentKey = { it::class },
-        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
         modifier = Modifier.fillMaxWidth().background(ExtraKeysBackground),
         label = "ssh connection",
     ) { shown ->

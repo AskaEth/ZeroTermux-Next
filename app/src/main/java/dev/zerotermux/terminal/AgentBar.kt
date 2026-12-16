@@ -41,6 +41,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.LEADING_ICON_SIZE
 import dev.zerotermux.common.PULSE_TRANSITION_MS
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.stringResource
@@ -69,10 +70,9 @@ internal fun AgentBar(
     /** Opens the whole conversation; the bar is that conversation folded to its current step. */
     onExpand: () -> Unit,
 ) {
-    AnimatedContent(
+    StateSwap(
         targetState = state,
         contentKey = { it::class to (it as? AgentState.Working)?.step },
-        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
         modifier = Modifier.fillMaxWidth().background(ExtraKeysBackground)
             .actionRow(onClickLabel = stringResource(R.string.ai_chat_open), onClick = onExpand)
             .semantics { liveRegion = LiveRegionMode.Polite },

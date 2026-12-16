@@ -40,7 +40,9 @@ import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.EmptyState
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.inPlaceFade
@@ -148,8 +150,6 @@ internal fun SyncSettingsPage(
     // The form never holds the trusted host key; saving keeps it for the same endpoint, so the
     // comparison leaves it out or a trusted SFTP destination would never read as saved.
     val savedFields = saved?.copy(hostKey = null)
-    val reveal = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS))
-    val hide = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS))
 
     CenteredList(modifier) {
         item(key = "method") {
@@ -163,7 +163,7 @@ internal fun SyncSettingsPage(
             RowGroup(stringResource(R.string.sync_group_connection)) {
                 // A Workers endpoint only exists after Cloudflare's deploy flow, which also sets the
                 // token, so deploying comes before the fields it fills.
-                AnimatedVisibility(visible = method == SyncMethod.Workers, enter = reveal, exit = hide) {
+                Reveal(visible = method == SyncMethod.Workers) {
                     AppActionRow(
                         label = stringResource(R.string.sync_workers_deploy),
                         supporting = stringResource(
@@ -302,7 +302,7 @@ internal fun SyncSettingsPage(
         }
         item(key = "status") {
             // Syncing needs a saved configuration; until then the section does not exist.
-            AnimatedVisibility(visible = saved != null, enter = reveal, exit = hide) {
+            Reveal(visible = saved != null) {
                 RowGroup(stringResource(R.string.sync_group_status)) {
                     Column(
                         Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
@@ -324,11 +324,7 @@ internal fun SyncSettingsPage(
                         }
                         val reportable = (status.outcome as? SyncOutcome.Failed)?.kind
                             ?.takeIf { !status.running && !status.keysSkippedForPassphrase && it.reportable }
-                        AnimatedVisibility(
-                            visible = reportable != null && onReportFailure != null,
-                            enter = reveal,
-                            exit = hide,
-                        ) {
+                        Reveal(visible = reportable != null && onReportFailure != null) {
                             ActionTextButton(
                                 onClick = { reportable?.let { onReportFailure?.invoke(it) } },
                                 contentPadding = PaddingValues(vertical = 12.dp),
@@ -358,11 +354,10 @@ internal fun SyncSettingsPage(
             }
         }
         item(key = "snapshots") {
-            AnimatedVisibility(visible = saved != null, enter = reveal, exit = hide) {
+            Reveal(visible = saved != null) {
                 RowGroup(stringResource(R.string.sync_snapshots)) {
-                    AnimatedContent(
+                    StateSwap(
                         targetState = snapshots.isEmpty(),
-                        transitionSpec = { inPlaceFade() },
                         label = "sync snapshots",
                     ) { empty ->
                         if (empty) {

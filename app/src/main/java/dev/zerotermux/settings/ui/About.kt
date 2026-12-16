@@ -2,6 +2,7 @@ package dev.zerotermux.settings.ui
 
 import dev.zerotermux.common.rememberCopyConfirmation
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -156,9 +157,8 @@ private fun LinkRow(title: String, detail: String?, trailing: Int, onClickLabel:
         supporting = detail,
         onClickLabel = onClickLabel,
         trailing = {
-            AnimatedContent(
+            StateSwap(
                 targetState = trailing,
-                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                 label = "link row icon",
             ) { icon -> AppIcon(icon, modifier = Modifier.size(TRAILING_ICON_SIZE)) }
         },

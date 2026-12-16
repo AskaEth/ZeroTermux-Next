@@ -14,9 +14,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -726,6 +730,51 @@ internal fun CheckRow(
 /** The cross-fade for content replaced in place: a label, a value, a state word. */
 internal fun inPlaceFade() =
     fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS))
+
+/**
+ * Cross-fades between mutually exclusive states (loading, progress, result, empty vs. list)
+ * using the shared short UI transition duration.
+ */
+@Composable
+internal fun <T> StateSwap(
+    targetState: T,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+    label: String = "state swap",
+    contentKey: (targetState: T) -> Any? = { it },
+    content: @Composable AnimatedContentScope.(targetState: T) -> Unit,
+) {
+    AnimatedContent(
+        targetState = targetState,
+        modifier = modifier,
+        transitionSpec = { inPlaceFade() },
+        contentAlignment = contentAlignment,
+        label = label,
+        contentKey = contentKey,
+        content = content,
+    )
+}
+
+/**
+ * Expands and fades in conditional content (errors, hints, disclosed sections) using the shared
+ * short UI transition duration.
+ */
+@Composable
+internal fun Reveal(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    label: String = "reveal",
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
+        exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
+        label = label,
+        content = content,
+    )
+}
 
 /**
  * A row's supporting line that may change while shown, such as a root check going from

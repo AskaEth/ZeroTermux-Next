@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.RowGroup
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.LineMark
 import dev.zerotermux.common.inPlaceFade
 import dev.zerotermux.common.rowBleed
@@ -560,10 +561,9 @@ private fun EnvironmentRow(
                     Box(contentAlignment = Alignment.CenterEnd) {
                         if (!stacked) {
                             Box(Modifier.hiddenWhile(selected != null)) {
-                                AnimatedContent(
+                                StateSwap(
                                     // The install's kind, not its byte counts, decides the button.
                                     targetState = Triple(busyLabel != null || exporting, environment.status, environment.install?.let { it::class }),
-                                    transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                                     contentAlignment = Alignment.CenterEnd,
                                     label = "row action",
                                 ) { (busy, status, _) ->

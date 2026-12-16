@@ -60,7 +60,9 @@ import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.FieldLabel
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
@@ -87,8 +89,6 @@ internal fun AiSettingsPage(
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
     val showForm = editing || settings.connection == null
-    val reveal = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS))
-    val hide = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS))
 
     CenteredList(modifier) {
         item(key = "switch") {
@@ -102,11 +102,10 @@ internal fun AiSettingsPage(
             }
         }
         item(key = "connection") {
-            AnimatedVisibility(visible = settings.enabled, enter = reveal, exit = hide) {
+            Reveal(visible = settings.enabled) {
                 RowGroup(stringResource(R.string.ai_connection)) {
-                    AnimatedContent(
+                    StateSwap(
                         targetState = showForm,
-                        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                         label = "connection",
                     ) { form ->
                         val saved = settings.connection
@@ -134,7 +133,7 @@ internal fun AiSettingsPage(
             }
         }
         item(key = "terminal") {
-            AnimatedVisibility(visible = settings.enabled, enter = reveal, exit = hide) {
+            Reveal(visible = settings.enabled) {
                 Column {
                     RowGroup(stringResource(R.string.ai_approval), modifier = Modifier.selectableGroup()) {
                         AiApproval.entries.forEach { choice ->
@@ -222,9 +221,8 @@ private sealed interface CheckState {
 
 @Composable
 private fun CheckResult(state: CheckState, modifier: Modifier = Modifier) {
-    AnimatedContent(
+    StateSwap(
         targetState = state,
-        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
         label = "check result",
         modifier = modifier,
     ) { shown ->
@@ -292,9 +290,8 @@ private fun ConnectionForm(
                 onSelect = { format = AiFormat.entries[it] },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             )
-            AnimatedContent(
+            StateSwap(
                 targetState = format,
-                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                 label = "format description",
             ) { shown ->
                 Text(

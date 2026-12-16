@@ -46,6 +46,7 @@ import dev.zerotermux.common.LEADING_ICON_SIZE
 import dev.zerotermux.common.AppTopBar
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StoredDataUnreadableNotice
@@ -394,20 +395,12 @@ private fun RuntimeProfileEditor(
                             },
                             singleLine = true,
                         )
-                        AnimatedVisibility(
-                            visible = chroot,
-                            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
-                            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
-                        ) {
+                        Reveal(visible = chroot) {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 NumberField(memoryText, { memoryText = it }, R.string.profile_memory)
                                 NumberField(cpuText, { cpuText = it }, R.string.profile_cpu)
                                 // A host name only exists inside separate namespaces, so the field follows that switch.
-                                AnimatedVisibility(
-                                    visible = draft.isolate,
-                                    enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
-                                    exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
-                                ) {
+                                Reveal(visible = draft.isolate) {
                                     OutlinedTextField(
                                         value = draft.hostname.orEmpty(),
                                         onValueChange = { draft = draft.copy(hostname = it) },

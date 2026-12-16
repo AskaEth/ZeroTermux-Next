@@ -54,6 +54,7 @@ import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.CHECK_BADGE_ICON_SIZE
 import dev.zerotermux.common.CHECK_BADGE_SIZE
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.plainText
@@ -138,9 +139,8 @@ internal fun PermissionsPage(
             RowGroup(stringResource(group.title)) {
                 AppPermission.entries.filter { it.group == group }.forEach { permission ->
                     val granted = permission.checkable && states[permission] == true
-                    AnimatedContent(
+                    StateSwap(
                         targetState = granted,
-                        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                         label = "permission row",
                     ) { shownGranted ->
                         if (shownGranted) {

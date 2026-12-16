@@ -67,6 +67,7 @@ import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.LabeledValue
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.durationText
@@ -260,9 +261,8 @@ internal fun EnvironmentDetails(
                         }
                     }
                 }
-                AnimatedContent(
+                StateSwap(
                     targetState = environment.status,
-                    transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                     label = "detail actions",
                 ) { status ->
                     if (status != EnvironmentStatus.Starting) {

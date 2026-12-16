@@ -3,6 +3,7 @@ package dev.zerotermux.ssh.ui
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.rememberCopyConfirmation
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -400,9 +401,8 @@ internal fun SshKeyDetailPage(
                             context.startActivity(Intent.createChooser(share, null))
                         }) { Text(stringResource(R.string.share)) }
                         ActionTextButton(onClick = { clipboard.copy(key.name, key.publicKey) }) {
-                            AnimatedContent(
+                            StateSwap(
                                 targetState = clipboard.copied == key.publicKey,
-                                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                                 label = "copy public key",
                             ) { copied ->
                                 Text(stringResource(if (copied) R.string.copied else R.string.ssh_copy_public_key))

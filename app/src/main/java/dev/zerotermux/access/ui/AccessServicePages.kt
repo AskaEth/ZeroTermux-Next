@@ -56,6 +56,7 @@ import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.RowGroup
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.SwitchRow
@@ -783,11 +784,8 @@ private fun AddressRows(addresses: List<String>) {
                 address,
                 onClick = { clipboard.copy(label, address) },
                 trailing = {
-                    AnimatedContent(
+                    StateSwap(
                         targetState = clipboard.copied == address,
-                        transitionSpec = {
-                            fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS))
-                        },
                         label = "address-copied",
                     ) { copied ->
                         AppIcon(if (copied) R.drawable.ic_check else R.drawable.ic_copy)
@@ -826,11 +824,8 @@ private fun PairingDialog(
             // the dialog; the body scrolls so none of them is cut off.
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.remote_access_pair_body))
-                AnimatedContent(
+                StateSwap(
                     targetState = expired,
-                    transitionSpec = {
-                        fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS))
-                    },
                     label = "pairing-code",
                 ) { isExpired ->
                     if (isExpired) {

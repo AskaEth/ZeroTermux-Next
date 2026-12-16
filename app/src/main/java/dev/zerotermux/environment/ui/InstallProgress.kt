@@ -44,7 +44,9 @@ import dev.zerotermux.R
 import dev.zerotermux.common.formatTransferRate
 import dev.zerotermux.common.rememberTransferRate
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.CHECK_BADGE_ICON_SIZE
 import dev.zerotermux.common.CHECK_BADGE_SIZE
 import dev.zerotermux.common.INLINE_PROGRESS_SIZE
@@ -252,9 +254,8 @@ private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: 
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                AnimatedContent(
+                StateSwap(
                     targetState = state,
-                    transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                     label = "phase marker",
                 ) { shown ->
                     when (shown) {
@@ -300,10 +301,8 @@ private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: 
                 }
             }
         }
-        AnimatedVisibility(
+        Reveal(
             visible = state == PhaseState.Active || (state == PhaseState.Failed && fraction > 0f),
-            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
-            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
         ) {
             // Progress is a reading that changes every few seconds. design.md asks readings to update
             // in place, so the fill is not animated: an animated step would trail the real progress.

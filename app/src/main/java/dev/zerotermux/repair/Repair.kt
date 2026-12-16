@@ -26,6 +26,7 @@ import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
@@ -135,14 +136,12 @@ private fun RepairRow(
     ) {
         leading?.invoke()
         Column(Modifier.weight(1f)) {
-            AnimatedContent(
+            StateSwap(
                 targetState = title,
-                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                 label = "repair title",
             ) { Text(it, style = MaterialTheme.typography.bodyLarge) }
-            if (detail != null) AnimatedContent(
+            if (detail != null) StateSwap(
                 targetState = detail to detailColor,
-                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                 label = "repair detail",
             ) { (text, color) ->
                 Text(text, style = MaterialTheme.typography.bodyMedium, color = color)

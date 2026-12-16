@@ -112,6 +112,7 @@ import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.TRAILING_ICON_SIZE
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRepeatableRow
@@ -642,11 +643,7 @@ internal fun TerminalScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = showTabStrip,
-            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
-            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
-        ) {
+        Reveal(visible = showTabStrip) {
             SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
         }
 
@@ -720,11 +717,7 @@ internal fun TerminalScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = !sessionConnected,
-            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
-            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
-        ) {
+        Reveal(visible = !sessionConnected) {
             if (current.ended) {
                 // The process is gone for good: say so where a connection bar would sit, with the
                 // one thing left to do with the session. Nothing runs in it, so closing needs no ask.
@@ -749,11 +742,7 @@ internal fun TerminalScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = aiEnabled && agentState != AgentState.Idle,
-            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
-            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
-        ) {
+        Reveal(visible = aiEnabled && agentState != AgentState.Idle) {
             AgentBar(
                 state = agentState,
                 onStop = { agent?.stop() },
@@ -774,10 +763,8 @@ internal fun TerminalScreen(
                     .windowInsetsBottomHeight(navInsets),
             )
         }
-        androidx.compose.animation.AnimatedVisibility(
+        Reveal(
             visible = !hardwareKeyboard,
-            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
-            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()

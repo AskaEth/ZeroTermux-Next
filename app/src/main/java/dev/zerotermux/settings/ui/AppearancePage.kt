@@ -48,6 +48,7 @@ import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.MotionScale
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SegmentOption
@@ -209,13 +210,7 @@ internal fun AppearancePage(
                 AdvancedToggle(advanced) {
                     advanced = !advanced
                 }
-                AnimatedVisibility(
-                    visible = advanced,
-                    enter = androidx.compose.animation.expandVertically(tween(SHORT_UI_TRANSITION_MS)) +
-                        androidx.compose.animation.fadeIn(tween(SHORT_UI_TRANSITION_MS)),
-                    exit = androidx.compose.animation.shrinkVertically(tween(SHORT_UI_TRANSITION_MS)) +
-                        androidx.compose.animation.fadeOut(tween(SHORT_UI_TRANSITION_MS)),
-                ) {
+                Reveal(visible = advanced) {
                     Column(Modifier.selectableGroup()) {
                         MotionScaleSlider(motionScale, onMotionScale)
                         FieldLabel(

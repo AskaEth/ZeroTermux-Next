@@ -64,7 +64,9 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.AppTopBar
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SearchField
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.CheckRow
@@ -513,9 +515,8 @@ internal fun CreateEnvironmentScreen(
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
-                        AnimatedContent(
+                        StateSwap(
                             targetState = fileProblem,
-                            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
                             label = "picked-file-problem",
                         ) { problem ->
                             if (problem != null) {
@@ -705,11 +706,7 @@ private fun LazyListScope.catalogRows(
         Column {
             catalog.forEach { pkg ->
                 key(pkg.id) {
-                    AnimatedVisibility(
-                        visible = pkg in shown,
-                        enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
-                        exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
-                    ) {
+                    Reveal(visible = pkg in shown) {
                         AppActionRow(
                             pkg.name,
                             leading = { DistributionIcon(pkg.distribution, size = 32.dp) },

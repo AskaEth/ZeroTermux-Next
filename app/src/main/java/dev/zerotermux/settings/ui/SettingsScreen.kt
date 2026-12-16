@@ -46,6 +46,7 @@ import dev.zerotermux.ai.AiSettings
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
@@ -215,11 +216,7 @@ internal fun HomeDisplayPage(
             }
         }
         item {
-            AnimatedVisibility(
-                visible = settings.showLocal && settings.showSsh,
-                enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
-                exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
-            ) {
+            Reveal(visible = settings.showLocal && settings.showSsh) {
                 RowGroup(stringResource(R.string.home_group_order), modifier = Modifier.selectableGroup()) {
                     ChoiceRow(
                         stringResource(R.string.local_first),

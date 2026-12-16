@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import kotlinx.coroutines.launch
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
@@ -329,11 +330,7 @@ internal fun SyncPassphraseSetupDialog(
                     enabled = !working,
                     error = if (mismatch) stringResource(R.string.sync_passphrase_mismatch) else null,
                 ) { confirm = it }
-                AnimatedVisibility(
-                    visible = working || failure != null,
-                    enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
-                    exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
-                ) {
+                Reveal(visible = working || failure != null) {
                     Text(
                         when (val shown = failure) {
                             null -> stringResource(R.string.sync_passphrase_checking)
