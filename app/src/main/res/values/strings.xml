@@ -286,7 +286,7 @@
     <string name="sync_auto_hint">Checked each time you return to the app: while the remote is unchanged, configuration changes are uploaded at most once every 24 hours; remote changes are only reported, never downloaded. Private keys are left out.</string>
     <string name="sync_snapshots">Versions before sync</string>
     <string name="sync_snapshots_empty">None yet</string>
-    <string name="sync_snapshots_empty_title">No snapshots yet</string>
+    <string name="sync_snapshots_empty_title">No versions before sync yet</string>
     <string name="sync_snapshots_empty_body">A copy of the previous configuration is saved here before syncing or restoring overwrites it.</string>
     <string name="sync_snapshot_origin_local">This device</string>
     <string name="sync_snapshot_origin_remote">Remote</string>
@@ -1189,7 +1189,7 @@
     <string name="remote_access_certificate_expired">Expired on %1$s</string>
     <string name="remote_access_browsers">Paired browsers</string>
     <string name="remote_access_browsers_empty">No browsers paired yet</string>
-    <string name="remote_access_browsers_empty_body">Turn on remote access and enter a pairing code in a browser to connect.</string>
+    <string name="remote_access_browsers_empty_body">Turn on remote access, then enter the pairing code shown on the phone in a browser to connect.</string>
     <string name="remote_access_remove_all">Remove all browsers</string>
     <string name="remote_access_remove_confirm">Remove %1$s? It has to pair again to connect.</string>
     <string name="remote_access_remove_all_confirm">Remove all browsers? Each has to pair again to connect.</string>
