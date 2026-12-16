@@ -54,6 +54,7 @@ internal class AccessServerService : Service() {
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW),
         )
+        scope.launch { McpConfirmationNotifier.run(this@AccessServerService) }
         scope.launch {
             AccessServers.status(this@AccessServerService).collectLatest { status ->
                 if (!status.mcp.enabled && !status.remoteAccess.enabled) {

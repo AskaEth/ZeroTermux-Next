@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.zerotermux.app.AppForeground
 import dev.zerotermux.app.PrototypeViewModel
 import dev.zerotermux.app.ShortcutAction
 import dev.zerotermux.app.ShortcutHandoff
@@ -177,10 +178,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.foreground = true
+        AppForeground.set(true)
     }
 
     override fun onPause() {
         ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.foreground = false
+        AppForeground.set(false)
         super.onPause()
     }
 

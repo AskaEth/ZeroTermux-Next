@@ -1104,6 +1104,9 @@
     <string name="mcp_service_on">启用此服务</string>
     <string name="mcp_service_on_note">停用后保留设置，客户端暂时无法连接。</string>
     <string name="mcp_service_delete">删除服务</string>
+    <string name="mcp_confirm_title">%1$s 请求运行命令</string>
+    <string name="mcp_confirm_deny">拒绝</string>
+    <string name="mcp_confirm_channel">命令确认</string>
     <string name="mcp_service_delete_confirm">删除“%1$s”？此操作不能撤销，使用它的客户端将无法再连接。</string>
     <string name="mcp_service_new">添加 MCP 服务</string>
     <string name="mcp_service_name">名称</string>

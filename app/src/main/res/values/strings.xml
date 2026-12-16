@@ -1163,6 +1163,9 @@
     <string name="mcp_service_on">Turn on this service</string>
     <string name="mcp_service_on_note">When off, its settings stay and clients cannot connect.</string>
     <string name="mcp_service_delete">Delete service</string>
+    <string name="mcp_confirm_title">%1$s wants to run a command</string>
+    <string name="mcp_confirm_deny">Deny</string>
+    <string name="mcp_confirm_channel">Command confirmations</string>
     <string name="mcp_service_delete_confirm">Delete %1$s? This cannot be undone, and clients using it can no longer connect.</string>
     <string name="mcp_service_new">Add MCP service</string>
     <string name="mcp_service_name">Name</string>
