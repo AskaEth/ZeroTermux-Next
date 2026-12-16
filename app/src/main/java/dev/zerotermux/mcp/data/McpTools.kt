@@ -984,6 +984,94 @@ internal object McpToolCatalog {
                 )
             },
         ),
+        McpTool(
+            name = "plugins/contributions",
+            title = "Plugin UI contributions",
+            description = "Lists enabled plugin UI contributions: pages, panels, key layouts, color schemes and terminal actions.",
+            zone = AccessZone.Plugins,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(emptyList()),
+            annotations = READ,
+            call = { ctx ->
+                ctx.backend.plugins.contributions().toResult(
+                    text = { c ->
+                        "${c.pages.size} pages, ${c.panels.size} panels, ${c.terminalActions.size} terminal actions"
+                    },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
+        McpTool(
+            name = "plugins/ui-open",
+            title = "Open plugin UI",
+            description = "Opens a plugin page or panel inside an environment and returns its component tree and initial state.",
+            zone = AccessZone.Plugins,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(
+                listOf("pluginId", "targetId", "environmentId"),
+                "pluginId" to prop("string", "Installed plugin id."),
+                "targetId" to prop("string", "Page or panel id declared in the plugin manifest."),
+                "environmentId" to envIdProp(),
+            ),
+            annotations = ann(readOnly = true, openWorld = true),
+            target = { ctx -> ctx.args.lng("environmentId")?.let { AccessTarget.Environment(it) } ?: AccessTarget.None },
+            call = { ctx ->
+                val pluginId = ctx.args.str("pluginId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("pluginId is required")
+                val targetId = ctx.args.str("targetId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("targetId is required")
+                val environmentId = ctx.args.lng("environmentId")
+                    ?: return@McpTool invalid("environmentId is required")
+                ctx.backend.plugins.uiOpen(
+                    pluginId = pluginId,
+                    targetId = targetId,
+                    environmentId = environmentId,
+                ).toResult(
+                    text = { it.message ?: it.title ?: "Opened $targetId" },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
+        McpTool(
+            name = "plugins/ui-submit",
+            title = "Submit plugin UI",
+            description = "Submits a component event on a plugin page or panel inside an environment.",
+            zone = AccessZone.Plugins,
+            level = AccessLevel.Operate,
+            inputSchema = schema(
+                listOf("pluginId", "targetId", "environmentId", "component"),
+                "pluginId" to prop("string", "Installed plugin id."),
+                "targetId" to prop("string", "Page or panel id declared in the plugin manifest."),
+                "environmentId" to envIdProp(),
+                "component" to prop("string", "Component id that triggered the submit."),
+                "values" to prop("object", "Current component values keyed by component id."),
+                "rowId" to prop("string", "Tapped list row id when a list row triggered the submit."),
+            ),
+            annotations = ann(openWorld = true),
+            target = { ctx -> ctx.args.lng("environmentId")?.let { AccessTarget.Environment(it) } ?: AccessTarget.None },
+            call = { ctx ->
+                val pluginId = ctx.args.str("pluginId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("pluginId is required")
+                val targetId = ctx.args.str("targetId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("targetId is required")
+                val environmentId = ctx.args.lng("environmentId")
+                    ?: return@McpTool invalid("environmentId is required")
+                val component = ctx.args.str("component")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("component is required")
+                ctx.backend.plugins.uiSubmit(
+                    pluginId = pluginId,
+                    targetId = targetId,
+                    environmentId = environmentId,
+                    component = component,
+                    values = ctx.args.obj("values"),
+                    rowId = ctx.args.str("rowId")?.takeIf { it.isNotBlank() },
+                    progress = ctx.progress,
+                ).toResult(
+                    text = { it.message ?: if (it.ok) "Submitted $component" else "Plugin UI submit failed" },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
 
         // -- sync ----------------------------------------------------------------------
         McpTool(

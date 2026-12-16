@@ -1,5 +1,8 @@
 package dev.zerotermux.mcp
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /** One installed plugin as `plugins/list` reports it. */
 internal data class McpPlugin(
     val id: String,
@@ -49,4 +52,73 @@ internal data class McpPluginRunOutcome(
     /** The session the run opened, when it had one. */
     val sessionKey: String?,
     val exitCode: Int?,
+)
+
+/** One plugin page or panel summary reported by `plugins/contributions`. */
+internal data class McpPluginUiSummary(
+    val pluginId: String,
+    val id: String,
+    val title: String,
+    val info: String?,
+)
+
+/** One plugin extra-keys layout reported by `plugins/contributions`. */
+internal data class McpPluginKeyLayout(
+    val pluginId: String,
+    val key: String,
+    val name: String,
+    val rows: List<List<String>>,
+)
+
+/** Terminal palette colors in `#rrggbb` hex strings. */
+internal data class McpPluginTerminalColors(
+    val foreground: String,
+    val background: String,
+    val cursor: String?,
+    val ansi: List<String>,
+)
+
+/** One plugin color scheme reported by `plugins/contributions`. */
+internal data class McpPluginColorScheme(
+    val pluginId: String,
+    val key: String,
+    val name: String,
+    val colors: McpPluginTerminalColors,
+)
+
+/** One plugin terminal menu action reported by `plugins/contributions`. */
+internal data class McpPluginTerminalAction(
+    val pluginId: String,
+    val pluginName: String,
+    val id: String,
+    val title: String,
+)
+
+/** Enabled plugin UI contributions reported by `plugins/contributions`. */
+internal data class McpPluginContributions(
+    val pages: List<McpPluginUiSummary>,
+    val panels: List<McpPluginUiSummary>,
+    val keyLayouts: List<McpPluginKeyLayout>,
+    val colorSchemes: List<McpPluginColorScheme>,
+    val terminalActions: List<McpPluginTerminalAction>,
+)
+
+/** Loaded plugin page or panel returned by `plugins/ui-open`. */
+internal data class McpPluginUiOpenResult(
+    val title: String?,
+    val info: String?,
+    val components: JSONArray,
+    val values: JSONObject,
+    val items: JSONArray,
+    val options: JSONObject,
+    val status: String,
+    val progress: Double?,
+    val message: String?,
+)
+
+/** Result of submitting a plugin page or panel via `plugins/ui-submit`. */
+internal data class McpPluginUiSubmitResult(
+    val ok: Boolean,
+    val message: String?,
+    val updates: JSONObject,
 )
