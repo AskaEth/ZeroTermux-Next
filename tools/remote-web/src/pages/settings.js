@@ -211,9 +211,12 @@ export const aboutRoute = { title: () => t("about"), parent: "/settings", render
 export const licensesRoute = { title: () => t("open_source_licenses"), parent: "/settings/about", render: licensesPage };
 
 function appearancePage() {
-  const draw = () => {
+  let keyLayouts = [];
+  const build = () => {
     const current = appearance();
-    render(frame([
+    const activeKeyLayout = current.keyLayout && current.keyLayout !== "builtin" ? current.keyLayout : null;
+    const showKeyLayouts = keyLayouts.length > 0 || activeKeyLayout !== null;
+    return frame([
       groupHeading(t("appearance")),
       h("div", { class: "zt-settings-block" },
         segmented(
@@ -253,9 +256,38 @@ function appearancePage() {
           onChange: (on) => { setAppearance({ cursorBlink: on }); draw(); },
         }),
         scrollbackRow(current.scrollback, (lines) => { setAppearance({ scrollback: lines }); })),
-    ]));
+      showKeyLayouts ? groupHeading(t("terminal_key_layout")) : null,
+      showKeyLayouts
+        ? h("div", { class: "zt-row-group", role: "radiogroup", attrs: { "aria-label": t("terminal_key_layout") } },
+            choiceRow({
+              label: t("option_default"),
+              selected: activeKeyLayout === null,
+              onClick: () => { setAppearance({ keyLayout: "builtin" }); draw(); },
+            }),
+            ...keyLayouts.map((entry) => {
+              const value = entry.key ?? entry.name;
+              const preview = Array.isArray(entry.rows?.[0]) ? entry.rows[0].map(String).join(" ") : "";
+              return choiceRow({
+                label: entry.name || entry.key,
+                supporting: preview || null,
+                selected: activeKeyLayout === value,
+                onClick: () => { setAppearance({ keyLayout: value }); draw(); },
+              });
+            }))
+        : null,
+    ]);
   };
-  draw();
+  const draw = () => render(build());
+  return mountPage(async () => {
+    const b = backend();
+    if (supports(b, "plugins/ui") && typeof b.pluginContributions === "function") {
+      const contrib = await Promise.resolve().then(() => b.pluginContributions()).catch(loggedFallback(null));
+      keyLayouts = contrib?.keyLayouts ?? [];
+    } else {
+      keyLayouts = [];
+    }
+    return build();
+  });
 }
 
 export const settingsRoute = {
