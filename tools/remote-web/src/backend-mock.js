@@ -178,10 +178,38 @@ function seedState() {
     },
     profiles: [
       {
-        id: "default", runtime: "proot", name: null, builtIn: true,
-        sharedStorage: true, binds: [], dns: [], fakeRoot: false,
+        id: "default-proot", runtime: "proot", name: null, builtIn: true,
+        sharedStorage: true, binds: [], dns: [], fakeRoot: true,
         isolate: false, memoryLimitMb: null, cpuLimitPercent: null,
         hostname: null, readOnlyRoot: false,
+      },
+      {
+        id: "prof-proot-work", runtime: "proot", name: "Work", builtIn: false,
+        sharedStorage: true,
+        binds: [{ host: "/sdcard/Projects", guest: "/root/projects", readOnly: false }],
+        dns: ["1.1.1.1", "8.8.8.8"], fakeRoot: true, isolate: false,
+        memoryLimitMb: null, cpuLimitPercent: null, hostname: null,
+        readOnlyRoot: false,
+      },
+      {
+        id: "default-chroot-ng", runtime: "chroot-ng", name: null, builtIn: true,
+        sharedStorage: true, binds: [], dns: [], fakeRoot: true,
+        isolate: false, memoryLimitMb: null, cpuLimitPercent: null,
+        hostname: null, readOnlyRoot: false,
+      },
+      {
+        id: "default-chroot", runtime: "chroot", name: null, builtIn: true,
+        sharedStorage: true, binds: [], dns: [], fakeRoot: true,
+        isolate: false, memoryLimitMb: null, cpuLimitPercent: null,
+        hostname: null, readOnlyRoot: false,
+      },
+      {
+        id: "prof-chroot-isolated", runtime: "chroot", name: "Isolated box", builtIn: false,
+        sharedStorage: false,
+        binds: [{ host: "/sdcard/Download", guest: "/mnt/download", readOnly: true }],
+        dns: ["9.9.9.9"], fakeRoot: false, isolate: true,
+        memoryLimitMb: 2048, cpuLimitPercent: 75, hostname: "box.local",
+        readOnlyRoot: true,
       },
       {
         id: "prof-fedora", runtime: "plugin", name: "Fedora server", builtIn: false,
@@ -365,6 +393,7 @@ function scenarioPermission(scenario) {
 }
 
 let sessionCounter = 100;
+let profileCounter = 100;
 
 export function createMockBackend(scenario = "normal") {
   const state = seedState();
@@ -778,10 +807,40 @@ export function createMockBackend(scenario = "normal") {
     },
 
     async saveProfile(profile) {
-      const index = state.profiles.findIndex((p) => p.id === profile.id);
-      if (index >= 0) state.profiles[index] = clone(profile);
-      else state.profiles.push(clone(profile));
+      const saved = clone(profile);
+      if (!saved.id) {
+        saved.id = `prof-${++profileCounter}`;
+        saved.builtIn = false;
+        state.profiles.push(saved);
+      } else {
+        const index = state.profiles.findIndex((p) => p.id === saved.id);
+        if (index >= 0) {
+          saved.builtIn = Boolean(state.profiles[index].builtIn);
+          if (saved.builtIn) saved.name = null;
+          state.profiles[index] = saved;
+        } else {
+          saved.builtIn = false;
+          state.profiles.push(saved);
+        }
+      }
       emit("profiles");
+      return clone(saved);
+    },
+
+    async deleteProfile(id) {
+      const index = state.profiles.findIndex((p) => p.id === id);
+      if (index < 0) return;
+      if (state.profiles[index].builtIn) {
+        const err = new Error("built-in profile cannot be deleted");
+        err.kind = "failed.invalid_argument";
+        throw err;
+      }
+      state.profiles.splice(index, 1);
+      for (const e of state.environments) {
+        if (e.profileId === id) e.profileId = null;
+      }
+      emit("profiles");
+      emit("environments");
     },
 
     async readSettings() {
