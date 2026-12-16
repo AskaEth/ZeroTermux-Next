@@ -2,6 +2,9 @@ package dev.zerotermux.ssh.ui
 
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.rememberCopyConfirmation
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.key
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StateSwap
 import androidx.compose.animation.togetherWith
@@ -317,19 +320,24 @@ internal fun SshKeysPage(
             }
         }
         if (keys.isNotEmpty()) item(key = "keys") {
-            RowGroup(stringResource(R.string.ssh_key_files), modifier = Modifier.animateItem()) {
+            RowGroup(
+                stringResource(R.string.ssh_key_files),
+                modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
+            ) {
                 keys.forEach { key ->
-                    val used = hosts.count { it.authentication.keyId == key.id }
-                    AppActionRow(
-                        label = key.name,
-                        onClick = { onOpen(key.id) },
-                        leading = { SshKeyIcon(key) },
-                        supporting = facts(
-                            key.summary(),
-                            if (used > 0) pluralStringResource(R.plurals.ssh_key_used_by, used, used) else null,
-                        ),
-                        trailing = { AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE)) },
-                    )
+                    key(key.id) {
+                        val used = hosts.count { it.authentication.keyId == key.id }
+                        AppActionRow(
+                            label = key.name,
+                            onClick = { onOpen(key.id) },
+                            leading = { SshKeyIcon(key) },
+                            supporting = facts(
+                                key.summary(),
+                                if (used > 0) pluralStringResource(R.plurals.ssh_key_used_by, used, used) else null,
+                            ),
+                            trailing = { AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE)) },
+                        )
+                    }
                 }
             }
         }

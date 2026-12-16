@@ -1,5 +1,10 @@
 package dev.zerotermux.app
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.key
+import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.StateSwap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,9 +96,8 @@ internal fun SessionList(
     val requestClose = rememberSessionCloser(aiActive)
     val sessions = snapshot.terminals.sortedByDescending { it.lastActiveAt }
     val isEmpty = sessions.isEmpty() && ssh.sessions.isEmpty()
-    AnimatedContent(
+    StateSwap(
         targetState = isEmpty,
-        transitionSpec = { inPlaceFade() },
         modifier = modifier,
         label = "sessions content",
     ) { empty ->
@@ -131,26 +135,28 @@ internal fun SessionList(
                         item(key = "group-$heading") {
                             RowGroup(
                                 title = stringResource(heading),
-                                modifier = Modifier.animateItem(),
+                                modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
                             ) {
                                 group.forEach { session ->
-                                    val environment = snapshot.environments.find { it.id == session.environmentId }
-                                    if (environment != null) {
-                                        val chat = if (heading == R.string.ai_sessions) aiChat(session.id.toString()) else null
-                                        LocalSessionRow(
-                                            session = session,
-                                            environment = environment,
-                                            now = now,
-                                            chat = chat,
-                                            selected = selectedKeys?.contains(localSessionKey(session)),
-                                            onToggle = { onToggle(localSessionKey(session)) },
-                                            onOpen = { if (chat != null) onOpenAi(session) else onOpen(session) },
-                                            onClose = {
-                                                requestClose(session.number, session.id.toString(), session.runningProgram) {
-                                                    onClose(session)
-                                                }
-                                            },
-                                        )
+                                    key(session.id) {
+                                        val environment = snapshot.environments.find { it.id == session.environmentId }
+                                        if (environment != null) {
+                                            val chat = if (heading == R.string.ai_sessions) aiChat(session.id.toString()) else null
+                                            LocalSessionRow(
+                                                session = session,
+                                                environment = environment,
+                                                now = now,
+                                                chat = chat,
+                                                selected = selectedKeys?.contains(localSessionKey(session)),
+                                                onToggle = { onToggle(localSessionKey(session)) },
+                                                onOpen = { if (chat != null) onOpenAi(session) else onOpen(session) },
+                                                onClose = {
+                                                    requestClose(session.number, session.id.toString(), session.runningProgram) {
+                                                        onClose(session)
+                                                    }
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -161,23 +167,25 @@ internal fun SessionList(
                     item(key = "ssh-sessions") {
                         RowGroup(
                             title = stringResource(R.string.my_ssh_sessions),
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
                         ) {
                             ssh.sessions.forEach { session ->
-                                val host = ssh.hosts.find { it.id == session.hostId }
-                                if (host != null) {
-                                    val key = sshSessionKey(session.id)
-                                    val name = facts(host.name, stringResource(R.string.session_number, session.number))
-                                    SessionRow(
-                                        title = name,
-                                        onClose = { requestClose(session.number, session.id, null) { onCloseSsh(session.id) } },
-                                        modifier = Modifier.sessionRowAction(name, selectedKeys?.contains(key), { onToggle(key) }) {
-                                            onOpenSsh(session.id)
-                                        },
-                                        leading = { SshHostIcon(host) },
-                                        selected = selectedKeys?.contains(key),
-                                        supportingAfter = { Text(host.endpoint()) },
-                                    )
+                                key(session.id) {
+                                    val host = ssh.hosts.find { it.id == session.hostId }
+                                    if (host != null) {
+                                        val key = sshSessionKey(session.id)
+                                        val name = facts(host.name, stringResource(R.string.session_number, session.number))
+                                        SessionRow(
+                                            title = name,
+                                            onClose = { requestClose(session.number, session.id, null) { onCloseSsh(session.id) } },
+                                            modifier = Modifier.sessionRowAction(name, selectedKeys?.contains(key), { onToggle(key) }) {
+                                                onOpenSsh(session.id)
+                                            },
+                                            leading = { SshHostIcon(host) },
+                                            selected = selectedKeys?.contains(key),
+                                            supportingAfter = { Text(host.endpoint()) },
+                                        )
+                                    }
                                 }
                             }
                         }

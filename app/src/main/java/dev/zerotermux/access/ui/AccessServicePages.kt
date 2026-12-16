@@ -64,6 +64,9 @@ import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.rememberCopyConfirmation
 import dev.zerotermux.common.stringResource
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.key
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -152,7 +155,9 @@ internal fun McpPage(
             }
         }
         if (services.isEmpty()) {
-            item(key = "services-heading") { HomeGroupHeading(stringResource(R.string.mcp_services)) }
+            item(key = "services-heading") {
+                Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.mcp_services)) }
+            }
             item(key = "empty") {
                 Box(Modifier.animateItem().padding(vertical = 24.dp, horizontal = 16.dp)) {
                     EmptyState(
@@ -164,23 +169,28 @@ internal fun McpPage(
             }
         } else {
             item(key = "services") {
-                RowGroup(stringResource(R.string.mcp_services), modifier = Modifier.animateItem()) {
+                RowGroup(
+                    stringResource(R.string.mcp_services),
+                    modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
+                ) {
                     services.forEach { service ->
-                        val permission = service.permission.resolve(templates)
-                        AppActionRow(
-                            label = service.name,
-                            onClick = { onOpen(service) },
-                            supportingContent = {
-                                ServicePermissionLine(
-                                    label = if (service.disabled) {
-                                        facts(servicePermissionLabel(service.permission, templates), stringResource(R.string.mcp_service_disabled))
-                                    } else {
-                                        servicePermissionLabel(service.permission, templates)
-                                    },
-                                    fullAccess = permission?.fullAccess == true,
-                                )
-                            },
-                        )
+                        key(service.id) {
+                            val permission = service.permission.resolve(templates)
+                            AppActionRow(
+                                label = service.name,
+                                onClick = { onOpen(service) },
+                                supportingContent = {
+                                    ServicePermissionLine(
+                                        label = if (service.disabled) {
+                                            facts(servicePermissionLabel(service.permission, templates), stringResource(R.string.mcp_service_disabled))
+                                        } else {
+                                            servicePermissionLabel(service.permission, templates)
+                                        },
+                                        fullAccess = permission?.fullAccess == true,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -660,7 +670,9 @@ internal fun RemoteAccessPage(
             }
         }
         if (config.pairedBrowsers.isEmpty()) {
-            item(key = "browsers-heading") { HomeGroupHeading(stringResource(R.string.remote_access_browsers)) }
+            item(key = "browsers-heading") {
+                Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.remote_access_browsers)) }
+            }
             item(key = "browsers-empty") {
                 Box(Modifier.animateItem().padding(vertical = 24.dp, horizontal = 16.dp)) {
                     EmptyState(
@@ -686,9 +698,14 @@ internal fun RemoteAccessPage(
             }
         } else {
             item(key = "browsers") {
-                RowGroup(stringResource(R.string.remote_access_browsers), modifier = Modifier.animateItem()) {
+                RowGroup(
+                    stringResource(R.string.remote_access_browsers),
+                    modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
+                ) {
                     config.pairedBrowsers.forEach { browser ->
-                        BrowserRow(browser, onRemove = { removing = browser.id })
+                        key(browser.id) {
+                            BrowserRow(browser, onRemove = { removing = browser.id })
+                        }
                     }
                     // Pairing adds a browser to this group, and needs the running server's address, so it
                     // sits at the end of the list and only while there is an address to pair through.

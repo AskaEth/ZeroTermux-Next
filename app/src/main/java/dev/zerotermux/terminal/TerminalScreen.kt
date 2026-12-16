@@ -113,6 +113,9 @@ import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.Reveal
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.key
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRepeatableRow
@@ -868,7 +871,10 @@ internal fun TerminalScreen(
         val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val now = rememberNow()
         ModalBottomSheet(onDismissRequest = { showSessions = false }, sheetState = state) {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+            Column(
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                    .animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionHeading(
                         stringResource(R.string.sessions_in, title),
@@ -884,7 +890,8 @@ internal fun TerminalScreen(
                     }
                 }
                 tabs.forEach { tab ->
-                    val selected = tab.key == current.key
+                    key(tab.key) {
+                        val selected = tab.key == current.key
                     val waitingForAi = tab.key != current.key && tab.key in waitingBadges
                     SessionRow(
                         title = facts(stringResource(R.string.session_number, tab.number), relativeTime(tab.lastActiveAt, now)),
@@ -926,6 +933,7 @@ internal fun TerminalScreen(
                             else -> null
                         },
                     )
+                    }
                 }
             }
         }
@@ -1017,12 +1025,14 @@ private fun SessionTabStrip(
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surface, modifier = modifier) {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)
+                .animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             tabs.forEach { tab ->
-                val selected = tab.key == currentKey
+                key(tab.key) {
+                    val selected = tab.key == currentKey
                 val fill by androidx.compose.animation.animateColorAsState(
                     if (selected) colors.secondaryContainer else colors.secondaryContainer.copy(alpha = 0f),
                     tween(SHORT_UI_TRANSITION_MS), label = "tab fill",
@@ -1066,6 +1076,7 @@ private fun SessionTabStrip(
                             AppIcon(R.drawable.ic_close, modifier = Modifier.size(TRAILING_ICON_SIZE), description = stringResource(R.string.close_session))
                         }
                     }
+                }
                 }
             }
             ActionIconButton(onClick = onNew) {

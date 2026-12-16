@@ -67,6 +67,9 @@ import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.LabeledValue
 import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.key
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SectionHeading
@@ -307,20 +310,22 @@ internal fun EnvironmentDetails(
                 val requestClose = rememberSessionCloser(sessionAiActive)
                 RowGroup(
                     title = stringResource(R.string.details_sessions),
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
                 ) {
                     sessions.sortedBy { it.number }.forEach { session ->
-                        SessionRow(
-                            title = facts(stringResource(R.string.session_number, session.number), relativeTime(session.lastActiveAt, now)),
-                            onClose = {
-                                requestClose(session.number, session.id.toString(), session.runningProgram) {
-                                    onCloseSession(session)
-                                }
-                            },
-                            modifier = Modifier.actionRow { onOpenSession(session) },
-                            directory = session.directory,
-                            lastCommand = session.lastCommand,
-                        )
+                        key(session.id) {
+                            SessionRow(
+                                title = facts(stringResource(R.string.session_number, session.number), relativeTime(session.lastActiveAt, now)),
+                                onClose = {
+                                    requestClose(session.number, session.id.toString(), session.runningProgram) {
+                                        onCloseSession(session)
+                                    }
+                                },
+                                modifier = Modifier.actionRow { onOpenSession(session) },
+                                directory = session.directory,
+                                lastCommand = session.lastCommand,
+                            )
+                        }
                     }
                     AppActionRow(
                         stringResource(R.string.new_session),
@@ -334,10 +339,11 @@ internal fun EnvironmentDetails(
             item(key = "plugins") {
                 RowGroup(
                     title = stringResource(R.string.details_plugins),
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
                 ) {
                     plugins.forEach { (entry, install) ->
-                        ListItem(
+                        key(entry.id) {
+                            ListItem(
                             modifier = Modifier.actionRow { onOpenPlugin(entry.id) },
                             leadingContent = { PluginIcon(entry, size = 40.dp) },
                             headlineContent = { Text(entry.name.resolve()) },
@@ -348,6 +354,7 @@ internal fun EnvironmentDetails(
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
+                        }
                     }
                 }
             }

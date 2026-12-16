@@ -1,7 +1,9 @@
 package dev.zerotermux.environment.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.key
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -198,13 +200,18 @@ internal fun RuntimeProfilesPage(
         }
         ROOTFS_RUNTIMES.forEach { runtime ->
             item(key = runtime.name) {
-                RowGroup(stringResource(runtime.label)) {
+                RowGroup(
+                    stringResource(runtime.label),
+                    modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
+                ) {
                     profiles.filter { it.runtime == runtime }.forEach { profile ->
-                        AppActionRow(
-                            profileName(profile),
-                            onClick = { editing = profile },
-                            supporting = usageText(usage[profile.id] ?: 0),
-                        )
+                        key(profile.id) {
+                            AppActionRow(
+                                profileName(profile),
+                                onClick = { editing = profile },
+                                supporting = usageText(usage[profile.id] ?: 0),
+                            )
+                        }
                     }
                     AppActionRow(
                         stringResource(R.string.runtime_profile_new),
@@ -356,10 +363,14 @@ private fun RuntimeProfileEditor(
                         }
                     }
                 }
-                item {
-                    RowGroup(stringResource(R.string.profile_binds)) {
+                item(key = "binds") {
+                    RowGroup(
+                        stringResource(R.string.profile_binds),
+                        modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
+                    ) {
                         draft.binds.forEach { bind ->
-                            ListItem(
+                            key(bind.host to bind.guest) {
+                                ListItem(
                                 headlineContent = { Text(keepTogether(bind.guest)) },
                                 supportingContent = {
                                     Text(
@@ -376,6 +387,7 @@ private fun RuntimeProfileEditor(
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             )
+                            }
                         }
                         AppActionRow(stringResource(R.string.profile_bind_add), onClick = { addingBind = true }, icon = R.drawable.ic_add)
                     }

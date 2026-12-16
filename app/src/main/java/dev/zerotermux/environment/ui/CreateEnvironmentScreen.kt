@@ -393,37 +393,39 @@ internal fun CreateEnvironmentScreen(
                 .padding(padding).consumeWindowInsets(padding),
         ) {
             when (shownStage) {
-                CreationStage.Sources -> item {
-                    if (catalogConfigured) {
+                CreationStage.Sources -> item(key = "sources") {
+                    Column(Modifier.animateItem()) {
+                        if (catalogConfigured) {
+                            AppActionRow(
+                                stringResource(R.string.from_cloud),
+                                onClick = {
+                                    source = CreationSource.Cloud
+                                    stage = CreationStage.CloudCatalog
+                                },
+                                icon = R.drawable.ic_cloud_download,
+                                supporting = stringResource(R.string.from_cloud_body),
+                            )
+                        }
                         AppActionRow(
-                            stringResource(R.string.from_cloud),
+                            stringResource(R.string.from_local),
                             onClick = {
-                                source = CreationSource.Cloud
-                                stage = CreationStage.CloudCatalog
+                                source = CreationSource.Local
+                                fileProblem = null
+                                stage = CreationStage.LocalFile
                             },
-                            icon = R.drawable.ic_cloud_download,
-                            supporting = stringResource(R.string.from_cloud_body),
+                            icon = R.drawable.ic_file_import,
+                            supporting = stringResource(R.string.from_local_body),
                         )
-                    }
-                    AppActionRow(
-                        stringResource(R.string.from_local),
-                        onClick = {
-                            source = CreationSource.Local
-                            fileProblem = null
-                            stage = CreationStage.LocalFile
-                        },
-                        icon = R.drawable.ic_file_import,
-                        supporting = stringResource(R.string.from_local_body),
-                    )
-                    // Adding it downloads the bootstrap, which needs the download catalog; without
-                    // one a bootstrap file is still importable above.
-                    if (catalogConfigured) {
-                        AppActionRow(
-                            stringResource(R.string.termux_default_environment),
-                            onClick = onAddTermux,
-                            icon = R.drawable.ic_terminal,
-                            supporting = stringResource(R.string.termux_default_body),
-                        )
+                        // Adding it downloads the bootstrap, which needs the download catalog; without
+                        // one a bootstrap file is still importable above.
+                        if (catalogConfigured) {
+                            AppActionRow(
+                                stringResource(R.string.termux_default_environment),
+                                onClick = onAddTermux,
+                                icon = R.drawable.ic_terminal,
+                                supporting = stringResource(R.string.termux_default_body),
+                            )
+                        }
                     }
                 }
                 CreationStage.CloudCatalog -> {
@@ -466,15 +468,19 @@ internal fun CreateEnvironmentScreen(
                             }
                         }
                     }
-                    item {
+                    item(key = "catalog-search") {
                         SearchField(
                             query = query,
                             onQueryChange = { query = it },
                             placeholder = stringResource(R.string.distribution_search),
+                            modifier = Modifier.animateItem(),
                         )
                     }
-                    item {
-                        FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = "catalog-filters") {
+                        FlowRow(
+                            Modifier.animateItem().padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             CatalogFilter.entries.forEach { option ->
                                 FilterChip(
                                     selected = catalogFilter == option,
@@ -513,7 +519,7 @@ internal fun CreateEnvironmentScreen(
                         )
                     }
                 }
-                CreationStage.LocalFile -> item {
+                CreationStage.LocalFile -> item(key = "local-file") {
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.local_import_preview), style = MaterialTheme.typography.bodyMedium)
                         archMismatch?.let { (pkg, dev) ->
@@ -542,7 +548,7 @@ internal fun CreateEnvironmentScreen(
                         }
                     }
                 }
-                CreationStage.Review -> item {
+                CreationStage.Review -> item(key = "review") {
                     // The same 16 dp inset as the source rows before it; the choice rows inside
                     // reach back out with rowBleed(), so the whole flow keeps one left edge.
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -659,7 +665,7 @@ internal fun CreateEnvironmentScreen(
                         }
                     }
                 }
-                CreationStage.Transfer -> item {
+                CreationStage.Transfer -> item(key = "transfer") {
                     val failure = install as? RootfsInstall.Failed
                     InstallProgress(
                         name = name,
@@ -697,7 +703,7 @@ private fun LazyListScope.catalogRows(
     filter: CatalogFilter,
     onPick: (CatalogRootfs) -> Unit,
 ) {
-    item {
+    item(key = "catalog-list") {
         val needle = query.trim()
         val shown = catalog.filter { pkg ->
             val matchesFilter = when (filter) {
@@ -710,7 +716,7 @@ private fun LazyListScope.catalogRows(
                     .any { it.contains(needle, ignoreCase = true) })
         }
         // Every row stays composed and folds in or out, so filtering animates like any list change.
-        Column {
+        Column(Modifier.animateItem()) {
             catalog.forEach { pkg ->
                 key(pkg.id) {
                     Reveal(visible = pkg in shown) {
