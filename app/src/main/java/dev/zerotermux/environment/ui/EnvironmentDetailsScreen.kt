@@ -335,7 +335,6 @@ internal fun EnvironmentDetails(
                             stringResource(R.string.new_session),
                             onNewSession,
                             icon = R.drawable.ic_add,
-                            containerColor = Color.Transparent,
                         )
                     }
                 }
@@ -377,20 +376,23 @@ internal fun EnvironmentDetails(
                     Column {
                         infoRows.forEach { row ->
                             val result = row.result
+                            val reading = when {
+                                result == null -> stringResource(R.string.plugin_panel_loading)
+                                result is PluginCallResult.Responded && result.response.ok ->
+                                    pluginResponseText(result.response)
+                                result is PluginCallResult.Responded ->
+                                    result.response.error ?: stringResource(R.string.plugin_script_failed)
+                                result is PluginCallResult.Failed -> pluginCallError(result)
+                                else -> stringResource(R.string.plugin_script_unsupported)
+                            }
                             ListItem(
                                 headlineContent = { Text(row.label.resolve()) },
+                                // The source line is always there; the script's reading only when it
+                                // answered with text, since an empty line would open a gap in the card.
                                 supportingContent = {
                                     Column {
-                                        Text(
-                                            when {
-                                                result == null -> stringResource(R.string.plugin_panel_loading)
-                                                result is PluginCallResult.Responded && result.response.ok ->
-                                                    pluginResponseText(result.response)
-                                                result is PluginCallResult.Responded ->
-                                                    result.response.error ?: stringResource(R.string.plugin_script_failed)
-                                                result is PluginCallResult.Failed -> pluginCallError(result)
-                                                else -> stringResource(R.string.plugin_script_unsupported)
-                                            },
+                                        if (reading.isNotEmpty()) Text(
+                                            reading,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             color = if (result is PluginCallResult.Failed ||

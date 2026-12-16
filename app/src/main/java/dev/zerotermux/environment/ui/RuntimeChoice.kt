@@ -4,10 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.EnvironmentFailure
 import dev.zerotermux.environment.LinuxEnvironment
@@ -97,19 +96,6 @@ private fun RuntimeKind.description(chrootCanLeave: Boolean): Int = when (this) 
     RuntimeKind.Avf, RuntimeKind.Termux, RuntimeKind.Plugin -> error("$this is not a rootfs runtime")
 }
 
-/**
- * List rows carry their own 16 dp inset. Reaching 16 dp past the column on each side puts their
- * content in line with the headings and fields of a form that has no inset of its own.
- */
-internal fun Modifier.rowBleed(): Modifier = layout { measurable, constraints ->
-    val bleed = 16.dp.roundToPx()
-    val wide = constraints.copy(
-        minWidth = constraints.minWidth + bleed * 2,
-        maxWidth = constraints.maxWidth + bleed * 2,
-    )
-    val placeable = measurable.measure(wide)
-    layout(placeable.width - bleed * 2, placeable.height) { placeable.place(-bleed, 0) }
-}
 
 /**
  * The line that says whether a runtime needs root and, when it can't run, why. The runtime choice

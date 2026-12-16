@@ -70,7 +70,11 @@ export function selectionMark(state) {
  * AppActionRow: a list row — optional leading icon, label, optional value,
  * trailing chevron. Used for settings entries and menu-like rows.
  */
-export function actionRow({ label, value, supporting, iconName, onClick, danger = false, disabled = false, className = "", trailing } = {}) {
+/**
+ * A tappable row. The chevron means "opens the next page"; a row that acts where it is (opens a
+ * dialog, exports, deletes) passes `inPlace` and has none, as on the phone.
+ */
+export function actionRow({ label, value, supporting, iconName, onClick, danger = false, disabled = false, className = "", trailing, inPlace = false } = {}) {
   const row = h(
     "div",
     {
@@ -85,7 +89,7 @@ export function actionRow({ label, value, supporting, iconName, onClick, danger 
       h("span", { class: "zt-row-label", text: label }),
       supporting ? h("span", { class: "zt-row-support", text: supporting }) : null,
       value ? h("span", { class: "zt-row-value", text: value }) : null),
-    trailing ?? h("span", { class: "zt-row-chevron" }, appIcon("ic_chevron")),
+    trailing ?? (inPlace ? null : h("span", { class: "zt-row-chevron" }, appIcon("ic_chevron"))),
   );
   if (!disabled && onClick) {
     row.addEventListener("click", onClick);

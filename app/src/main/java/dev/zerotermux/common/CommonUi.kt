@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,9 +89,7 @@ internal fun AppTopBar(
             // The branded title and plain titles share one transition, so every page change fades the title.
             AnimatedContent(
                 targetState = title to brandMark,
-                transitionSpec = {
-                    fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS))
-                },
+                transitionSpec = { inPlaceFade() },
                 label = "top bar title",
             ) { (shown, branded) ->
                 Row(
@@ -126,7 +125,12 @@ internal fun AppActionRow(
     value: String? = null,
     icon: Int? = null,
     destructive: Boolean = false,
-    containerColor: Color = Color.Unspecified,
+    /**
+     * Transparent by default, so the row takes the color of whatever holds it: a page, a card
+     * or a dialog. Material's own default is the page surface, which showed as a pale strip
+     * inside cards and dialogs.
+     */
+    containerColor: Color = Color.Transparent,
     supporting: String? = null,
     /** Replaces [supporting] when the detail needs more than one styled line. */
     supportingContent: (@Composable () -> Unit)? = null,
@@ -137,24 +141,10 @@ internal fun AppActionRow(
     trailing: (@Composable () -> Unit)? = null,
     /** A short qualifier set beside the label, such as "Community". */
     tag: String? = null,
-    /**
-     * For a row inside a container that already has its own side padding, such as a dialog:
-     * the row reaches past that padding by the list item's own inset, so its icon and label
-     * line up with the fields above while its press area still spans the row.
-     */
-    alignToContainer: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val labelColor = if (destructive) colors.error else colors.onSurface
-    val bleed = if (alignToContainer) Modifier.layout { measurable, constraints ->
-        val inset = ListItemInset.roundToPx()
-        val placeable = measurable.measure(constraints.copy(
-            minWidth = constraints.minWidth + inset * 2,
-            maxWidth = constraints.maxWidth + inset * 2,
-        ))
-        layout(placeable.width - inset * 2, placeable.height) { placeable.place(-inset, 0) }
-    } else Modifier
-    BoxWithConstraints(modifier.then(bleed).fillMaxWidth()) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val measurer = rememberTextMeasurer()
         val headlineStyle = MaterialTheme.typography.bodyLarge
@@ -181,9 +171,7 @@ internal fun AppActionRow(
                 // A value that changes in place (Not set to Saved, a new choice) cross-fades.
                 AnimatedContent(
                     targetState = status,
-                    transitionSpec = {
-                        fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS))
-                    },
+                    transitionSpec = { inPlaceFade() },
                     label = "row value",
                 ) { shown ->
                     Text(
@@ -233,13 +221,34 @@ internal fun AppActionRow(
         }
         ListItem(
             modifier = Modifier.actionRow(onClick = onClick),
-            headlineContent = { TaggedText(label, tag, color = labelColor) },
+            // A label that changes in place (Export to Exporting, Generate to Regenerate) cross-fades.
+            headlineContent = {
+                AnimatedContent(
+                    targetState = label to tag,
+                    transitionSpec = { inPlaceFade() },
+                    label = "row label",
+                ) { (shownLabel, shownTag) -> TaggedText(shownLabel, shownTag, color = labelColor) }
+            },
             colors = ListItemDefaults.colors(containerColor = containerColor),
             leadingContent = leadingContent,
             supportingContent = supportingSlot,
             trailingContent = trailingContent,
         )
     }
+}
+
+/**
+ * The buttons that finish a form or a step on a page: one row at the form's end, the main action
+ * last, as in a dialog. design.md puts a form's main button on the right.
+ */
+@Composable
+internal fun FormActions(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }
 
 @Composable
@@ -326,20 +335,37 @@ internal fun facts(vararg parts: String?): String =
  * Languages that separate words with spaces never break inside a word; there a short fact such as
  * "12.4 GB" is bound with no-break spaces, while a longer one keeps its spaces so it can wrap
  * between words instead of being forced apart mid-word when it is wider than the line.
- * A fact that already binds its own parts (a list of names, each kept whole) is left as it is,
- * so it can still wrap at the separators between them.
+ * A list inside one fact ("Debian 13, Ubuntu 26.04") may still wrap right after each list
+ * separator, so its names stay whole while the list can span lines.
+ *
+ * Parts that arrive already bound, such as a plural resource's "1 min", are bound again
+ * with the rest: treating any bound part as a finished fact once left "Up" free to break from
+ * "1 min" and skipped Chinese joining entirely.
  */
-internal fun keepTogether(fact: String): String = when {
-    fact.any { it == NO_BREAK_SPACE || it == WORD_JOINER } -> fact
-    fact.any(::breaksBetweenCharacters) -> buildString {
-        fact.forEachIndexed { index, char ->
-            if (index > 0) append(WORD_JOINER)
-            append(if (char == ' ') NO_BREAK_SPACE else char)
+internal fun keepTogether(fact: String): String {
+    val plain = fact.replace(WORD_JOINER.toString(), "")
+    // A space right after a list separator is where the list may wrap.
+    val breakable = { index: Int -> index > 0 && plain[index - 1] in LIST_SEPARATORS }
+    if (plain.any(::breaksBetweenCharacters)) {
+        val breakBefore = { index: Int ->
+            breakable(index) || (plain[index - 1] == ' ' && breakable(index - 1))
+        }
+        return buildString {
+            plain.forEachIndexed { index, char ->
+                if (index > 0 && !breakBefore(index)) append(WORD_JOINER)
+                append(if (char == ' ' && !breakable(index)) NO_BREAK_SPACE else char)
+            }
         }
     }
-    fact.count { it == ' ' } <= SHORT_FACT_SPACES -> fact.replace(' ', NO_BREAK_SPACE)
-    else -> fact
+    // Count every gap between words, bound or not, so "Last used 3 days ago" stays long enough to wrap.
+    val gaps = plain.indices.count { (plain[it] == ' ' || plain[it] == NO_BREAK_SPACE) && !breakable(it) }
+    if (gaps > SHORT_FACT_SPACES) return plain
+    return plain.mapIndexed { index, char -> if (char == ' ' && !breakable(index)) NO_BREAK_SPACE else char }
+        .joinToString("")
 }
+
+/** After these a list inside a fact may wrap: the comma of ", " and the Chinese and Japanese "、". */
+private val LIST_SEPARATORS = setOf(',', '，', '、', ';', '；')
 
 private fun breaksBetweenCharacters(char: Char): Boolean =
     when (Character.UnicodeScript.of(char.code)) {
@@ -352,6 +378,22 @@ private const val SHORT_FACT_SPACES = 2
 
 /** The side padding Material's list item puts around its content. */
 private val ListItemInset = 16.dp
+
+/**
+ * For rows inside a container that already has its own side padding, such as a dialog's text
+ * area or a form: the rows reach past that padding by the list item's own inset, so their icons
+ * and labels line up with the title and fields while their press area still spans the row.
+ * Every dialog that lists rows puts them in one column with this modifier.
+ */
+internal fun Modifier.rowBleed(): Modifier = layout { measurable, constraints ->
+    val bleed = ListItemInset.roundToPx()
+    val wide = constraints.copy(
+        minWidth = constraints.minWidth + bleed * 2,
+        maxWidth = constraints.maxWidth + bleed * 2,
+    )
+    val placeable = measurable.measure(wide)
+    layout(placeable.width - bleed * 2, placeable.height) { placeable.place(-bleed, 0) }
+}
 
 /** Between facts on one line; also used where one fact is drawn apart, such as a rolling number. */
 internal const val FACT_SEPARATOR = " · "
@@ -485,7 +527,7 @@ internal fun ChoiceRow(
         headlineContent = {
             TaggedText(label, tag, tagAlpha = if (enabled) 1f else DISABLED_CONTENT_ALPHA)
         },
-        supportingContent = supporting?.let { { Text(it) } },
+        supportingContent = supporting?.let { { InPlaceText(it) } },
         leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
         trailingContent = trailingContent,
         colors = if (enabled) {
@@ -513,11 +555,26 @@ internal fun SwitchRow(
 ) {
     ListItem(
         headlineContent = { Text(label) },
-        supportingContent = supporting?.let { { Text(it) } },
+        supportingContent = supporting?.let { { InPlaceText(it) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = modifier.actionSwitch(checked = checked, enabled = enabled, onValueChange = onChecked),
     )
+}
+
+/** The cross-fade for content replaced in place: a label, a value, a state word. */
+internal fun inPlaceFade() =
+    fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS))
+
+/**
+ * A row's supporting line that may change while shown, such as a root check going from
+ * "Checking" to its result: the new text fades in over the old one.
+ */
+@Composable
+private fun InPlaceText(text: String) {
+    AnimatedContent(targetState = text, transitionSpec = { inPlaceFade() }, label = "row supporting") { shown ->
+        Text(shown)
+    }
 }
 
 @Composable
@@ -543,6 +600,17 @@ internal fun HomeGroupHeading(title: String) {
         modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp),
         style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
     )
+}
+
+/**
+ * Holds a small mark (a status dot, a spinner, a bullet, an icon) in a box one line of [style]
+ * tall, centred in it, for a Row aligned to the top of text that may wrap. A fixed top padding
+ * only centres the mark for one font size: at 150 % the dot sat above the line's middle.
+ */
+@Composable
+internal fun LineMark(style: TextStyle, content: @Composable () -> Unit) {
+    val line = with(LocalDensity.current) { style.lineHeight.toDp() }
+    Box(Modifier.height(line), contentAlignment = Alignment.Center) { content() }
 }
 
 /** The color of a healthy state: running, granted, done. */

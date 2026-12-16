@@ -105,8 +105,8 @@ function wizard({ catalog, envs, runtimes }) {
   // --- sources ----------------------------------------------------------------
   function renderSources() {
     setTopbarTitle(t("create_environment_title"));
+    // The top bar already names the page; the sources list goes straight under it, as on the phone.
     body.append(centeredList([
-      groupHeading(t("create_environment_title")),
       h("div", { class: "zt-group" },
         action(t("from_cloud"), t("from_cloud_body"), "ic_cloud_download", () => go("cloud")),
         supports(backend(), "environments/import-upload")

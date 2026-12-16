@@ -7,7 +7,7 @@ import {
   h, appIcon, centeredList, sectionHeading, actionRow, textButton,
   choiceRow, switchRow, confirmDialog, dialog, toast, field, textInput, infoRow,
 } from "../ui.js";
-import { t, facts } from "../i18n.js";
+import { t, facts, currentLanguage } from "../i18n.js";
 import { store } from "../store.js";
 import { can, supports } from "../backend.js";
 import { navigate } from "../router.js";
@@ -562,7 +562,7 @@ function detailView(entry, envs, reload) {
     children.push(h("div", { class: "zt-plugin-manage" },
       install.previousVersion && supports(b, "plugins/rollback")
         ? actionRow({
-            label: t("plugin_rollback"), value: install.previousVersion, iconName: "ic_history",
+            label: t("plugin_rollback"), value: install.previousVersion, iconName: "ic_history", inPlace: true,
             onClick: async () => {
               try { await b.rollbackPlugin(entry.id); reload(); }
               catch (error) { toast(error?.message || t("err_generic"), { error: true }); }
@@ -571,7 +571,7 @@ function detailView(entry, envs, reload) {
         : null,
       supports(b, "plugins/uninstall")
         ? actionRow({
-            label: t("uninstall"), iconName: "ic_delete", danger: true,
+            label: t("uninstall"), iconName: "ic_delete", danger: true, inPlace: true,
             onClick: () => confirmDialog({
               title: t("uninstall_confirm", name),
               body: h("p", { class: "zt-dialog-text", text: t("uninstall_body") }),

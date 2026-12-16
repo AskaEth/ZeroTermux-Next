@@ -44,6 +44,7 @@ import dev.zerotermux.access.RemoteAccessConfig
 import dev.zerotermux.access.ServicePermission
 import dev.zerotermux.access.resolve
 import dev.zerotermux.common.ActionIconButton
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
@@ -364,7 +365,7 @@ internal fun NewMcpServiceDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(stringResource(R.string.access_permission), style = MaterialTheme.typography.titleSmall)
-                Column(Modifier.selectableGroup()) {
+                Column(Modifier.rowBleed().selectableGroup()) {
                     templates.forEach { template ->
                         ChoiceRow(
                             label = template.displayName(),

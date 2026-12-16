@@ -164,7 +164,8 @@ export function environmentState(env, sessions, now = Date.now()) {
     : installing || status === "starting" ? "warn"
     : status === "running" ? "ok" : "neutral";
   return h("div", { class: "zt-env-state" },
-    label ? h("span", { class: `zt-dot is-${tone}` }) : null,
+    // As on the phone: a busy state (starting, installing) spins in amber; the others are dots.
+    label ? h("span", { class: tone === "warn" ? "zt-spinner zt-state-spinner" : `zt-dot is-${tone}` }) : null,
     h("span", { class: "zt-env-state-text", text: facts(label, detail) }));
 }
 
@@ -424,9 +425,10 @@ export function errorView(error, onRetry) {
     emptyPanel({
       iconName: "ic_info",
       title: t("web_error_title"),
-      // Transport failures carry a sentence written for people (api.js); a thrown
-      // JavaScript error is a bug whose text means nothing to them.
-      message: error instanceof Error ? t("err_generic") : (error?.message || t("err_generic")),
+      // Transport failures and the pages' own refusals (a plugin that is not there) carry a
+      // kind and a sentence written for people; any other thrown error is a bug whose text
+      // means nothing to them.
+      message: (error?.kind || !(error instanceof Error)) && error?.message ? error.message : t("err_generic"),
       action: onRetry ? textButton(t("retry"), onRetry, { tone: "primary" }) : null,
     }),
   ], "zt-page");

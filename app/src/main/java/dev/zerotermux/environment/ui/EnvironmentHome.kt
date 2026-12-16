@@ -56,6 +56,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.LineMark
+import dev.zerotermux.common.inPlaceFade
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.pluralStringResource
 import kotlinx.coroutines.launch
@@ -251,11 +254,10 @@ internal fun EnvironmentHome(
             onDismissRequest = { onShowAdd(false) },
             title = { Text(stringResource(R.string.add)) },
             text = {
-                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.rowBleed().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                     AppActionRow(
                         label = stringResource(R.string.add_environment),
                         icon = R.drawable.ic_layers,
-                        containerColor = Color.Transparent,
                         onClick = {
                             onShowAdd(false)
                             onCreate()
@@ -264,7 +266,6 @@ internal fun EnvironmentHome(
                     AppActionRow(
                         label = stringResource(R.string.add_ssh_host),
                         icon = R.drawable.ic_terminal,
-                        containerColor = Color.Transparent,
                         onClick = {
                             onShowAdd(false)
                             onAddSsh()
@@ -447,7 +448,6 @@ private fun LazyListScope.pluginEntryItems(entries: List<HomeEntryRow>, onOpen: 
                         modifier = Modifier.inactiveWhile(entry.unavailable != null),
                         supporting = entry.unavailable ?: facts(entry.environment, entry.source),
                         leading = { AppIcon(R.drawable.ic_plugins) },
-                        containerColor = Color.Transparent,
                     )
                 }
             }
@@ -463,8 +463,11 @@ internal fun activitySummary(environment: LinuxEnvironment, sessionCount: Int, n
             if (sessionCount > 0) add(pluralStringResource(R.plurals.session_count, sessionCount, sessionCount))
             environment.startedAt?.let { add(stringResource(R.string.running_for, durationText(now - it))) }
         }
+        // A ready environment with nothing open reads like a stopped one: when it was last used,
+        // or that it never was, the same words a never-started distribution shows.
         facts(*parts.toTypedArray()).ifEmpty {
             environment.lastUsedAt?.let { stringResource(R.string.last_used, relativeTime(it, now)) }
+                ?: stringResource(R.string.not_used_yet)
         }
     }
     environment.status == EnvironmentStatus.Stopped ->
@@ -681,28 +684,41 @@ internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null,
         }
         announced = true
     }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        if (label == null) {
-            if (detail != null) Text(facts(detail), color = color, style = MaterialTheme.typography.labelMedium)
-            return@Row
-        }
-        if (busy && ValueAnimator.areAnimatorsEnabled()) {
-            CircularProgressIndicator(
-                Modifier.padding(top = 2.dp).size(12.dp).clearAndSetSemantics {},
-                color = dot,
-                strokeWidth = 2.dp,
+    // A new state (Starting to Running, Running to Failed) fades in over the old one; the
+    // detail beside it ("Up 4 min") changes every few seconds and updates without a fade.
+    AnimatedContent(
+        targetState = label to busy,
+        transitionSpec = { inPlaceFade() },
+        contentAlignment = Alignment.TopStart,
+        label = "environment state",
+    ) { (shownLabel, shownBusy) ->
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (shownLabel == null) {
+                // Without a state word the line is plain information, set like the runtime line above
+                // it; the medium weight belongs to states that need attention.
+                if (detail != null) Text(facts(detail), color = color, style = MaterialTheme.typography.bodySmall)
+                return@Row
+            }
+            LineMark(MaterialTheme.typography.labelMedium) {
+                if (shownBusy && ValueAnimator.areAnimatorsEnabled()) {
+                    CircularProgressIndicator(
+                        Modifier.size(12.dp).clearAndSetSemantics {},
+                        color = dot,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Box(Modifier.size(8.dp).background(dotColor, CircleShape))
+                }
+            }
+            Text(
+                facts(stringResource(shownLabel), detail),
+                color = color,
+                style = MaterialTheme.typography.labelMedium,
             )
-        } else {
-            Box(Modifier.padding(top = 4.dp).size(8.dp).background(dotColor, CircleShape))
         }
-        Text(
-            facts(stringResource(label), detail),
-            color = color,
-            style = MaterialTheme.typography.labelMedium,
-        )
     }
 }
 

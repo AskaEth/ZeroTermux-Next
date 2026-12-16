@@ -38,6 +38,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionIconButton
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
@@ -101,7 +102,7 @@ internal fun RuntimeProfileField(
             onDismissRequest = { picking = false },
             title = { Text(stringResource(R.string.runtime_profile)) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                Column(Modifier.rowBleed().verticalScroll(rememberScrollState()).selectableGroup()) {
                     options.forEach { profile ->
                         ChoiceRow(
                             label = profileName(profile),
@@ -298,7 +299,8 @@ private fun RuntimeProfileEditor(
         ) { padding ->
             CenteredList(Modifier.fillMaxSize().padding(padding)) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Texts and fields take the rows' 16 dp inset, so the page keeps one left edge.
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(initial.runtime.label), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (initial.builtIn) {
                             Text(stringResource(R.string.runtime_profile_default), style = MaterialTheme.typography.headlineSmall)
@@ -378,7 +380,7 @@ private fun RuntimeProfileEditor(
                     }
                 }
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(
                             value = dnsText,
                             onValueChange = { dnsText = it },

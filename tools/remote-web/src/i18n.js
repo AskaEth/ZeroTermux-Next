@@ -2,6 +2,8 @@
 // app/src/main/res/values*/strings.xml by export_i18n.py and loaded lazily, so
 // only English plus the browser's language ship in the initial bundle path.
 
+import GLOSSARY from "./i18n-data/glossary.js";
+
 const PACK_LOADERS = {
   en: () => import("./i18n-data/en.js"),
   zh: () => import("./i18n-data/zh.js"),
@@ -58,8 +60,66 @@ function normalizeArgs(args) {
 function interpolate(text, args) {
   return text.replace(/\{(\d+)\}/g, (_, n) => {
     const value = args[Number(n) - 1];
-    return value === undefined || value === null ? "" : String(value);
+    if (value === undefined || value === null) return "";
+    return typeof value === "string" ? `${ARGUMENT_START}${value}${ARGUMENT_END}` : String(value);
   });
+}
+
+/*
+ * The phone's stringResource() in common/TextWrapping.kt, step for step. Chinese templates put a
+ * space around an inserted value, as Chinese does next to Latin letters; when the value is itself
+ * Chinese that space sits between two Han characters and goes. Inserted text is marked while the
+ * template is filled, the only place both sides of the boundary are known.
+ */
+const ARGUMENT_START = "\ue000";
+const ARGUMENT_END = "\ue001";
+const SPACE_BEFORE_HAN_ARGUMENT = /(\p{Script=Han}) \ue000(?=\p{Script=Han})/gu;
+const SPACE_AFTER_HAN_ARGUMENT = /(?<=\p{Script=Han})\ue001 (\p{Script=Han})/gu;
+
+function joinHanArguments(text) {
+  return text.replace(SPACE_BEFORE_HAN_ARGUMENT, "$1\ue000")
+    .replace(SPACE_AFTER_HAN_ARGUMENT, "\ue001$1")
+    .replaceAll(ARGUMENT_START, "")
+    .replaceAll(ARGUMENT_END, "");
+}
+
+/*
+ * Browsers break Chinese between any two characters, which splits words such as "插件" across
+ * lines. Each multi-character word found by the browser's own word segmenter gets a word joiner
+ * between its characters, and the phone's glossary keeps product terms whole that the segmenter
+ * would split. Results are cached: the set of distinct strings on screen stays small.
+ */
+const HAN = /\p{Script=Han}/u;
+const HAN_WORD_JOINER = "\u2060";
+let wordSegmenter = null;
+const segmented = new Map();
+const glossaryPatterns = GLOSSARY.map((term) => [
+  new RegExp([...term].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(`${HAN_WORD_JOINER}?`), "g"),
+  [...term].join(HAN_WORD_JOINER),
+]);
+
+function keepWordsTogether(text) {
+  if (!HAN.test(text)) return text;
+  const cached = segmented.get(text);
+  if (cached !== undefined) return cached;
+  wordSegmenter ??= new Intl.Segmenter("zh", { granularity: "word" });
+  let joined = "";
+  let previous = "";
+  for (const { segment } of wordSegmenter.segment(text)) {
+    // A one-character word ("用", "在") never ends a line alone: it stays with the Chinese word
+    // after it, so "用插件" is not split into "用" and "插件".
+    if (previous.length === 1 && HAN.test(previous) && HAN.test(segment[0])) joined += HAN_WORD_JOINER;
+    joined += segment.length > 1 && HAN.test(segment) ? [...segment].join(HAN_WORD_JOINER) : segment;
+    previous = segment;
+  }
+  for (const [pattern, whole] of glossaryPatterns) joined = joined.replace(pattern, whole);
+  if (segmented.size > 2048) segmented.clear();
+  segmented.set(text, joined);
+  return joined;
+}
+
+function wrapText(text) {
+  return keepWordsTogether(joinHanArguments(text));
 }
 
 function pluralCategory(count) {
@@ -90,7 +150,7 @@ export function t(key, ...args) {
     value = lookupPlural(value, count) ?? key;
     if (typeof value !== "string") return key;
   }
-  return interpolate(value, list);
+  return wrapText(interpolate(value, list));
 }
 
 /** tp("key", count, ...args) — plural; count picks the quantity form. */
@@ -108,7 +168,7 @@ export function tp(key, count, ...args) {
     text = entry;
   }
   if (text === null || text === undefined) return key;
-  return interpolate(text, normalizeArgs(args));
+  return wrapText(interpolate(text, normalizeArgs(args)));
 }
 
 /** Epoch millis → localized relative time, matching CommonUi.relativeTime. */
@@ -157,13 +217,22 @@ const SHORT_FACT_SPACES = 2;
  * spaces a short fact is bound with no-break spaces and a longer one may wrap between words.
  */
 export function keepTogether(fact) {
-  if (fact.includes(NO_BREAK_SPACE) || fact.includes(WORD_JOINER)) return fact;
-  if (BREAKS_BETWEEN_CHARACTERS.test(fact)) {
-    return [...fact].map((c) => (c === " " ? NO_BREAK_SPACE : c)).join(WORD_JOINER);
+  // Parts that arrive bound (a plural's "1 min") are bound again with the rest; the
+  // phone's keepTogether() follows the same rule. A list may still wrap after ", " or "、".
+  const chars = [...fact.replaceAll(WORD_JOINER, "")];
+  const breakable = (i) => i > 0 && LIST_SEPARATORS.has(chars[i - 1]);
+  if (chars.some((c) => BREAKS_BETWEEN_CHARACTERS.test(c))) {
+    const breakBefore = (i) => breakable(i) || (chars[i - 1] === " " && breakable(i - 1));
+    return chars.map((c, i) => (i > 0 && !breakBefore(i) ? WORD_JOINER : "")
+      + (c === " " && !breakable(i) ? NO_BREAK_SPACE : c)).join("");
   }
-  if ((fact.match(/ /g) ?? []).length <= SHORT_FACT_SPACES) return fact.replaceAll(" ", NO_BREAK_SPACE);
-  return fact;
+  const gaps = chars.filter((c, i) => (c === " " || c === NO_BREAK_SPACE) && !breakable(i)).length;
+  if (gaps > SHORT_FACT_SPACES) return chars.join("");
+  return chars.map((c, i) => (c === " " && !breakable(i) ? NO_BREAK_SPACE : c)).join("");
 }
+
+/** After these a list inside a fact may wrap: the comma of ", " and the Chinese and Japanese "、". */
+const LIST_SEPARATORS = new Set([",", "，", "、", ";", "；"]);
 
 /** Joins short facts with " · "; a line breaks only between facts, never inside one. */
 export function facts(...parts) {

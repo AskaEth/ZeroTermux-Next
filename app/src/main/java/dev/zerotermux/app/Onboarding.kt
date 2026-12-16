@@ -1,12 +1,12 @@
 package dev.zerotermux.app
 
 import dev.zerotermux.common.pageForward
+import dev.zerotermux.common.LineMark
 import dev.zerotermux.common.pageBackward
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.PaddingValues
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.ActionIconButton
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.HorizontalDivider
@@ -204,9 +204,7 @@ private val STATEMENT_ITEMS = listOf(
 @Composable
 private fun Statement(onRead: () -> Unit) {
     val titleStyle = MaterialTheme.typography.titleMedium
-    // The icon sits in a box one title line tall, so it is centred on the title's line however
-    // many lines the sentence below takes.
-    val titleLine = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
+    // Each icon is centred on its title's line however many lines the sentence below takes.
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
         StepTitle(stringResource(R.string.onboarding_statement))
         Text(stringResource(R.string.statement_intro), style = MaterialTheme.typography.bodyLarge)
@@ -214,7 +212,7 @@ private fun Statement(onRead: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             STATEMENT_ITEMS.forEach { item ->
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Box(Modifier.height(titleLine), contentAlignment = Alignment.Center) {
+                    LineMark(titleStyle) {
                         Icon(
                             painterResource(item.icon),
                             contentDescription = null,
