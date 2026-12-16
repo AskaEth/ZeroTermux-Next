@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.access.AccessPermission
+import dev.zerotermux.access.BuiltInAccessTemplate
 import dev.zerotermux.access.AccessTemplate
 import dev.zerotermux.access.AccessTokenStatus
 import dev.zerotermux.access.CertificateExpiry
@@ -437,6 +438,8 @@ internal fun ServicePermissionPage(
     sshHosts: List<AccessObject<String>>,
     onChange: (ServicePermission) -> Unit,
     onSaveAsTemplate: (name: String, AccessPermission) -> Unit,
+    /** Opens a template's own page: the editor for one of the person's, the summary for a built-in one. */
+    onOpenTemplate: (AccessTemplate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var riskFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -457,7 +460,22 @@ internal fun ServicePermissionPage(
                             if (template.permission.fullAccess) riskFor = template.id
                             else onChange(ServicePermission.TemplateRef(template.id))
                         },
-                        trailingContent = fullAccessMark(template),
+                        // The template is edited where it is chosen, as a runtime configuration is.
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                fullAccessMark(template)?.invoke()
+                                val builtIn = template is BuiltInAccessTemplate
+                                ActionIconButton(onClick = { onOpenTemplate(template) }) {
+                                    AppIcon(
+                                        if (builtIn) R.drawable.ic_visibility else R.drawable.ic_edit,
+                                        description = stringResource(
+                                            if (builtIn) R.string.access_template_view_named else R.string.access_template_edit_named,
+                                            template.displayName(),
+                                        ),
+                                    )
+                                }
+                            }
+                        },
                     )
                 }
                 ChoiceRow(
@@ -601,7 +619,7 @@ internal fun RemoteAccessPage(
                 AppActionRow(
                     stringResource(R.string.remote_access_certificate_regenerate),
                     onClick = { regenerating = true },
-                    icon = R.drawable.ic_security_key,
+                    icon = R.drawable.ic_shield,
                 )
             }
         }

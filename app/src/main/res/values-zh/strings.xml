@@ -1041,6 +1041,8 @@
     <string name="access_notification_channel">MCP 与远程访问</string>
     <string name="access_templates">权限模板</string>
     <string name="access_template_name">名称</string>
+    <string name="access_template_edit_named">编辑 %1$s</string>
+    <string name="access_template_view_named">查看 %1$s</string>
     <string name="access_full_access">完全访问</string>
     <string name="access_full_access_summary">全部功能，包括删除和修改设置</string>
     <string name="access_full_access_risk_title">允许完全访问？</string>

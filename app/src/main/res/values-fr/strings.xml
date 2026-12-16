@@ -949,10 +949,12 @@
     <string name="access_notification_channel">MCP et accès à distance</string>
     <string name="access_templates">Modèles d’autorisation</string>
     <string name="access_template_name">Nom</string>
+    <string name="access_template_edit_named">Modifier %1$s</string>
+    <string name="access_template_view_named">Afficher %1$s</string>
     <string name="access_full_access">Accès complet</string>
     <string name="access_full_access_summary">Tout, y compris les suppressions et les réglages</string>
     <string name="access_full_access_risk_title">Autoriser l’accès complet ?</string>
-    <string name="access_full_access_risk_body">Un client disposant de l’accès complet peut faire tout ce que vous pouvez faire dans ZeroTermux : exécuter n’importe quelle commande, lire et supprimer les fichiers de tous les environnements, utiliser vos clés SSH et modifier les réglages. Les commandes qui lisent des clés ou l’environnement, ou qui contiennent des caractères invisibles, demandent toujours confirmation. Ne l’accordez qu’aux clients de confiance.</string>
+    <string name="access_full_access_risk_body">L’accès complet permet à un client MCP ou à un navigateur qui utilise cette autorisation de tout faire dans ZeroTermux, notamment exécuter n’importe quelle commande, lire et supprimer les fichiers de tous les environnements, utiliser les clés SSH et modifier les paramètres. Avant qu’un client MCP exécute une commande qui lit des clés ou des variables d’environnement, ou qui contient des caractères invisibles, votre confirmation reste demandée. N’accordez cette autorisation qu’aux clients et navigateurs de confiance.</string>
     <string name="access_full_access_accept">J’ai compris</string>
     <string name="access_zone_environments">Environnements</string>
     <string name="access_zone_sessions">Sessions</string>

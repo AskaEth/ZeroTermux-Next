@@ -61,10 +61,12 @@ internal class AppNavigation(startPage: Destination) {
     var reportOrigin by mutableStateOf<Page?>(null)
     /** Community groups opened from a problem report go back to the report; from About, back to About. */
     var communityFromReport by mutableStateOf(false)
+    /** A template opened from a service's permission page goes back there instead of to the template list. */
+    var templateOrigin by mutableStateOf<Page?>(null)
 
     private fun Page.parent(): Page? = when (this) {
         Page.SshKeyDetail -> Page.SshKeys
-        Page.AccessTemplateDetail -> Page.AccessTemplates
+        Page.AccessTemplateDetail -> templateOrigin ?: Page.AccessTemplates
         Page.McpServicePermission -> Page.McpService
         Page.McpService -> Page.Mcp
         Page.RemoteAccessPermission -> Page.RemoteAccess
@@ -111,6 +113,7 @@ internal class AppNavigation(startPage: Destination) {
             if (current == Page.PluginHome) pluginFromDetails = false
             if (current == Page.ProblemReport) reportOrigin = null
             if (current == Page.Community) communityFromReport = false
+            if (current == Page.AccessTemplateDetail) templateOrigin = null
             page = parent
             return
         }
@@ -162,6 +165,7 @@ internal class AppNavigation(startPage: Destination) {
         pluginDetailFromHome = false
         reportOrigin = null
         communityFromReport = false
+        templateOrigin = null
     }
 
     companion object {
@@ -171,7 +175,7 @@ internal class AppNavigation(startPage: Destination) {
                     it.destination.name, it.page?.name, it.environmentId, it.terminalSessionId, it.sshSessionId,
                     it.pluginId, it.sshKeyId, it.licenseId, it.createFor?.name, it.permissionsFromSettings, it.terminalFromDetails,
                     it.pluginFromDetails, it.reportOrigin?.name, it.communityFromReport, it.accessTemplateId,
-                    it.mcpServiceId, it.pluginDetailFromHome,
+                    it.mcpServiceId, it.pluginDetailFromHome, it.templateOrigin?.name,
                 )
             },
             restore = { saved ->
@@ -192,6 +196,7 @@ internal class AppNavigation(startPage: Destination) {
                     accessTemplateId = saved[14] as String?
                     mcpServiceId = saved[15] as String?
                     pluginDetailFromHome = saved[16] as Boolean
+                    templateOrigin = (saved[17] as String?)?.let(Page::valueOf)
                 }
             },
         )
