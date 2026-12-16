@@ -713,6 +713,23 @@ class PluginManifestTest {
     }
 
     @Test
+    fun iconMustBePackageRelativePathWhenPresent() {
+        val m = manifest { put("icon", "assets/icon.svg") }
+        assertEquals("assets/icon.svg", m.icon)
+
+        val absent = manifest { remove("icon") }
+        assertNull(absent.icon)
+
+        val wrongType = validManifest().apply { put("icon", 42) }
+        assertProblems(parse(wrongType), ProblemKind.WrongType to "icon")
+
+        for (bad in listOf("", "/icon.svg", "../icon.svg", "./icon.svg", "icons\\icon.svg")) {
+            val document = validManifest().apply { put("icon", bad) }
+            assertProblems(parse(document), ProblemKind.InvalidPath to "icon")
+        }
+    }
+
+    @Test
     fun documentMustBeASingleJsonValue() {
         // Trailing content after the value is not a manifest.
         assertProblems(

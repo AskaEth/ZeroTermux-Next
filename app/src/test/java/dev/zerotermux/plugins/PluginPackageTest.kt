@@ -448,6 +448,23 @@ class PluginPackageTest {
     }
 
     @Test
+    fun inspectAllowsInvalidOrMissingIconFileWithoutBlockingInstall() {
+        val manifest = testManifest().copy(icon = "icon.svg")
+        val validIconZip = validZip(
+            "icon.svg" to """<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>""".toByteArray(),
+        )
+        assertTrue(PluginPackages.inspect(validIconZip, parseAs(manifest)) is PackageResult.Success)
+
+        val badIconZip = validZip(
+            "icon.svg" to """<svg viewBox="0 0 24 24"><rect width="24" height="24"/></svg>""".toByteArray(),
+        )
+        assertTrue(PluginPackages.inspect(badIconZip, parseAs(manifest)) is PackageResult.Success)
+
+        val missingIconZip = validZip()
+        assertTrue(PluginPackages.inspect(missingIconZip, parseAs(manifest)) is PackageResult.Success)
+    }
+
+    @Test
     fun pageFileTargetsIncludePanels() {
         // A page may navigate to a panel of the same plugin.
         val contributions = PluginContributions(

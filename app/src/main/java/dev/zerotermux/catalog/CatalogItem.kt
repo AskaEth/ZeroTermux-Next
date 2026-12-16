@@ -1,5 +1,6 @@
 package dev.zerotermux.catalog
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginManifest
@@ -77,6 +78,8 @@ internal data class PluginItem(
     val developerVerified: Boolean,
     /** Reported install count, informational only. */
     val installs: Long,
+    /** Parsed monochrome SVG icon provided in the catalog entry; null shows the initial. */
+    val icon: ImageVector? = null,
 ) : CatalogItem
 
 /**

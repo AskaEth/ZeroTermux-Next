@@ -26,6 +26,7 @@ import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.catalog.RootfsFormat
 import dev.zerotermux.catalog.RootfsItem
 import dev.zerotermux.catalog.SkippedItem
+import dev.zerotermux.common.PathIcon
 import dev.zerotermux.download.DownloadUrl
 import dev.zerotermux.download.parseDownloadUrl
 import dev.zerotermux.environment.RuntimeKind
@@ -377,10 +378,12 @@ internal object CatalogStore {
             ?: return reject("invalid developerVerified")
         val installs = jsonLong(item.opt("installs"))?.takeIf { it >= 0 }
             ?: return reject("invalid installs")
+        val icon = (item.opt("icon") as? String)?.let(PathIcon::parseOrNull)
         return PluginItem(
             id = id, origin = origin, version = version, url = url, sha256 = sha256, size = size,
             chunks = chunks, sharedBy = sharedBy, publishedAt = publishedAt, runtimes = runtimes,
             manifest = manifest, developerVerified = developerVerified, installs = installs,
+            icon = icon,
         )
     }
 

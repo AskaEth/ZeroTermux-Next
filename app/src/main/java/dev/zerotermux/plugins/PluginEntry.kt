@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PackageOrigin
 import dev.zerotermux.environment.RuntimeKind
@@ -46,6 +47,8 @@ internal data class PluginEntry(
      * no script host, so it applies to every runtime its other declarations allow.
      */
     val dataOnly: Boolean,
+    /** Parsed monochrome SVG icon from the plugin package or catalog; null shows the initial. */
+    val vectorIcon: ImageVector? = null,
 ) {
     fun appliesTo(environment: LinuxEnvironment): Boolean {
         val applies = (environments == null || environmentsMatch(environments, environment)) &&

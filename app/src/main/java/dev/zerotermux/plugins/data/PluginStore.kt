@@ -2,7 +2,10 @@ package dev.zerotermux.plugins.data
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.ui.graphics.vector.ImageVector
 import dev.zerotermux.BuildConfig
+import dev.zerotermux.common.PathIcon
+import dev.zerotermux.common.PathIconResult
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RuntimeKind
@@ -77,6 +80,7 @@ internal class PluginStore(
         val tampered: Boolean,
         /** plugin.json declares manifest schema 1: disabled until a schema-2 package replaces it. */
         val outdatedSchema: Boolean,
+        val icon: ImageVector? = null,
     )
 
     // Written on the store's IO scope, read when publishing on any thread.
@@ -613,6 +617,7 @@ internal class PluginStore(
                 tampered = disk.tampered,
                 outdatedSchema = disk.outdatedSchema,
                 dependencyIssues = issues,
+                icon = disk.icon,
             )
         }
         _plugins.value = plugins
@@ -738,6 +743,7 @@ internal class PluginStore(
             keyLayouts = keyEntries(versionDir, manifest),
             tampered = tampered,
             outdatedSchema = false,
+            icon = manifest.icon?.let { readIcon(versionDir, manifest.id, it) },
         )
     }
 
@@ -780,6 +786,21 @@ internal class PluginStore(
                 ?: return@mapNotNull null
             PluginKeyLayoutEntry(manifest.id, contribution.id, contribution.name, rows)
         }
+
+    private fun readIcon(versionDir: File, pluginId: String, path: String): ImageVector? {
+        val svg = readDataFile(versionDir, path) ?: return null
+        return when (val parsed = PathIcon.parse(svg)) {
+            is PathIconResult.Success -> parsed.vector
+            is PathIconResult.Invalid -> {
+                try {
+                    Log.w(TAG, "plugin $pluginId icon '$path' is invalid: ${parsed.reason}")
+                } catch (_: RuntimeException) {
+                    // Unit tests run against android.jar stubs where Log.w throws.
+                }
+                null
+            }
+        }
+    }
 
     private fun readDataFile(versionDir: File, path: String): String? {
         // The manifest parser already rejects escaping paths; the check repeats here because

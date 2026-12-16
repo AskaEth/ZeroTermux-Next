@@ -325,10 +325,10 @@ internal fun PluginIcon(entry: PluginEntry, size: androidx.compose.ui.unit.Dp = 
     val accent = MaterialTheme.colorScheme.primary
     Surface(shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.14f)) {
         Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-            if (entry.icon != null) {
-                Icon(painterResource(entry.icon), contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.5f))
-            } else {
-                Text(entry.name.resolve().take(1), style = MaterialTheme.typography.titleMedium, color = accent)
+            when {
+                entry.vectorIcon != null -> Icon(entry.vectorIcon, contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.5f))
+                entry.icon != null -> Icon(painterResource(entry.icon), contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.5f))
+                else -> Text(entry.name.resolve().take(1), style = MaterialTheme.typography.titleMedium, color = accent)
             }
         }
     }
