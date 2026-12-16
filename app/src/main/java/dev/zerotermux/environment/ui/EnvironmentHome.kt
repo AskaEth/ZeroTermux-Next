@@ -459,8 +459,11 @@ internal fun activitySummary(environment: LinuxEnvironment, sessionCount: Int, n
             if (sessionCount > 0) add(pluralStringResource(R.plurals.session_count, sessionCount, sessionCount))
             environment.startedAt?.let { add(stringResource(R.string.running_for, durationText(now - it))) }
         }
+        // A ready environment with nothing open reads like a stopped one: when it was last used,
+        // or that it never was, the same words a never-started distribution shows.
         facts(*parts.toTypedArray()).ifEmpty {
             environment.lastUsedAt?.let { stringResource(R.string.last_used, relativeTime(it, now)) }
+                ?: stringResource(R.string.not_used_yet)
         }
     }
     environment.status == EnvironmentStatus.Stopped ->
@@ -682,7 +685,9 @@ internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null,
         verticalAlignment = Alignment.Top,
     ) {
         if (label == null) {
-            if (detail != null) Text(facts(detail), color = color, style = MaterialTheme.typography.labelMedium)
+            // Without a state word the line is plain information, set like the runtime line above
+            // it; the medium weight belongs to states that need attention.
+            if (detail != null) Text(facts(detail), color = color, style = MaterialTheme.typography.bodySmall)
             return@Row
         }
         if (busy && ValueAnimator.areAnimatorsEnabled()) {
