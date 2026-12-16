@@ -91,11 +91,13 @@ const RUNTIME_BODIES = {
 };
 const SUPPORT_TEXT = {
   checking: ["runtime_checking", "runtime_root_checking"],
-  unasked: [null, "runtime_root_request"],
+  // Authorization can only be requested on the phone, so unasked reads as not yet granted.
+  unasked: [null, "runtime_root_refused"],
   root_refused: [null, "runtime_root_refused"],
   root_failed: [null, "runtime_root_failed"],
   not_rooted: [null, "runtime_root_missing"],
   device_unsupported: ["runtime_no_root_device_unsupported", "runtime_root_device_unsupported"],
+  environment_unsupported: ["runtime_no_root_environment_unsupported", "runtime_root_environment_unsupported"],
 };
 
 /** One runtime option of the create page, drawn as the phone's RuntimeChoice row. */

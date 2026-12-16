@@ -435,6 +435,7 @@ svg { display: block; }
 .zt-radio.is-checked { box-shadow: inset 0 0 0 1.5px var(--brand); }
 .zt-radio.is-checked::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); animation: zt-pop var(--fast) var(--decel); }
 .zt-choice-row.is-selected .zt-row-label { color: var(--ink); font-weight: 540; }
+.zt-choice-row .zt-row-support { white-space: pre-line; }
 .zt-choice-list { display: flex; flex-direction: column; }
 
 .zt-select, .zt-select-space { width: 20px; height: 20px; flex: none; }
