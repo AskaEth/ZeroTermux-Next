@@ -487,7 +487,7 @@ internal fun PluginDetail(
                     when (it) {
                         is PluginDownloadState.Downloading -> 0
                         is PluginDownloadState.Failed -> 1
-                        null -> 2
+                        is PluginDownloadState.Ready, null -> 2
                     }
                 },
                 label = "plugin download state",
