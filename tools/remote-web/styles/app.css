@@ -478,6 +478,12 @@ svg { display: block; }
 .zt-field-row > .field { flex: 1; min-width: 0; margin: 0; }
 .zt-field-row > .field.is-narrow { flex: 0 0 88px; }
 .field { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
+.zt-auth-section { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 4px; }
+.zt-auth-section .zt-segmented { align-self: flex-start; }
+.zt-auth-detail { display: flex; flex-direction: column; gap: 4px; animation: zt-fade var(--fast) var(--decel); }
+.zt-auth-detail.is-static { animation: none; }
+.zt-auth-keys { margin: 0 -14px; }
+.zt-auth-keys .zt-row { border-top: 0; border-radius: var(--radius-sm); }
 .field-label-text, .zt-field-label { font-size: 12.5px; font-weight: 560; color: var(--muted); }
 .field-help { font-size: 12.5px; color: var(--muted); }
 .field-input, .zt-plugin-input, .zt-connect-input, select.field-input, textarea.field-input {
