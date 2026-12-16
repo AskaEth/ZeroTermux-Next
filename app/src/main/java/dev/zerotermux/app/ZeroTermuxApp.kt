@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -12,7 +13,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -32,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -842,6 +849,9 @@ internal fun ZeroTermuxApp(
     }
 
     val configuration = LocalConfiguration.current
+    val useSideRail = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+        configuration.screenWidthDp > configuration.screenHeightDp &&
+        configuration.screenHeightDp < 600
     // The 2-second activity sampler rewrites the snapshot constantly; publishing keys on the
     // content the shortcuts actually show so an unchanged set is never rewritten to disk.
     val shortcutContent = appShortcutContent(snapshot, ssh.hosts)
@@ -1156,7 +1166,41 @@ internal fun ZeroTermuxApp(
                         model.start(id)
                     },
                 )
-            } else Scaffold(
+            } else {
+                val barState = when {
+                    selectionVisible -> BottomBar.EnvironmentSelection
+                    sessionSelectionVisible -> BottomBar.SessionSelection
+                    else -> BottomBar.Tabs
+                }
+                val closeSelectedSessions = {
+                    if (busySelectedSessions() > 0) showBatchClose = true else {
+                        val keys = selectedSessions.orEmpty()
+                        stopSelectingSessions()
+                        keys.forEach { key ->
+                            sessionKeys[key]?.let(::closeLocalSession)
+                            sshSessionKeys[key]?.let { closeSshSession(it.id) }
+                        }
+                    }
+                }
+                val startSelectedEnvironments = {
+                    val ids = batchStartable.map { it.id }
+                    stopSelecting()
+                    ids.forEach { model.start(it) }
+                }
+                val exportSelectedEnvironments = {
+                    if (exportRequestedIds.isEmpty()) {
+                        exportRequestedIds = selected.map { it.id }
+                        exportFolder.launch(null)
+                    }
+                }
+                val cloneSelectedEnvironments = {
+                    val sources = selected.toList()
+                    stopSelecting()
+                    model.cloneEnvironments(sources)
+                }
+                val showSideRail = useSideRail && key.page == null
+                val layoutDirection = LocalLayoutDirection.current
+                Scaffold(
                 topBar = {
                     AppTopBar(
                         title = if (selectionVisible) {
@@ -1240,63 +1284,86 @@ internal fun ZeroTermuxApp(
                     )
                 },
                 bottomBar = {
-                    AnimatedContent(
-                        targetState = when {
-                            selectionVisible -> BottomBar.EnvironmentSelection
-                            sessionSelectionVisible -> BottomBar.SessionSelection
-                            else -> BottomBar.Tabs
-                        },
-                        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-                        label = "bottom bar",
-                    ) { bar -> if (bar == BottomBar.SessionSelection) {
-                        SessionBatchBar(
-                            canClose = selectedSessions.orEmpty().isNotEmpty(),
-                            onClose = {
-                                if (busySelectedSessions() > 0) showBatchClose = true else {
-                                    val keys = selectedSessions.orEmpty()
-                                    stopSelectingSessions()
-                                    keys.forEach { key ->
-                                        sessionKeys[key]?.let(::closeLocalSession)
-                                        sshSessionKeys[key]?.let { closeSshSession(it.id) }
-                                    }
-                                }
-                            },
-                        )
-                    } else if (bar == BottomBar.EnvironmentSelection) {
-                        EnvironmentBatchBar(
-                            canStart = canBatchStart,
-                            canStop = canBatchStop,
-                            canExport = canBatchExport &&
-                                !batchExportRunning && exportRequestedIds.isEmpty(),
-                            // Clone packs the same way export does, so it is offered where export is.
-                            canClone = canBatchExport &&
-                                !batchExportRunning && !batchCloneRunning,
-                            canDelete = canBatchDelete && !batchExportRunning && !batchCloneRunning,
-                            onStart = {
-                                val ids = batchStartable.map { it.id }
-                                stopSelecting()
-                                ids.forEach { model.start(it) }
-                            },
-                            onStop = { showBatchStop = true },
-                            onExport = {
-                                if (exportRequestedIds.isEmpty()) {
-                                    exportRequestedIds = selected.map { it.id }
-                                    exportFolder.launch(null)
-                                }
-                            },
-                            onClone = {
-                                val sources = selected.toList()
-                                stopSelecting()
-                                model.cloneEnvironments(sources)
-                            },
-                            onDelete = { showBatchDelete = true },
-                        )
-                    } else if (key.page == null) {
-                        EnvironmentNavigation(selected = nav.destination, onSelect = { nav.destination = it })
-                    } }
+                    if (!useSideRail) {
+                        AnimatedContent(
+                            targetState = barState,
+                            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                            label = "bottom bar",
+                        ) { bar ->
+                            if (bar == BottomBar.SessionSelection) {
+                                SessionBatchBar(
+                                    canClose = selectedSessions.orEmpty().isNotEmpty(),
+                                    onClose = closeSelectedSessions,
+                                )
+                            } else if (bar == BottomBar.EnvironmentSelection) {
+                                EnvironmentBatchBar(
+                                    canStart = canBatchStart,
+                                    canStop = canBatchStop,
+                                    canExport = canBatchExport &&
+                                        !batchExportRunning && exportRequestedIds.isEmpty(),
+                                    // Clone packs the same way export does, so it is offered where export is.
+                                    canClone = canBatchExport &&
+                                        !batchExportRunning && !batchCloneRunning,
+                                    canDelete = canBatchDelete && !batchExportRunning && !batchCloneRunning,
+                                    onStart = startSelectedEnvironments,
+                                    onStop = { showBatchStop = true },
+                                    onExport = exportSelectedEnvironments,
+                                    onClone = cloneSelectedEnvironments,
+                                    onDelete = { showBatchDelete = true },
+                                )
+                            } else if (key.page == null) {
+                                EnvironmentNavigation(selected = nav.destination, onSelect = { nav.destination = it })
+                            }
+                        }
+                    }
                 },
             ) { padding ->
-                val modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                val contentInsets = if (showSideRail) {
+                    PaddingValues(
+                        top = padding.calculateTopPadding(),
+                        bottom = padding.calculateBottomPadding(),
+                        end = padding.calculateEndPadding(layoutDirection),
+                    )
+                } else {
+                    padding
+                }
+                val modifier = Modifier.fillMaxSize().padding(contentInsets).consumeWindowInsets(contentInsets)
+                Row(Modifier.fillMaxSize()) {
+                    if (showSideRail) {
+                        NavigationRailSlot(topPadding = padding.calculateTopPadding()) {
+                            AnimatedContent(
+                                targetState = barState,
+                                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                                label = "navigation rail",
+                            ) { bar ->
+                                when (bar) {
+                                    BottomBar.SessionSelection -> SessionBatchRail(
+                                        canClose = selectedSessions.orEmpty().isNotEmpty(),
+                                        onClose = closeSelectedSessions,
+                                    )
+                                    BottomBar.EnvironmentSelection -> EnvironmentBatchRail(
+                                        canStart = canBatchStart,
+                                        canStop = canBatchStop,
+                                        canExport = canBatchExport &&
+                                            !batchExportRunning && exportRequestedIds.isEmpty(),
+                                        canClone = canBatchExport &&
+                                            !batchExportRunning && !batchCloneRunning,
+                                        canDelete = canBatchDelete && !batchExportRunning && !batchCloneRunning,
+                                        onStart = startSelectedEnvironments,
+                                        onStop = { showBatchStop = true },
+                                        onExport = exportSelectedEnvironments,
+                                        onClone = cloneSelectedEnvironments,
+                                        onDelete = { showBatchDelete = true },
+                                    )
+                                    BottomBar.Tabs -> EnvironmentNavigationRail(
+                                        selected = nav.destination,
+                                        onSelect = { nav.destination = it },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Box(if (showSideRail) Modifier.weight(1f).fillMaxHeight() else Modifier.fillMaxSize()) {
                 when (key.page) {
                     Page.Creation -> Unit
                     Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
@@ -1632,7 +1699,10 @@ internal fun ZeroTermuxApp(
                         )
                     } } }
                         }
+                    }
                 }
+                }
+            }
             }
         }
         }
