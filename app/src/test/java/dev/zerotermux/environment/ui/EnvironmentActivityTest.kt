@@ -23,7 +23,7 @@ class EnvironmentActivityTest {
         id = 5,
         distribution = Distribution.Debian,
         runtime = RuntimeKind.PRoot,
-        storage = "1 GB",
+        storageBytes = 1_000_000_000L,
         status = status,
         activity = activity,
     )

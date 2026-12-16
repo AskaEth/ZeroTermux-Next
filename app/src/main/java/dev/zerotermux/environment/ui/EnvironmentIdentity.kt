@@ -21,6 +21,7 @@ import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
+import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.label
 
 // How an environment is shown wherever it appears: its name, its distribution's logo and color,
@@ -38,8 +39,9 @@ internal fun EnvironmentMetadata(
     val method = runtimeName ?: stringResource(environment.runtime.label)
     val distribution = stringResource(environment.distribution.label)
     val named = environment.customName != null && environment.customName != distribution
-    val details = if (!compact && named) facts(distribution, method, environment.storage)
-    else facts(method, environment.storage)
+    val storage = environment.storageBytes?.let(::formatBytes)
+    val details = if (!compact && named) facts(distribution, method, storage)
+    else facts(method, storage)
     Text(
         text = details,
         modifier = modifier,

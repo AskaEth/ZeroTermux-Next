@@ -60,7 +60,7 @@ internal fun newEnvironmentRecord(id: Long, distribution: Distribution): LinuxEn
         id = id,
         distribution = distribution,
         runtime = RuntimeKind.PRoot,
-        storage = "0 MB",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
     )
 

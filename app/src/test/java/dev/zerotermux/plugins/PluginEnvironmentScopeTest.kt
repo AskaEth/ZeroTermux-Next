@@ -26,7 +26,7 @@ class PluginEnvironmentScopeTest {
         id = id,
         distribution = distribution,
         runtime = runtime,
-        storage = "test",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
         lastUsedAt = lastUsedAt,
         osRelease = OsReleaseInfo(distribution.name.lowercase()),

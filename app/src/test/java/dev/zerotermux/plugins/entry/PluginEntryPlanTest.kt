@@ -107,7 +107,7 @@ class PluginEntryPlanTest {
         id = id,
         distribution = distribution,
         runtime = runtime,
-        storage = "0 MB",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
         osRelease = osRelease,
     )

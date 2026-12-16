@@ -24,7 +24,7 @@ class ChrootTeardownTest {
         id = id,
         distribution = Distribution.Debian,
         runtime = RuntimeKind.Chroot,
-        storage = "0 B",
+        storageBytes = 0L,
         status = status,
     )
 

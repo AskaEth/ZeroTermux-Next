@@ -235,7 +235,7 @@ class EnvironmentClonerTest {
         id = id,
         distribution = Distribution.Alpine,
         runtime = RuntimeKind.PRoot,
-        storage = "",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
     )
 
@@ -243,7 +243,7 @@ class EnvironmentClonerTest {
         id = id,
         distribution = Distribution.Termux,
         runtime = RuntimeKind.Termux,
-        storage = "",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
         osRelease = OsReleaseInfo.TERMUX,
     )
@@ -473,7 +473,7 @@ class EnvironmentClonerTest {
             id = 12L,
             distribution = Distribution.Alpine,
             runtime = RuntimeKind.Avf,
-            storage = "",
+            storageBytes = null,
             status = EnvironmentStatus.Stopped,
         )
         val backend = FakeBackend(listOf(avf))

@@ -47,12 +47,12 @@ import dev.zerotermux.runtime.LaunchSpec
 private fun testEnv(
     id: Long = 7,
     status: EnvironmentStatus = EnvironmentStatus.Running,
-    storage: String = "1 GB",
+    storageBytes: Long? = 1_000_000_000L,
 ) = LinuxEnvironment(
     id = id,
     distribution = Distribution.Debian,
     runtime = RuntimeKind.PRoot,
-    storage = storage,
+    storageBytes = storageBytes,
     status = status,
 )
 
@@ -338,15 +338,15 @@ class PluginServicesTest {
         try {
             f.backend.supportedEnvs += 7
             f.plugins.value = listOf(testPlugin())
-            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storage = "1 GB")))
+            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storageBytes = 1_000_000_000L)))
 
             f.manager.restart(testKey())
-            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storage = "2 GB")))
+            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storageBytes = 2_000_000_000L)))
             pumpUntil(dispatcher) {
                 f.manager.states.value[testKey()] is PluginServiceState.Running
             }
 
-            assertEquals("2 GB", f.backend.starts.single().environment.storage)
+            assertEquals(2_000_000_000L, f.backend.starts.single().environment.storageBytes)
         } finally {
             f.shutdown()
         }
@@ -359,13 +359,13 @@ class PluginServicesTest {
         try {
             f.backend.supportedEnvs += 7
             f.plugins.value = listOf(testPlugin())
-            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storage = "1 GB")))
+            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storageBytes = 1_000_000_000L)))
             awaitRunning(f, testKey())
 
-            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storage = "2 GB")))
+            f.environments.value = EnvironmentSnapshot(listOf(testEnv(storageBytes = 2_000_000_000L)))
             f.manager.stopEnvironment(testEnv())
 
-            assertEquals("2 GB", f.backend.stops.single().environment.storage)
+            assertEquals(2_000_000_000L, f.backend.stops.single().environment.storageBytes)
         } finally {
             f.shutdown()
         }

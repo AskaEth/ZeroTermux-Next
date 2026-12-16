@@ -1039,7 +1039,7 @@ class PluginScriptTest {
                 id = 7,
                 distribution = Distribution.Termux,
                 runtime = RuntimeKind.Termux,
-                storage = "1 GB",
+                storageBytes = 1_000_000_000L,
                 status = EnvironmentStatus.Stopped,
             )
             val termuxBase = ProotLaunch.termuxLaunch(
@@ -1060,7 +1060,7 @@ class PluginScriptTest {
                 id = 8,
                 distribution = Distribution.Debian,
                 runtime = RuntimeKind.PRoot,
-                storage = "1 GB",
+                storageBytes = 1_000_000_000L,
                 status = EnvironmentStatus.Stopped,
             )
             val prootRootfs = File(tempFilesDir, "environments/8/rootfs")
@@ -1098,7 +1098,7 @@ class PluginScriptTest {
                 id = 9,
                 distribution = Distribution.Termux,
                 runtime = RuntimeKind.Termux,
-                storage = "1 GB",
+                storageBytes = 1_000_000_000L,
                 status = EnvironmentStatus.Stopped,
             )
             val pluginMp = File(tempFilesDir, "environments/9/usr/opt/zerotermux/plugins/dev.example.mirror")

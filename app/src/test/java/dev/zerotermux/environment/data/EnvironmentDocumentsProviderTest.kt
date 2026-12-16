@@ -131,7 +131,7 @@ class EnvironmentDocumentsProviderTest {
     fun `home dir maps each runtime to its real guest home`() {
         val filesDir = folder.newFolder("files")
         fun env(id: Long, runtime: RuntimeKind) = LinuxEnvironment(
-            id, Distribution.Other, runtime, "1 GB", EnvironmentStatus.Ready,
+            id, Distribution.Other, runtime, 1_000_000_000L, EnvironmentStatus.Ready,
         )
         // Termux's home sits next to its unpacked prefix in the environment's own directory.
         File(filesDir, "environments/3/home").mkdirs()
@@ -163,7 +163,7 @@ class EnvironmentDocumentsProviderTest {
         // environment only while its home exists, so the announced set must too —
         // otherwise an open picker is never told a root came or went.
         fun env(id: Long) = LinuxEnvironment(
-            id, Distribution.Other, RuntimeKind.PRoot, "1 GB", EnvironmentStatus.Ready,
+            id, Distribution.Other, RuntimeKind.PRoot, 1_000_000_000L, EnvironmentStatus.Ready,
         )
         val environments = listOf(env(1), env(2), env(3))
         val homes = mutableMapOf(1L to File("h1"), 3L to File("h3"))

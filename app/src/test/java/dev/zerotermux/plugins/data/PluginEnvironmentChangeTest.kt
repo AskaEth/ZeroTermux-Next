@@ -29,7 +29,7 @@ class PluginEnvironmentChangeTest {
         id = id,
         distribution = Distribution.Debian,
         runtime = RuntimeKind.PRoot,
-        storage = "test",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
         osRelease = OsReleaseInfo("debian"),
     )

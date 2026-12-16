@@ -218,7 +218,8 @@ internal data class LinuxEnvironment(
     val id: Long,
     val distribution: Distribution,
     val runtime: RuntimeKind,
-    val storage: String,
+    /** Measured directory size in bytes, or null until the first storage scan finishes. */
+    val storageBytes: Long? = null,
     val status: EnvironmentStatus,
     val customName: String? = null,
     /** Epoch millis when the environment last started; set while it runs. */

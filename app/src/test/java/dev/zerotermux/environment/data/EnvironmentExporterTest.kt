@@ -66,7 +66,7 @@ class EnvironmentExporterTest {
         id = id,
         distribution = Distribution.Alpine,
         runtime = RuntimeKind.PRoot,
-        storage = "",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
     )
 
@@ -74,7 +74,7 @@ class EnvironmentExporterTest {
         id = id,
         distribution = Distribution.Termux,
         runtime = RuntimeKind.Termux,
-        storage = "",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
     )
 

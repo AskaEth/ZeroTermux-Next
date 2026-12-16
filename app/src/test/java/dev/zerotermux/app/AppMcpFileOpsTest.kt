@@ -32,7 +32,7 @@ class AppMcpFileOpsTest {
     val folder = TemporaryFolder()
 
     private fun env(id: Long = 1L, runtime: RuntimeKind = RuntimeKind.PRoot) = LinuxEnvironment(
-        id, Distribution.Other, runtime, "1 GB", EnvironmentStatus.Ready,
+        id, Distribution.Other, runtime, 1_000_000_000L, EnvironmentStatus.Ready,
     )
 
     private fun ops(

@@ -33,7 +33,7 @@ class SessionFilesTest {
         id = id,
         distribution = if (runtime == RuntimeKind.Termux) Distribution.Termux else Distribution.Debian,
         runtime = runtime,
-        storage = "1 GB",
+        storageBytes = 1_000_000_000L,
         status = EnvironmentStatus.Stopped,
     )
 

@@ -30,7 +30,8 @@ internal data class McpEnvironment(
     val runtime: String,
     /** "running", "stopped", "ready", "starting" or "failed". */
     val status: String,
-    val storage: String,
+    /** Formatted size once measured, or null while unknown. */
+    val storage: String?,
     val profileId: String?,
     /** The catalog item the environment downloads; null for imported and example ones. */
     val rootfsItemId: String?,
