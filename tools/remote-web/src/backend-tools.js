@@ -12,6 +12,7 @@ import {
   normPlugin,
   normSession,
   normSshHost,
+  normSshKey,
   normTemplate,
 } from "./backend.js";
 
@@ -45,6 +46,11 @@ const TOOL_LEVELS = {
   "files/delete": ["files", "manage"],
   "ssh/list": ["ssh", "readonly"],
   "ssh/connect": ["ssh", "operate"],
+  "ssh/save": ["ssh", "operate"],
+  "ssh/delete": ["ssh", "manage"],
+  "ssh/keys": ["ssh", "readonly"],
+  "ssh/save-key": ["ssh", "operate"],
+  "ssh/delete-key": ["ssh", "manage"],
   "plugins/list": ["plugins", "readonly"],
   "plugins/catalog": ["plugins", "readonly"],
   "plugins/install": ["plugins", "operate"],
@@ -142,7 +148,6 @@ export function createToolsBackend() {
         op === "access/services" || op === "access/templates" ||
         op === "access/templates/save" || op === "access/templates/delete" ||
         op === "access/services/permission" || op === "access/info" ||
-        op === "ssh/delete" || op === "ssh/save" || op === "ssh/keys" ||
         op === "files/browse"
       ) {
         return false;
@@ -333,9 +338,31 @@ export function createToolsBackend() {
       return result; // McpSshSession {sessionKey, hostId, number, connection, openedAt}
     },
 
-    listSshKeys: unsupportedOp("ssh/keys"),
-    deleteSshHost: unsupportedOp("ssh/delete"),
-    saveSshHost: unsupportedOp("ssh/save"),
+    async listSshKeys() {
+      requireTool("ssh/keys");
+      const result = await tool("ssh/keys");
+      return (result?.keys ?? []).map(normSshKey);
+    },
+
+    async deleteSshHost(hostId) {
+      requireTool("ssh/delete");
+      await tool("ssh/delete", { hostId });
+    },
+
+    async saveSshHost(draft) {
+      requireTool("ssh/save");
+      const args = {
+        address: draft.address,
+        username: draft.username,
+        port: draft.port ?? 22,
+      };
+      if (draft.id) args.id = draft.id;
+      if (draft.name !== undefined && draft.name !== null) args.name = draft.name;
+      if (draft.authMethod !== undefined && draft.authMethod !== null) args.authMethod = draft.authMethod;
+      if (draft.keyId !== undefined && draft.keyId !== null) args.keyId = draft.keyId;
+      const result = await tool("ssh/save", args);
+      return result?.id;
+    },
 
     // --- plugins -----------------------------------------------------------------
     async listPlugins() {
@@ -431,8 +458,21 @@ export function createToolsBackend() {
     pluginContributions: unsupportedOp("plugins/ui"),
     pluginUiOpen: unsupportedOp("plugins/ui"),
     pluginUiSubmit: unsupportedOp("plugins/ui"),
-    saveSshKey: unsupportedOp("ssh/save-key"),
-    deleteSshKey: unsupportedOp("ssh/delete-key"),
+    async saveSshKey(draft) {
+      requireTool("ssh/save-key");
+      const args = { name: draft.name };
+      if (draft.id) args.id = draft.id;
+      if (draft.type) args.type = draft.type;
+      if (draft.privateKey !== undefined && draft.privateKey !== null) args.privateKey = draft.privateKey;
+      if (draft.passphrase !== undefined && draft.passphrase !== null) args.passphrase = draft.passphrase;
+      const result = await tool("ssh/save-key", args);
+      return result?.id;
+    },
+
+    async deleteSshKey(keyId) {
+      requireTool("ssh/delete-key");
+      await tool("ssh/delete-key", { keyId });
+    },
 
     // The interactive connect flow rides the same ssh/connect tool; the backend
     // ticket defines the state-carrying response. A bare session result means
