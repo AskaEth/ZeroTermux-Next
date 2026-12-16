@@ -17,10 +17,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.res.Configuration
-import android.os.SystemClock
 import android.view.inputmethod.InputMethodManager
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.platform.LocalConfiguration
@@ -229,26 +226,10 @@ internal fun TerminalScreen(
     onPluginAction: (TerminalPluginAction) -> Unit = {},
     /** Whether a plugin action's script is still running; running entries show progress and refuse re-entry. */
     pluginActionRunning: (TerminalPluginAction) -> Boolean = { false },
-    /**
-     * Reads the shells new sessions can start with, for the "Default shell" entry; null hides
-     * the entry, for runtimes that start their own shell.
-     */
-    loadLoginShells: (suspend () -> LoginShellOptions)? = null,
-    onSetLoginShell: suspend (String) -> Boolean = { false },
-    /** Opens a problem report for a failed default-shell save; null hides the entry. */
-    onReportLoginShell: (() -> Unit)? = null,
     /** Opens a problem report for an AI failure on the app's side; null hides the entry. */
     onReportAi: ((AiFailure) -> Unit)? = null,
-    /**
-     * Whether the environment holds a Termux terminal config, checked each time the menu
-     * opens since the files can be written from inside the session; null for sessions
-     * without one, such as SSH.
-     */
-    hasTermuxConfig: (suspend () -> Boolean)? = null,
     /** Shows the screen reader's review and input controls under the terminal. */
     accessibilityControls: Boolean = false,
-    /** Applies the environment's Termux terminal config and reports what it did. */
-    loadTermuxConfig: suspend () -> TermuxConfigReport = { TermuxConfigReport(null, null, emptyList(), emptyList()) },
 ) {
     val current = tabs.find { it.key == currentKey } ?: return
     // An ended session keeps its last screen but is as good as disconnected for input.
@@ -262,15 +243,6 @@ internal fun TerminalScreen(
     }
     var showSessions by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
-    var loginShellOptions by remember { mutableStateOf<LoginShellOptions?>(null) }
-    var loadingLoginShells by remember { mutableStateOf(false) }
-    var termuxConfigPresent by remember { mutableStateOf(false) }
-    var termuxConfigReport by remember { mutableStateOf<TermuxConfigReport?>(null) }
-    val menuScope = rememberCoroutineScope()
-    // Pre-check once per session so tapping "More" opens the menu on the very first frame without waiting on disk I/O.
-    LaunchedEffect(current.key, hasTermuxConfig) {
-        termuxConfigPresent = hasTermuxConfig?.invoke() == true
-    }
     var keepScreenOn by rememberSaveable { mutableStateOf(false) }
     var confirmClose by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmCloseAi by rememberSaveable { mutableStateOf(false) }
@@ -279,8 +251,7 @@ internal fun TerminalScreen(
     val closeScope = rememberCoroutineScope()
     // Any layer over the terminal takes the screen reader's attention; output read meanwhile
     // would talk over it.
-    val overlayOpen = showAi || showSessions || showMenu || loginShellOptions != null ||
-        termuxConfigReport != null || confirmClose != null
+    val overlayOpen = showAi || showSessions || showMenu || confirmClose != null
     // Closing a session that still runs a program or has the AI operating ends that work, so ask first.
     // The sample behind tab.running can lag a task started moments ago; a session it still
     // reads idle gets one fresh answer from the backend before closing without asking.
@@ -416,19 +387,6 @@ internal fun TerminalScreen(
             WindowInsetsControllerCompat(window, view).hide(WindowInsetsCompat.Type.ime())
         } else {
             context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
-        }
-    }
-    suspend fun awaitMenuAndImeSettled(hadIme: Boolean) {
-        // Wait for the closing dropdown menu and receding IME so centered AlertDialogs appear
-        // once at their final center without overlapping the menu or dropping mid-entry.
-        val minWaitMs = if (hadIme) SHORT_UI_TRANSITION_MS * 2L else SHORT_UI_TRANSITION_MS.toLong()
-        val start = SystemClock.uptimeMillis()
-        while (true) {
-            val elapsed = SystemClock.uptimeMillis() - start
-            val imeStillUp = hadIme &&
-                ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-            if (elapsed >= minWaitMs && (!imeStillUp || elapsed >= 380L)) break
-            delay(16L)
         }
     }
     fun showKeyboard(key: String = current.key) {
@@ -587,12 +545,7 @@ internal fun TerminalScreen(
                     AppIcon(R.drawable.ic_paste, description = stringResource(R.string.paste))
                 }
                 Box {
-                    ActionIconButton(onClick = {
-                        showMenu = true
-                        if (hasTermuxConfig != null) {
-                            menuScope.launch { termuxConfigPresent = hasTermuxConfig.invoke() }
-                        }
-                    }) {
+                    ActionIconButton(onClick = { showMenu = true }) {
                         AppIcon(R.drawable.ic_more_vert, description = stringResource(R.string.more_options))
                     }
                     DropdownMenu(
@@ -637,48 +590,6 @@ internal fun TerminalScreen(
                                 }
                             },
                         )
-                        if (termuxConfigPresent) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.load_termux_config)) },
-                                onClick = {
-                                    val hadIme = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true || imeVisible
-                                    showMenu = false
-                                    hideKeyboard()
-                                    menuScope.launch {
-                                        coroutineScope {
-                                            val loaded = async { loadTermuxConfig() }
-                                            awaitMenuAndImeSettled(hadIme)
-                                            termuxConfigReport = loaded.await()
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                        if (loadLoginShells != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.default_shell)) },
-                                enabled = !loadingLoginShells,
-                                onClick = {
-                                    val hadIme = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true || imeVisible
-                                    showMenu = false
-                                    // Preload options in parallel with menu fade-out and IME hide so the
-                                    // dialog appears once at its final centered size with zero jump.
-                                    loadingLoginShells = true
-                                    hideKeyboard()
-                                    menuScope.launch {
-                                        try {
-                                            coroutineScope {
-                                                val loaded = async { loadLoginShells.invoke() }
-                                                awaitMenuAndImeSettled(hadIme)
-                                                loginShellOptions = loaded.await()
-                                            }
-                                        } finally {
-                                            loadingLoginShells = false
-                                        }
-                                    }
-                                },
-                            )
-                        }
                         pluginActions.forEach { pluginAction ->
                             val running = pluginActionRunning(pluginAction)
                             DropdownMenuItem(
@@ -715,23 +626,6 @@ internal fun TerminalScreen(
                     }
                 }
             }
-        }
-
-        termuxConfigReport?.let { report ->
-            TermuxConfigReportDialog(report, onDismiss = { termuxConfigReport = null })
-        }
-        loginShellOptions?.let { options ->
-            LoginShellDialog(
-                initialOptions = options,
-                onSave = onSetLoginShell,
-                onDismiss = { loginShellOptions = null },
-                onReport = onReportLoginShell?.let { report ->
-                    {
-                        loginShellOptions = null
-                        report()
-                    }
-                },
-            )
         }
 
         AnimatedVisibility(visible = showTabStrip) {

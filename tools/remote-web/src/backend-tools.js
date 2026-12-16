@@ -423,10 +423,6 @@ export function createToolsBackend() {
     // --- web-only ops: no catalog tools yet ---------------------------------------
     exportDownloadUrl: (id) => Promise.resolve(`/api/environments/${encodeURIComponent(id)}/export`),
     importEnvironmentFile: unsupportedOp("environments/import-upload"),
-    termuxConfigPresent: unsupportedOp("environments/termux-config"),
-    loadTermuxConfig: unsupportedOp("environments/termux-config"),
-    loginShells: unsupportedOp("environments/login-shells"),
-    setLoginShell: unsupportedOp("environments/login-shell"),
     aiCheck: unsupportedOp("ai/check"),
     aiModels: unsupportedOp("ai/models"),
     aiChatHistory: unsupportedOp("ai/chat"),

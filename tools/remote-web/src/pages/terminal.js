@@ -459,58 +459,6 @@ async function openSessionSwitcher(params) {
 
 // --- terminal menu ------------------------------------------------------------
 
-async function loadTermuxConfigReport(envId) {
-  try {
-    if (!(await backend().termuxConfigPresent(envId))) return;
-    const report = await backend().loadTermuxConfig(envId);
-    if (!report) return;
-    const applied = [
-      report.keysFrom ? t("termux_config_keys_applied", report.keysFrom) : null,
-      report.colorsFrom ? t("termux_config_colors_applied", report.colorsFrom) : null,
-    ].filter(Boolean);
-    await dialog({
-      title: t("termux_config_loaded"),
-      body: h("div", { class: "zt-dialog-body" },
-        applied.length
-          ? h("ul", { class: "zt-dialog-list" }, applied.map((x) => h("li", { text: x })))
-          : h("p", { class: "zt-dialog-text", text: t("termux_config_nothing") }),
-        report.skipped?.length ? h("p", { class: "zt-dialog-text", text: t("termux_config_skipped", report.skipped.length) }) : null,
-        report.errors?.length ? h("p", { class: "zt-dialog-text is-danger", text: t("termux_config_errors", report.errors.length) }) : null),
-      actions: [{ label: t("close"), onClick: () => false }],
-    });
-  } catch (error) {
-    toast(error?.message || t("err_generic"), { error: true });
-  }
-}
-
-async function chooseLoginShell(envId) {
-  try {
-    const shells = await backend().loginShells(envId);
-    if (!shells?.options?.length) return;
-    await dialog({
-      title: t("default_shell"),
-      wide: true,
-      body: () => h("div", { class: "zt-dialog-body" },
-        shells.options.map((path) => choiceRow({
-          label: path,
-          supporting: path === shells.current ? t("plugin_item_current") : null,
-          selected: path === shells.current,
-          onClick: async () => {
-            try {
-              await backend().setLoginShell(envId, path);
-              toast(t("default_shell_saved"));
-            } catch (error) {
-              toast(error?.message || t("err_generic"), { error: true });
-            }
-          },
-        }))),
-      actions: [{ label: t("cancel"), onClick: () => false }],
-    });
-  } catch (error) {
-    toast(error?.message || t("err_generic"), { error: true });
-  }
-}
-
 // --- page ---------------------------------------------------------------------
 
 function terminalPage(params) {
@@ -590,14 +538,6 @@ async function openTerminalMenu(params, session) {
   });
 
   const envId = session.environmentId;
-  if (session.kind === "environment" && envId != null) {
-    if (supports(b, "environments/termux-config")) {
-      items.push({ label: t("load_termux_config"), iconName: "ic_download", onClick: () => loadTermuxConfigReport(envId) });
-    }
-    if (supports(b, "environments/login-shells")) {
-      items.push({ label: t("default_shell"), iconName: "ic_keyboard", onClick: () => chooseLoginShell(envId) });
-    }
-  }
 
   if (supports(b, "plugins/run")) {
     try {
