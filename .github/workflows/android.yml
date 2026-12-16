@@ -55,6 +55,11 @@ jobs:
       - name: Check translation tables
         run: python3 tools/i18n.py check
 
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
       # The remote web pages in app/src/main/assets/remote are generated from tools/remote-web
       # and committed with it; a source change without a rebuild would ship stale pages.
       - name: Check the remote web build is committed
