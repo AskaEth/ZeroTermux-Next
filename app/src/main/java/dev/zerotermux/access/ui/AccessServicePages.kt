@@ -329,8 +329,11 @@ internal fun McpServicePage(
             title = { Text(stringResource(R.string.mcp_service_delete_title, keepTogether(service.name))) },
             text = { Text(stringResource(R.string.mcp_service_delete_confirm, service.name)) },
             confirmButton = {
-                ActionTextButton(onClick = { deleting = false; onDelete() }) {
-                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                ActionTextButton(
+                    onClick = { deleting = false; onDelete() },
+                    contentColor = MaterialTheme.colorScheme.error,
+                ) {
+                    Text(stringResource(R.string.delete))
                 }
             },
             dismissButton = { ActionTextButton(onClick = { deleting = false }) { Text(stringResource(R.string.cancel)) } },
@@ -768,8 +771,11 @@ internal fun RemoteAccessPage(
                 title = { Text(stringResource(R.string.remote_access_remove_title, keepTogether(browser.displayName))) },
                 text = { Text(stringResource(R.string.remote_access_remove_confirm, browser.displayName)) },
                 confirmButton = {
-                    ActionTextButton(onClick = { removing = null; onRemoveBrowser(browser) }) {
-                        Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
+                    ActionTextButton(
+                        onClick = { removing = null; onRemoveBrowser(browser) },
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ) {
+                        Text(stringResource(R.string.remove))
                     }
                 },
                 dismissButton = { ActionTextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel)) } },
@@ -782,8 +788,11 @@ internal fun RemoteAccessPage(
             title = { Text(stringResource(R.string.remote_access_remove_all_title)) },
             text = { Text(stringResource(R.string.remote_access_remove_all_confirm)) },
             confirmButton = {
-                ActionTextButton(onClick = { removingAll = false; onRemoveAllBrowsers() }) {
-                    Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
+                ActionTextButton(
+                    onClick = { removingAll = false; onRemoveAllBrowsers() },
+                    contentColor = MaterialTheme.colorScheme.error,
+                ) {
+                    Text(stringResource(R.string.remove))
                 }
             },
             dismissButton = { ActionTextButton(onClick = { removingAll = false }) { Text(stringResource(R.string.cancel)) } },
