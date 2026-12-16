@@ -944,7 +944,7 @@
     <string name="access_full_access">Akses penuh</string>
     <string name="access_full_access_summary">Semuanya, termasuk penghapusan dan pengaturan</string>
     <string name="access_full_access_risk_title">Izinkan akses penuh?</string>
-    <string name="access_full_access_risk_body">Klien dengan akses penuh dapat melakukan semua yang dapat Anda lakukan di ZeroTermux: menjalankan perintah apa pun, membaca dan menghapus file di semua lingkungan, memakai kunci SSH Anda, dan mengubah pengaturan. Perintah yang membaca kunci atau variabel lingkungan, atau berisi karakter tak terlihat, tetap meminta konfirmasi. Berikan hanya kepada klien yang Anda percayai.</string>
+    <string name="access_full_access_risk_body">Akses penuh memungkinkan klien MCP atau browser yang memakai izin ini melakukan semua hal di ZeroTermux, termasuk menjalankan perintah apa pun, membaca dan menghapus file di semua lingkungan, memakai kunci SSH, dan mengubah pengaturan. Sebelum klien MCP menjalankan perintah yang membaca kunci atau variabel lingkungan, atau yang berisi karakter tak terlihat, Anda tetap diminta mengonfirmasi. Berikan izin ini hanya kepada klien dan browser yang Anda percayai.</string>
     <string name="access_full_access_accept">Saya mengerti</string>
     <string name="access_zone_environments">Lingkungan</string>
     <string name="access_zone_sessions">Sesi</string>

@@ -944,7 +944,7 @@
     <string name="access_full_access">フルアクセス</string>
     <string name="access_full_access_summary">削除と設定の変更を含むすべて</string>
     <string name="access_full_access_risk_title">フルアクセスを許可しますか？</string>
-    <string name="access_full_access_risk_body">フルアクセスを持つクライアントは、ZeroTermux であなたができることをすべて行えます。任意のコマンドの実行、すべての環境のファイルの読み取りと削除、SSH 鍵の使用、設定の変更です。鍵や環境変数を読み取るコマンド、見えない文字を含むコマンドは引き続き確認を求めます。信頼できるクライアントにだけ許可してください。</string>
+    <string name="access_full_access_risk_body">フルアクセスでは、この権限を使う MCP クライアントまたはブラウザーが ZeroTermux のすべての操作を行えます。任意のコマンドの実行、すべての環境のファイルの読み取りと削除、SSH 鍵の使用、設定の変更が含まれます。MCP クライアントが鍵や環境変数を読み取るコマンド、または見えない文字を含むコマンドを実行する前には、引き続き確認を求めます。この権限は信頼できるクライアントとブラウザーにのみ付与してください。</string>
     <string name="access_full_access_accept">理解しました</string>
     <string name="access_zone_environments">環境</string>
     <string name="access_zone_sessions">セッション</string>

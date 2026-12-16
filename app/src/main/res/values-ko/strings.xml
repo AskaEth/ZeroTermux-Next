@@ -944,7 +944,7 @@
     <string name="access_full_access">전체 액세스</string>
     <string name="access_full_access_summary">삭제와 설정 변경을 포함한 모든 기능</string>
     <string name="access_full_access_risk_title">전체 액세스를 허용할까요?</string>
-    <string name="access_full_access_risk_body">전체 액세스가 있는 클라이언트는 ZeroTermux에서 사용자가 할 수 있는 모든 작업을 할 수 있습니다. 모든 명령 실행, 모든 환경의 파일 읽기와 삭제, SSH 키 사용, 설정 변경이 가능합니다. 키나 환경 변수를 읽거나 보이지 않는 문자가 있는 명령은 여전히 먼저 확인합니다. 신뢰하는 클라이언트에만 허용하세요.</string>
+    <string name="access_full_access_risk_body">전체 액세스를 사용하면 이 권한을 사용하는 MCP 클라이언트나 브라우저가 ZeroTermux의 모든 작업을 할 수 있습니다. 여기에는 임의의 명령 실행, 모든 환경의 파일 읽기와 삭제, SSH 키 사용, 설정 변경이 포함됩니다. MCP 클라이언트가 키나 환경 변수를 읽거나 보이지 않는 문자가 들어 있는 명령을 실행하기 전에는 계속 확인을 요청합니다. 이 권한은 신뢰하는 클라이언트와 브라우저에만 부여하십시오.</string>
     <string name="access_full_access_accept">이해했습니다</string>
     <string name="access_zone_environments">환경</string>
     <string name="access_zone_sessions">세션</string>
