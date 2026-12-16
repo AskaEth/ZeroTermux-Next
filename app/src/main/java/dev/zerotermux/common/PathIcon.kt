@@ -220,7 +220,11 @@ internal object PathIcon {
     private fun newSecureFactory(): DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true
         isExpandEntityReferences = false
-        isXIncludeAware = false
+        try {
+            isXIncludeAware = false
+        } catch (_: UnsupportedOperationException) {
+            // Android's DocumentBuilderFactory does not implement XInclude and throws on the setter.
+        }
         isIgnoringComments = true
         setFeatureSafe(XMLConstants.FEATURE_SECURE_PROCESSING, true)
         setFeatureSafe("http://apache.org/xml/features/disallow-doctype-decl", true)
