@@ -558,7 +558,7 @@ Rows come from `ui.load` items (the item format is the same as a list panel's `i
    {"label": {"en": "Back"}, "action": {"type": "back"}}]}
 ```
 
-A row of buttons, at least one; each button requires `label` (a text object) and `action`, `icon` is optional.
+A row of buttons, at least one; each button requires `label` (a text object) and `action`, `icon` is optional. When the `values` of a `ui.load` or `ui.event` reply or a `{"ui": ...}` update give `false` for its `id`, the whole row is hidden; any other value or none shows it, as with `action` rows (an action that cannot be done does not appear, such as "Use the fastest mirror" when no mirror can be reached).
 
 **`progress` progress**
 

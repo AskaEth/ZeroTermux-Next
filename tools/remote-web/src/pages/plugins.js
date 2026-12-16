@@ -1139,8 +1139,12 @@ function renderComponent(entry, component, values, setValue, blocked, listsEmpty
           shown ? h("span", { class: "zt-row-support", text: String(shown) }) : null));
     }
     case "action":
+      // The script's `false` hides a conditional row, as on the phone.
+      if (value === false) return null;
       return actionRow({
         label: localized(c.title),
+        // A string or number from the script is the row's trailing text, else the static value.
+        value: typeof value === "string" || typeof value === "number" ? String(value) : (c.value ? localized(c.value) : undefined),
         iconName: c.icon ? `ic_${c.icon}` : null,
         onClick: () => performAction(entry, c.action, c.id, null, pluginId),
       });
@@ -1252,6 +1256,8 @@ function renderComponent(entry, component, values, setValue, blocked, listsEmpty
       return wrap;
     }
     case "buttons": {
+      // A button row the script marks `false` cannot do anything now and does not appear.
+      if (value === false) return null;
       const wrap = h("div", { class: "zt-plugin-buttons" });
       (c.buttons ?? []).forEach((button, index) => {
         const btn = h("button", {

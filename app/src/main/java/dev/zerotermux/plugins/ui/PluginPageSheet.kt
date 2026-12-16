@@ -745,7 +745,13 @@ private fun PageComponent(
                 }
             }
         }
-        is PluginButtons -> FlowRow(
+        // The script's `false` hides the row, as for an action row: a button that cannot do
+        // anything right now does not appear.
+        is PluginButtons -> AnimatedVisibility(
+            visible = values[component.id] != false,
+            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
+            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
+        ) { FlowRow(
             modifier = Inset,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -768,7 +774,7 @@ private fun PageComponent(
                     OutlinedButton(onClick = onClick, enabled = enabled) { content() }
                 }
             }
-        }
+        } }
         is PluginProgress -> Column(Inset, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             component.label?.let { Text(it.resolve(), style = MaterialTheme.typography.labelLarge) }
             val fraction = values[component.id] as? Double

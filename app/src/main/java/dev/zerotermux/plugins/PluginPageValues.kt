@@ -65,7 +65,9 @@ internal fun mergePluginPageValues(
                 is Number -> numberText(raw.toDouble())
                 else -> null
             }
-            is PluginHeading, is PluginList, is PluginButtons, is PluginEmpty -> null
+            // A button row only shows or hides: `false` hides it, `true` shows it again.
+            is PluginButtons -> raw as? Boolean
+            is PluginHeading, is PluginList, is PluginEmpty -> null
         }
         if (value != null) merged[component.id] = value
     }

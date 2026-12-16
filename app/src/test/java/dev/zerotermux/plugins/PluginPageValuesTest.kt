@@ -131,6 +131,21 @@ class PluginPageValuesTest {
     }
 
     @Test
+    fun `button row values hide and show the row`() {
+        val row = PluginButtons("fastest", listOf(PluginButton(text("Fastest"), action = PluginPageAction.Submit)))
+        val page = PluginPage(listOf(row))
+        var values = initialPluginPageValues(page, emptyMap())
+        assertFalse(values.containsKey("fastest"))
+        values = mergePluginPageValues(page, values, mapOf("fastest" to false))
+        assertEquals(false, values["fastest"])
+        values = mergePluginPageValues(page, values, mapOf("fastest" to true))
+        assertEquals(true, values["fastest"])
+        // Anything but a boolean leaves the row as it was.
+        values = mergePluginPageValues(page, values, mapOf("fastest" to "no"))
+        assertEquals(true, values["fastest"])
+    }
+
+    @Test
     fun `page actions report whether they drill into another page`() {
         assertTrue(PluginPageAction.OpenPage("p").opensPage())
         assertTrue(PluginPageAction.Confirm(text("c"), PluginPageAction.OpenPage("p")).opensPage())

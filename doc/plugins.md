@@ -558,7 +558,7 @@ mirror.ztplugin
    {"label": {"en": "Back"}, "action": {"type": "back"}}]}
 ```
 
-一行按钮，至少一个；每个按钮 `label`（文本对象）与 `action` 必填，`icon` 可选。
+一行按钮，至少一个；每个按钮 `label`（文本对象）与 `action` 必填，`icon` 可选。`ui.load`、`ui.event` 回应与 `{"ui": ...}` 更新的 `values` 按 `id` 给 `false` 时隐藏整行，给别的值或不给时显示，与 `action` 行相同（做不成的操作不出现，如没有能连接的镜像时不显示“使用最快的镜像”）。
 
 **`progress` 进度**
 
