@@ -207,4 +207,33 @@ class ReadOnlyCommandsTest {
         assertFalse(isReadOnlyCommand("FOO=bar ls"))
         assertFalse(isReadOnlyCommand("./script.sh"))
     }
+
+    @Test
+    fun quotesAndSensitivePathsNeedConfirmationInReadOnlyMode() {
+        val commands = listOf(
+            "cat \"/etc/passwd\"",
+            "cat .s'sh'/config",
+            "cat .bash_history",
+            "cat .config/gh/hosts.yml",
+            "cat .pgpass",
+        )
+        commands.forEach { assertFalse("$it should need confirmation", isReadOnlyCommand(it)) }
+    }
+
+    @Test
+    fun quotedOrPrefixedSensitiveCommandsAlwaysRequireConfirmation() {
+        val commands = listOf(
+            "true; env",
+            "sudo env",
+            "command env",
+            "sudo -u root /usr/bin/env",
+            "cat /proc/self/envir\"on\"",
+            "cat .s'sh'/config",
+            "cat .e\\nv",
+            "cat .bash_history",
+            "cat .config/gh/hosts.yml",
+            "cat .pgpass",
+        )
+        commands.forEach { assertTrue("$it should always require confirmation", alwaysRequiresConfirmation(it)) }
+    }
 }
