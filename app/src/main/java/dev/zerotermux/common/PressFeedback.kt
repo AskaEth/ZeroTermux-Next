@@ -270,5 +270,3 @@ private fun pressColor(interactions: MutableInteractionSource, base: Color = Col
 private const val PRESS_ALPHA = 0.10f
 private const val REPEAT_INITIAL_DELAY_MS = 400L
 private const val REPEAT_INTERVAL_MS = 60L
-private val PRESS_HOLD_MS: Int get() = MotionScale.ms(120)
-private val PRESS_RELEASE_MS: Int get() = MotionScale.ms(200)

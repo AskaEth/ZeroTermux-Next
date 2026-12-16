@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.ai.AgentText
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.PULSE_TRANSITION_MS
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.actionRow
@@ -211,7 +212,7 @@ private fun AiMark(pulsing: Boolean) {
         val pulse by rememberInfiniteTransition(label = "ai mark").animateFloat(
             initialValue = 1f,
             targetValue = 0.35f,
-            animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(tween(PULSE_TRANSITION_MS), RepeatMode.Reverse),
             label = "ai mark alpha",
         )
         pulse

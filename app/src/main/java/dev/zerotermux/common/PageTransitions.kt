@@ -47,7 +47,7 @@ private fun pageShift(forward: Boolean): ContentTransform {
  * left a moment with neither page on screen.
  */
 internal fun fadeThrough(): ContentTransform {
-    val length = MotionScale.ms(280)
+    val length = FADE_THROUGH_MS
     return (fadeIn(tween(length)) + scaleIn(tween(length), initialScale = 0.94f)) togetherWith
         fadeOut(tween(length, easing = HoldUntilEnd))
 }

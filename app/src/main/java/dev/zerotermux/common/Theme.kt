@@ -49,6 +49,18 @@ internal val SHORT_UI_TRANSITION_MS: Int get() = MotionScale.ms(150)
  */
 internal val PAGE_TRANSITION_MS: Int get() = MotionScale.ms(400)
 
+/** Top-level pages cross-fading through each other; shorter than a slide so the change reads as a swap. */
+internal val FADE_THROUGH_MS: Int get() = MotionScale.ms(280)
+
+/** A press stays visible at least this long, so a quick tap still shows its feedback. */
+internal val PRESS_HOLD_MS: Int get() = MotionScale.ms(120)
+
+/** Fade-out of the press feedback after the finger lifts. */
+internal val PRESS_RELEASE_MS: Int get() = MotionScale.ms(200)
+
+/** One direction of the breathing pulse on the agent mark. */
+internal val PULSE_TRANSITION_MS: Int get() = MotionScale.ms(800)
+
 internal val supportsSystemColors: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
