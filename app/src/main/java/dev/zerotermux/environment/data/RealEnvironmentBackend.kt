@@ -29,7 +29,6 @@ import dev.zerotermux.environment.SuFailureKind
 import dev.zerotermux.environment.SuStep
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.cardStatus
-import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.environment.suFailureKind
 import dev.zerotermux.environment.suOutputHead
@@ -1154,7 +1153,7 @@ internal class RealEnvironmentBackend(
         }
         val activity = if (running) synchronized(lock) { activityState[env.id] }?.toActivity(totalMemoryBytes) else null
         return env.copy(
-            storage = formatBytes(synchronized(lock) { storageBytes[env.id] } ?: 0L),
+            storageBytes = synchronized(lock) { storageBytes[env.id] },
             status = status,
             failure = failure,
             startedAt = if (running) synchronized(lock) { runningSince[env.id] } else null,
@@ -1565,7 +1564,7 @@ internal class RealEnvironmentBackend(
             null
         }
         return env.copy(
-            storage = formatBytes(synchronized(lock) { storageBytes[env.id] } ?: 0L),
+            storageBytes = synchronized(lock) { storageBytes[env.id] },
             status = status,
             failure = failure,
             startedAt = if (pluginUp) synchronized(lock) { pluginRunningSince[env.id] } else null,

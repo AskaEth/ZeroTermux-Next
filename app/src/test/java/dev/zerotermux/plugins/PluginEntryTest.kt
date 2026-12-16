@@ -60,7 +60,7 @@ class PluginEntryTest {
         id = id,
         distribution = distribution,
         runtime = runtime,
-        storage = "1 GB",
+        storageBytes = 1_000_000_000L,
         status = EnvironmentStatus.Stopped,
         osRelease = osRelease,
     )

@@ -56,7 +56,7 @@ class EnvironmentRecordsTest {
             id = 7,
             distribution = Distribution.Alpine,
             runtime = RuntimeKind.ChrootNg,
-            storage = "1 GB",
+            storageBytes = 1_000_000_000L,
             status = dev.zerotermux.environment.EnvironmentStatus.Stopped,
             customName = "build box",
             declaredRuntimes = setOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg),
@@ -152,7 +152,7 @@ class EnvironmentRecordsTest {
     fun `builtin ids and non rootfs runtimes never persist`() {
         val termux = LinuxEnvironment(
             id = 3, distribution = Distribution.Termux, runtime = RuntimeKind.Termux,
-            storage = "0 MB", status = dev.zerotermux.environment.EnvironmentStatus.Ready,
+            storageBytes = null, status = dev.zerotermux.environment.EnvironmentStatus.Ready,
         )
         val user = newEnvironmentRecord(4, Distribution.Debian).copy(runtime = RuntimeKind.Avf)
         val json = encodeEnvironmentRecords(listOf(termux, user))
@@ -280,7 +280,7 @@ class EnvironmentRecordsTest {
     fun `uniqueTermuxName numbers duplicates like the creation screen`() {
         fun env(id: Long, name: String?, distribution: Distribution = Distribution.Termux) =
             LinuxEnvironment(
-                id, distribution, RuntimeKind.Termux, "0 MB", EnvironmentStatus.Stopped,
+                id, distribution, RuntimeKind.Termux, null, EnvironmentStatus.Stopped,
                 customName = name,
             )
 

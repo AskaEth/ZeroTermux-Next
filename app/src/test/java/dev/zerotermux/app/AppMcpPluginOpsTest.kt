@@ -448,7 +448,7 @@ class AppMcpPluginOpsTest {
             id = 7L,
             distribution = Distribution.Debian,
             runtime = RuntimeKind.PRoot,
-            storage = "1 GB",
+            storageBytes = 1_000_000_000L,
             status = EnvironmentStatus.Stopped,
         )
         val actionManifest = pluginManifest(
@@ -607,7 +607,7 @@ class AppMcpPluginOpsTest {
             distribution = Distribution.Debian,
             runtime = RuntimeKind.PRoot,
             status = EnvironmentStatus.Stopped,
-            storage = "10 MB",
+            storageBytes = 10_000_000L,
         )
         val uiManifest = pluginManifest(
             id = "dev.example.ui",
@@ -673,7 +673,7 @@ class AppMcpPluginOpsTest {
             distribution = Distribution.Debian,
             runtime = RuntimeKind.PRoot,
             status = EnvironmentStatus.Stopped,
-            storage = "10 MB",
+            storageBytes = 10_000_000L,
         )
         val uiManifest = pluginManifest(
             id = "dev.example.ui",

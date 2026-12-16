@@ -42,7 +42,7 @@ class PickedBackupsTest {
         id = id,
         distribution = Distribution.Other,
         runtime = RuntimeKind.PRoot,
-        storage = "0 MB",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
         rootfs = RootfsSource(
             itemId = "backup-import",

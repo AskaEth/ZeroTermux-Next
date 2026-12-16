@@ -45,7 +45,7 @@ class AppMcpSessionOpsTest {
         id = 7,
         distribution = Distribution.Debian,
         runtime = RuntimeKind.ChrootNg,
-        storage = "1.2 GB",
+        storageBytes = 1_200_000_000L,
         status = EnvironmentStatus.Running,
         customName = "work",
         startedAt = 111L,

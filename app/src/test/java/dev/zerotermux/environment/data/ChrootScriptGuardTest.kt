@@ -27,7 +27,7 @@ class ChrootScriptGuardTest {
             id = 7,
             distribution = Distribution.Debian,
             runtime = runtime,
-            storage = "1 GB",
+            storageBytes = 1_000_000_000L,
             status = status,
         )
 

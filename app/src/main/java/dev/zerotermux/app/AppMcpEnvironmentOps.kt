@@ -637,7 +637,7 @@ internal class AppMcpEnvironmentOps(
         distribution = rootfs?.distribution ?: distribution.wireName,
         runtime = runtime.wireName,
         status = status.wireName,
-        storage = storage,
+        storage = storageBytes?.let(::formatBytes),
         profileId = profileId,
         rootfsItemId = rootfs?.itemId,
         install = install?.wireName,

@@ -21,7 +21,7 @@ class PluginEntryRunnerTest {
         id = id,
         distribution = Distribution.Debian,
         runtime = RuntimeKind.PRoot,
-        storage = "0 MB",
+        storageBytes = null,
         status = status,
     )
 

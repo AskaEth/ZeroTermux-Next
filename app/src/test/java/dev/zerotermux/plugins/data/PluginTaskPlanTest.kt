@@ -54,7 +54,7 @@ class PluginTaskPlanTest {
         id = id,
         distribution = distribution,
         runtime = RuntimeKind.PRoot,
-        storage = "0 MB",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
     )
 

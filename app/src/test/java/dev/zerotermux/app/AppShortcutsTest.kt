@@ -18,7 +18,7 @@ class AppShortcutsTest {
         id = id,
         distribution = Distribution.Debian,
         runtime = RuntimeKind.PRoot,
-        storage = "1 GB",
+        storageBytes = 1_000_000_000L,
         status = EnvironmentStatus.Running,
         customName = name,
     )
@@ -55,7 +55,7 @@ class AppShortcutsTest {
             environments = base.environments.map {
                 it.copy(
                     activity = EnvironmentActivity(9, 9, 99f, List(40) { 0.9f }),
-                    storage = "2 GB",
+                    storageBytes = 2_000_000_000L,
                     startedAt = 555,
                 )
             },

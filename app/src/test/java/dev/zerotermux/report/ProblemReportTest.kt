@@ -187,7 +187,7 @@ class ProblemReportTest {
         id = 7,
         distribution = distribution,
         runtime = runtime,
-        storage = "internal",
+        storageBytes = null,
         status = EnvironmentStatus.Failed,
         customName = "my box",
         failure = failure,

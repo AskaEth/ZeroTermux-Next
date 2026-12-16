@@ -115,7 +115,7 @@ class RootfsInstallerTest {
         id = id,
         distribution = Distribution.Other,
         runtime = RuntimeKind.PRoot,
-        storage = "0 MB",
+        storageBytes = null,
         status = EnvironmentStatus.Stopped,
         rootfs = source(installedSize),
     )
@@ -129,7 +129,7 @@ class RootfsInstallerTest {
             id = id,
             distribution = Distribution.Other,
             runtime = RuntimeKind.PRoot,
-            storage = "0 MB",
+            storageBytes = null,
             status = EnvironmentStatus.Stopped,
             rootfs = source().copy(
                 url = "file://${archive.absolutePath}",
