@@ -491,7 +491,7 @@ internal object McpToolCatalog {
         McpTool(
             name = "environments/export",
             title = "Export environment",
-            description = "Packs an environment into a backup file on the device for download through the server.",
+            description = "Packs an environment into a temporary backup file and returns a one-time download ticket in fileName for GET /mcp/backups/download (or GET /api/backups/download) with Authorization: Bearer <fileName>; deleted after the HTTP response completes or after 30 minutes.",
             zone = AccessZone.Environments,
             level = AccessLevel.Manage,
             inputSchema = schema(listOf("environmentId"), "environmentId" to envIdProp()),
@@ -508,12 +508,12 @@ internal object McpToolCatalog {
         McpTool(
             name = "environments/import",
             title = "Import backup",
-            description = "Imports a backup archive previously staged on device storage into a new environment.",
+            description = "Imports a backup archive into a new environment from an app-storage path or an opaque mcp-upload:<ticket> returned by POST /mcp/<service>/backups/upload (or POST /api/backups/upload).",
             zone = AccessZone.Environments,
             level = AccessLevel.Manage,
             inputSchema = schema(
                 listOf("path"),
-                "path" to prop("string", "Absolute path of the staged backup archive."),
+                "path" to prop("string", "Path inside app storage or an opaque mcp-upload:<ticket> returned by the backup upload endpoint."),
             ),
             annotations = ann(openWorld = false),
             call = { ctx ->
