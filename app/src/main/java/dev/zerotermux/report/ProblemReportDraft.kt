@@ -206,15 +206,6 @@ internal fun sshKeysReportDraft(): ProblemReportDraft =
 internal fun runtimeProfilesReportDraft(): ProblemReportDraft =
     ProblemReportDraft(kind = ProblemKind.Data, code = "data.runtime_profiles_unreadable")
 
-/** The environment did not take the chosen default shell. */
-internal fun loginShellReportDraft(environment: LinuxEnvironment): ProblemReportDraft =
-    ProblemReportDraft(
-        kind = ProblemKind.Shell,
-        code = "shell.save",
-        runtime = runtimeReportId(environment.runtime),
-        distribution = environment.rootfs?.distribution ?: environment.distribution.name.lowercase(),
-    )
-
 /** The assistant's service answered something the app could not handle. */
 internal fun aiReportDraft(failure: String): ProblemReportDraft =
     ProblemReportDraft(kind = ProblemKind.Ai, code = "ai.$failure")
