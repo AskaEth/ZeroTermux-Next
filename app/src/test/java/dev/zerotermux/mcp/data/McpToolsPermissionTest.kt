@@ -734,4 +734,73 @@ class McpToolsPermissionTest {
         assertEquals("user_denied", structuredError(result).getString("kind"))
         assertFalse(sessions.calls.any { it.startsWith("sessions.runCommand") })
     }
+
+    @Test
+    fun pluginUiToolsCheckZoneLevelsAndEnvironmentScope() {
+        val pluginOps = FakePluginOps()
+        val handler = fakeHandler(
+            fakeBackend(
+                environments = FakeEnvironmentOps(environments = listOf(FakeData.environment(1), FakeData.environment(2))),
+                plugins = pluginOps,
+            ),
+        )
+        val readOnly = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Plugins to AccessLevel.ReadOnly),
+                environments = AccessScope.Selected(setOf(1L)),
+            ),
+        )
+
+        val names = toolNames(handler, readOnly)
+        assertTrue(names.contains("plugins/contributions"))
+        assertTrue(names.contains("plugins/ui-open"))
+        assertFalse(names.contains("plugins/ui-submit"))
+
+        val contrib = callTool(handler, readOnly, "plugins/contributions")
+        assertFalse(contrib.getBoolean("isError"))
+        assertTrue(pluginOps.calls.contains("plugins.contributions"))
+
+        val openAllowed = callTool(
+            handler, readOnly, "plugins/ui-open",
+            JSONObject().put("pluginId", "dev.example.p").put("targetId", "main").put("environmentId", 1),
+        )
+        assertFalse(openAllowed.getBoolean("isError"))
+        assertTrue(pluginOps.calls.contains("plugins.uiOpen:dev.example.p:main:1"))
+
+        val openOutOfScope = callTool(
+            handler, readOnly, "plugins/ui-open",
+            JSONObject().put("pluginId", "dev.example.p").put("targetId", "main").put("environmentId", 2),
+        )
+        assertTrue(openOutOfScope.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(openOutOfScope).getString("kind"))
+
+        val submitDenied = callTool(
+            handler, readOnly, "plugins/ui-submit",
+            JSONObject()
+                .put("pluginId", "dev.example.p")
+                .put("targetId", "main")
+                .put("environmentId", 1)
+                .put("component", "save"),
+        )
+        assertTrue(submitDenied.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(submitDenied).getString("kind"))
+
+        val operate = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Plugins to AccessLevel.Operate),
+                environments = AccessScope.Selected(setOf(1L)),
+            ),
+        )
+        assertTrue(toolNames(handler, operate).contains("plugins/ui-submit"))
+        val submitAllowed = callTool(
+            handler, operate, "plugins/ui-submit",
+            JSONObject()
+                .put("pluginId", "dev.example.p")
+                .put("targetId", "main")
+                .put("environmentId", 1)
+                .put("component", "save"),
+        )
+        assertFalse(submitAllowed.getBoolean("isError"))
+        assertTrue(pluginOps.calls.contains("plugins.uiSubmit:dev.example.p:main:1:save"))
+    }
 }

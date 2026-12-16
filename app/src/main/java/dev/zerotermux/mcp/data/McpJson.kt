@@ -20,9 +20,17 @@ import dev.zerotermux.mcp.McpPairedBrowserInfo
 import dev.zerotermux.mcp.McpPlugin
 import dev.zerotermux.mcp.McpPluginCatalogEntry
 import dev.zerotermux.mcp.McpPluginCatalogState
+import dev.zerotermux.mcp.McpPluginColorScheme
+import dev.zerotermux.mcp.McpPluginContributions
 import dev.zerotermux.mcp.McpPluginInstallResult
+import dev.zerotermux.mcp.McpPluginKeyLayout
 import dev.zerotermux.mcp.McpPluginRunOutcome
 import dev.zerotermux.mcp.McpRemoteCertificateInfo
+import dev.zerotermux.mcp.McpPluginTerminalAction
+import dev.zerotermux.mcp.McpPluginTerminalColors
+import dev.zerotermux.mcp.McpPluginUiOpenResult
+import dev.zerotermux.mcp.McpPluginUiSubmitResult
+import dev.zerotermux.mcp.McpPluginUiSummary
 import dev.zerotermux.mcp.McpRuntime
 import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpRuntimeProfile
@@ -208,6 +216,61 @@ internal fun McpPluginRunOutcome.toJson(): JSONObject = JSONObject()
     .put("message", message)
     .put("sessionKey", sessionKey)
     .put("exitCode", exitCode)
+
+internal fun McpPluginContributions.toJson(): JSONObject = JSONObject()
+    .put("pages", JSONArray().also { a -> pages.forEach { a.put(it.toJson()) } })
+    .put("panels", JSONArray().also { a -> panels.forEach { a.put(it.toJson()) } })
+    .put("keyLayouts", JSONArray().also { a -> keyLayouts.forEach { a.put(it.toJson()) } })
+    .put("colorSchemes", JSONArray().also { a -> colorSchemes.forEach { a.put(it.toJson()) } })
+    .put("terminalActions", JSONArray().also { a -> terminalActions.forEach { a.put(it.toJson()) } })
+
+private fun McpPluginUiSummary.toJson(): JSONObject = JSONObject()
+    .put("pluginId", pluginId)
+    .put("id", id)
+    .put("title", title)
+    .put("info", info)
+
+private fun McpPluginKeyLayout.toJson(): JSONObject = JSONObject()
+    .put("pluginId", pluginId)
+    .put("key", key)
+    .put("name", name)
+    .put("rows", JSONArray().also { outer ->
+        rows.forEach { row -> outer.put(JSONArray(row)) }
+    })
+
+private fun McpPluginTerminalColors.toJson(): JSONObject = JSONObject()
+    .put("foreground", foreground)
+    .put("background", background)
+    .put("cursor", cursor)
+    .put("ansi", JSONArray(ansi))
+
+private fun McpPluginColorScheme.toJson(): JSONObject = JSONObject()
+    .put("pluginId", pluginId)
+    .put("key", key)
+    .put("name", name)
+    .put("colors", colors.toJson())
+
+private fun McpPluginTerminalAction.toJson(): JSONObject = JSONObject()
+    .put("pluginId", pluginId)
+    .put("pluginName", pluginName)
+    .put("id", id)
+    .put("title", title)
+
+internal fun McpPluginUiOpenResult.toJson(): JSONObject = JSONObject()
+    .put("title", title)
+    .put("info", info)
+    .put("components", components)
+    .put("values", values)
+    .put("items", items)
+    .put("options", options)
+    .put("status", status)
+    .put("progress", progress)
+    .put("message", message)
+
+internal fun McpPluginUiSubmitResult.toJson(): JSONObject = JSONObject()
+    .put("ok", ok)
+    .put("message", message)
+    .put("updates", updates)
 
 internal fun McpSyncConfiguration.toJson(): JSONObject = JSONObject()
     .put("method", method)

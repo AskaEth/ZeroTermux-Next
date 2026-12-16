@@ -24,9 +24,12 @@ import dev.zerotermux.mcp.McpKeyStroke
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpPlugin
 import dev.zerotermux.mcp.McpPluginCatalogState
+import dev.zerotermux.mcp.McpPluginContributions
 import dev.zerotermux.mcp.McpPluginInstallResult
 import dev.zerotermux.mcp.McpPluginRunOutcome
 import dev.zerotermux.mcp.McpPluginTool
+import dev.zerotermux.mcp.McpPluginUiOpenResult
+import dev.zerotermux.mcp.McpPluginUiSubmitResult
 import dev.zerotermux.mcp.McpProgress
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpProtocol
@@ -48,6 +51,7 @@ import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.McpToolResult
 import dev.zerotermux.mcp.McpReply
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Canned data and request builders shared by the mcp tests. */
@@ -482,6 +486,59 @@ internal class FakePluginOps(
     ): McpOpResult<McpPluginRunOutcome> {
         calls += "plugins.run:$pluginId:$contributionId"
         return McpOpResult.Ok(McpPluginRunOutcome(status = "succeeded", message = null, sessionKey = null, exitCode = 0))
+    }
+
+    override suspend fun contributions(): McpOpResult<McpPluginContributions> {
+        calls += "plugins.contributions"
+        return McpOpResult.Ok(
+            McpPluginContributions(
+                pages = emptyList(),
+                panels = emptyList(),
+                keyLayouts = emptyList(),
+                colorSchemes = emptyList(),
+                terminalActions = emptyList(),
+            ),
+        )
+    }
+
+    override suspend fun uiOpen(
+        pluginId: String,
+        targetId: String,
+        environmentId: Long,
+    ): McpOpResult<McpPluginUiOpenResult> {
+        calls += "plugins.uiOpen:$pluginId:$targetId:$environmentId"
+        return McpOpResult.Ok(
+            McpPluginUiOpenResult(
+                title = targetId,
+                info = null,
+                components = JSONArray(),
+                values = JSONObject(),
+                items = JSONArray(),
+                options = JSONObject(),
+                status = "ready",
+                progress = null,
+                message = null,
+            ),
+        )
+    }
+
+    override suspend fun uiSubmit(
+        pluginId: String,
+        targetId: String,
+        environmentId: Long,
+        component: String,
+        values: JSONObject?,
+        rowId: String?,
+        progress: McpProgressSink?,
+    ): McpOpResult<McpPluginUiSubmitResult> {
+        calls += "plugins.uiSubmit:$pluginId:$targetId:$environmentId:$component"
+        return McpOpResult.Ok(
+            McpPluginUiSubmitResult(
+                ok = true,
+                message = null,
+                updates = JSONObject(),
+            ),
+        )
     }
 }
 

@@ -3,9 +3,12 @@ package dev.zerotermux.mcp.data
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpPlugin
 import dev.zerotermux.mcp.McpPluginCatalogState
+import dev.zerotermux.mcp.McpPluginContributions
 import dev.zerotermux.mcp.McpPluginInstallResult
 import dev.zerotermux.mcp.McpPluginRunOutcome
 import dev.zerotermux.mcp.McpPluginTool
+import dev.zerotermux.mcp.McpPluginUiOpenResult
+import dev.zerotermux.mcp.McpPluginUiSubmitResult
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpToolResult
 import org.json.JSONObject
@@ -45,6 +48,27 @@ internal interface McpPluginOps {
         values: JSONObject?,
         progress: McpProgressSink?,
     ): McpOpResult<McpPluginRunOutcome>
+
+    /** Lists UI contributions of enabled plugins. */
+    suspend fun contributions(): McpOpResult<McpPluginContributions>
+
+    /** Opens a plugin page or panel in [environmentId] and returns its component model and initial state. */
+    suspend fun uiOpen(
+        pluginId: String,
+        targetId: String,
+        environmentId: Long,
+    ): McpOpResult<McpPluginUiOpenResult>
+
+    /** Submits a component event on a plugin page or panel in [environmentId]. */
+    suspend fun uiSubmit(
+        pluginId: String,
+        targetId: String,
+        environmentId: Long,
+        component: String,
+        values: JSONObject?,
+        rowId: String?,
+        progress: McpProgressSink?,
+    ): McpOpResult<McpPluginUiSubmitResult>
 }
 
 /**
