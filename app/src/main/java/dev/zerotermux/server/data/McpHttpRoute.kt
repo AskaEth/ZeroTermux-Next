@@ -32,10 +32,36 @@ internal class McpHttpRoute(
     private val store: McpServiceStore,
     private val templates: () -> List<AccessTemplate>,
     private val handler: McpEndpointHandler,
+    private val downloadRoute: McpBackupDownloadRoute? = null,
+    private val uploadRoute: McpBackupUploadRoute? = null,
 ) {
 
     suspend fun route(head: HttpRequestHead, body: HttpBodyReader): HttpReply {
+        if (downloadRoute != null && head.path == McpBackupDownloadRoute.PATH) {
+            return downloadRoute.route(head)
+        }
         val segments = head.path.split('/').filter(String::isNotEmpty)
+        if (uploadRoute != null &&
+            segments.size == 4 &&
+            segments[0] == MCP_ROOT &&
+            segments[2] == BACKUPS_SEGMENT &&
+            segments[3] == UPLOAD_SEGMENT
+        ) {
+            val service = store.serviceByPathSegment(segments[1])
+                ?.takeIf { !it.disabled }
+                ?: return notFound()
+            val permission = if (authenticated(head, service.id)) {
+                service.permission.resolve(templates())
+            } else {
+                null
+            }
+            return uploadRoute.route(
+                head = head,
+                servicePath = service.pathSegment,
+                permission = permission,
+                copyBodyTo = { out, len -> body.copyTo(out, len) },
+            )
+        }
         if (segments.size != 2 || segments[0] != MCP_ROOT) return notFound()
         if (head.method != "POST") {
             return HttpReply.Fixed(405, listOf("Allow" to "POST"))
@@ -87,6 +113,8 @@ internal class McpHttpRoute(
 
     private companion object {
         const val MCP_ROOT = "mcp"
+        const val BACKUPS_SEGMENT = "backups"
+        const val UPLOAD_SEGMENT = "upload"
         const val BEARER_PREFIX = "Bearer "
     }
 }

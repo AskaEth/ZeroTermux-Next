@@ -1,6 +1,9 @@
 package dev.zerotermux.server.data
 
+import dev.zerotermux.access.AccessLevel
+import dev.zerotermux.access.AccessZone
 import dev.zerotermux.access.McpService
+import java.net.URLDecoder
 import dev.zerotermux.remote.RemoteErrorKind
 import dev.zerotermux.remote.RemoteEvents
 import dev.zerotermux.remote.RemoteRequest
@@ -37,9 +40,17 @@ internal class RemoteHttpRoute(
     private val handler: RemoteRequestHandler,
     private val mcpHandler: McpEndpointHandler,
     private val events: RemoteEvents,
+    private val downloadRoute: McpBackupDownloadRoute? = null,
+    private val uploadRoute: McpBackupUploadRoute? = null,
 ) {
 
     suspend fun route(head: HttpRequestHead, body: HttpBodyReader): HttpReply {
+        if (downloadRoute != null && head.path == BACKUP_DOWNLOAD_PATH) {
+            return backupDownloadReply(head)
+        }
+        if (uploadRoute != null && head.path == BACKUP_UPLOAD_PATH) {
+            return backupUploadReply(head, body)
+        }
         val upgrade = WebSocket.upgradeHeaders(head)
         if (upgrade != null && isTerminalPath(head.path)) {
             // Browsers always send Origin on the handshake; pinning it to the
@@ -199,27 +210,82 @@ internal class RemoteHttpRoute(
         body = if (body.isEmpty()) null else body.toString(Charsets.UTF_8),
     )
 
-    /**
-     * The paired-browser credential: an explicit `Authorization: Bearer` wins — it is what
-     * non-browser clients send — and the `zt_remote` cookie the pairing response set covers
-     * browsers. An unrecognized scheme or an empty token falls through to the cookie.
-     */
-    private fun HttpRequestHead.credential(): String? {
-        header("Authorization")?.let { value ->
-            if (value.startsWith(BEARER_PREFIX, ignoreCase = true)) {
-                value.substring(BEARER_PREFIX.length).trim()
-                    .takeIf { it.isNotEmpty() }
-                    ?.let { return it }
+    private fun backupDownloadReply(head: HttpRequestHead): HttpReply {
+        val route = downloadRoute ?: return HttpReply.Fixed(404)
+        val cookieCred = head.cookieCredential()
+        val bearerCred = head.bearerCredential()
+        val pairedCred = when {
+            handler.isPairedCredential(cookieCred) -> cookieCred
+            handler.isPairedCredential(bearerCred) -> bearerCred
+            else -> return errorReply(401, RemoteErrorKind.AUTH_REQUIRED)
+        }
+        val caller = handler.toolsCaller(
+            RemoteRequest(head.method, head.path, pairedCred, head.header("User-Agent"), null),
+        )
+        if (caller !is RemoteToolsCaller.Paired) {
+            return errorReply(401, RemoteErrorKind.AUTH_REQUIRED)
+        }
+        if (!caller.permission.allows(AccessZone.Environments, AccessLevel.Manage)) {
+            return errorReply(403, RemoteErrorKind.PERMISSION_DENIED)
+        }
+        val ticket = bearerCred?.takeIf { it != pairedCred || it.endsWith(McpBackupDownloadRoute.TICKET_SUFFIX) }
+            ?: queryParam(head.target, "ticket")
+            ?: ""
+        return route.route(head, expectedPath = BACKUP_DOWNLOAD_PATH, ticketOverride = ticket)
+    }
+
+    private suspend fun backupUploadReply(head: HttpRequestHead, body: HttpBodyReader): HttpReply {
+        val route = uploadRoute ?: return HttpReply.Fixed(404)
+        val caller = handler.toolsCaller(remoteRequest(head, ByteArray(0)))
+        val permission = (caller as? RemoteToolsCaller.Paired)?.permission
+        return route.route(
+            head = head,
+            servicePath = REMOTE_ACCESS_SERVICE_ID,
+            permission = permission,
+            copyBodyTo = { out, len -> body.copyTo(out, len) },
+            expectedPath = BACKUP_UPLOAD_PATH,
+        )
+    }
+
+    private fun queryParam(target: String, name: String): String? {
+        val query = target.substringAfter('?', missingDelimiterValue = "")
+            .substringBefore('#')
+        if (query.isEmpty()) return null
+        for (pair in query.split('&')) {
+            val eq = pair.indexOf('=')
+            val key = if (eq >= 0) pair.substring(0, eq) else pair
+            if (key == name && eq >= 0) {
+                return URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
             }
         }
-        return header("Cookie")
+        return null
+    }
+
+    private fun HttpRequestHead.bearerCredential(): String? =
+        header("Authorization")?.let { value ->
+            if (value.startsWith(BEARER_PREFIX, ignoreCase = true)) {
+                value.substring(BEARER_PREFIX.length).trim().takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+        }
+
+    private fun HttpRequestHead.cookieCredential(): String? =
+        header("Cookie")
             ?.split(';')
             ?.asSequence()
             ?.map { it.trim() }
             ?.firstOrNull { it.startsWith("$PAIR_COOKIE=") }
             ?.substringAfter('=')
             ?.takeIf { it.isNotEmpty() }
-    }
+
+    /**
+     * The paired-browser credential: an explicit `Authorization: Bearer` wins — it is what
+     * non-browser clients send — and the `zt_remote` cookie the pairing response set covers
+     * browsers. An unrecognized scheme or an empty token falls through to the cookie.
+     */
+    private fun HttpRequestHead.credential(): String? =
+        bearerCredential() ?: cookieCredential()
 
     private fun responseHeaders(response: RemoteResponse): List<Pair<String, String>> =
         buildList {
@@ -237,18 +303,20 @@ internal class RemoteHttpRoute(
         RemoteJson.error(kind).toString().toByteArray(Charsets.UTF_8),
     )
 
-    private companion object {
-        const val API_ROOT = "api"
-        const val BEARER_PREFIX = "Bearer "
-        const val PAIR_COOKIE = "zt_remote"
-        val TOOLS_ENDPOINTS = setOf("list", "call")
+    internal companion object {
+        const val BACKUP_DOWNLOAD_PATH = "/api/backups/download"
+        const val BACKUP_UPLOAD_PATH = "/api/backups/upload"
+        private const val API_ROOT = "api"
+        private const val BEARER_PREFIX = "Bearer "
+        private const val PAIR_COOKIE = "zt_remote"
+        private val TOOLS_ENDPOINTS = setOf("list", "call")
 
         /**
          * The fixed caller identity the tools endpoints run as — the remote access
          * entry itself, so confirmations and command markers name it instead of an
          * MCP service. The name is a provisional literal like the notification's.
          */
-        const val REMOTE_ACCESS_SERVICE_ID = "remote-access"
-        const val REMOTE_ACCESS_SERVICE_NAME = "Remote access"
+        private const val REMOTE_ACCESS_SERVICE_ID = "remote-access"
+        private const val REMOTE_ACCESS_SERVICE_NAME = "Remote access"
     }
 }

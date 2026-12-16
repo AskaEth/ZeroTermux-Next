@@ -63,11 +63,37 @@ internal class AccessServer(
     private val lanSource: LanAddressSource,
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
+    private val exportStaging: McpBackupStaging? = null,
+    private val uploadStaging: McpBackupStaging? = null,
 ) {
-    private val mcpRoute = McpHttpRoute(mcpStore, { templateStore.templates.value }, mcpHandler)
-    private val remoteRoute = RemoteHttpRoute(remoteHandler, mcpHandler, events)
-    private val mcpListener = SocketListener(scope, mcpRoute::route, now)
-    private val remoteListener = SocketListener(scope, remoteRoute::route, now)
+    private val downloadRoute = exportStaging?.let(::McpBackupDownloadRoute)
+    private val uploadRoute = uploadStaging?.let(::McpBackupUploadRoute)
+    private val mcpRoute = McpHttpRoute(
+        mcpStore,
+        { templateStore.templates.value },
+        mcpHandler,
+        downloadRoute,
+        uploadRoute,
+    )
+    private val remoteRoute = RemoteHttpRoute(
+        remoteHandler,
+        mcpHandler,
+        events,
+        downloadRoute,
+        uploadRoute,
+    )
+    private val mcpListener = SocketListener(
+        scope,
+        mcpRoute::route,
+        now,
+        maxContentLength = ::mcpMaxContentLength,
+    )
+    private val remoteListener = SocketListener(
+        scope,
+        remoteRoute::route,
+        now,
+        maxContentLength = ::remoteMaxContentLength,
+    )
 
     private val reconcileMutex = Mutex()
     private var mcpBlocker: AccessListenerError? = null
@@ -101,6 +127,27 @@ internal class AccessServer(
             scheduleReconcile()
         }
     }
+
+    private fun mcpMaxContentLength(path: String): Long {
+        if (uploadStaging == null) return HttpLimits.MAX_BODY_BYTES
+        val segments = path.split('/').filter(String::isNotEmpty)
+        return if (segments.size == 4 &&
+            segments[0] == "mcp" &&
+            segments[2] == "backups" &&
+            segments[3] == "upload"
+        ) {
+            McpBackupUploadRoute.MAX_BYTES
+        } else {
+            HttpLimits.MAX_BODY_BYTES
+        }
+    }
+
+    private fun remoteMaxContentLength(path: String): Long =
+        if (uploadStaging != null && path == RemoteHttpRoute.BACKUP_UPLOAD_PATH) {
+            McpBackupUploadRoute.MAX_BYTES
+        } else {
+            HttpLimits.MAX_BODY_BYTES
+        }
 
     /** Stops both listeners and the network watch; the scope belongs to the caller. */
     fun close() {
@@ -263,6 +310,8 @@ internal class AccessServer(
                 tlsProvider = { RemoteTls.sslContext(remoteStore) },
                 lanSource = AndroidLanAddressSource(app),
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                exportStaging = McpBackupDownloadRoute.staging(app.filesDir),
+                uploadStaging = McpBackupUploadRoute.staging(app.filesDir),
             )
         }
 

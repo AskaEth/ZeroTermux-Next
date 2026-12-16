@@ -1,6 +1,8 @@
 package dev.zerotermux.server.data
 
+import dev.zerotermux.access.AccessLevel
 import dev.zerotermux.access.AccessPermission
+import dev.zerotermux.access.AccessZone
 import dev.zerotermux.access.ServicePermission
 import dev.zerotermux.access.data.AccessSealer
 import dev.zerotermux.access.data.McpServiceStore
@@ -10,9 +12,12 @@ import dev.zerotermux.mcp.data.McpRequestHandler
 import dev.zerotermux.mcp.data.fakeBackend
 import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -205,5 +210,76 @@ class McpHttpRouteTest {
         )
         assertTrue(reply is HttpReply.Fixed)
         assertEquals(202, (reply as HttpReply.Fixed).status)
+    }
+
+    @Test
+    fun backupDownloadAndUploadRouteRespectServiceAuthAndPermissions() = runBlocking {
+        val rootDir = Files.createTempDirectory("mcp-route-backup").toFile()
+        try {
+            val exportStaging = McpBackupStaging(java.io.File(rootDir, "exports"), this)
+            val uploadStaging = McpBackupStaging(java.io.File(rootDir, "uploads"), this)
+            val store = newStore()
+            val manager = store.addService(
+                "manager",
+                ServicePermission.Custom(AccessPermission(zones = mapOf(AccessZone.Environments to AccessLevel.Manage))),
+            )
+            val viewer = store.addService(
+                "viewer",
+                ServicePermission.Custom(AccessPermission(zones = mapOf(AccessZone.Environments to AccessLevel.View))),
+            )
+            val managerToken = store.accessToken(manager.id)!!
+            val viewerToken = store.accessToken(viewer.id)!!
+            val mcpRoute = McpHttpRoute(
+                store = store,
+                templates = { emptyList() },
+                handler = AppMcpEndpointHandler(McpRequestHandler(fakeBackend(), "TestServer", "9.9.9")),
+                downloadRoute = McpBackupDownloadRoute(exportStaging),
+                uploadRoute = McpBackupUploadRoute(uploadStaging),
+            )
+
+            val exportFile = exportStaging.createFile().apply { writeText("exported-archive") }
+            val exportEntry = exportStaging.publish(exportFile, "env.tar.zst")
+            val downloadHead = HttpRequestHead(
+                method = "GET",
+                target = McpBackupDownloadRoute.PATH,
+                path = McpBackupDownloadRoute.PATH,
+                version = "HTTP/1.1",
+                headers = listOf("Authorization" to "Bearer ${exportEntry.token}${McpBackupDownloadRoute.TICKET_SUFFIX}"),
+                contentLength = -1,
+                chunked = false,
+                expectContinue = false,
+            )
+            val downloadReply = mcpRoute.route(downloadHead) { ByteArray(0) } as HttpReply.Stream
+            val downloaded = ByteArrayOutputStream()
+            downloadReply.chunks.collect { downloaded.write(it) }
+            downloadReply.onComplete?.invoke(true)
+            assertEquals("exported-archive", downloaded.toString(Charsets.UTF_8))
+            assertFalse(exportFile.exists())
+
+            val payload = "uploaded-archive".toByteArray(Charsets.UTF_8)
+            fun uploadHead(segment: String, token: String?) = HttpRequestHead(
+                method = "POST",
+                target = "/mcp/$segment/backups/upload",
+                path = "/mcp/$segment/backups/upload",
+                version = "HTTP/1.1",
+                headers = buildList {
+                    if (token != null) add("Authorization" to "Bearer $token")
+                    add("Content-Type" to "application/octet-stream")
+                },
+                contentLength = payload.size.toLong(),
+                chunked = false,
+                expectContinue = false,
+            )
+            assertEquals(404, (mcpRoute.route(uploadHead("missing", managerToken)) { payload } as HttpReply.Fixed).status)
+            assertEquals(401, (mcpRoute.route(uploadHead(manager.pathSegment, "wrong")) { payload } as HttpReply.Fixed).status)
+            assertEquals(403, (mcpRoute.route(uploadHead(viewer.pathSegment, viewerToken)) { payload } as HttpReply.Fixed).status)
+
+            val uploadReply = mcpRoute.route(uploadHead(manager.pathSegment, managerToken)) { payload } as HttpReply.Fixed
+            assertEquals(201, uploadReply.status)
+            val ticketPath = JSONObject(uploadReply.body!!.toString(Charsets.UTF_8)).getString("path")
+            assertTrue(ticketPath.startsWith(McpBackupUploadRoute.PATH_PREFIX))
+        } finally {
+            rootDir.deleteRecursively()
+        }
     }
 }
