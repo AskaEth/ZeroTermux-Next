@@ -319,6 +319,7 @@ private fun RuntimeProfileEditor(
                                 onValueChange = { draft = draft.copy(name = it) },
                                 modifier = Modifier.fillMaxWidth(),
                                 label = { Text(stringResource(R.string.runtime_profile_name)) },
+                                supportingText = { FieldSupportingText(null) },
                                 singleLine = true,
                             )
                         }
@@ -421,6 +422,7 @@ private fun RuntimeProfileEditor(
                                         onValueChange = { draft = draft.copy(hostname = it) },
                                         modifier = Modifier.fillMaxWidth(),
                                         label = { Text(stringResource(R.string.profile_hostname)) },
+                                        supportingText = { FieldSupportingText(null) },
                                         placeholder = { Text(stringResource(R.string.profile_hostname_hint)) },
                                         singleLine = true,
                                     )
@@ -483,6 +485,7 @@ private fun NumberField(value: String, onChange: (String) -> Unit, label: Int) {
         onValueChange = { text -> onChange(text.filter { it.isDigit() }) },
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) },
+        supportingText = { FieldSupportingText(null) },
         placeholder = { Text(stringResource(R.string.profile_no_limit)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
@@ -509,6 +512,7 @@ private fun BindDialog(onDismiss: () -> Unit, onAdd: (DirectoryBind) -> Unit) {
                     onValueChange = { host = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.profile_bind_host)) },
+                    supportingText = { FieldSupportingText(null) },
                     placeholder = { Text("/sdcard/Projects") },
                     singleLine = true,
                 )

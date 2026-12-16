@@ -778,7 +778,8 @@ internal fun Reveal(
 
 /**
  * Supporting text slot for [OutlinedTextField] that always reserves its line so validation
- * errors fade in without shifting fields below.
+ * errors fade in without shifting fields below. A reserved line changes the gap under its field,
+ * so every field of a form passes one, null where the field never has anything to say.
  */
 @Composable
 internal fun FieldSupportingText(text: String?) {

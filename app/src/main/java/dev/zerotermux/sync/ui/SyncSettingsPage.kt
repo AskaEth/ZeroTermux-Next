@@ -259,6 +259,7 @@ internal fun SyncSettingsPage(
                                 onValueChange = { directory = it },
                                 modifier = input,
                                 label = { Text(stringResource(R.string.sync_optional_directory)) },
+                                supportingText = { FieldSupportingText(null) },
                                 singleLine = true,
                             )
                         }
