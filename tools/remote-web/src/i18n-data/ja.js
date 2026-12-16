@@ -495,6 +495,7 @@ export default {
   "plugin_entry_env_timeout": "環境の起動が時間内に完了しなかったため、エントリーは実行されませんでした。",
   "plugin_entry_environment_missing": "環境は削除されました",
   "plugin_entry_environment_unsupported": "プラグインはこの環境では実行できません",
+  "plugin_entry_environments": {"other": "{1} 個の環境"},
   "plugin_entry_on_home": "ホームに表示",
   "plugin_entry_pin_refused": "ランチャーがショートカットを受け付けませんでした。",
   "plugin_entry_pinned": "追加済み",

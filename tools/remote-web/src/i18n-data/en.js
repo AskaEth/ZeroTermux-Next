@@ -513,6 +513,7 @@ export default {
   "plugin_entry_env_timeout": "The environment did not finish starting in time, so the entry did not run.",
   "plugin_entry_environment_missing": "Environment deleted",
   "plugin_entry_environment_unsupported": "The plugin cannot run in this environment",
+  "plugin_entry_environments": {"one": "{1} environment", "other": "{1} environments"},
   "plugin_entry_on_home": "Show on the home page",
   "plugin_entry_pin_refused": "The launcher did not accept the shortcut.",
   "plugin_entry_pinned": "Added",

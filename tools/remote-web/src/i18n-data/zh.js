@@ -495,6 +495,7 @@ export default {
   "plugin_entry_env_timeout": "环境没有在限定时间内启动完成，插件入口没有运行。",
   "plugin_entry_environment_missing": "环境已删除",
   "plugin_entry_environment_unsupported": "插件不能在此环境中运行",
+  "plugin_entry_environments": {"other": "{1} 个环境"},
   "plugin_entry_on_home": "在首页显示",
   "plugin_entry_pin_refused": "桌面没有接受这个快捷方式。",
   "plugin_entry_pinned": "已添加",

@@ -495,6 +495,7 @@ export default {
   "plugin_entry_env_timeout": "환경이 제시간에 시작을 마치지 못해 항목이 실행되지 않았습니다.",
   "plugin_entry_environment_missing": "환경이 삭제됨",
   "plugin_entry_environment_unsupported": "플러그인을 이 환경에서 실행할 수 없음",
+  "plugin_entry_environments": {"other": "{1}개 환경"},
   "plugin_entry_on_home": "홈에 표시",
   "plugin_entry_pin_refused": "런처가 바로가기를 받아들이지 않았습니다.",
   "plugin_entry_pinned": "추가됨",

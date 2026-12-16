@@ -495,6 +495,7 @@ export default {
   "plugin_entry_env_timeout": "Lingkungan tidak selesai dimulai tepat waktu, sehingga entri tidak dijalankan.",
   "plugin_entry_environment_missing": "Lingkungan dihapus",
   "plugin_entry_environment_unsupported": "Plugin tidak dapat berjalan di lingkungan ini",
+  "plugin_entry_environments": {"other": "{1} lingkungan"},
   "plugin_entry_on_home": "Tampilkan di beranda",
   "plugin_entry_pin_refused": "Peluncur tidak menerima pintasan.",
   "plugin_entry_pinned": "Ditambahkan",

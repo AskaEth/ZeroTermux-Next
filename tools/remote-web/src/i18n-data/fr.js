@@ -495,6 +495,7 @@ export default {
   "plugin_entry_env_timeout": "L'environnement n'a pas fini de démarrer à temps ; l'entrée n'a pas été exécutée.",
   "plugin_entry_environment_missing": "Environnement supprimé",
   "plugin_entry_environment_unsupported": "Le plugin ne peut pas s'exécuter dans cet environnement",
+  "plugin_entry_environments": {"many": "{1} environnements", "one": "{1} environnement", "other": "{1} environnements"},
   "plugin_entry_on_home": "Afficher sur la page d’accueil",
   "plugin_entry_pin_refused": "Le lanceur n'a pas accepté le raccourci.",
   "plugin_entry_pinned": "Ajouté",
