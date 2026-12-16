@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.LineMark
 import dev.zerotermux.common.inPlaceFade
 import dev.zerotermux.common.rowBleed
@@ -334,11 +335,7 @@ private fun FirstRunCard(
 ) {
     Column(Modifier.padding(top = 8.dp)) {
         if (recommended != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
+            RowGroup(title = null) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     DistributionIcon(recommended.distribution)
                     SectionHeading(stringResource(R.string.first_run_title), style = MaterialTheme.typography.titleLarge)
@@ -362,17 +359,18 @@ private fun FirstRunCard(
         }
         // Without a recommended card these rows are the only ways in, so they read as the start,
         // not as alternatives to something that is not there.
-        HomeGroupHeading(stringResource(if (recommended != null) R.string.other_ways else R.string.first_run_title))
-        if (catalogConfigured) {
-            AppActionRow(
-                stringResource(if (recommended != null) R.string.other_distributions else R.string.from_cloud),
-                onOtherDistribution,
-                icon = R.drawable.ic_layers,
-            )
-            // Native Termux downloads its bootstrap from the same catalog.
-            AppActionRow(stringResource(R.string.add_termux), onAddTermux, icon = R.drawable.ic_terminal)
+        RowGroup(stringResource(if (recommended != null) R.string.other_ways else R.string.first_run_title)) {
+            if (catalogConfigured) {
+                AppActionRow(
+                    stringResource(if (recommended != null) R.string.other_distributions else R.string.from_cloud),
+                    onOtherDistribution,
+                    icon = R.drawable.ic_layers,
+                )
+                // Native Termux downloads its bootstrap from the same catalog.
+                AppActionRow(stringResource(R.string.add_termux), onAddTermux, icon = R.drawable.ic_terminal)
+            }
+            AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)
         }
-        AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)
     }
 }
 
@@ -432,25 +430,19 @@ internal data class HomeEntryRow(
 )
 
 private fun LazyListScope.pluginEntryItems(entries: List<HomeEntryRow>, onOpen: (String) -> Unit) {
-    item(key = "plugin-entries-title") {
-        Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.plugin_entries_home)) }
-    }
     item(key = "plugin-entries") {
-        Surface(
-            modifier = Modifier.animateItem().fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        RowGroup(
+            title = stringResource(R.string.plugin_entries_home),
+            modifier = Modifier.animateItem(),
         ) {
-            Column {
-                entries.forEach { entry ->
-                    AppActionRow(
-                        label = entry.title,
-                        onClick = { onOpen(entry.key) },
-                        modifier = Modifier.inactiveWhile(entry.unavailable != null),
-                        supporting = entry.unavailable ?: facts(entry.environment, entry.source),
-                        leading = { AppIcon(R.drawable.ic_plugins) },
-                    )
-                }
+            entries.forEach { entry ->
+                AppActionRow(
+                    label = entry.title,
+                    onClick = { onOpen(entry.key) },
+                    modifier = Modifier.inactiveWhile(entry.unavailable != null),
+                    supporting = entry.unavailable ?: facts(entry.environment, entry.source),
+                    leading = { AppIcon(R.drawable.ic_plugins) },
+                )
             }
         }
     }

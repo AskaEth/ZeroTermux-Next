@@ -45,7 +45,7 @@ import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.AppTopBar
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
-import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.actionCheckbox
@@ -195,8 +195,7 @@ internal fun RuntimeProfilesPage(
         }
         ROOTFS_RUNTIMES.forEach { runtime ->
             item(key = runtime.name) {
-                Column {
-                    HomeGroupHeading(stringResource(runtime.label))
+                RowGroup(stringResource(runtime.label)) {
                     profiles.filter { it.runtime == runtime }.forEach { profile ->
                         AppActionRow(
                             profileName(profile),
@@ -323,7 +322,7 @@ private fun RuntimeProfileEditor(
                     }
                 }
                 item {
-                    Column {
+                    RowGroup(title = null) {
                         SwitchRow(
                             label = stringResource(R.string.profile_storage),
                             supporting = stringResource(R.string.profile_storage_body),
@@ -355,8 +354,7 @@ private fun RuntimeProfileEditor(
                     }
                 }
                 item {
-                    Column {
-                        HomeGroupHeading(stringResource(R.string.profile_binds))
+                    RowGroup(stringResource(R.string.profile_binds)) {
                         draft.binds.forEach { bind ->
                             ListItem(
                                 headlineContent = { Text(keepTogether(bind.guest)) },

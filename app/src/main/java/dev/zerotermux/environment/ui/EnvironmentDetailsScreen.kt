@@ -61,6 +61,7 @@ import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRow
@@ -298,82 +299,67 @@ internal fun EnvironmentDetails(
             }
         }
         if (running && sessions.isNotEmpty()) {
-            item(key = "sessions-title") {
-                Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.details_sessions)) }
-            }
             item(key = "sessions") {
                 val requestClose = rememberSessionCloser(sessionAiActive)
-                Surface(
-                    modifier = Modifier.animateItem().fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                RowGroup(
+                    title = stringResource(R.string.details_sessions),
+                    modifier = Modifier.animateItem(),
                 ) {
-                    Column {
-                        sessions.sortedBy { it.number }.forEach { session ->
-                            ListItem(
-                                modifier = Modifier.actionRow { onOpenSession(session) },
-                                headlineContent = {
-                                    Text(facts(stringResource(R.string.session_number, session.number), relativeTime(session.lastActiveAt, now)))
-                                },
-                                supportingContent = {
-                                    Column {
-                                        Text(session.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        session.lastCommand?.let { Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    sessions.sortedBy { it.number }.forEach { session ->
+                        ListItem(
+                            modifier = Modifier.actionRow { onOpenSession(session) },
+                            headlineContent = {
+                                Text(facts(stringResource(R.string.session_number, session.number), relativeTime(session.lastActiveAt, now)))
+                            },
+                            supportingContent = {
+                                Column {
+                                    Text(session.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    session.lastCommand?.let { Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                }
+                            },
+                            trailingContent = {
+                                CloseSessionButton {
+                                    requestClose(session.number, session.id.toString(), session.runningProgram) {
+                                        onCloseSession(session)
                                     }
-                                },
-                                trailingContent = {
-                                    CloseSessionButton {
-                                        requestClose(session.number, session.id.toString(), session.runningProgram) {
-                                            onCloseSession(session)
-                                        }
-                                    }
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            )
-                        }
-                        AppActionRow(
-                            stringResource(R.string.new_session),
-                            onNewSession,
-                            icon = R.drawable.ic_add,
+                                }
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
                     }
+                    AppActionRow(
+                        stringResource(R.string.new_session),
+                        onNewSession,
+                        icon = R.drawable.ic_add,
+                    )
                 }
             }
         }
         if (plugins.isNotEmpty()) {
-            item(key = "plugins-title") { Box(Modifier.animateItem()) { HomeGroupHeading(stringResource(R.string.details_plugins)) } }
             item(key = "plugins") {
-                Surface(
-                    modifier = Modifier.animateItem().fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                RowGroup(
+                    title = stringResource(R.string.details_plugins),
+                    modifier = Modifier.animateItem(),
                 ) {
-                    Column {
-                        plugins.forEach { (entry, install) ->
-                            ListItem(
-                                modifier = Modifier.actionRow { onOpenPlugin(entry.id) },
-                                leadingContent = { PluginIcon(entry, size = 40.dp) },
-                                headlineContent = { Text(entry.name.resolve()) },
-                                supportingContent = {
-                                    Text(
-                                        stringResource(if (install.enabled) R.string.plugin_installed else R.string.plugin_disabled),
-                                    )
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            )
-                        }
+                    plugins.forEach { (entry, install) ->
+                        ListItem(
+                            modifier = Modifier.actionRow { onOpenPlugin(entry.id) },
+                            leadingContent = { PluginIcon(entry, size = 40.dp) },
+                            headlineContent = { Text(entry.name.resolve()) },
+                            supportingContent = {
+                                Text(
+                                    stringResource(if (install.enabled) R.string.plugin_installed else R.string.plugin_disabled),
+                                )
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        )
                     }
                 }
             }
         }
         if (infoRows.isNotEmpty() || pluginActions.isNotEmpty()) {
             item(key = "plugin-info") {
-                Surface(
-                    modifier = Modifier.animateItem().fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    Column {
+                RowGroup(title = null, modifier = Modifier.animateItem()) {
                         infoRows.forEach { row ->
                             val result = row.result
                             val reading = when {
@@ -432,10 +418,11 @@ internal fun EnvironmentDetails(
                     }
                 }
             }
-        }
         item(key = "manage") {
-            Column(Modifier.animateItem()) {
-                HomeGroupHeading(stringResource(R.string.details_manage))
+            RowGroup(
+                title = stringResource(R.string.details_manage),
+                modifier = Modifier.animateItem(),
+            ) {
                 // First in the group so it is not missed: which runtime starts the environment.
                 // It cannot change while a start is in progress, and only rootfs environments
                 // have a choice; a chroot environment has none unless debug tools let it move back.

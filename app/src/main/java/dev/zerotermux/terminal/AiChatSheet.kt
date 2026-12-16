@@ -125,7 +125,7 @@ internal fun AiChatSheet(
             Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 SectionHeading(
                     stringResource(R.string.ai_assistant),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
                 ContextChip(chat) { showUsage = true }

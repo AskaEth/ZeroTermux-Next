@@ -57,7 +57,8 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
-import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.FieldLabel
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
@@ -89,7 +90,7 @@ internal fun AiSettingsPage(
 
     CenteredList(modifier) {
         item(key = "switch") {
-            Card {
+            RowGroup(title = null) {
                 SwitchRow(
                     label = stringResource(R.string.ai_enable),
                     supporting = stringResource(R.string.ai_enable_body),
@@ -100,34 +101,31 @@ internal fun AiSettingsPage(
         }
         item(key = "connection") {
             AnimatedVisibility(visible = settings.enabled, enter = reveal, exit = hide) {
-                Column {
-                    HomeGroupHeading(stringResource(R.string.ai_connection))
-                    Card {
-                        AnimatedContent(
-                            targetState = showForm,
-                            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-                            label = "connection",
-                        ) { form ->
-                            val saved = settings.connection
-                            if (form || saved == null) {
-                                ConnectionForm(
-                                    saved = saved,
-                                    check = check,
-                                    loadModels = loadModels,
-                                    onCancel = if (saved != null) ({ editing = false }) else null,
-                                    onSave = { connection, apiKey ->
-                                        onSave(connection, apiKey)
-                                        editing = false
-                                    },
-                                )
-                            } else {
-                                ConnectionSummary(
-                                    connection = saved,
-                                    check = check,
-                                    onEdit = { editing = true },
-                                    onRemove = onRemove,
-                                )
-                            }
+                RowGroup(stringResource(R.string.ai_connection)) {
+                    AnimatedContent(
+                        targetState = showForm,
+                        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                        label = "connection",
+                    ) { form ->
+                        val saved = settings.connection
+                        if (form || saved == null) {
+                            ConnectionForm(
+                                saved = saved,
+                                check = check,
+                                loadModels = loadModels,
+                                onCancel = if (saved != null) ({ editing = false }) else null,
+                                onSave = { connection, apiKey ->
+                                    onSave(connection, apiKey)
+                                    editing = false
+                                },
+                            )
+                        } else {
+                            ConnectionSummary(
+                                connection = saved,
+                                check = check,
+                                onEdit = { editing = true },
+                                onRemove = onRemove,
+                            )
                         }
                     }
                 }
@@ -136,16 +134,12 @@ internal fun AiSettingsPage(
         item(key = "terminal") {
             AnimatedVisibility(visible = settings.enabled, enter = reveal, exit = hide) {
                 Column {
-                    HomeGroupHeading(stringResource(R.string.ai_approval))
-                    Card {
-                        Column(Modifier.selectableGroup().padding(vertical = 4.dp)) {
-                            AiApproval.entries.forEach { choice ->
-                                ChoiceRow(stringResource(choice.label), selected = settings.approval == choice, onClick = { onApproval(choice) })
-                            }
+                    RowGroup(stringResource(R.string.ai_approval), modifier = Modifier.selectableGroup()) {
+                        AiApproval.entries.forEach { choice ->
+                            ChoiceRow(stringResource(choice.label), selected = settings.approval == choice, onClick = { onApproval(choice) })
                         }
                     }
-                    HomeGroupHeading(stringResource(R.string.ai_in_terminal))
-                    Card {
+                    RowGroup(stringResource(R.string.ai_in_terminal)) {
                         SwitchRow(
                             label = stringResource(R.string.ai_send_context),
                             supporting = stringResource(R.string.ai_send_context_body),
@@ -157,15 +151,6 @@ internal fun AiSettingsPage(
             }
         }
     }
-}
-
-@Composable
-private fun Card(content: @Composable () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) { content() }
 }
 
 /** The saved connection at a glance, with its test result once it has been tried. */
@@ -314,7 +299,7 @@ private fun ConnectionForm(
 
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.ai_format), style = MaterialTheme.typography.labelLarge)
+            FieldLabel(stringResource(R.string.ai_format))
             SegmentedChoice(
                 options = AiFormat.entries.map { SegmentOption(stringResource(it.label)) },
                 selected = format.ordinal,

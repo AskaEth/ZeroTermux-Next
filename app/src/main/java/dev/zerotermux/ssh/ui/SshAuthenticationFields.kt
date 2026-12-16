@@ -47,6 +47,7 @@ import dev.zerotermux.ssh.SshKeyActions
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.facts
@@ -70,7 +71,7 @@ internal fun SshAuthenticationFields(
     val methods = SshAuthMethod.entries
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.ssh_authentication), style = MaterialTheme.typography.labelLarge)
+        FieldLabel(stringResource(R.string.ssh_authentication))
         SegmentedChoice(
             options = methods.map {
                 SegmentOption(

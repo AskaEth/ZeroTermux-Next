@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ActionTextButton
-import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.EnvironmentStatus
@@ -58,63 +58,57 @@ internal fun RepairPage(
             )
         }
         if (environments.isNotEmpty()) item(key = "environments") {
-            Column {
-                HomeGroupHeading(stringResource(R.string.repair_environments))
-                RepairCard {
-                    environments.forEach { environment ->
-                        val failed = environment.status == EnvironmentStatus.Failed
-                        RepairRow(
-                            leading = { DistributionIcon(environment.distribution) },
-                            title = environment.displayName(),
-                            detail = stringResource(
-                                when {
-                                    failed -> R.string.repair_env_failed
-                                    environment.id in repaired -> R.string.repair_env_repaired
-                                    else -> R.string.repair_env_ok
-                                },
-                            ),
-                            detailColor = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            action = if (failed) R.string.repair_action else null,
-                            onAction = { onRepair(environment.id) },
-                        )
-                    }
+            RowGroup(stringResource(R.string.repair_environments)) {
+                environments.forEach { environment ->
+                    val failed = environment.status == EnvironmentStatus.Failed
+                    RepairRow(
+                        leading = { DistributionIcon(environment.distribution) },
+                        title = environment.displayName(),
+                        detail = stringResource(
+                            when {
+                                failed -> R.string.repair_env_failed
+                                environment.id in repaired -> R.string.repair_env_repaired
+                                else -> R.string.repair_env_ok
+                            },
+                        ),
+                        detailColor = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        action = if (failed) R.string.repair_action else null,
+                        onAction = { onRepair(environment.id) },
+                    )
                 }
             }
         }
         item(key = "plugins") {
-            Column {
-                HomeGroupHeading(stringResource(R.string.repair_plugins))
-                RepairCard {
-                    // Session state first: repair mode unloads plugins without touching
-                    // their saved choices, so they come back on exit.
-                    RepairRow(
-                        leading = null,
-                        title = stringResource(R.string.repair_plugins_session),
-                        detail = stringResource(R.string.repair_plugins_session_detail),
-                        detailColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        action = null,
-                        onAction = {},
-                    )
-                    // The permanent half: an explicit choice that survives the next launch.
-                    RepairRow(
-                        leading = null,
-                        title = stringResource(R.string.repair_plugins_all),
-                        detail = stringResource(
-                            if (pluginsDisabled) {
-                                R.string.repair_plugins_disabled
-                            } else {
-                                R.string.repair_plugins_disable_detail
-                            },
-                        ),
-                        detailColor = if (pluginsDisabled) {
-                            MaterialTheme.colorScheme.error
+            RowGroup(stringResource(R.string.repair_plugins)) {
+                // Session state first: repair mode unloads plugins without touching
+                // their saved choices, so they come back on exit.
+                RepairRow(
+                    leading = null,
+                    title = stringResource(R.string.repair_plugins_session),
+                    detail = stringResource(R.string.repair_plugins_session_detail),
+                    detailColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    action = null,
+                    onAction = {},
+                )
+                // The permanent half: an explicit choice that survives the next launch.
+                RepairRow(
+                    leading = null,
+                    title = stringResource(R.string.repair_plugins_all),
+                    detail = stringResource(
+                        if (pluginsDisabled) {
+                            R.string.repair_plugins_disabled
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            R.string.repair_plugins_disable_detail
                         },
-                        action = if (pluginsDisabled) null else R.string.repair_action_disable,
-                        onAction = onDisablePlugins,
-                    )
-                }
+                    ),
+                    detailColor = if (pluginsDisabled) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    action = if (pluginsDisabled) null else R.string.repair_action_disable,
+                    onAction = onDisablePlugins,
+                )
             }
         }
         item(key = "exit") {
@@ -122,13 +116,6 @@ internal fun RepairPage(
                 Button(onClick = onExit, elevation = null) { Text(stringResource(R.string.repair_exit)) }
             }
         }
-    }
-}
-
-@Composable
-private fun RepairCard(content: @Composable () -> Unit) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column { content() }
     }
 }
 

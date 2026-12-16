@@ -53,7 +53,9 @@ import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.EmptyState
+import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.SwitchRow
@@ -131,16 +133,18 @@ internal fun McpPage(
             }
         }
         item(key = "enabled") {
-            SwitchRow(
-                label = stringResource(R.string.mcp_enable),
-                supporting = stringResource(R.string.mcp_enable_note, settings.port),
-                checked = settings.enabled,
-                onChecked = onEnabled,
-            )
+            RowGroup(title = null) {
+                SwitchRow(
+                    label = stringResource(R.string.mcp_enable),
+                    supporting = stringResource(R.string.mcp_enable_note, settings.port),
+                    checked = settings.enabled,
+                    onChecked = onEnabled,
+                )
+            }
         }
         problem?.let { item(key = "problem") { ProblemLine(it) } }
-        item(key = "services-heading") { HomeGroupHeading(stringResource(R.string.mcp_services)) }
         if (services.isEmpty()) {
+            item(key = "services-heading") { HomeGroupHeading(stringResource(R.string.mcp_services)) }
             item(key = "empty") {
                 Box(Modifier.animateItem().padding(vertical = 24.dp, horizontal = 16.dp)) {
                     EmptyState(
@@ -150,23 +154,28 @@ internal fun McpPage(
                     )
                 }
             }
-        }
-        items(services, key = { it.id }) { service ->
-            val permission = service.permission.resolve(templates)
-            AppActionRow(
-                label = service.name,
-                onClick = { onOpen(service) },
-                supportingContent = {
-                    ServicePermissionLine(
-                        label = if (service.disabled) {
-                            facts(servicePermissionLabel(service.permission, templates), stringResource(R.string.mcp_service_disabled))
-                        } else {
-                            servicePermissionLabel(service.permission, templates)
-                        },
-                        fullAccess = permission?.fullAccess == true,
-                    )
-                },
-            )
+        } else {
+            item(key = "services") {
+                RowGroup(stringResource(R.string.mcp_services), modifier = Modifier.animateItem()) {
+                    services.forEach { service ->
+                        val permission = service.permission.resolve(templates)
+                        AppActionRow(
+                            label = service.name,
+                            onClick = { onOpen(service) },
+                            supportingContent = {
+                                ServicePermissionLine(
+                                    label = if (service.disabled) {
+                                        facts(servicePermissionLabel(service.permission, templates), stringResource(R.string.mcp_service_disabled))
+                                    } else {
+                                        servicePermissionLabel(service.permission, templates)
+                                    },
+                                    fullAccess = permission?.fullAccess == true,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -227,54 +236,48 @@ internal fun McpServicePage(
         if (addresses.isNotEmpty()) {
             item(key = "addresses") { AddressRows(addresses) }
         }
-        item(key = "token") {
-            AppActionRow(
-                label = stringResource(R.string.mcp_token),
-                onClick = { shownToken = onRevealToken() },
-                value = when (tokenStatus) {
-                    AccessTokenStatus.Set -> stringResource(R.string.mcp_token_show)
-                    AccessTokenStatus.None, AccessTokenStatus.Unreadable -> null
-                },
-                supporting = when (tokenStatus) {
-                    AccessTokenStatus.Set -> "••••••••••••"
-                    AccessTokenStatus.None -> stringResource(R.string.mcp_token_none)
-                    AccessTokenStatus.Unreadable -> stringResource(R.string.mcp_token_unreadable)
-                },
-            )
-        }
-        item(key = "regenerate") {
-            AppActionRow(
-                label = stringResource(if (tokenStatus == AccessTokenStatus.Set) R.string.mcp_token_regenerate else R.string.mcp_token_generate),
-                onClick = {
-                    if (tokenStatus == AccessTokenStatus.Set) regenerating = true else shownToken = onRegenerateToken()
-                },
-                icon = R.drawable.ic_key,
-            )
-        }
-        item(key = "permission") {
-            AppActionRow(
-                label = stringResource(R.string.access_permission),
-                onClick = onPermission,
-                supportingContent = {
-                    ServicePermissionLine(servicePermissionLabel(service.permission, templates), permission?.fullAccess == true)
-                },
-            )
-        }
-        item(key = "disabled") {
-            SwitchRow(
-                label = stringResource(R.string.mcp_service_on),
-                supporting = stringResource(R.string.mcp_service_on_note),
-                checked = !service.disabled,
-                onChecked = { onDisabled(!it) },
-            )
-        }
-        item(key = "delete") {
-            AppActionRow(
-                stringResource(R.string.mcp_service_delete),
-                onClick = { deleting = true },
-                icon = R.drawable.ic_delete,
-                destructive = true,
-            )
+        item(key = "settings") {
+            RowGroup(title = null) {
+                AppActionRow(
+                    label = stringResource(R.string.mcp_token),
+                    onClick = { shownToken = onRevealToken() },
+                    value = when (tokenStatus) {
+                        AccessTokenStatus.Set -> stringResource(R.string.mcp_token_show)
+                        AccessTokenStatus.None, AccessTokenStatus.Unreadable -> null
+                    },
+                    supporting = when (tokenStatus) {
+                        AccessTokenStatus.Set -> "••••••••••••"
+                        AccessTokenStatus.None -> stringResource(R.string.mcp_token_none)
+                        AccessTokenStatus.Unreadable -> stringResource(R.string.mcp_token_unreadable)
+                    },
+                )
+                AppActionRow(
+                    label = stringResource(if (tokenStatus == AccessTokenStatus.Set) R.string.mcp_token_regenerate else R.string.mcp_token_generate),
+                    onClick = {
+                        if (tokenStatus == AccessTokenStatus.Set) regenerating = true else shownToken = onRegenerateToken()
+                    },
+                    icon = R.drawable.ic_key,
+                )
+                AppActionRow(
+                    label = stringResource(R.string.access_permission),
+                    onClick = onPermission,
+                    supportingContent = {
+                        ServicePermissionLine(servicePermissionLabel(service.permission, templates), permission?.fullAccess == true)
+                    },
+                )
+                SwitchRow(
+                    label = stringResource(R.string.mcp_service_on),
+                    supporting = stringResource(R.string.mcp_service_on_note),
+                    checked = !service.disabled,
+                    onChecked = { onDisabled(!it) },
+                )
+                AppActionRow(
+                    stringResource(R.string.mcp_service_delete),
+                    onClick = { deleting = true },
+                    icon = R.drawable.ic_delete,
+                    destructive = true,
+                )
+            }
         }
     }
     if (renaming) {
@@ -369,7 +372,7 @@ internal fun NewMcpServiceDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(stringResource(R.string.access_permission), style = MaterialTheme.typography.titleSmall)
+                FieldLabel(stringResource(R.string.access_permission))
                 Column(Modifier.rowBleed().selectableGroup()) {
                     templates.forEach { template ->
                         ChoiceRow(
@@ -449,9 +452,8 @@ internal fun ServicePermissionPage(
     // Template names are read here, in composition, for the "based on" snapshot a click records.
     val templateNames = templates.associate { it.id to it.displayName() }
     CenteredList(modifier) {
-        item(key = "follow-heading") { HomeGroupHeading(stringResource(R.string.access_follow_template)) }
         item(key = "templates") {
-            Column(Modifier.selectableGroup()) {
+            RowGroup(stringResource(R.string.access_follow_template), modifier = Modifier.selectableGroup()) {
                 templates.forEach { template ->
                     ChoiceRow(
                         label = template.displayName(),
@@ -501,12 +503,13 @@ internal fun ServicePermissionPage(
                 onChange(custom.copy(permission = edited))
             }
             item(key = "save-as") {
-                AppActionRow(
-                    stringResource(R.string.access_save_as_template),
-                    onClick = { savingAs = true },
-                    icon = R.drawable.ic_copy,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                RowGroup(title = null) {
+                    AppActionRow(
+                        stringResource(R.string.access_save_as_template),
+                        onClick = { savingAs = true },
+                        icon = R.drawable.ic_copy,
+                    )
+                }
             }
         }
     }
@@ -576,64 +579,67 @@ internal fun RemoteAccessPage(
             }
         }
         item(key = "enabled") {
-            SwitchRow(
-                label = stringResource(R.string.remote_access_enable),
-                supporting = stringResource(R.string.remote_access_enable_note, config.port),
-                checked = config.enabled,
-                onChecked = onEnabled,
-            )
+            RowGroup(title = null) {
+                SwitchRow(
+                    label = stringResource(R.string.remote_access_enable),
+                    supporting = stringResource(R.string.remote_access_enable_note, config.port),
+                    checked = config.enabled,
+                    onChecked = onEnabled,
+                )
+            }
         }
         problem?.let { item(key = "problem") { ProblemLine(it) } }
         if (addresses.isNotEmpty()) {
             item(key = "addresses") { AddressRows(addresses) }
         }
-        item(key = "certificate-heading") { HomeGroupHeading(stringResource(R.string.remote_access_certificate)) }
         item(key = "certificate") {
-            val metadata = config.certificate?.metadata
-            if (metadata == null) {
-                Text(
-                    stringResource(R.string.remote_access_certificate_pending),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                val expiry = metadata.expiryState(now)
-                val until = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(metadata.notAfter))
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.remote_access_fingerprint), style = MaterialTheme.typography.bodyLarge)
-                    Text(metadata.fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            RowGroup(stringResource(R.string.remote_access_certificate)) {
+                val metadata = config.certificate?.metadata
+                if (metadata == null) {
                     Text(
-                        when (expiry) {
-                            CertificateExpiry.Valid -> stringResource(R.string.remote_access_certificate_valid_until, until)
-                            CertificateExpiry.ExpiringSoon -> stringResource(R.string.remote_access_certificate_expiring, until)
-                            CertificateExpiry.Expired -> stringResource(R.string.remote_access_certificate_expired, until)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (expiry == CertificateExpiry.Valid) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                        stringResource(R.string.remote_access_certificate_pending),
+                        modifier = Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val expiry = metadata.expiryState(now)
+                    val until = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(metadata.notAfter))
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.remote_access_fingerprint), style = MaterialTheme.typography.bodyLarge)
+                        Text(metadata.fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            when (expiry) {
+                                CertificateExpiry.Valid -> stringResource(R.string.remote_access_certificate_valid_until, until)
+                                CertificateExpiry.ExpiringSoon -> stringResource(R.string.remote_access_certificate_expiring, until)
+                                CertificateExpiry.Expired -> stringResource(R.string.remote_access_certificate_expired, until)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (expiry == CertificateExpiry.Valid) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                if (config.certificate != null) {
+                    AppActionRow(
+                        stringResource(R.string.remote_access_certificate_regenerate),
+                        onClick = { regenerating = true },
+                        icon = R.drawable.ic_shield,
                     )
                 }
             }
         }
-        if (config.certificate != null) {
-            item(key = "certificate-regenerate") {
+        item(key = "permission") {
+            RowGroup(title = null) {
                 AppActionRow(
-                    stringResource(R.string.remote_access_certificate_regenerate),
-                    onClick = { regenerating = true },
-                    icon = R.drawable.ic_shield,
+                    label = stringResource(R.string.access_permission),
+                    onClick = onPermission,
+                    supportingContent = {
+                        ServicePermissionLine(servicePermissionLabel(config.permission, templates), permission?.fullAccess == true)
+                    },
                 )
             }
         }
-        item(key = "permission") {
-            AppActionRow(
-                label = stringResource(R.string.access_permission),
-                onClick = onPermission,
-                supportingContent = {
-                    ServicePermissionLine(servicePermissionLabel(config.permission, templates), permission?.fullAccess == true)
-                },
-            )
-        }
-        item(key = "browsers-heading") { HomeGroupHeading(stringResource(R.string.remote_access_browsers)) }
         if (config.pairedBrowsers.isEmpty()) {
+            item(key = "browsers-heading") { HomeGroupHeading(stringResource(R.string.remote_access_browsers)) }
             item(key = "browsers-empty") {
                 Box(Modifier.animateItem().padding(vertical = 24.dp, horizontal = 16.dp)) {
                     EmptyState(
@@ -643,33 +649,47 @@ internal fun RemoteAccessPage(
                     )
                 }
             }
-        }
-        items(config.pairedBrowsers, key = { it.id }) { browser ->
-            BrowserRow(browser, onRemove = { removing = browser.id })
-        }
-        // Pairing adds a browser to this group, and needs the running server's address, so it
-        // sits at the end of the list and only while there is an address to pair through.
-        if (addresses.isNotEmpty()) {
-            item(key = "pair") {
-                AppActionRow(
-                    stringResource(R.string.remote_access_pair),
-                    onClick = {
-                        browsersAtPairing = config.pairedBrowsers.size
-                        pairing = onStartPairing()
-                    },
-                    icon = R.drawable.ic_add,
-                    modifier = Modifier.animateItem(),
-                )
+            if (addresses.isNotEmpty()) {
+                item(key = "pair") {
+                    RowGroup(title = null, modifier = Modifier.animateItem()) {
+                        AppActionRow(
+                            stringResource(R.string.remote_access_pair),
+                            onClick = {
+                                browsersAtPairing = config.pairedBrowsers.size
+                                pairing = onStartPairing()
+                            },
+                            icon = R.drawable.ic_add,
+                        )
+                    }
+                }
             }
-        }
-        if (config.pairedBrowsers.size > 1) {
-            item(key = "remove-all") {
-                AppActionRow(
-                    stringResource(R.string.remote_access_remove_all),
-                    onClick = { removingAll = true },
-                    icon = R.drawable.ic_delete,
-                    destructive = true,
-                )
+        } else {
+            item(key = "browsers") {
+                RowGroup(stringResource(R.string.remote_access_browsers), modifier = Modifier.animateItem()) {
+                    config.pairedBrowsers.forEach { browser ->
+                        BrowserRow(browser, onRemove = { removing = browser.id })
+                    }
+                    // Pairing adds a browser to this group, and needs the running server's address, so it
+                    // sits at the end of the list and only while there is an address to pair through.
+                    if (addresses.isNotEmpty()) {
+                        AppActionRow(
+                            stringResource(R.string.remote_access_pair),
+                            onClick = {
+                                browsersAtPairing = config.pairedBrowsers.size
+                                pairing = onStartPairing()
+                            },
+                            icon = R.drawable.ic_add,
+                        )
+                    }
+                    if (config.pairedBrowsers.size > 1) {
+                        AppActionRow(
+                            stringResource(R.string.remote_access_remove_all),
+                            onClick = { removingAll = true },
+                            icon = R.drawable.ic_delete,
+                            destructive = true,
+                        )
+                    }
+                }
             }
         }
     }
@@ -757,8 +777,7 @@ private fun AddressRows(addresses: List<String>) {
     val context = LocalContext.current
     val clipboard = rememberCopyConfirmation(context)
     val label = stringResource(R.string.access_address)
-    Column {
-        HomeGroupHeading(label)
+    RowGroup(label) {
         addresses.forEach { address ->
             AppActionRow(
                 address,
@@ -833,7 +852,7 @@ private fun PairingDialog(
                 }
                 fingerprint?.let {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.remote_access_fingerprint), style = MaterialTheme.typography.labelLarge)
+                        FieldLabel(stringResource(R.string.remote_access_fingerprint))
                         Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     }
                 }

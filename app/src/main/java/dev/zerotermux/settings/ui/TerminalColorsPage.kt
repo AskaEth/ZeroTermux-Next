@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -21,7 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
-import dev.zerotermux.common.SectionHeading
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.PluginTerminalColors
@@ -63,12 +61,26 @@ internal fun TerminalColorsPage(
     }
     CenteredList(modifier) {
         item { TerminalSample(colors, fontSize) }
-        item { ColorRow(nameOf(BACKGROUND), colors.background) { editing = BACKGROUND } }
-        item { ColorRow(nameOf(TEXT), colors.foreground) { editing = TEXT } }
-        item { Heading(stringResource(R.string.terminal_colors_normal)) }
-        itemsIndexed(colors.ansi.take(8)) { index, argb -> ColorRow(nameOf(index), argb) { editing = index } }
-        item { Heading(stringResource(R.string.terminal_colors_bright)) }
-        itemsIndexed(colors.ansi.drop(8)) { index, argb -> ColorRow(nameOf(index + 8), argb) { editing = index + 8 } }
+        item {
+            RowGroup(title = null) {
+                ColorRow(nameOf(BACKGROUND), colors.background) { editing = BACKGROUND }
+                ColorRow(nameOf(TEXT), colors.foreground) { editing = TEXT }
+            }
+        }
+        item {
+            RowGroup(stringResource(R.string.terminal_colors_normal)) {
+                colors.ansi.take(8).forEachIndexed { index, argb ->
+                    ColorRow(nameOf(index), argb) { editing = index }
+                }
+            }
+        }
+        item {
+            RowGroup(stringResource(R.string.terminal_colors_bright)) {
+                colors.ansi.drop(8).forEachIndexed { index, argb ->
+                    ColorRow(nameOf(index + 8), argb) { editing = index + 8 }
+                }
+            }
+        }
     }
     editing?.let { slot ->
         ColorPickerDialog(
@@ -87,15 +99,6 @@ internal fun TerminalColorsPage(
             },
         )
     }
-}
-
-@Composable
-private fun Heading(title: String) {
-    SectionHeading(
-        title,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-        style = MaterialTheme.typography.titleSmall,
-    )
 }
 
 @Composable
