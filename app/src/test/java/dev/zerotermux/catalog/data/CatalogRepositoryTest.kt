@@ -34,6 +34,7 @@ class CatalogRepositoryTest {
     val temporaryFolder = TemporaryFolder()
 
     private lateinit var cacheDir: File
+    private lateinit var baselineDir: File
     private lateinit var keyPair: java.security.KeyPair
     private lateinit var publicKey: String
 
@@ -43,6 +44,7 @@ class CatalogRepositoryTest {
     @Before
     fun setUp() {
         cacheDir = temporaryFolder.newFolder("catalog-cache")
+        baselineDir = temporaryFolder.newFolder("catalog-files")
         val generator = KeyPairGenerator.getInstance("EC")
         generator.initialize(ECGenParameterSpec("secp384r1"))
         keyPair = generator.generateKeyPair()
@@ -90,6 +92,7 @@ class CatalogRepositoryTest {
         fetch: suspend (DownloadSite) -> Pair<ByteArray, String>?,
     ) = CatalogRepository(
         cacheDir = cacheDir,
+        baselineDir = baselineDir,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         sites = sites,
         publicKey = publicKey,
@@ -272,15 +275,38 @@ class CatalogRepositoryTest {
         val fresh = catalogBytes("fresh", generatedAt = 2_000)
         val first = repository(listOf(siteA)) { fresh to sign(fresh) }
         awaitState(first) { it is CatalogState.Ready && it.cachedAt == null }
-        assertEquals(2_000L, CatalogStore.readBaseline(cacheDir))
+        assertEquals(2_000L, CatalogStore.readBaseline(baselineDir))
+        assertTrue(!File(cacheDir, CatalogStore.BASELINE_FILE).exists())
 
-        // The cache record is gone but the baseline remains; an older replay must not
-        // come back even though there is no cached catalog left to compare against.
-        assertTrue(File(cacheDir, CatalogStore.CACHE_FILE).delete())
+        // Clearing the entire cache directory must leave the baseline intact; an older replay
+        // must not come back even though there is no cached catalog left to compare against.
+        assertTrue(cacheDir.deleteRecursively())
+        assertTrue(cacheDir.mkdirs())
         val replay = catalogBytes("replay", generatedAt = 1_000)
         val second = repository(listOf(siteA)) { replay to sign(replay) }
         assertEquals(CatalogState.Unreachable, awaitState(second))
         assertTrue(!File(cacheDir, CatalogStore.CACHE_FILE).exists())
+    }
+
+    @Test
+    fun migratesLegacyBaselineFromCacheDirOnce() = runBlocking {
+        assertTrue(CatalogStore.writeBaseline(cacheDir, 3_000L))
+        val replay = catalogBytes("replay", generatedAt = 1_000)
+        val repository = repository(listOf(siteA)) { replay to sign(replay) }
+        assertEquals(CatalogState.Unreachable, awaitState(repository))
+        assertEquals(3_000L, CatalogStore.readBaseline(baselineDir))
+        assertTrue(!File(cacheDir, CatalogStore.BASELINE_FILE).exists())
+    }
+
+    @Test
+    fun legacyBaselineMigrationDoesNotDowngradeNewerBaseline() = runBlocking {
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 4_000L))
+        assertTrue(CatalogStore.writeBaseline(cacheDir, 2_000L))
+        val replay = catalogBytes("replay", generatedAt = 3_000)
+        val repository = repository(listOf(siteA)) { replay to sign(replay) }
+        assertEquals(CatalogState.Unreachable, awaitState(repository))
+        assertEquals(4_000L, CatalogStore.readBaseline(baselineDir))
+        assertTrue(!File(cacheDir, CatalogStore.BASELINE_FILE).exists())
     }
 
     @Test
