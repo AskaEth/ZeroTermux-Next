@@ -965,13 +965,13 @@ web_confirm,,Confirm,确认,확인,
 web_error_title,,This page could not be loaded,无法加载此页,이 페이지를 불러올 수 없습니다,
 web_not_found_title,,Page not found,找不到此页,페이지를 찾을 수 없습니다,
 web_pair_title,,Pair this browser,配对此浏览器,이 브라우저 페어링,
-web_pair_lead,,Open “Remote access” on the phone and choose “Pair a browser”. Enter the code it shows.,在手机上打开“远程访问”，选择“配对浏览器”，输入显示的配对码。,휴대전화에서 원격 액세스를 열고 브라우저 페어링을 선택한 뒤 표시된 코드를 입력하세요.,check
+web_pair_lead,,Open “Remote access” on the phone and choose “Pair a new browser”. Enter the code it shows.,在手机上打开“远程访问”，选择“配对新浏览器”，输入显示的配对码。,휴대전화에서 원격 액세스를 열고 브라우저 페어링을 선택한 뒤 표시된 코드를 입력하세요.,check
 web_pair_code,,Pairing code,配对码,페어링 코드,
 web_pair_hint,,The code is valid for a few minutes and can be used once.,配对码在几分钟内有效，只能使用一次。,코드는 몇 분 동안 유효하며 한 번만 사용할 수 있습니다.,
 web_pair_submit,,Pair,配对,페어링,
 web_pair_failed,,Pairing did not complete. Try again.,配对未完成，请重试。,페어링을 완료하지 못했습니다. 다시 시도하세요.,
 web_pair_expired,,The code has expired. Get a new one on the phone.,配对码已过期，请在手机上重新获取。,코드가 만료되었습니다. 휴대전화에서 새 코드를 받으세요.,
-web_pair_unavailable,,Pairing is not open on the phone. Choose “Pair a browser” in “Remote access” first.,手机上没有开启配对。请先在“远程访问”中选择“配对浏览器”。,휴대전화에서 페어링이 열려 있지 않습니다. 먼저 원격 액세스에서 브라우저 페어링을 선택하세요.,check
+web_pair_unavailable,,Pairing is not open on the phone. Choose “Pair a new browser” in “Remote access” first.,手机上没有开启配对。请先在“远程访问”中选择“配对新浏览器”。,휴대전화에서 페어링이 열려 있지 않습니다. 먼저 원격 액세스에서 브라우저 페어링을 선택하세요.,check
 web_pair_already_paired,,This browser is already paired.,此浏览器已经配对。,이 브라우저는 이미 페어링되어 있습니다.,
 web_pair_wrong_code_locked,,Too many wrong codes. Get a new code on the phone.,错误次数过多，请在手机上重新获取配对码。,잘못된 코드를 너무 많이 입력했습니다. 휴대전화에서 새 코드를 받으세요.,
 web_pair_wrong_code,other,Wrong code. %1$d attempts left.,配对码不正确，还可以尝试 %1$d 次。,코드가 올바르지 않습니다. %1$d번 남았습니다.,

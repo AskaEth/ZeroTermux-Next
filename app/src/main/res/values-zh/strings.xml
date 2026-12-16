@@ -1030,13 +1030,13 @@
     <string name="web_error_title">无法加载此页</string>
     <string name="web_not_found_title">找不到此页</string>
     <string name="web_pair_title">配对此浏览器</string>
-    <string name="web_pair_lead">在手机上打开“远程访问”，选择“配对浏览器”，输入显示的配对码。</string>
+    <string name="web_pair_lead">在手机上打开“远程访问”，选择“配对新浏览器”，输入显示的配对码。</string>
     <string name="web_pair_code">配对码</string>
     <string name="web_pair_hint">配对码在几分钟内有效，只能使用一次。</string>
     <string name="web_pair_submit">配对</string>
     <string name="web_pair_failed">配对未完成，请重试。</string>
     <string name="web_pair_expired">配对码已过期，请在手机上重新获取。</string>
-    <string name="web_pair_unavailable">手机上没有开启配对。请先在“远程访问”中选择“配对浏览器”。</string>
+    <string name="web_pair_unavailable">手机上没有开启配对。请先在“远程访问”中选择“配对新浏览器”。</string>
     <string name="web_pair_already_paired">此浏览器已经配对。</string>
     <string name="web_pair_wrong_code_locked">错误次数过多，请在手机上重新获取配对码。</string>
     <plurals name="web_pair_wrong_code">

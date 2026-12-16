@@ -1088,13 +1088,13 @@
     <string name="web_error_title">This page could not be loaded</string>
     <string name="web_not_found_title">Page not found</string>
     <string name="web_pair_title">Pair this browser</string>
-    <string name="web_pair_lead">Open “Remote access” on the phone and choose “Pair a browser”. Enter the code it shows.</string>
+    <string name="web_pair_lead">Open “Remote access” on the phone and choose “Pair a new browser”. Enter the code it shows.</string>
     <string name="web_pair_code">Pairing code</string>
     <string name="web_pair_hint">The code is valid for a few minutes and can be used once.</string>
     <string name="web_pair_submit">Pair</string>
     <string name="web_pair_failed">Pairing did not complete. Try again.</string>
     <string name="web_pair_expired">The code has expired. Get a new one on the phone.</string>
-    <string name="web_pair_unavailable">Pairing is not open on the phone. Choose “Pair a browser” in “Remote access” first.</string>
+    <string name="web_pair_unavailable">Pairing is not open on the phone. Choose “Pair a new browser” in “Remote access” first.</string>
     <string name="web_pair_already_paired">This browser is already paired.</string>
     <string name="web_pair_wrong_code_locked">Too many wrong codes. Get a new code on the phone.</string>
     <plurals name="web_pair_wrong_code">
