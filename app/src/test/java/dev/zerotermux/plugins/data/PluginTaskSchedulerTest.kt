@@ -6,7 +6,7 @@ import org.junit.Test
 
 class PluginTaskSchedulerTest {
     private val jobId = 10_000
-    private val job = PluginTaskJob("dev.example.plugin", "backup", 900_000L)
+    private val job = PluginTaskJob("dev.example.plugin", "backup", 900_000L, persisted = true)
 
     @Test
     fun `an unchanged pending job keeps its schedule`() {
@@ -48,6 +48,15 @@ class PluginTaskSchedulerTest {
 
             assertEquals(listOf(jobId to job), scheduler.scheduled)
         }
+    }
+
+    @Test
+    fun `a legacy non-persisted job is upgraded once`() {
+        val scheduler = FakeScheduler(mapOf(jobId to job.copy(persisted = false)))
+
+        repeat(2) { scheduler.scheduleIfChanged(jobId, job) }
+
+        assertEquals(listOf(jobId to job), scheduler.scheduled)
     }
 
     private class FakeScheduler(pending: Map<Int, PluginTaskJob> = emptyMap()) : PluginTaskScheduler {

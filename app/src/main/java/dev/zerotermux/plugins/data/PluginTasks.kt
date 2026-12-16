@@ -155,7 +155,7 @@ internal object PluginTasks {
     /**
      * Reconciles JobScheduler with the tasks that should run: desired tasks get a periodic
      * job, everything else loses its slot. Keep matching jobs so opening the app doesn't
-     * reset their periodic window.
+     * reset their periodic window. Replace jobs from older versions that weren't persisted.
      */
     @Synchronized
     private fun reconcile(context: Context) {
@@ -187,7 +187,7 @@ internal object PluginTasks {
             if (jobs.getInt(key, 0) != jobId) jobs.edit { putInt(key, jobId) }
             scheduler.scheduleIfChanged(
                 jobId,
-                PluginTaskJob(plugin.id, task.id, task.everyMinutes * MINUTE_MS),
+                PluginTaskJob(plugin.id, task.id, task.everyMinutes * MINUTE_MS, persisted = true),
             )
         }
     }
@@ -266,7 +266,12 @@ internal object PluginTasks {
     private const val FIRST_JOB_ID = 10_000
 }
 
-internal data class PluginTaskJob(val pluginId: String, val taskId: String, val intervalMs: Long)
+internal data class PluginTaskJob(
+    val pluginId: String,
+    val taskId: String,
+    val intervalMs: Long,
+    val persisted: Boolean,
+)
 
 internal interface PluginTaskScheduler {
     fun getPendingJob(jobId: Int): PluginTaskJob?
@@ -287,13 +292,14 @@ private class AndroidPluginTaskScheduler(
         if (job.service != service || !job.isPeriodic) return null
         val pluginId = job.extras.getString(PluginTasks.EXTRA_PLUGIN) ?: return null
         val taskId = job.extras.getString(PluginTasks.EXTRA_TASK) ?: return null
-        return PluginTaskJob(pluginId, taskId, job.intervalMillis)
+        return PluginTaskJob(pluginId, taskId, job.intervalMillis, job.isPersisted)
     }
 
     override fun schedule(jobId: Int, job: PluginTaskJob) {
         scheduler.schedule(
             JobInfo.Builder(jobId, service)
                 .setPeriodic(job.intervalMs, job.intervalMs)
+                .setPersisted(job.persisted)
                 .setExtras(
                     PersistableBundle().apply {
                         putString(PluginTasks.EXTRA_PLUGIN, job.pluginId)
