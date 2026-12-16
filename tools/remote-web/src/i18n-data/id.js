@@ -19,6 +19,7 @@ export default {
   "access_level_operate": "Pakai",
   "access_level_read": "Lihat",
   "access_no_network": "Tidak ada jaringan yang bisa dipakai. Sambungkan ke Wi-Fi atau nyalakan hotspot, layanan akan mulai sendiri.",
+  "access_notification_channel": "MCP dan akses jarak jauh",
   "access_permission": "Izin",
   "access_save_as_template": "Simpan sebagai templat",
   "access_scope_all_environments": "Semua lingkungan",

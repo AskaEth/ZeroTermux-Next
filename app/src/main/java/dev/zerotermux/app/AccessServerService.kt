@@ -31,9 +31,6 @@ import kotlinx.coroutines.launch
  * The foreground type is `specialUse`: serving the local network on the person's behalf
  * is work none of the typed categories describes honestly; the manifest carries the
  * required subtype property.
- *
- * Notification copy is provisional English literals: the task scope keeps `strings.xml`
- * for the settings pages, so the final wording lands with them (see the delivery notes).
  */
 internal class AccessServerService : Service() {
 
@@ -52,7 +49,7 @@ internal class AccessServerService : Service() {
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_ID, getString(R.string.access_notification_channel), NotificationManager.IMPORTANCE_LOW),
         )
         scope.launch {
             AccessServers.status(this@AccessServerService).collectLatest { status ->
@@ -113,8 +110,9 @@ internal class AccessServerService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val names = buildList {
-            if (status.mcp.enabled) add(LISTENER_MCP)
-            if (status.remoteAccess.enabled) add(LISTENER_REMOTE_ACCESS)
+            // The same names as the settings rows that turn them on.
+            if (status.mcp.enabled) add(getString(R.string.mcp))
+            if (status.remoteAccess.enabled) add(getString(R.string.remote_access))
         }
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_terminal)
@@ -124,7 +122,7 @@ internal class AccessServerService : Service() {
             .addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(this, R.drawable.ic_terminal),
-                    STOP_LABEL,
+                    getString(R.string.stop),
                     stop,
                 ).build(),
             )
@@ -138,9 +136,5 @@ internal class AccessServerService : Service() {
         const val ACTION_STOP = "dev.zerotermux.app.action.STOP_ACCESS_SERVERS"
 
         // Provisional copy pending the settings pages' strings (see class KDoc).
-        const val CHANNEL_NAME = "Local servers"
-        const val LISTENER_MCP = "MCP service"
-        const val LISTENER_REMOTE_ACCESS = "Remote access"
-        const val STOP_LABEL = "Stop"
     }
 }

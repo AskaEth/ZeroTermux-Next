@@ -938,6 +938,7 @@
     <string name="web_pair_already_paired">このブラウザーはすでにペアリングされています。</string>
     <string name="web_pair_wrong_code_locked">誤ったコードが多すぎます。スマートフォンで新しいコードを取得してください。</string>
     <string name="remote_access">リモートアクセス</string>
+    <string name="access_notification_channel">MCP とリモートアクセス</string>
     <string name="access_templates">権限テンプレート</string>
     <string name="access_template_name">名前</string>
     <string name="access_full_access">フルアクセス</string>

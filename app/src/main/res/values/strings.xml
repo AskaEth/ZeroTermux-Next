@@ -1083,6 +1083,7 @@
         <item quantity="other">Wrong code. %1$d attempts left.</item>
     </plurals>
     <string name="remote_access">Remote access</string>
+    <string name="access_notification_channel">MCP and remote access</string>
     <string name="access_templates">Permission templates</string>
     <string name="access_template_name">Name</string>
     <string name="access_full_access">Full access</string>

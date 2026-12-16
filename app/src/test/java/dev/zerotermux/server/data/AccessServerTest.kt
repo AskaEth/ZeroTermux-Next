@@ -131,6 +131,7 @@ class AccessServerTest {
             pairingManager = pairing,
             mcpHandler = { McpEndpointReply.Accepted },
             events = RemoteEvents { emptyFlow() },
+            remoteAccessName = { "Remote access" },
             tlsProvider = tlsProvider ?: { RemoteTls.sslContext(remoteStore) },
             lanSource = lan,
             scope = scope,

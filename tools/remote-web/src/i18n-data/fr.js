@@ -19,6 +19,7 @@ export default {
   "access_level_operate": "Utilisation",
   "access_level_read": "Lecture",
   "access_no_network": "Aucun réseau utilisable. Connectez-vous au Wi-Fi ou activez le point d'accès, et le service démarre de lui-même.",
+  "access_notification_channel": "MCP et accès à distance",
   "access_permission": "Autorisation",
   "access_save_as_template": "Enregistrer comme modèle",
   "access_scope_all_environments": "Tous les environnements",

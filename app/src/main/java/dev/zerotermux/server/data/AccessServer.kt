@@ -1,6 +1,7 @@
 package dev.zerotermux.server.data
 
 import android.content.Context
+import dev.zerotermux.R
 import dev.zerotermux.access.RemoteCertificate
 import dev.zerotermux.access.data.AccessTemplateStore
 import dev.zerotermux.access.data.McpServiceStore
@@ -59,13 +60,15 @@ internal class AccessServer(
      * access stores' own changes into it before the route sees it.
      */
     private val events: RemoteEvents,
+    /** Remote access's display name, for confirmations and command markers. */
+    remoteAccessName: () -> String,
     private val tlsProvider: () -> SSLContext?,
     private val lanSource: LanAddressSource,
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mcpRoute = McpHttpRoute(mcpStore, { templateStore.templates.value }, mcpHandler)
-    private val remoteRoute = RemoteHttpRoute(remoteHandler, mcpHandler, events)
+    private val remoteRoute = RemoteHttpRoute(remoteHandler, mcpHandler, events, remoteAccessName)
     private val mcpListener = SocketListener(scope, mcpRoute::route, now)
     private val remoteListener = SocketListener(scope, remoteRoute::route, now)
 
@@ -260,6 +263,7 @@ internal class AccessServer(
                 events = RemoteEvents {
                     merge(events.invalidations(), accessInvalidations(remoteStore, mcpStore, templateStore))
                 },
+                remoteAccessName = { app.getString(R.string.remote_access) },
                 tlsProvider = { RemoteTls.sslContext(remoteStore) },
                 lanSource = AndroidLanAddressSource(app),
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),

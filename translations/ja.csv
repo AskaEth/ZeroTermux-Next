@@ -966,6 +966,7 @@ web_pair_already_paired,,This browser is already paired.,此浏览器已经配�
 web_pair_wrong_code_locked,,Too many wrong codes. Get a new code on the phone.,错误次数过多，请在手机上重新获取配对码。,誤ったコードが多すぎます。スマートフォンで新しいコードを取得してください。,
 web_pair_wrong_code,other,Wrong code. %1$d attempts left.,配对码不正确，还可以尝试 %1$d 次。,コードが正しくありません。残り %1$d 回です。,
 remote_access,,Remote access,远程访问,リモートアクセス,
+access_notification_channel,,MCP and remote access,MCP 与远程访问,MCP とリモートアクセス,
 access_templates,,Permission templates,权限模板,権限テンプレート,
 access_template_name,,Name,名称,名前,
 access_full_access,,Full access,完全访问,フルアクセス,

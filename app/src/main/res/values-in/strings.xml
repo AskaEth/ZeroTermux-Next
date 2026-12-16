@@ -938,6 +938,7 @@
     <string name="web_pair_already_paired">Browser ini sudah dipasangkan.</string>
     <string name="web_pair_wrong_code_locked">Terlalu banyak kode salah. Dapatkan kode baru di ponsel.</string>
     <string name="remote_access">Akses jarak jauh</string>
+    <string name="access_notification_channel">MCP dan akses jarak jauh</string>
     <string name="access_templates">Templat izin</string>
     <string name="access_template_name">Nama</string>
     <string name="access_full_access">Akses penuh</string>

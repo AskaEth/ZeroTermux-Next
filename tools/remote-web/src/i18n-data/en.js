@@ -19,6 +19,7 @@ export default {
   "access_level_operate": "Use",
   "access_level_read": "View",
   "access_no_network": "No usable network. Connect to Wi-Fi or turn on the hotspot, and it starts by itself.",
+  "access_notification_channel": "MCP and remote access",
   "access_permission": "Permission",
   "access_save_as_template": "Save as template",
   "access_scope_all_environments": "All environments",

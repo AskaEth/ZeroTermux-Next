@@ -19,6 +19,7 @@ export default {
   "access_level_operate": "可操作",
   "access_level_read": "只读",
   "access_no_network": "没有可用的网络。连接 Wi-Fi 或打开热点后会自动启动。",
+  "access_notification_channel": "MCP 与远程访问",
   "access_permission": "权限",
   "access_save_as_template": "另存为模板",
   "access_scope_all_environments": "所有环境",
