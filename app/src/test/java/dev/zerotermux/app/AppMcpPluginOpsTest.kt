@@ -23,15 +23,34 @@ import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.McpToolContribution
 import dev.zerotermux.plugins.McpToolPermission
+import dev.zerotermux.plugins.PageContribution
 import dev.zerotermux.plugins.PanelContribution
+import dev.zerotermux.plugins.PanelItem
+import dev.zerotermux.plugins.PanelOption
+import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginCapability
+import dev.zerotermux.plugins.PluginColorSchemeEntry
 import dev.zerotermux.plugins.PluginContributions
+import dev.zerotermux.plugins.PluginHeading
+import dev.zerotermux.plugins.PluginKeyLayoutEntry
 import dev.zerotermux.plugins.PluginKind
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginPage
+import dev.zerotermux.plugins.PluginPageConnection
+import dev.zerotermux.plugins.PluginPageOpen
 import dev.zerotermux.plugins.PluginRequires
+import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
+import dev.zerotermux.plugins.PluginScriptEvent
+import dev.zerotermux.plugins.PluginTerminalApply
+import dev.zerotermux.plugins.PluginTerminalColors
+import dev.zerotermux.plugins.PluginToggle
+import dev.zerotermux.plugins.PluginUiTarget
+import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.host.HostCapability
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -502,5 +521,218 @@ class AppMcpPluginOpsTest {
         assertEquals(PluginKind.PanelSubmit, capturedTarget?.kind)
         assertEquals(PluginRunMode.Background, capturedTarget?.mode)
         assertEquals(mapOf("branch" to "main", "tags" to listOf("a", "b"), "empty" to null), capturedValues)
+    }
+
+    @Test
+    fun `contributions returns active pages panels actions layouts and hex color schemes`() = runBlocking {
+        val activeManifest = pluginManifest(
+            id = "dev.example.ui",
+            name = LocalizedText(mapOf("en" to "UI Tools", "zh" to "界面工具")),
+            contributions = PluginContributions(
+                pages = listOf(
+                    PageContribution(
+                        id = "main",
+                        title = LocalizedText(mapOf("en" to "Main", "zh" to "主页")),
+                        file = "pages/main.json",
+                        script = "scripts/ui.sh",
+                        info = LocalizedText(mapOf("en" to "About")),
+                    ),
+                ),
+                panels = listOf(
+                    PanelContribution(
+                        id = "panel1",
+                        title = LocalizedText(mapOf("en" to "Panel")),
+                        schema = "panels/p.json",
+                        script = "scripts/p.sh",
+                    ),
+                ),
+                terminalActions = listOf(
+                    TerminalActionContribution(
+                        id = "act1",
+                        title = LocalizedText(mapOf("en" to "Run Now")),
+                        script = "scripts/act.sh",
+                        panel = null,
+                    ),
+                ),
+            ),
+        )
+        val disabled = plugin(id = "dev.example.disabled", enabled = false, manifest = activeManifest.copy(id = "dev.example.disabled"))
+        val tampered = plugin(id = "dev.example.tampered", tampered = true, manifest = activeManifest.copy(id = "dev.example.tampered"))
+        val schemes = listOf(
+            PluginColorSchemeEntry(
+                pluginId = "dev.example.ui",
+                contributionId = "solar",
+                name = LocalizedText(mapOf("en" to "Solar")),
+                colors = PluginTerminalColors(
+                    foreground = 0xFF839496.toInt(),
+                    background = 0xFF002B36.toInt(),
+                    cursor = 0xFF93A1A1.toInt(),
+                    ansi = List(16) { 0xFF073642.toInt() },
+                ),
+            ),
+        )
+        val layouts = listOf(
+            PluginKeyLayoutEntry(
+                pluginId = "dev.example.ui",
+                contributionId = "compact",
+                name = LocalizedText(mapOf("en" to "Compact")),
+                rows = listOf(listOf("ESC", "TAB")),
+            ),
+        )
+        val instance = AppMcpPluginOps(
+            plugins = { listOf(plugin(id = "dev.example.ui", manifest = activeManifest), disabled, tampered) },
+            locale = { "zh" },
+            colorSchemes = { schemes },
+            keyLayouts = { layouts },
+        )
+
+        val result = ok(instance.contributions())
+        assertEquals(1, result.pages.size)
+        assertEquals("主页", result.pages.single().title)
+        assertEquals("About", result.pages.single().info)
+        assertEquals(1, result.panels.size)
+        assertEquals("panel1", result.panels.single().id)
+        assertEquals(1, result.terminalActions.size)
+        assertEquals("界面工具", result.terminalActions.single().pluginName)
+        assertEquals("dev.example.ui/compact", result.keyLayouts.single().key)
+        assertEquals("#839496", result.colorSchemes.single().colors.foreground)
+        assertEquals("#002b36", result.colorSchemes.single().colors.background)
+        assertEquals(16, result.colorSchemes.single().colors.ansi.size)
+    }
+
+    @Test
+    fun `uiOpen serializes page state and closes persistent connection`() = runBlocking {
+        val env = LinuxEnvironment(
+            id = 7L,
+            name = "Debian",
+            distribution = Distribution.Debian,
+            runtime = RuntimeKind.PRoot,
+            status = EnvironmentStatus.Stopped,
+            storage = "10 MB",
+        )
+        val uiManifest = pluginManifest(
+            id = "dev.example.ui",
+            contributions = PluginContributions(
+                pages = listOf(
+                    PageContribution(
+                        id = "main",
+                        title = LocalizedText(mapOf("en" to "Settings")),
+                        file = "pages/main.json",
+                        script = "scripts/ui.sh",
+                    ),
+                ),
+            ),
+        )
+        var closed = false
+        val connection = object : PluginPageConnection {
+            override val updates: Flow<PluginUiUpdate> = emptyFlow()
+            override fun close() {
+                closed = true
+            }
+        }
+        val instance = AppMcpPluginOps(
+            plugins = { listOf(plugin(id = "dev.example.ui", manifest = uiManifest)) },
+            locale = { "en" },
+            environments = { listOf(env) },
+            openTarget = { _, target, _, _ ->
+                assertTrue(target is PluginUiTarget.Page)
+                PluginPageOpen.Ready(
+                    page = PluginPage(
+                        listOf(
+                            PluginHeading(id = "h1", text = LocalizedText(mapOf("en" to "General"))),
+                            PluginToggle(id = "auto", label = LocalizedText(mapOf("en" to "Auto")), value = false),
+                        ),
+                    ),
+                    values = mapOf("auto" to true),
+                    options = mapOf("mode" to listOf(PanelOption("fast", LocalizedText(mapOf("en" to "Fast"))))),
+                    items = listOf(PanelItem(id = "r1", title = "Row 1", subtitle = "Sub", selected = true)),
+                    message = "Loaded",
+                    connection = connection,
+                )
+            },
+        )
+
+        val opened = ok(instance.uiOpen("dev.example.ui", "main", 7L))
+        assertTrue(closed)
+        assertEquals("ready", opened.status)
+        assertEquals("Settings", opened.title)
+        assertEquals("Loaded", opened.message)
+        assertEquals(2, opened.components.length())
+        assertEquals(true, opened.values.getBoolean("auto"))
+        assertEquals(1, opened.items.length())
+        assertEquals("fast", opened.options.getJSONArray("mode").getJSONObject(0).getString("value"))
+        assertEquals(
+            McpToolError.NotFound("target missing in plugin dev.example.ui"),
+            failed(instance.uiOpen("dev.example.ui", "missing", 7L)),
+        )
+    }
+
+    @Test
+    fun `uiSubmit forwards values and rowId and maps updates`() = runBlocking {
+        val env = LinuxEnvironment(
+            id = 7L,
+            name = "Debian",
+            distribution = Distribution.Debian,
+            runtime = RuntimeKind.PRoot,
+            status = EnvironmentStatus.Stopped,
+            storage = "10 MB",
+        )
+        val uiManifest = pluginManifest(
+            id = "dev.example.ui",
+            contributions = PluginContributions(
+                pages = listOf(
+                    PageContribution(
+                        id = "main",
+                        title = LocalizedText(mapOf("en" to "Settings")),
+                        file = "pages/main.json",
+                        script = "scripts/ui.sh",
+                    ),
+                ),
+            ),
+        )
+        var capturedComponent: String? = null
+        var capturedValues: Map<String, Any?>? = null
+        var capturedRow: PanelItem? = null
+        val instance = AppMcpPluginOps(
+            plugins = { listOf(plugin(id = "dev.example.ui", manifest = uiManifest)) },
+            locale = { "en" },
+            environments = { listOf(env) },
+            submitTarget = { _, _, _, _, component, values, row, onEvent ->
+                capturedComponent = component
+                capturedValues = values
+                capturedRow = row
+                onEvent(PluginScriptEvent.Status("Working"))
+                PluginCallResult.Responded(
+                    PluginResponse(
+                        ok = true,
+                        message = "Saved",
+                        values = mapOf("auto" to false),
+                        page = "next",
+                        close = false,
+                        apply = PluginTerminalApply(fontSize = 14),
+                    ),
+                )
+            },
+        )
+
+        val result = ok(
+            instance.uiSubmit(
+                pluginId = "dev.example.ui",
+                targetId = "main",
+                environmentId = 7L,
+                component = "list1",
+                values = JSONObject().put("auto", true),
+                rowId = "row-42",
+                progress = null,
+            ),
+        )
+        assertTrue(result.ok)
+        assertEquals("Saved", result.message)
+        assertEquals("list1", capturedComponent)
+        assertEquals(mapOf("auto" to true), capturedValues)
+        assertEquals("row-42", capturedRow?.id)
+        assertEquals(false, result.updates.getJSONObject("values").getBoolean("auto"))
+        assertEquals("next", result.updates.getString("page"))
+        assertEquals(14, result.updates.getJSONObject("apply").getInt("fontSize"))
     }
 }

@@ -17,8 +17,16 @@ import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpPlugin
 import dev.zerotermux.mcp.McpPluginCatalogEntry
 import dev.zerotermux.mcp.McpPluginCatalogState
+import dev.zerotermux.mcp.McpPluginColorScheme
+import dev.zerotermux.mcp.McpPluginContributions
 import dev.zerotermux.mcp.McpPluginInstallResult
+import dev.zerotermux.mcp.McpPluginKeyLayout
 import dev.zerotermux.mcp.McpPluginRunOutcome
+import dev.zerotermux.mcp.McpPluginTerminalAction
+import dev.zerotermux.mcp.McpPluginTerminalColors
+import dev.zerotermux.mcp.McpPluginUiOpenResult
+import dev.zerotermux.mcp.McpPluginUiSubmitResult
+import dev.zerotermux.mcp.McpPluginUiSummary
 import dev.zerotermux.mcp.McpProgress
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpToolError
@@ -26,24 +34,55 @@ import dev.zerotermux.mcp.data.McpPluginOps
 import dev.zerotermux.plugins.ContributionKind
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.LocalizedText
+import dev.zerotermux.plugins.PanelItem
+import dev.zerotermux.plugins.PanelOption
+import dev.zerotermux.plugins.PluginActionRow
+import dev.zerotermux.plugins.PluginButton
+import dev.zerotermux.plugins.PluginButtons
+import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginCapability
+import dev.zerotermux.plugins.PluginColorSchemeEntry
+import dev.zerotermux.plugins.PluginComponent
 import dev.zerotermux.plugins.PluginDependencyFailure
 import dev.zerotermux.plugins.PluginDependencyProgress
 import dev.zerotermux.plugins.PluginDownloadFailure
 import dev.zerotermux.plugins.PluginDownloadState
+import dev.zerotermux.plugins.PluginEmpty
+import dev.zerotermux.plugins.PluginHeading
 import dev.zerotermux.plugins.PluginImportResult
+import dev.zerotermux.plugins.PluginInfo
+import dev.zerotermux.plugins.PluginKeyLayoutEntry
 import dev.zerotermux.plugins.PluginKind
+import dev.zerotermux.plugins.PluginList
 import dev.zerotermux.plugins.PluginManifest
+import dev.zerotermux.plugins.PluginMultiSelect
+import dev.zerotermux.plugins.PluginNumberField
+import dev.zerotermux.plugins.PluginPageAction
+import dev.zerotermux.plugins.PluginPageOpen
+import dev.zerotermux.plugins.PluginProgress
+import dev.zerotermux.plugins.PluginRadio
 import dev.zerotermux.plugins.PluginRejectReason
+import dev.zerotermux.plugins.PluginResponse
 import dev.zerotermux.plugins.PluginRunMode
 import dev.zerotermux.plugins.PluginRunResult
 import dev.zerotermux.plugins.PluginRunStart
+import dev.zerotermux.plugins.PluginScriptEvent
+import dev.zerotermux.plugins.PluginSlider
+import dev.zerotermux.plugins.PluginTerminalApply
+import dev.zerotermux.plugins.PluginTerminalColors
+import dev.zerotermux.plugins.PluginTextField
+import dev.zerotermux.plugins.PluginToggle
+import dev.zerotermux.plugins.PluginUiTarget
+import dev.zerotermux.plugins.ScriptFailureKind
+import dev.zerotermux.plugins.data.PluginDirs
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.data.PluginPackageDownloads
 import dev.zerotermux.plugins.data.PluginRuntime
 import dev.zerotermux.plugins.declaredChanges
+import dev.zerotermux.plugins.uiTarget
 import dev.zerotermux.terminal.data.RealSessions
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -85,6 +124,24 @@ internal class AppMcpPluginOps(
     ) -> McpOpResult<McpPluginRunOutcome> = { _, _, _, _, _, _ ->
         McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
     },
+    private val colorSchemes: () -> List<PluginColorSchemeEntry> = { emptyList() },
+    private val keyLayouts: () -> List<PluginKeyLayoutEntry> = { emptyList() },
+    private val openTarget: suspend (
+        InstalledPlugin,
+        PluginUiTarget,
+        LinuxEnvironment,
+        RuntimeProfile?,
+    ) -> PluginPageOpen = { _, _, _, _ -> PluginPageOpen.Unsupported },
+    private val submitTarget: suspend (
+        InstalledPlugin,
+        PluginUiTarget,
+        LinuxEnvironment,
+        RuntimeProfile?,
+        String,
+        Map<String, Any?>,
+        PanelItem?,
+        (PluginScriptEvent) -> Unit,
+    ) -> PluginCallResult = { _, _, _, _, _, _, _, _ -> PluginCallResult.Unsupported },
 ) : McpPluginOps {
 
     /** A runnable contribution resolved from an installed plugin's manifest. */
@@ -173,6 +230,196 @@ internal class AppMcpPluginOps(
         values: JSONObject?,
         progress: McpProgressSink?,
     ): McpOpResult<McpPluginRunOutcome> {
+        val (plugin, environment) = when (val resolved = resolveActivePluginAndEnv(pluginId, environmentId)) {
+            is McpOpResult.Ok -> resolved.value
+            is McpOpResult.Failed -> return resolved
+        }
+        val target = plugin.findContribution(contributionId)
+            ?: return McpOpResult.Failed(
+                McpToolError.NotFound("contribution $contributionId in plugin $pluginId"),
+            )
+        val profile = profiles().profileFor(environment)
+        return runContribution(plugin, environment, profile, target, jsonObjectToMap(values), progress)
+    }
+
+    override suspend fun contributions(): McpOpResult<McpPluginContributions> =
+        withContext(Dispatchers.IO) {
+            val tag = locale()
+            val active = plugins().filter { it.enabled && !it.tampered && !it.outdatedSchema }
+            val pages = active.flatMap { plugin ->
+                plugin.manifest.contributions.pages.map { page ->
+                    McpPluginUiSummary(
+                        pluginId = plugin.id,
+                        id = page.id,
+                        title = page.title.resolve(tag),
+                        info = page.info?.resolve(tag)?.takeIf { it.isNotEmpty() },
+                    )
+                }
+            }
+            val panels = active.flatMap { plugin ->
+                plugin.manifest.contributions.panels.map { panel ->
+                    McpPluginUiSummary(
+                        pluginId = plugin.id,
+                        id = panel.id,
+                        title = panel.title.resolve(tag),
+                        info = panel.info?.resolve(tag)?.takeIf { it.isNotEmpty() },
+                    )
+                }
+            }
+            val layouts = keyLayouts().map { layout ->
+                McpPluginKeyLayout(
+                    pluginId = layout.pluginId,
+                    key = layout.key,
+                    name = layout.name.resolve(tag),
+                    rows = layout.rows,
+                )
+            }
+            val schemes = colorSchemes().map { scheme ->
+                McpPluginColorScheme(
+                    pluginId = scheme.pluginId,
+                    key = scheme.key,
+                    name = scheme.name.resolve(tag),
+                    colors = scheme.colors.toMcpColors(),
+                )
+            }
+            val actions = active.flatMap { plugin ->
+                val pluginName = plugin.manifest.name.resolve(tag)
+                plugin.manifest.contributions.terminalActions.map { action ->
+                    McpPluginTerminalAction(
+                        pluginId = plugin.id,
+                        pluginName = pluginName,
+                        id = action.id,
+                        title = action.title.resolve(tag),
+                    )
+                }
+            }
+            McpOpResult.Ok(
+                McpPluginContributions(
+                    pages = pages,
+                    panels = panels,
+                    keyLayouts = layouts,
+                    colorSchemes = schemes,
+                    terminalActions = actions,
+                ),
+            )
+        }
+
+    override suspend fun uiOpen(
+        pluginId: String,
+        targetId: String,
+        environmentId: Long,
+    ): McpOpResult<McpPluginUiOpenResult> {
+        val (plugin, environment) = when (val resolved = resolveActivePluginAndEnv(pluginId, environmentId)) {
+            is McpOpResult.Ok -> resolved.value
+            is McpOpResult.Failed -> return resolved
+        }
+        val target = plugin.manifest.uiTarget(targetId)
+            ?: return McpOpResult.Failed(McpToolError.NotFound("target $targetId in plugin $pluginId"))
+        val profile = profiles().profileFor(environment)
+        val tag = locale()
+        val (title, info) = target.titleAndInfo(tag)
+        return when (val opened = openTarget(plugin, target, environment, profile)) {
+            PluginPageOpen.Unsupported -> McpOpResult.Ok(
+                McpPluginUiOpenResult(
+                    title = title,
+                    info = info,
+                    components = JSONArray(),
+                    values = JSONObject(),
+                    items = JSONArray(),
+                    options = JSONObject(),
+                    status = "unsupported",
+                    progress = null,
+                    message = null,
+                ),
+            )
+            is PluginPageOpen.Failed -> McpOpResult.Failed(opened.toToolError())
+            is PluginPageOpen.Ready -> try {
+                McpOpResult.Ok(
+                    McpPluginUiOpenResult(
+                        title = title,
+                        info = info,
+                        components = JSONArray().also { array ->
+                            opened.page.components.forEach { array.put(it.toJson(tag)) }
+                        },
+                        values = mapToJsonObject(opened.values),
+                        items = JSONArray().also { array ->
+                            opened.items.forEach { array.put(it.toJson()) }
+                        },
+                        options = optionsMapToJson(opened.options, tag),
+                        status = "ready",
+                        progress = null,
+                        message = opened.message,
+                    ),
+                )
+            } finally {
+                // Close the persistent ui.load connection immediately because MCP tools/call is stateless.
+                opened.connection.close()
+            }
+        }
+    }
+
+    override suspend fun uiSubmit(
+        pluginId: String,
+        targetId: String,
+        environmentId: Long,
+        component: String,
+        values: JSONObject?,
+        rowId: String?,
+        progress: McpProgressSink?,
+    ): McpOpResult<McpPluginUiSubmitResult> {
+        val (plugin, environment) = when (val resolved = resolveActivePluginAndEnv(pluginId, environmentId)) {
+            is McpOpResult.Ok -> resolved.value
+            is McpOpResult.Failed -> return resolved
+        }
+        val target = plugin.manifest.uiTarget(targetId)
+            ?: return McpOpResult.Failed(McpToolError.NotFound("target $targetId in plugin $pluginId"))
+        val profile = profiles().profileFor(environment)
+        val row = rowId?.let { PanelItem(id = it, title = it, subtitle = null, selected = false) }
+        val result = coroutineScope {
+            val channel = if (progress != null) Channel<McpProgress>(Channel.CONFLATED) else null
+            val forwarder = channel?.let { ch ->
+                launch {
+                    for (event in ch) {
+                        progress?.report(event)
+                    }
+                }
+            }
+            val onEvent: (PluginScriptEvent) -> Unit = { event ->
+                when (event) {
+                    is PluginScriptEvent.Progress -> channel?.trySend(McpProgress(fraction = event.value, message = null))
+                    is PluginScriptEvent.Status -> channel?.trySend(McpProgress(fraction = null, message = event.text))
+                    is PluginScriptEvent.Open -> Unit
+                }
+            }
+            try {
+                submitTarget(plugin, target, environment, profile, component, jsonObjectToMap(values), row, onEvent)
+            } finally {
+                channel?.close()
+                forwarder?.join()
+            }
+        }
+        return when (result) {
+            PluginCallResult.Unsupported -> McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Unsupported, "this environment cannot run plugin scripts"),
+            )
+            is PluginCallResult.Failed -> McpOpResult.Failed(result.toToolError())
+            is PluginCallResult.Responded -> {
+                val response = result.response
+                McpOpResult.Ok(
+                    McpPluginUiSubmitResult(
+                        ok = response.ok,
+                        message = response.message ?: response.error,
+                        updates = response.toUpdatesJson(),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun resolveActivePluginAndEnv(
+        pluginId: String,
+        environmentId: Long,
+    ): McpOpResult<Pair<InstalledPlugin, LinuxEnvironment>> {
         val plugin = plugins().firstOrNull { it.id == pluginId }
             ?: return McpOpResult.Failed(McpToolError.NotFound("plugin $pluginId"))
         if (!plugin.enabled) {
@@ -200,12 +447,7 @@ internal class AppMcpPluginOps(
                 ),
             )
         }
-        val target = plugin.findContribution(contributionId)
-            ?: return McpOpResult.Failed(
-                McpToolError.NotFound("contribution $contributionId in plugin $pluginId"),
-            )
-        val profile = profiles().profileFor(environment)
-        return runContribution(plugin, environment, profile, target, jsonObjectToMap(values), progress)
+        return McpOpResult.Ok(plugin to environment)
     }
 
     private fun InstalledPlugin.findContribution(contributionId: String): ContributionTarget? {
@@ -330,15 +572,22 @@ internal class AppMcpPluginOps(
             )
             val backend = EnvironmentListing.backend(app)
             val sessions = RealSessions.host(app)
+            val runtime = PluginRuntime(app)
             val runs = PluginRuns(
                 context = app,
                 scope = scope,
-                runtime = PluginRuntime(app),
+                runtime = runtime,
                 backend = backend,
                 sessions = sessions,
                 ensureTransport = { session, environment, profile ->
                     sessions.transport(session, environment, profile)
                 },
+            )
+            val uiRunner = PluginUiRunner(
+                pluginsRoot = File(app.filesDir, PluginDirs.ROOT),
+                pluginRuntime = runtime,
+                pluginRuns = runs,
+                scope = scope,
             )
             val profilesStore = RuntimeProfiles.store(app)
             return AppMcpPluginOps(
@@ -361,6 +610,14 @@ internal class AppMcpPluginOps(
                 profiles = { profilesStore.profiles.value },
                 runContribution = { plugin, environment, profile, target, values, progress ->
                     executeContribution(runs, plugin, environment, profile, target, values, progress)
+                },
+                colorSchemes = { store.colorSchemes.value },
+                keyLayouts = { store.keyLayouts.value },
+                openTarget = { plugin, target, environment, profile ->
+                    uiRunner.openPluginTarget(plugin, target, environment, profile)
+                },
+                submitTarget = { plugin, target, environment, profile, component, values, row, onEvent ->
+                    uiRunner.sendPluginTarget(plugin, target, environment, profile, component, values, row, onEvent)
                 },
             )
         }
@@ -550,4 +807,188 @@ private fun jsonValueToKotlin(value: Any?): Any? = when (value) {
     is JSONObject -> jsonObjectToMap(value)
     is JSONArray -> List(value.length()) { index -> jsonValueToKotlin(value.get(index)) }
     else -> value
+}
+
+private fun mapToJsonObject(map: Map<String, Any?>): JSONObject = JSONObject().apply {
+    map.forEach { (key, value) -> put(key, kotlinValueToJson(value)) }
+}
+
+private fun kotlinValueToJson(value: Any?): Any = when (value) {
+    null -> JSONObject.NULL
+    is Map<*, *> -> JSONObject().apply {
+        value.forEach { (k, v) -> if (k != null) put(k.toString(), kotlinValueToJson(v)) }
+    }
+    is Iterable<*> -> JSONArray().apply { value.forEach { put(kotlinValueToJson(it)) } }
+    else -> value
+}
+
+private fun Int.toHexRgb(): String = String.format(Locale.ROOT, "#%06x", this and 0xFFFFFF)
+
+private fun PluginTerminalColors.toMcpColors(): McpPluginTerminalColors = McpPluginTerminalColors(
+    foreground = foreground.toHexRgb(),
+    background = background.toHexRgb(),
+    cursor = cursor?.toHexRgb(),
+    ansi = ansi.map { it.toHexRgb() },
+)
+
+private fun PluginUiTarget.titleAndInfo(localeTag: String): Pair<String, String?> = when (this) {
+    is PluginUiTarget.Page -> contribution.title.resolve(localeTag) to
+        contribution.info?.resolve(localeTag)?.takeIf { it.isNotEmpty() }
+    is PluginUiTarget.Panel -> contribution.title.resolve(localeTag) to
+        contribution.info?.resolve(localeTag)?.takeIf { it.isNotEmpty() }
+}
+
+private fun PluginPageOpen.Failed.toToolError(): McpToolError {
+    val reason = when {
+        failure == "page_file" -> McpFailReason.Io
+        kind == ScriptFailureKind.TimedOut -> McpFailReason.TimedOut
+        kind != null -> McpFailReason.Unavailable
+        else -> McpFailReason.Unavailable
+    }
+    return McpToolError.Failed(reason, message ?: "plugin page failed to load")
+}
+
+private fun PluginCallResult.Failed.toToolError(): McpToolError {
+    val reason = when (kind) {
+        ScriptFailureKind.TimedOut -> McpFailReason.TimedOut
+        null -> McpFailReason.Unavailable
+        else -> McpFailReason.Unavailable
+    }
+    return McpToolError.Failed(reason, message ?: "plugin UI submit failed")
+}
+
+private fun PanelItem.toJson(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("title", title)
+    .put("subtitle", subtitle)
+    .put("selected", selected)
+
+private fun PanelOption.toJson(localeTag: String): JSONObject = JSONObject()
+    .put("value", value)
+    .put("label", label.resolve(localeTag))
+
+private fun optionsMapToJson(options: Map<String, List<PanelOption>>, localeTag: String): JSONObject =
+    JSONObject().apply {
+        options.forEach { (key, list) ->
+            put(key, JSONArray().also { array -> list.forEach { array.put(it.toJson(localeTag)) } })
+        }
+    }
+
+private fun PluginPageAction.toJson(localeTag: String): JSONObject = when (this) {
+    PluginPageAction.Submit -> JSONObject().put("type", "submit")
+    is PluginPageAction.OpenPage -> JSONObject().put("type", "page").put("page", page)
+    PluginPageAction.Back -> JSONObject().put("type", "back")
+    is PluginPageAction.Confirm -> JSONObject()
+        .put("type", "confirm")
+        .put("text", text.resolve(localeTag))
+        .put("action", action.toJson(localeTag))
+}
+
+private fun PluginButton.toJson(localeTag: String): JSONObject = JSONObject()
+    .put("label", label?.resolve(localeTag))
+    .put("icon", icon?.wireName)
+    .put("action", action.toJson(localeTag))
+
+private fun PluginComponent.toJson(localeTag: String): JSONObject = when (this) {
+    is PluginHeading -> JSONObject()
+        .put("type", "heading")
+        .put("id", id)
+        .put("text", text.resolve(localeTag))
+    is PluginInfo -> JSONObject()
+        .put("type", "info")
+        .put("id", id)
+        .put("label", label.resolve(localeTag))
+        .put("value", value?.resolve(localeTag))
+    is PluginActionRow -> JSONObject()
+        .put("type", "action")
+        .put("id", id)
+        .put("title", title.resolve(localeTag))
+        .put("icon", icon?.wireName)
+        .put("action", action.toJson(localeTag))
+        .put("value", value?.resolve(localeTag))
+    is PluginTextField -> JSONObject()
+        .put("type", "text")
+        .put("id", id)
+        .put("label", label.resolve(localeTag))
+        .put("multiline", multiline)
+        .put("password", password)
+        .put("placeholder", placeholder?.resolve(localeTag))
+        .put("value", value)
+    is PluginNumberField -> JSONObject()
+        .put("type", "number")
+        .put("id", id)
+        .put("label", label.resolve(localeTag))
+        .put("min", min)
+        .put("max", max)
+        .put("step", step)
+        .put("value", value)
+    is PluginToggle -> JSONObject()
+        .put("type", "toggle")
+        .put("id", id)
+        .put("label", label.resolve(localeTag))
+        .put("value", value)
+    is PluginRadio -> JSONObject()
+        .put("type", "radio")
+        .put("id", id)
+        .put("label", label.resolve(localeTag))
+        .put("options", JSONArray().also { a -> options.forEach { a.put(it.toJson(localeTag)) } })
+        .put("value", value)
+    is PluginMultiSelect -> JSONObject()
+        .put("type", "multiselect")
+        .put("id", id)
+        .put("label", label.resolve(localeTag))
+        .put("options", JSONArray().also { a -> options.forEach { a.put(it.toJson(localeTag)) } })
+        .put("value", JSONArray(value))
+    is PluginSlider -> JSONObject()
+        .put("type", "slider")
+        .put("id", id)
+        .put("label", label.resolve(localeTag))
+        .put("min", min)
+        .put("max", max)
+        .put("step", step)
+        .put("value", value)
+    is PluginList -> JSONObject()
+        .put("type", "list")
+        .put("id", id)
+        .put("title", title?.resolve(localeTag))
+        .put("action", action?.toJson(localeTag))
+    is PluginButtons -> JSONObject()
+        .put("type", "buttons")
+        .put("id", id)
+        .put("buttons", JSONArray().also { a -> buttons.forEach { a.put(it.toJson(localeTag)) } })
+    is PluginProgress -> JSONObject()
+        .put("type", "progress")
+        .put("id", id)
+        .put("label", label?.resolve(localeTag))
+        .put("value", value)
+    is PluginEmpty -> JSONObject()
+        .put("type", "empty")
+        .put("id", id)
+        .put("text", text.resolve(localeTag))
+}
+
+private fun PluginResponse.toUpdatesJson(): JSONObject = JSONObject().apply {
+    values?.let { put("values", mapToJsonObject(it)) }
+    options?.let { put("options", mapToJsonObject(it)) }
+    items?.let { put("items", kotlinValueToJson(it)) }
+    page?.let { put("page", it) }
+    close?.let { put("close", it) }
+    apply?.takeUnless { it.isEmpty }?.let { put("apply", it.toJson()) }
+}
+
+private fun PluginTerminalApply.toJson(): JSONObject = JSONObject().apply {
+    colorScheme?.let { scheme ->
+        put(
+            "colorScheme",
+            JSONObject()
+                .put("foreground", scheme.foreground.toHexRgb())
+                .put("background", scheme.background.toHexRgb())
+                .put("cursor", scheme.cursor?.toHexRgb())
+                .put("ansi", JSONArray(scheme.ansi.map { it.toHexRgb() })),
+        )
+    }
+    extraKeys?.let { rows ->
+        put("extraKeys", JSONArray().also { outer -> rows.forEach { outer.put(JSONArray(it)) } })
+    }
+    fontSize?.let { put("fontSize", it) }
 }
