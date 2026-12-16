@@ -156,6 +156,7 @@ private fun installReportCode(reason: EnvironmentFailure.Install): String = when
     EnvironmentFailure.Install.Verify -> "install.verify"
     EnvironmentFailure.Install.Space -> "install.space"
     EnvironmentFailure.Install.Files -> "install.files"
+    EnvironmentFailure.Install.AppUpdateRequired -> "install.app_update_required"
 }
 
 private fun supportReportCode(support: RuntimeSupport): String = when (support) {

@@ -690,6 +690,7 @@ private val EnvironmentFailure.wireName: String
         EnvironmentFailure.Install.Verify -> "install_verify"
         EnvironmentFailure.Install.Space -> "install_space"
         EnvironmentFailure.Install.Files -> "install_files"
+        EnvironmentFailure.Install.AppUpdateRequired -> "install_app_update_required"
         EnvironmentFailure.PluginUnavailable -> "plugin_unavailable"
         is EnvironmentFailure.PluginScript -> "plugin_script"
         EnvironmentFailure.Storage -> "storage"
