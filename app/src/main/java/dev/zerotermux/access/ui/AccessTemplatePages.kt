@@ -269,8 +269,11 @@ internal fun AccessTemplateDetailPage(
                 title = { Text(stringResource(R.string.access_template_delete_title, keepTogether(name))) },
                 text = { Text(stringResource(R.string.access_template_delete_confirm, name)) },
                 confirmButton = {
-                    ActionTextButton(onClick = { deleting = false; onDelete() }) {
-                        Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                    ActionTextButton(
+                        onClick = { deleting = false; onDelete() },
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ) {
+                        Text(stringResource(R.string.delete))
                     }
                 },
                 dismissButton = { ActionTextButton(onClick = { deleting = false }) { Text(stringResource(R.string.cancel)) } },
