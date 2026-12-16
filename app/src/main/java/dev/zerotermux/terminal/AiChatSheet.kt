@@ -58,6 +58,8 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.common.INLINE_PROGRESS_SIZE
+import dev.zerotermux.common.AppInfoRow
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRow
@@ -497,10 +499,7 @@ private fun UsageDialog(
 
 @Composable
 private fun UsageRow(label: String, value: String) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
-    }
+    AppInfoRow(label = label, value = value, modifier = Modifier.rowBleed())
 }
 
 @Composable

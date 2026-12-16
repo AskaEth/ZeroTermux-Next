@@ -54,6 +54,7 @@ import dev.zerotermux.ai.isValidAiAddress
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.FormActions
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppInfoRow
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.CenteredList
@@ -166,12 +167,12 @@ private fun ConnectionSummary(
     var result by remember(connection) { mutableStateOf<CheckState>(CheckState.None) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-        InfoRow(stringResource(R.string.ai_format), stringResource(connection.format.label))
-        InfoRow(stringResource(R.string.ai_address), connection.address)
-        InfoRow(stringResource(R.string.ai_model), connection.model)
-        InfoRow(
+        AppInfoRow(stringResource(R.string.ai_format), value = stringResource(connection.format.label))
+        AppInfoRow(stringResource(R.string.ai_address), value = connection.address)
+        AppInfoRow(stringResource(R.string.ai_model), value = connection.model)
+        AppInfoRow(
             stringResource(R.string.ai_api_key),
-            stringResource(if (connection.apiKeySet) R.string.ai_key_saved else R.string.ai_key_not_set),
+            value = stringResource(if (connection.apiKeySet) R.string.ai_key_saved else R.string.ai_key_not_set),
         )
         CheckResult(result, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -209,22 +210,6 @@ private fun ConnectionSummary(
                     contentColor = MaterialTheme.colorScheme.error,
                 ) { Text(stringResource(R.string.ai_remove_connection)) }
             },
-        )
-    }
-}
-
-@Composable
-private fun InfoRow(label: String, value: String) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            value,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End),
         )
     }
 }

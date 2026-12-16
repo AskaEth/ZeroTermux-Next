@@ -62,6 +62,7 @@ import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.AppInfoRow
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SearchField
 import dev.zerotermux.common.SectionHeading
@@ -683,7 +684,7 @@ internal fun PluginDetail(
                 entry.feedbackUrl?.let { feedback ->
                     LinkLine(stringResource(R.string.plugin_feedback), feedback)
                 }
-                InfoLine(stringResource(R.string.plugin_license), entry.license)
+                AppInfoRow(stringResource(R.string.plugin_license), value = entry.license, modifier = Modifier.rowBleed())
             }
         }
         if (install != null) {
@@ -1239,18 +1240,6 @@ private fun LinkLine(label: String, url: String) {
         modifier = Modifier.rowBleed(),
         trailing = { AppIcon(R.drawable.ic_open_in_new, modifier = Modifier.size(20.dp)) },
     )
-}
-
-@Composable
-private fun InfoLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            value,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.End),
-        )
-    }
 }
 
 /**

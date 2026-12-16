@@ -1,6 +1,8 @@
 package dev.zerotermux.report.ui
 
 import dev.zerotermux.common.AppActionRow
+import dev.zerotermux.common.AppInfoRow
+import dev.zerotermux.common.rowBleed
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -259,12 +261,5 @@ private fun ReportBlock(label: String, text: String) {
 
 @Composable
 private fun ReportField(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(value, style = MaterialTheme.typography.bodyMedium)
-    }
+    AppInfoRow(label = label, value = value, modifier = Modifier.rowBleed())
 }

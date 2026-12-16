@@ -322,6 +322,22 @@ internal fun AppInfoRow(
 }
 
 /**
+ * 紧凑型垂直标签-值展示，用于并排排列的指标槽位（如运行情况卡片中的时长、内存与 CPU）。
+ */
+@Composable
+internal fun LabeledValue(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text = value, style = valueStyle, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/**
  * The buttons that finish a form or a step on a page: one row at the form's end, the main action
  * last, as in a dialog. design.md puts a form's main button on the right.
  */

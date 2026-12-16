@@ -64,6 +64,7 @@ import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.LabeledValue
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
@@ -570,9 +571,9 @@ private fun ActivityPanel(environment: LinuxEnvironment, now: Long) {
     Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Metric(stringResource(R.string.metric_uptime), uptime ?: "—")
-                Metric(stringResource(R.string.metric_memory), readings.memory)
-                Metric(stringResource(R.string.metric_cpu), readings.cpu)
+                LabeledValue(stringResource(R.string.metric_uptime), uptime ?: "—", valueStyle = MaterialTheme.typography.titleMedium)
+                LabeledValue(stringResource(R.string.metric_memory), readings.memory, valueStyle = MaterialTheme.typography.titleMedium)
+                LabeledValue(stringResource(R.string.metric_cpu), readings.cpu, valueStyle = MaterialTheme.typography.titleMedium)
             }
             if (samples.size >= 2) {
                 val chartLabel = stringResource(R.string.metric_cpu_trend)
@@ -635,16 +636,4 @@ internal fun activityReadings(environment: LinuxEnvironment): ActivityReadings {
             ?: "—",
         trend = trend,
     )
-}
-
-@Composable
-private fun Metric(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
 }
