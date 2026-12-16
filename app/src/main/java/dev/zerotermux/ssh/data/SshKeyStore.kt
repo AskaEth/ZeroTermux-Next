@@ -40,6 +40,7 @@ internal class SshKeyStore(
 
     /** Sealed private key material per key id, kept out of [SshKey] so pages never see it. */
     private val sealedKeys = ConcurrentHashMap<String, ByteArray>()
+    private val lock = Any()
 
     private val unreadableFlag = MutableStateFlow(false)
     private val state = MutableStateFlow(readKeys())
@@ -148,12 +149,24 @@ internal class SshKeyStore(
         IdentityResult.Ready(identity)
     }
 
-    fun rename(id: String, name: String) = update(state.value.map { if (it.id == id) it.copy(name = name) else it })
+    /**
+     * Runs [block] while holding the key store's write lock so callers can pair a
+     * local-state check with a key replacement atomically against concurrent edits.
+     */
+    fun <T> withWriteLock(block: () -> T): T = synchronized(lock) { block() }
+
+    fun rename(id: String, name: String) {
+        synchronized(lock) {
+            updateLocked(state.value.map { if (it.id == id) it.copy(name = name) else it })
+        }
+    }
 
     fun delete(id: String) {
-        unlocked.remove(id)
-        sealedKeys.remove(id)
-        update(state.value.filterNot { it.id == id })
+        synchronized(lock) {
+            unlocked.remove(id)
+            sealedKeys.remove(id)
+            updateLocked(state.value.filterNot { it.id == id })
+        }
     }
 
     /**
@@ -162,7 +175,7 @@ internal class SshKeyStore(
      * key is missing or has no stored material.
      */
     suspend fun exportMaterial(keyId: String): ByteArray? = withContext(Dispatchers.Default) {
-        val sealed = sealedKeys[keyId] ?: return@withContext null
+        val sealed = synchronized(lock) { sealedKeys[keyId] } ?: return@withContext null
         // A sealed blob that will not open is unreadable stored data, not "no material":
         // letting it read as absent would drop the key from the next sync export.
         sealer.open(sealed)
@@ -174,18 +187,21 @@ internal class SshKeyStore(
      */
     suspend fun replaceSyncedKeys(entries: List<Pair<SshKey, ByteArray>>) =
         withContext(Dispatchers.Default) {
-            val keepIds = entries.mapTo(HashSet()) { it.first.id }
-            sealedKeys.keys.toList().forEach { id ->
-                if (id !in keepIds) {
-                    sealedKeys.remove(id)
-                    unlocked.remove(id)
+            val sealedEntries = entries.map { (key, material) -> key to sealer.seal(material) }
+            synchronized(lock) {
+                val keepIds = sealedEntries.mapTo(HashSet()) { it.first.id }
+                sealedKeys.keys.toList().forEach { id ->
+                    if (id !in keepIds) {
+                        sealedKeys.remove(id)
+                        unlocked.remove(id)
+                    }
                 }
+                sealedEntries.forEach { (key, sealed) ->
+                    unlocked.remove(key.id)
+                    sealedKeys[key.id] = sealed
+                }
+                updateLocked(sealedEntries.map { it.first }.distinctBy { it.id })
             }
-            entries.forEach { (key, material) ->
-                unlocked.remove(key.id)
-                sealedKeys[key.id] = sealer.seal(material)
-            }
-            update(entries.map { it.first }.distinctBy { it.id })
         }
 
     private fun storeKey(
@@ -208,17 +224,15 @@ internal class SshKeyStore(
             createdAt = System.currentTimeMillis(),
             blob = Base64.getEncoder().encodeToString(publicBlob),
         )
-        sealedKeys[id] = sealer.seal(inner)
-        add(key)
+        val sealed = sealer.seal(inner)
+        synchronized(lock) {
+            sealedKeys[id] = sealed
+            updateLocked(state.value + key)
+        }
         return key
     }
 
-    private fun add(key: SshKey): SshKey {
-        update(state.value + key)
-        return key
-    }
-
-    private fun update(keys: List<SshKey>) {
+    private fun updateLocked(keys: List<SshKey>) {
         state.value = keys
         val data = JSONArray()
         keys.forEach { key ->

@@ -43,6 +43,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -62,7 +64,10 @@ internal class SyncService(
     private val snapshotStore: SyncSnapshotStore,
     private val connectSsh: suspend (SshHost, SshConnectCallbacks, Long) -> SshClientSession =
         { host, callbacks, timeout -> SshConnector().connect(host, callbacks, handshakeTimeoutMs = timeout) },
+    private val withLocalWriteLock: suspend (suspend () -> Unit) -> Unit = { it() },
 ) {
+    private val localWriteMutex = Mutex()
+
     private val engine = SyncEngine(
         settings = settings,
         baselineStore = baselineStore,
@@ -76,6 +81,12 @@ internal class SyncService(
         requestPassphrase = { purpose -> requestPassphrase(purpose) },
         openStore = { config -> openStore(config) },
         openAutoStore = { config -> openAutoStore(config) },
+        withLocalWriteLock = { block ->
+            // 外层锁由宿主（如 SyncServices）提供以跨配置存储互斥，内层锁保证本服务实例自身串行应用。
+            withLocalWriteLock {
+                localWriteMutex.withLock { block() }
+            }
+        },
     )
 
     val status: StateFlow<SyncStatus> = engine.status
@@ -259,9 +270,12 @@ internal class SyncService(
     }
 
     private suspend fun exportKeyMaterials(): List<SyncKeyMaterial> {
-        // An unreadable key store reads as no keys; exporting that would sync a deletion.
-        check(!keyStore.storedKeysUnreadable.value) { "the stored key list is unreadable" }
-        return keyStore.keys.value
+        val snapshot = keyStore.withWriteLock {
+            // An unreadable key store reads as no keys; exporting that would sync a deletion.
+            check(!keyStore.storedKeysUnreadable.value) { "the stored key list is unreadable" }
+            keyStore.keys.value
+        }
+        return snapshot
             .mapNotNull { key -> keyStore.exportMaterial(key.id)?.let { SyncKeyMaterial(key, it) } }
     }
 

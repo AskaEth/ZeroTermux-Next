@@ -20,6 +20,8 @@ import java.security.spec.EllipticCurve
 import java.security.spec.RSAPublicKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -382,6 +384,42 @@ class SshKeyStoreTest {
         val partiallyCorrupt = newStore(storage)
         assertTrue(partiallyCorrupt.keys.value.isEmpty())
         assertTrue(partiallyCorrupt.storedKeysUnreadable.value)
+    }
+
+    @Test
+    fun withWriteLockSerializesConcurrentKeyGenerationAndSyncedReplacement() {
+        val store = newStore()
+        val initial = runBlocking { store.generateKey("initial", SshKeyType.Ed25519, null) }
+        val enteredLock = CountDownLatch(1)
+        val releaseLock = CountDownLatch(1)
+        var writerFinishedWhileLocked = false
+
+        val lockHolder = Thread {
+            store.withWriteLock {
+                enteredLock.countDown()
+                releaseLock.await(5, TimeUnit.SECONDS)
+                assertEquals(listOf(initial.id), store.keys.value.map { it.id })
+            }
+        }
+        val concurrentWriter = Thread {
+            enteredLock.await(5, TimeUnit.SECONDS)
+            runBlocking {
+                store.generateKey("concurrent", SshKeyType.Ed25519, null)
+            }
+            writerFinishedWhileLocked = releaseLock.count == 1L
+        }
+
+        lockHolder.start()
+        concurrentWriter.start()
+        assertTrue(enteredLock.await(5, TimeUnit.SECONDS))
+        Thread.sleep(50)
+        assertFalse(writerFinishedWhileLocked)
+        releaseLock.countDown()
+        lockHolder.join(5_000)
+        concurrentWriter.join(5_000)
+
+        assertEquals(2, store.keys.value.size)
+        assertFalse(writerFinishedWhileLocked)
     }
 
     /** The public blob the store must publish for [file], built from the fixture's JCA public key. */

@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -63,6 +64,7 @@ class SyncEngineTest {
     private val appliedOrder = mutableListOf<String>()
     private var clock = 1_000L
     private var storeFailure: SshConnectException? = null
+    private var localWriteLock: suspend (suspend () -> Unit) -> Unit = { it() }
 
     @Before
     fun setUp() {
@@ -95,6 +97,7 @@ class SyncEngineTest {
         openStore = { config -> remoteFor(config) },
         openAutoStore = { config -> remoteFor(config) },
         now = { clock },
+        withLocalWriteLock = { block -> localWriteLock(block) },
     )
 
     @After
@@ -552,6 +555,162 @@ class SyncEngineTest {
         engine.autoSync()
 
         assertEquals(SyncOutcome.Failed(SyncFailure.Network), engine.status.value.outcome)
+    }
+
+    @Test(timeout = 60_000)
+    fun `sync re-merges and re-confirms when a key is created while awaiting confirmation`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("k1"))
+        seedRemote(config(hostsJson(host("h-remote"))))
+
+        coroutineScope {
+            val job = async { engine.syncNow() }
+            val firstPlan = engine.plan.filterNotNull().first()
+            assertEquals(setOf("k1", "remote").size, firstPlan.keysIncoming)
+
+            // 等待确认期间本机新建了密钥。
+            localKeys = listOf(key("k1"), key("created-while-waiting"))
+            engine.confirmPlan()
+            engine.plan.first { it == null }
+
+            // 应重新合并并要求重新确认，且新的计划包含新建的密钥。
+            val secondPlan = engine.plan.filterNotNull().first()
+            assertEquals(3, secondPlan.keysIncoming)
+            assertEquals(3, secondPlan.keysOutgoing)
+            engine.confirmPlan()
+            job.await()
+        }
+
+        assertEquals(SyncOutcome.Synced, engine.status.value.outcome)
+        assertEquals(setOf("k1", "remote", "created-while-waiting"), localKeys.map { it.key.id }.toSet())
+        val remoteKeys = SyncFileCodec.decodeKeys(
+            SyncCipher.open(remoteFor(configA).read(SyncObject.Keys)!!.data, "correct passphrase"),
+        )
+        assertEquals(setOf("k1", "remote", "created-while-waiting"), remoteKeys.map { it.key.id }.toSet())
+    }
+
+    @Test(timeout = 60_000)
+    fun `sync re-merges and re-confirms when config changes while awaiting confirmation`() = runBlocking {
+        settings.save(configA)
+        localConfig = config(hostsJson(host("h1")))
+        remoteFor(configA).write(
+            SyncObject.Config,
+            SyncFileCodec.encodeConfig(config(hostsJson(host("h2")))),
+            SyncExpectation.Absent,
+        )
+
+        coroutineScope {
+            val job = async { engine.syncNow() }
+            engine.plan.filterNotNull().first()
+
+            // 等待确认期间本机修改了配置。
+            localConfig = config(hostsJson(host("h1"), host("h3")))
+            engine.confirmPlan()
+            engine.plan.first { it == null }
+
+            // 应重新合并并要求重新确认。
+            engine.plan.filterNotNull().first()
+            engine.confirmPlan()
+            job.await()
+        }
+
+        assertEquals(SyncOutcome.Synced, engine.status.value.outcome)
+        assertEquals(setOf("h1", "h2", "h3"), hostIds(localConfig.sshHostsJson))
+        val remote = SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data)
+        assertEquals(setOf("h1", "h2", "h3"), hostIds(remote.sshHostsJson))
+    }
+
+    @Test(timeout = 60_000)
+    fun `restore re-computes plan and re-confirms when local keys or config change while awaiting confirmation`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("k1"))
+        localConfig = config(hostsJson(host("h1")))
+        seedRemote(config(hostsJson(host("h-remote"))))
+
+        coroutineScope {
+            val job = async { engine.restoreRemote() }
+            val firstPlan = engine.plan.filterNotNull().first()
+            assertEquals(listOf("k1"), firstPlan.keysRemoved)
+
+            // 等待确认期间本机新建了密钥并改了配置。
+            localKeys = listOf(key("k1"), key("created-while-waiting"))
+            localConfig = config(hostsJson(host("h1"), host("h2")))
+            engine.confirmPlan()
+            engine.plan.first { it == null }
+
+            val secondPlan = engine.plan.filterNotNull().first()
+            assertEquals(listOf("k1", "created-while-waiting"), secondPlan.keysRemoved)
+            engine.confirmPlan()
+            job.await()
+        }
+
+        assertEquals(SyncOutcome.Restored, engine.status.value.outcome)
+        assertEquals(listOf("remote"), localKeys.map { it.key.id })
+        assertEquals(setOf("h-remote"), hostIds(localConfig.sshHostsJson))
+    }
+
+    @Test(timeout = 60_000)
+    fun `sync re-merges when local config changes while awaiting conflict resolution`() = runBlocking {
+        settings.save(configA)
+        localConfig = config(hostsJson(host("h1", name = "local")))
+        remoteFor(configA).write(
+            SyncObject.Config,
+            SyncFileCodec.encodeConfig(config(hostsJson(host("h1", name = "remote")))),
+            SyncExpectation.Absent,
+        )
+
+        coroutineScope {
+            val job = async { engine.syncNow() }
+            val firstConflicts = engine.conflicts.filterNotNull().first()
+            assertTrue(firstConflicts.conflicts.any { it.key == "hosts:h1" })
+
+            // 等待冲突解决期间本机新增了主机 h2。
+            localConfig = config(hostsJson(host("h1", name = "local"), host("h2", name = "added")))
+            engine.resolveConflicts(firstConflicts.conflicts.associate { it.key to SyncConflictChoice.Local })
+            engine.conflicts.first { it == null }
+
+            val secondConflicts = engine.conflicts.filterNotNull().first()
+            engine.resolveConflicts(secondConflicts.conflicts.associate { it.key to SyncConflictChoice.Local })
+            job.await()
+        }
+
+        assertEquals(SyncOutcome.Synced, engine.status.value.outcome)
+        assertEquals(setOf("h1", "h2"), hostIds(localConfig.sshHostsJson))
+        val remote = SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data)
+        assertEquals(setOf("h1", "h2"), hostIds(remote.sshHostsJson))
+    }
+
+    @Test(timeout = 60_000)
+    fun `sync holds local write lock across re-read and apply so concurrent key creation is not overwritten`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("k1"))
+        seedRemote(config(hostsJson(host("h-remote"))))
+
+        val lockMutex = kotlinx.coroutines.sync.Mutex()
+        var injectedBeforeFirstApply = false
+        localWriteLock = { block ->
+            lockMutex.withLock {
+                if (!injectedBeforeFirstApply) {
+                    injectedBeforeFirstApply = true
+                    // 模拟确认后、进入本机写入互斥锁前，本机刚新建了一个密钥。
+                    localKeys = localKeys + key("created-before-lock")
+                }
+                block()
+            }
+        }
+        engine = newEngine()
+
+        assertEquals(SyncOutcome.Synced, runSync())
+        assertEquals(
+            setOf("k1", "remote", "created-before-lock"),
+            localKeys.map { it.key.id }.toSet(),
+        )
     }
 
     /** A store whose writes fail the way an SFTP server refusal does mid-run. */
