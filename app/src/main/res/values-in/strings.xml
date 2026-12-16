@@ -34,7 +34,7 @@
     <string name="runtime_root_checking">Meminta otorisasi root</string>
     <string name="runtime_root_refused">Otorisasi root tidak diberikan</string>
     <string name="runtime_root_failed">Permintaan otorisasi root gagal</string>
-    <string name="runtime_checking">Memeriksa</string>
+    <string name="runtime_checking">Memeriksa apakah perangkat ini mendukungnya</string>
     <string name="runtime_profile">Konfigurasi</string>
     <string name="runtime_profiles">Konfigurasi</string>
     <string name="runtime_profile_default">Default</string>
@@ -80,10 +80,10 @@
     <string name="runtime_to_chroot_body_switchable">File yang dibuat oleh pengguna selain root akan menjadi milik root, dan pengguna tersebut mungkin tidak dapat lagi membaca atau menulisnya.</string>
     <string name="runtime_switch_confirm">Beralih</string>
     <string name="runtime_switch_stop_confirm">Hentikan dan beralih</string>
-    <string name="runtime_from_chroot_body">Setelah beralih, beberapa program mungkin tidak dapat berjalan. Ini disebabkan oleh perbedaan cara menjalankan; tidak perlu dilaporkan, laporan pun tidak dapat memperbaikinya.</string>
-    <string name="import_from_chroot_body">Paket ini diekspor di bawah chroot. Di chroot-ng atau PRoot, beberapa program mungkin tidak dapat berjalan. Ini disebabkan oleh perbedaan cara menjalankan; tidak perlu dilaporkan, laporan pun tidak dapat memperbaikinya.</string>
+    <string name="runtime_from_chroot_body">Setelah beralih, sebagian program mungkin tidak dapat berjalan. Hal ini disebabkan oleh perbedaan cara menjalankan dan bukan kesalahan.</string>
+    <string name="import_from_chroot_body">Paket ini diekspor di bawah chroot. Di chroot-ng atau PRoot, sebagian program mungkin tidak dapat berjalan. Hal ini disebabkan oleh perbedaan cara menjalankan dan bukan kesalahan.</string>
     <string name="chroot_can_leave">Izinkan lingkungan chroot beralih ke PRoot atau chroot-ng</string>
-    <string name="chroot_can_leave_body">Jika aktif, lingkungan chroot dapat beralih ke PRoot atau chroot-ng, tetapi beberapa program mungkin tidak dapat berjalan. Ini disebabkan oleh perbedaan cara menjalankan; tidak perlu dilaporkan, laporan pun tidak dapat memperbaikinya.</string>
+    <string name="chroot_can_leave_body">Jika aktif, lingkungan chroot dapat beralih ke PRoot atau chroot-ng, tetapi sebagian program mungkin tidak dapat berjalan. Hal ini disebabkan oleh perbedaan cara menjalankan dan bukan kesalahan.</string>
     <string name="turn_on">Aktifkan</string>
     <string name="stop_and_save">Hentikan dan simpan</string>
     <string name="running">Berjalan</string>
@@ -192,7 +192,7 @@
     <string name="sync_fail_remote">Kesalahan layanan sinkronisasi</string>
     <string name="sync_fail_missing">Tidak ada data sinkronisasi di jarak jauh</string>
     <string name="sync_fail_local">Sinkronisasi gagal</string>
-    <string name="sync_fail_worker_no_storage">Worker tidak memiliki penyimpanan terikat</string>
+    <string name="sync_fail_worker_no_storage">Worker tidak memiliki penyimpanan yang terikat. Ikat penyimpanan ke Worker di Cloudflare.</string>
     <string name="sync_fail_worker_no_token">Worker belum mengatur token</string>
     <string name="sync_fail_worker_bad_token">Token salah</string>
     <string name="sync_fail_needs_input">Unggah otomatis memerlukan tindakan Anda; sinkronkan secara manual sekali.</string>
@@ -335,7 +335,7 @@
     <string name="batch_delete_ssh_hosts">Sesi host SSH yang dipilih berakhir dan kunci host tepercayanya dihapus. Kunci yang dipakai untuk masuk tetap ada di Kunci SSH.</string>
     <string name="add_environment">Tambah lingkungan</string>
     <string name="session_number">Sesi %1$d</string>
-    <string name="running_for">Aktif %1$s</string>
+    <string name="running_for">Waktu aktif %1$s</string>
     <string name="last_used">Terakhir digunakan %1$s</string>
     <string name="not_used_yet">Belum pernah digunakan</string>
     <string name="new_session">Sesi baru</string>
@@ -360,7 +360,7 @@
     <string name="add_termux">Tambahkan Termux native</string>
     <string name="other_distributions">Unduh distro lain</string>
     <string name="from_cloud_body">Unduh Ubuntu, Debian, atau distro lain. Memerlukan internet.</string>
-    <string name="from_local_body">Pulihkan lingkungan dari cadangan yang Anda ekspor sebelumnya.</string>
+    <string name="from_local_body">Pulihkan lingkungan dari ekspor ZeroTermux, cadangan Termux, atau arsip rootfs.</string>
     <string name="termux_default_body">Lingkungan baris perintah Termux dan pengelola paketnya, diunduh saat Anda menambahkannya.</string>
     <string name="plugin_search">Cari plugin</string>
     <string name="filter_all">Semua</string>
@@ -397,7 +397,7 @@
     <string name="plugin_dep_install_failed">%1$s tidak dapat dipasang: %2$s</string>
     <string name="plugin_import_deps_unmet">Dependensinya tidak dapat dipenuhi lagi. Periksa dependensi lalu coba lagi.</string>
     <string name="plugin_termux_access">Lingkungan Termux</string>
-    <string name="plugin_termux_access_body">Di lingkungan Termux, plugin berjalan tanpa mengganti direktori root dan memiliki akses berkas yang sama dengan aplikasi itu sendiri: ia dapat membaca dan mengubah semua data aplikasi, termasuk plugin lain, setelan, dan catatan integritas. Di lingkungan lain, berkas plugin dipasang tanpa izin tulis dan perubahannya diperiksa; root palsu PRoot tetap dapat menulis ulangnya, dan perubahan apa pun mematikan plugin pada awal berikutnya.</string>
+    <string name="plugin_termux_access_body">Di lingkungan Termux, plugin memiliki akses berkas yang sama dengan aplikasi dan dapat membaca serta mengubah seluruh data aplikasi, termasuk plugin lain dan setelan. Di lingkungan lain, berkas plugin bersifat hanya baca dan diperiksa perubahannya; skrip di bawah PRoot tetap dapat menulis ulang berkas tersebut, dan setiap perubahan menonaktifkan plugin pada saat dimulai berikutnya.</string>
     <string name="plugin_changes">Dampak</string>
     <string name="plugin_changes_note">Dinyatakan oleh pengembang. Plugin terinstal berjalan dengan izin Anda.</string>
     <string name="plugin_changes_ui">Antarmuka</string>
@@ -684,7 +684,7 @@
     <string name="ai_fail_rejected">Layanan menolak permintaan ini.</string>
     <string name="ai_fail_server">Layanan mengembalikan kesalahan.</string>
     <string name="ai_fail_malformed">Jawaban layanan tidak dapat dibaca.</string>
-    <string name="ai_fail_unexpected">Terjadi kesalahan. Coba lagi.</string>
+    <string name="ai_fail_unexpected">Permintaan gagal karena alasan yang tidak diketahui. Coba lagi.</string>
     <string name="ai_key_not_set">Belum diatur</string>
     <string name="ai_edit_connection">Edit</string>
     <string name="ai_remove_connection">Hapus koneksi</string>
@@ -695,7 +695,7 @@
     <string name="ai_send_context_body">Distro dan folder saat ini, agar perintah sesuai dengan lingkungan ini.</string>
     <string name="ai_includes">Menyertakan: %1$s</string>
     <string name="ai_command_output">keluaran perintah yang dijalankan AI</string>
-    <string name="ai_task_hint">Apa yang harus dilakukan AI</string>
+    <string name="ai_task_hint">Tugas untuk AI</string>
     <string name="ai_start">Mulai</string>
     <string name="ai_agent_working">AI sedang mengoperasikan terminal</string>
     <string name="ai_agent_thinking">Menentukan langkah berikutnya</string>
@@ -847,7 +847,7 @@
     <string name="plugin_page_number_min">Masukkan %1$s atau lebih</string>
     <string name="plugin_page_number_max">Masukkan %1$s atau kurang</string>
     <string name="plugin_item_current">Saat ini</string>
-    <string name="plugin_page_working">Memproses…</string>
+    <string name="plugin_page_working">Plugin sedang memproses…</string>
     <string name="plugin_kind_environment_action">Aksi lingkungan</string>
     <string name="ssh_hosts_unreadable_title">Daftar host SSH tidak dapat dibaca</string>
     <string name="ssh_hosts_unreadable_body">Host SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
@@ -865,7 +865,7 @@
     <string name="action_clone">Klon</string>
     <string name="clone_hide">Sembunyikan</string>
     <string name="cloning_environment">Mengklon</string>
-    <string name="clone_waiting">Menunggu</string>
+    <string name="clone_waiting">Menunggu kloning sebelumnya selesai</string>
     <string name="clone_copied">%1$s dari %2$s disalin</string>
     <string name="clone_cancel">Hentikan klon</string>
     <string name="clone_done">Diklon sebagai %1$s</string>

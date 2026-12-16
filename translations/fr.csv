@@ -32,7 +32,7 @@ runtime_root_request,,"Root required, tap to request authorization",需要 root�
 runtime_root_checking,,Requesting root authorization,正在请求 root 授权,Demande d'autorisation root en cours,
 runtime_root_refused,,Root authorization was not granted,没有获得 root 授权,L'autorisation root n'a pas été accordée,
 runtime_root_failed,,The root request failed,root 授权请求失败,La demande d'autorisation root a échoué,
-runtime_checking,,Checking,正在检查,Vérification,
+runtime_checking,,Checking whether this device supports it,正在检查本机是否支持,Vérification de la prise en charge par cet appareil,done
 runtime_profile,,Configuration,方案,Configuration,
 runtime_profiles,,Configurations,配置方案,Configurations,done
 runtime_profile_default,,Default,默认,Par défaut,
@@ -78,10 +78,10 @@ runtime_to_chroot_body,,"After switching, the environment cannot go back to PRoo
 runtime_to_chroot_body_switchable,,"Files created by users other than root will belong to root, and those users may no longer be able to read or write them.",环境里 root 以外的用户所建的文件会归 root 所有，这些用户可能无法再读写自己的文件。,"Les fichiers créés par des utilisateurs autres que root appartiendront à root, et ces utilisateurs risquent de ne plus pouvoir les lire ni les modifier.",
 runtime_switch_confirm,,Switch,改用,Changer,
 runtime_switch_stop_confirm,,Stop and switch,停止并改用,Arrêter et changer,
-runtime_from_chroot_body,,"After switching, some programs may not run. This comes from how the runtimes differ; there is no need to report it, and a report could not fix it.",改用后部分软件可能无法运行。这是运行方式不同造成的，无需反馈，反馈了也无法处理。,"Après le changement, certains programmes peuvent ne pas fonctionner. Cela vient de la différence entre les modes d'exécution ; inutile de le signaler, un signalement ne permettrait pas de le corriger.",
-import_from_chroot_body,,"This package was exported under chroot. Under chroot-ng or PRoot, some programs may not run. This comes from how the runtimes differ; there is no need to report it, and a report could not fix it.",此包是在 chroot 下导出的。改用 chroot-ng 或 PRoot 运行时，部分软件可能无法运行。这是运行方式不同造成的，无需反馈，反馈了也无法处理。,"Ce paquet a été exporté sous chroot. Sous chroot-ng ou PRoot, certains programmes peuvent ne pas fonctionner. Cela vient de la différence entre les modes d'exécution ; inutile de le signaler, un signalement ne permettrait pas de le corriger.",
+runtime_from_chroot_body,,"After switching, some programs may not run. This comes from how the runtimes differ and is not a fault.",改用后部分软件可能无法运行。这是运行方式的差异造成的，不是故障。,"Après le changement, certains programmes peuvent ne pas fonctionner. Cela tient à la différence entre les modes d'exécution et ce n'est pas un défaut.",done
+import_from_chroot_body,,"This package was exported under chroot. Under chroot-ng or PRoot, some programs may not run. This comes from how the runtimes differ and is not a fault.",此包是在 chroot 下导出的。改用 chroot-ng 或 PRoot 运行时，部分软件可能无法运行。这是运行方式的差异造成的，不是故障。,"Ce paquet a été exporté sous chroot. Sous chroot-ng ou PRoot, certains programmes peuvent ne pas fonctionner. Cela tient à la différence entre les modes d'exécution et ce n'est pas un défaut.",done
 chroot_can_leave,,Allow chroot environments to move to PRoot or chroot-ng,允许 chroot 环境改用 PRoot 或 chroot-ng,Autoriser les environnements chroot à passer à PRoot ou chroot-ng,
-chroot_can_leave_body,,"When on, chroot environments can move to PRoot or chroot-ng, but some programs may not run. This comes from how the runtimes differ; there is no need to report it, and a report could not fix it.",打开后，chroot 环境可以改用 PRoot 或 chroot-ng，但部分软件可能无法运行。这是运行方式不同造成的，无需反馈，反馈了也无法处理。,"Une fois activé, les environnements chroot peuvent passer à PRoot ou chroot-ng, mais certains programmes peuvent ne pas fonctionner. Cela vient de la différence entre les modes d'exécution ; inutile de le signaler, un signalement ne permettrait pas de le corriger.",
+chroot_can_leave_body,,"When on, chroot environments can move to PRoot or chroot-ng, but some programs may not run. This comes from how the runtimes differ and is not a fault.",打开后，chroot 环境可以改用 PRoot 或 chroot-ng，但部分软件可能无法运行。这是运行方式的差异造成的，不是故障。,"Lorsque cette option est activée, les environnements chroot peuvent passer à PRoot ou chroot-ng, mais certains programmes peuvent ne pas fonctionner. Cela tient à la différence entre les modes d'exécution et ce n'est pas un défaut.",done
 turn_on,,Turn on,打开,Activer,
 stop_and_save,,Stop and save,停止并保存,Arrêter et enregistrer,
 running,,Running,运行中,En cours d'exécution,
@@ -193,7 +193,7 @@ sync_fail_format,,Remote data format not supported,远端数据格式不受支�
 sync_fail_remote,,Sync service error,同步服务出错,Erreur du service de synchronisation,
 sync_fail_missing,,No sync data on remote,远端没有同步数据,Aucune donnée de synchronisation sur le distant,
 sync_fail_local,,Sync failed,同步失败,Échec de la synchronisation,
-sync_fail_worker_no_storage,,The Worker has no storage bound,Worker 没有绑定存储,Le Worker n'a aucun stockage lié,
+sync_fail_worker_no_storage,,The Worker has no storage bound. Bind storage to it in Cloudflare.,Worker 没有绑定存储。请在 Cloudflare 中为它绑定存储。,Le Worker n'a aucun stockage lié. Liez un stockage au Worker dans Cloudflare.,done
 sync_fail_worker_no_token,,The Worker has no token set,Worker 没有设置令牌,Le Worker n'a aucun jeton configuré,
 sync_fail_worker_bad_token,,The Worker rejected the token,令牌不正确,Jeton incorrect,
 sync_fail_needs_input,,Automatic upload needs your input; sync manually once.,自动上传无法在无人操作时完成，请手动同步一次,L'envoi automatique demande une action de votre part ; synchronisez une fois manuellement.,
@@ -338,7 +338,7 @@ export_stop_running,,This environment is running. Stop it before exporting so th
 select_item_for,,Select %1$s,选择 %1$s,Sélectionner %1$s,
 exit_selection,,Exit selection,退出选择,Quitter la sélection,
 select_all,,Select all,全选,Tout sélectionner,
-clear_selection,,Clear selection,清除全选,Tout désélectionner,
+clear_selection,,Clear selection,取消全选,Tout désélectionner,
 action_export,,Export,导出,Exporter,
 action_delete,,Delete,删除,Supprimer,
 batch_export_result,one,Exported %1$d of %2$d environment.,共 %2$d 个环境，已导出 %1$d 个。,%1$d sur %2$d environnement exporté.,done
@@ -372,7 +372,7 @@ batch_export_success,many,Exported %d environments.,已导出 %d 个环境。,%d
 batch_export_success,other,Exported %d environments.,已导出 %d 个环境。,%d environnements exportés.,
 add_environment,,Add environment,添加环境,Ajouter un environnement,
 session_number,,Session %1$d,会话 %1$d,Session %1$d,
-running_for,,Up %1$s,已运行 %1$s,Actif depuis %1$s,
+running_for,,Uptime %1$s,已运行 %1$s,Durée d'activité : %1$s,done
 last_used,,Last used %1$s,上次使用：%1$s,Dernière utilisation : %1$s,
 not_used_yet,,Not used yet,尚未使用,Pas encore utilisé,
 new_session,,New session,新建会话,Nouvelle session,
@@ -400,7 +400,7 @@ home_empty_body,,"Local environments and SSH hosts are hidden in display setting
 add_termux,,Add Native Termux,添加 Termux 原生环境,Ajouter Termux natif,
 other_distributions,,Download another distribution,下载其他发行版,Télécharger une autre distribution,
 from_cloud_body,,"Download Ubuntu, Debian, or another distribution. Requires internet.",下载 Ubuntu、Debian 等发行版。需要联网。,"Téléchargez Ubuntu, Debian ou une autre distribution. Connexion Internet requise.",
-from_local_body,,Restore an environment from a backup you exported earlier.,从之前导出的备份文件恢复环境。,Restaurez un environnement depuis une sauvegarde exportée précédemment.,
+from_local_body,,"Restore an environment from a ZeroTermux export, a Termux backup or a rootfs archive.",从本应用导出的备份、Termux 备份或 rootfs 压缩包恢复环境。,"Restaurez un environnement à partir d'une exportation ZeroTermux, d'une sauvegarde Termux ou d'une archive rootfs.",done
 termux_default_body,,"The Termux command-line environment and its package manager, downloaded when you add it.",Termux 的命令行环境与软件包管理器，添加时下载。,"L’environnement en ligne de commande Termux et son gestionnaire de paquets, téléchargés quand vous l’ajoutez.",
 plugin_search,,Search plugins,搜索插件,Rechercher des plugins,
 filter_all,,All,全部,Tous,
@@ -437,7 +437,7 @@ plugin_dep_installing,,Installing %1$s version %2$s,正在安装 %1$s %2$s 版,I
 plugin_dep_install_failed,,%1$s could not be installed: %2$s,%1$s 未能安装：%2$s,%1$s n'a pas pu être installé : %2$s,
 plugin_import_deps_unmet,,Its dependencies can no longer be satisfied. Check the dependencies and try again.,依赖已无法满足，请检查依赖后重试。,Ses dépendances ne peuvent plus être satisfaites. Vérifiez les dépendances et réessayez.,
 plugin_termux_access,,Termux environments,Termux 环境,Environnements Termux,
-plugin_termux_access_body,,"In Termux environments the plugin runs without changing the root directory and has the same file access as the app itself: it can read and change all of the app's data, including other plugins, settings and the integrity records. In other environments the plugin's own files carry no write permission and are checked for changes; under PRoot's fake root a script can still rewrite them, and any change turns the plugin off at the next start.",在 Termux 环境中，插件与应用共享文件权限，可读写应用全部数据（包括其他插件、设置和完整性校验记录）。其他环境中插件文件为只读并会校验完整性；PRoot 模拟的 root 仍可能修改这些文件，一旦检测到改动，插件将在下次启动时停用。,"Dans les environnements Termux, le plugin s'exécute sans changer de répertoire racine et dispose des mêmes accès aux fichiers que l'application elle-même : il peut lire et modifier toutes les données de l'application, y compris les autres plugins, les réglages et les enregistrements d'intégrité. Dans les autres environnements, les fichiers du plugin sont installés sans droit d'écriture et leurs modifications sont vérifiées ; la fausse racine de PRoot peut tout de même les réécrire, et toute modification désactive le plugin au prochain démarrage.",
+plugin_termux_access_body,,"In Termux environments the plugin has the same file access as the app and can read and change all of the app's data, including other plugins and settings. In other environments the plugin's files are read-only and checked for changes; a script under PRoot can still rewrite them, and any change turns the plugin off at the next start.",在 Termux 环境中，插件与应用使用同样的文件权限，可以读取和修改应用的全部数据，包括其他插件和设置。在其他环境中，插件的文件只读，并会检查是否被改动；PRoot 下的脚本仍能改写这些文件，一旦发现改动，插件会在下次启动时停用。,"Dans les environnements Termux, le plugin dispose des mêmes droits d'accès aux fichiers que l'application et peut lire et modifier toutes les données de celle-ci, y compris les autres plugins et les réglages. Dans les autres environnements, les fichiers du plugin sont en lecture seule et leurs modifications sont vérifiées ; un script exécuté sous PRoot peut toutefois les réécrire, et toute modification désactive le plugin au prochain démarrage.",done
 plugin_changes,,Impact,影响范围,Impact,
 plugin_changes_note,,Declared by the developer. Installed plugins run with your permissions.,以下内容由开发者声明。插件安装后以你的身份运行。,Déclaré par le développeur. Les plugins installés s'exécutent avec vos autorisations.,
 plugin_changes_ui,,Interface,界面,Interface,
@@ -757,7 +757,7 @@ ai_fail_rate_limited,,Too many requests. Try again later.,请求过于频繁，�
 ai_fail_rejected,,The service refused the request.,服务拒绝了这次请求。,Le service a refusé la requête.,
 ai_fail_server,,The service returned an error.,服务返回了错误。,Le service a renvoyé une erreur.,
 ai_fail_malformed,,The service's answer could not be read.,无法解析服务响应。,La réponse du service est illisible.,
-ai_fail_unexpected,,Something went wrong. Try again.,出现错误，请重试。,Une erreur s'est produite. Réessayez.,
+ai_fail_unexpected,,The request failed for an unknown reason. Try again.,请求失败，原因不明。请重试。,La requête a échoué pour une raison inconnue. Réessayez.,done
 ai_key_not_set,,Not set,未设置,Non définie,
 ai_edit_connection,,Edit,编辑,Modifier,
 ai_remove_connection,,Remove connection,删除连接,Supprimer la connexion,
@@ -768,7 +768,7 @@ ai_send_context,,Include environment details,附带环境信息,Inclure les dét
 ai_send_context_body,,"The distribution and current folder, so commands fit this environment.",发行版和当前目录，用来给出适合这个环境的命令。,"La distribution et le dossier actuel, pour que les commandes conviennent à cet environnement.",
 ai_includes,,Includes: %1$s,附带：%1$s,Inclus : %1$s,
 ai_command_output,,output of the commands the AI runs,AI 执行命令的输出,sortie des commandes exécutées par l'IA,
-ai_task_hint,,What should the AI do,输入要交给 AI 的任务,Ce que l'IA doit faire,
+ai_task_hint,,Task for the AI,输入要交给 AI 的任务,Tâche à confier à l'IA,done
 ai_start,,Start,开始,Démarrer,
 ai_agent_working,,AI is operating the terminal,AI 正在操作终端,L'IA contrôle le terminal,
 ai_agent_thinking,,Working out the next step,正在决定下一步,Détermination de la prochaine étape,
@@ -938,7 +938,7 @@ plugin_page_number_range,,Enter a number from %1$s to %2$s,请输入 %1$s 到 %2
 plugin_page_number_min,,Enter %1$s or more,请输入不小于 %1$s 的数,Saisissez %1$s ou plus,
 plugin_page_number_max,,Enter %1$s or less,请输入不大于 %1$s 的数,Saisissez %1$s ou moins,
 plugin_item_current,,Current,当前,Actuel,
-plugin_page_working,,Working…,正在处理…,Traitement…,
+plugin_page_working,,The plugin is working…,插件正在处理…,Le plugin est en cours de traitement…,done
 plugin_kind_environment_action,,Environment actions,环境操作,Actions d’environnement,
 ssh_hosts_unreadable_title,,SSH host list could not be read,SSH 主机列表无法读取,Impossible de lire la liste des hôtes SSH,
 ssh_hosts_unreadable_body,,The saved SSH hosts could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 主机，数据未做任何更改。,Les hôtes SSH enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.,
@@ -956,7 +956,7 @@ bootstrap_mismatch,,This file is not the Termux bootstrap this app uses.,这个�
 action_clone,,Clone,克隆,Cloner,
 clone_hide,,Hide,隐藏,Masquer,
 cloning_environment,,Cloning,正在克隆,Clonage en cours,
-clone_waiting,,Waiting,等待中,En attente,
+clone_waiting,,Waiting for the clones before it,等待前面的克隆完成,En attente des clonages précédents,done
 clone_copied,,Copied %1$s of %2$s,已复制 %1$s / %2$s,%1$s copiés sur %2$s,
 clone_cancel,,Stop cloning,停止克隆,Arrêter le clonage,
 clone_done,,Cloned as %1$s,已克隆为 %1$s,Cloné sous le nom %1$s,
@@ -1006,7 +1006,7 @@ ai_step_skipped,,Skipped,已跳过,Ignorée,
 choose_rootfs_file,,Choose rootfs file,选择 rootfs 文件,Choisir le fichier rootfs,
 err_generic,,The request could not be completed. Try again.,请求未能完成，请重试。,La requête n'a pas abouti. Réessayez.,
 err_network,,Cannot reach ZeroTermux on the phone. Check that the phone and this computer are on the same network.,无法连接手机上的 ZeroTermux。请确认手机与这台电脑在同一网络。,Impossible de joindre ZeroTermux sur le téléphone. Vérifiez que le téléphone et cet ordinateur sont sur le même réseau.,
-err_not_found,,It no longer exists. It may have been deleted on the phone.,它已不存在，可能已在手机上删除。,Cet élément n'existe plus. Il a peut-être été supprimé sur le téléphone.,
+err_not_found,,The item no longer exists. It may have been deleted on the phone.,要操作的项目已不存在，可能已在手机上删除。,L'élément n'existe plus. Il a peut-être été supprimé du téléphone.,done
 err_permission_denied,,Remote access is not allowed to do this. Change the permission on the phone.,远程访问没有这项权限。请在手机上修改权限。,L'accès à distance n'a pas cette autorisation. Modifiez-la sur le téléphone.,
 err_server,,ZeroTermux on the phone could not complete the request.,手机上的 ZeroTermux 未能完成请求。,ZeroTermux sur le téléphone n'a pas pu terminer la requête.,
 err_unsupported,,This cannot be done from the web page.,这项操作不能在网页上进行。,Cette action n'est pas possible depuis la page web.,
@@ -1025,7 +1025,7 @@ ssh_submit_answers,,Submit answers,提交回答,Envoyer les réponses,
 ssh_timed_out,,Connection timed out,连接超时,Délai de connexion dépassé,
 term_overflowed,,"The terminal produced output faster than it could be sent, so the connection was closed.",终端输出过快，来不及发送，连接已断开。,Le terminal a produit des données plus vite qu'elles ne pouvaient être envoyées ; la connexion a été fermée.,
 wake_lock_failed,,The browser did not allow keeping the screen on.,浏览器不允许保持屏幕常亮。,Le navigateur n'a pas autorisé à garder l'écran allumé.,
-web_confirm,,Confirm,确定,Confirmer,
+web_confirm,,Confirm,确认,Confirmer,
 web_error_title,,This page could not be loaded,无法加载此页,Impossible de charger cette page,
 web_not_found_title,,Page not found,找不到此页,Page introuvable,
 web_pair_title,,Pair this browser,配对此浏览器,Associer ce navigateur,

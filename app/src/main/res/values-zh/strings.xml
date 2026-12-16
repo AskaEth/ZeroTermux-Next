@@ -33,7 +33,7 @@
     <string name="runtime_root_checking">正在请求 root 授权</string>
     <string name="runtime_root_refused">没有获得 root 授权</string>
     <string name="runtime_root_failed">root 授权请求失败</string>
-    <string name="runtime_checking">正在检查</string>
+    <string name="runtime_checking">正在检查本机是否支持</string>
     <string name="runtime_profile">方案</string>
     <string name="runtime_profiles">配置方案</string>
     <string name="runtime_profile_default">默认</string>
@@ -79,10 +79,10 @@
     <string name="runtime_to_chroot_body_switchable">环境里 root 以外的用户所建的文件会归 root 所有，这些用户可能无法再读写自己的文件。</string>
     <string name="runtime_switch_confirm">改用</string>
     <string name="runtime_switch_stop_confirm">停止并改用</string>
-    <string name="runtime_from_chroot_body">改用后部分软件可能无法运行。这是运行方式不同造成的，无需反馈，反馈了也无法处理。</string>
-    <string name="import_from_chroot_body">此包是在 chroot 下导出的。改用 chroot-ng 或 PRoot 运行时，部分软件可能无法运行。这是运行方式不同造成的，无需反馈，反馈了也无法处理。</string>
+    <string name="runtime_from_chroot_body">改用后部分软件可能无法运行。这是运行方式的差异造成的，不是故障。</string>
+    <string name="import_from_chroot_body">此包是在 chroot 下导出的。改用 chroot-ng 或 PRoot 运行时，部分软件可能无法运行。这是运行方式的差异造成的，不是故障。</string>
     <string name="chroot_can_leave">允许 chroot 环境改用 PRoot 或 chroot-ng</string>
-    <string name="chroot_can_leave_body">打开后，chroot 环境可以改用 PRoot 或 chroot-ng，但部分软件可能无法运行。这是运行方式不同造成的，无需反馈，反馈了也无法处理。</string>
+    <string name="chroot_can_leave_body">打开后，chroot 环境可以改用 PRoot 或 chroot-ng，但部分软件可能无法运行。这是运行方式的差异造成的，不是故障。</string>
     <string name="turn_on">打开</string>
     <string name="stop_and_save">停止并保存</string>
     <string name="running">运行中</string>
@@ -194,7 +194,7 @@
     <string name="sync_fail_remote">同步服务出错</string>
     <string name="sync_fail_missing">远端没有同步数据</string>
     <string name="sync_fail_local">同步失败</string>
-    <string name="sync_fail_worker_no_storage">Worker 没有绑定存储</string>
+    <string name="sync_fail_worker_no_storage">Worker 没有绑定存储。请在 Cloudflare 中为它绑定存储。</string>
     <string name="sync_fail_worker_no_token">Worker 没有设置令牌</string>
     <string name="sync_fail_worker_bad_token">令牌不正确</string>
     <string name="sync_fail_needs_input">自动上传无法在无人操作时完成，请手动同步一次</string>
@@ -339,7 +339,7 @@
     <string name="select_item_for">选择 %1$s</string>
     <string name="exit_selection">退出选择</string>
     <string name="select_all">全选</string>
-    <string name="clear_selection">清除全选</string>
+    <string name="clear_selection">取消全选</string>
     <string name="action_export">导出</string>
     <string name="action_delete">删除</string>
     <plurals name="batch_export_result">
@@ -401,7 +401,7 @@
     <string name="add_termux">添加 Termux 原生环境</string>
     <string name="other_distributions">下载其他发行版</string>
     <string name="from_cloud_body">下载 Ubuntu、Debian 等发行版。需要联网。</string>
-    <string name="from_local_body">从之前导出的备份文件恢复环境。</string>
+    <string name="from_local_body">从本应用导出的备份、Termux 备份或 rootfs 压缩包恢复环境。</string>
     <string name="termux_default_body">Termux 的命令行环境与软件包管理器，添加时下载。</string>
     <string name="plugin_search">搜索插件</string>
     <string name="filter_all">全部</string>
@@ -438,7 +438,7 @@
     <string name="plugin_dep_install_failed">%1$s 未能安装：%2$s</string>
     <string name="plugin_import_deps_unmet">依赖已无法满足，请检查依赖后重试。</string>
     <string name="plugin_termux_access">Termux 环境</string>
-    <string name="plugin_termux_access_body">在 Termux 环境中，插件与应用共享文件权限，可读写应用全部数据（包括其他插件、设置和完整性校验记录）。其他环境中插件文件为只读并会校验完整性；PRoot 模拟的 root 仍可能修改这些文件，一旦检测到改动，插件将在下次启动时停用。</string>
+    <string name="plugin_termux_access_body">在 Termux 环境中，插件与应用使用同样的文件权限，可以读取和修改应用的全部数据，包括其他插件和设置。在其他环境中，插件的文件只读，并会检查是否被改动；PRoot 下的脚本仍能改写这些文件，一旦发现改动，插件会在下次启动时停用。</string>
     <string name="plugin_changes">影响范围</string>
     <string name="plugin_changes_note">以下内容由开发者声明。插件安装后以你的身份运行。</string>
     <string name="plugin_changes_ui">界面</string>
@@ -757,7 +757,7 @@
     <string name="ai_fail_rejected">服务拒绝了这次请求。</string>
     <string name="ai_fail_server">服务返回了错误。</string>
     <string name="ai_fail_malformed">无法解析服务响应。</string>
-    <string name="ai_fail_unexpected">出现错误，请重试。</string>
+    <string name="ai_fail_unexpected">请求失败，原因不明。请重试。</string>
     <string name="ai_key_not_set">未设置</string>
     <string name="ai_edit_connection">编辑</string>
     <string name="ai_remove_connection">删除连接</string>
@@ -938,7 +938,7 @@
     <string name="plugin_page_number_min">请输入不小于 %1$s 的数</string>
     <string name="plugin_page_number_max">请输入不大于 %1$s 的数</string>
     <string name="plugin_item_current">当前</string>
-    <string name="plugin_page_working">正在处理…</string>
+    <string name="plugin_page_working">插件正在处理…</string>
     <string name="plugin_kind_environment_action">环境操作</string>
     <string name="ssh_hosts_unreadable_title">SSH 主机列表无法读取</string>
     <string name="ssh_hosts_unreadable_body">无法读取已保存的 SSH 主机，数据未做任何更改。</string>
@@ -956,7 +956,7 @@
     <string name="action_clone">克隆</string>
     <string name="clone_hide">隐藏</string>
     <string name="cloning_environment">正在克隆</string>
-    <string name="clone_waiting">等待中</string>
+    <string name="clone_waiting">等待前面的克隆完成</string>
     <string name="clone_copied">已复制 %1$s / %2$s</string>
     <string name="clone_cancel">停止克隆</string>
     <string name="clone_done">已克隆为 %1$s</string>
@@ -1007,7 +1007,7 @@
     <string name="choose_rootfs_file">选择 rootfs 文件</string>
     <string name="err_generic">请求未能完成，请重试。</string>
     <string name="err_network">无法连接手机上的 ZeroTermux。请确认手机与这台电脑在同一网络。</string>
-    <string name="err_not_found">它已不存在，可能已在手机上删除。</string>
+    <string name="err_not_found">要操作的项目已不存在，可能已在手机上删除。</string>
     <string name="err_permission_denied">远程访问没有这项权限。请在手机上修改权限。</string>
     <string name="err_server">手机上的 ZeroTermux 未能完成请求。</string>
     <string name="err_unsupported">这项操作不能在网页上进行。</string>
@@ -1026,7 +1026,7 @@
     <string name="ssh_timed_out">连接超时</string>
     <string name="term_overflowed">终端输出过快，来不及发送，连接已断开。</string>
     <string name="wake_lock_failed">浏览器不允许保持屏幕常亮。</string>
-    <string name="web_confirm">确定</string>
+    <string name="web_confirm">确认</string>
     <string name="web_error_title">无法加载此页</string>
     <string name="web_not_found_title">找不到此页</string>
     <string name="web_pair_title">配对此浏览器</string>

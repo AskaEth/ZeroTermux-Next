@@ -36,7 +36,7 @@
     <string name="runtime_root_checking">Requesting root authorization</string>
     <string name="runtime_root_refused">Root authorization was not granted</string>
     <string name="runtime_root_failed">The root request failed</string>
-    <string name="runtime_checking">Checking</string>
+    <string name="runtime_checking">Checking whether this device supports it</string>
     <string name="runtime_profile">Configuration</string>
     <string name="runtime_profiles">Configurations</string>
     <string name="runtime_profile_default">Default</string>
@@ -82,10 +82,10 @@
     <string name="runtime_to_chroot_body_switchable">Files created by users other than root will belong to root, and those users may no longer be able to read or write them.</string>
     <string name="runtime_switch_confirm">Switch</string>
     <string name="runtime_switch_stop_confirm">Stop and switch</string>
-    <string name="runtime_from_chroot_body">After switching, some programs may not run. This comes from how the runtimes differ; there is no need to report it, and a report could not fix it.</string>
-    <string name="import_from_chroot_body">This package was exported under chroot. Under chroot-ng or PRoot, some programs may not run. This comes from how the runtimes differ; there is no need to report it, and a report could not fix it.</string>
+    <string name="runtime_from_chroot_body">After switching, some programs may not run. This comes from how the runtimes differ and is not a fault.</string>
+    <string name="import_from_chroot_body">This package was exported under chroot. Under chroot-ng or PRoot, some programs may not run. This comes from how the runtimes differ and is not a fault.</string>
     <string name="chroot_can_leave">Allow chroot environments to move to PRoot or chroot-ng</string>
-    <string name="chroot_can_leave_body">When on, chroot environments can move to PRoot or chroot-ng, but some programs may not run. This comes from how the runtimes differ; there is no need to report it, and a report could not fix it.</string>
+    <string name="chroot_can_leave_body">When on, chroot environments can move to PRoot or chroot-ng, but some programs may not run. This comes from how the runtimes differ and is not a fault.</string>
     <string name="turn_on">Turn on</string>
     <string name="stop_and_save">Stop and save</string>
     <string name="runtime_chroot_ng_short" translatable="false">chroot-ng</string>
@@ -214,7 +214,7 @@
     <string name="sync_fail_remote">Sync service error</string>
     <string name="sync_fail_missing">No sync data on remote</string>
     <string name="sync_fail_local">Sync failed</string>
-    <string name="sync_fail_worker_no_storage">The Worker has no storage bound</string>
+    <string name="sync_fail_worker_no_storage">The Worker has no storage bound. Bind storage to it in Cloudflare.</string>
     <string name="sync_fail_worker_no_token">The Worker has no token set</string>
     <string name="sync_fail_worker_bad_token">The Worker rejected the token</string>
     <string name="sync_fail_needs_input">Automatic upload needs your input; sync manually once.</string>
@@ -405,7 +405,7 @@
     </plurals>
     <string name="add_environment">Add environment</string>
     <string name="session_number">Session %1$d</string>
-    <string name="running_for">Up %1$s</string>
+    <string name="running_for">Uptime %1$s</string>
     <string name="last_used">Last used %1$s</string>
     <string name="not_used_yet">Not used yet</string>
     <string name="new_session">New session</string>
@@ -434,7 +434,7 @@
     <string name="add_termux">Add Native Termux</string>
     <string name="other_distributions">Download another distribution</string>
     <string name="from_cloud_body">Download Ubuntu, Debian, or another distribution. Requires internet.</string>
-    <string name="from_local_body">Restore an environment from a backup you exported earlier.</string>
+    <string name="from_local_body">Restore an environment from a ZeroTermux export, a Termux backup or a rootfs archive.</string>
     <string name="termux_default_body">The Termux command-line environment and its package manager, downloaded when you add it.</string>
     <string name="plugin_search">Search plugins</string>
     <string name="filter_all">All</string>
@@ -471,7 +471,7 @@
     <string name="plugin_dep_install_failed">%1$s could not be installed: %2$s</string>
     <string name="plugin_import_deps_unmet">Its dependencies can no longer be satisfied. Check the dependencies and try again.</string>
     <string name="plugin_termux_access">Termux environments</string>
-    <string name="plugin_termux_access_body">In Termux environments the plugin runs without changing the root directory and has the same file access as the app itself: it can read and change all of the app\'s data, including other plugins, settings and the integrity records. In other environments the plugin\'s own files carry no write permission and are checked for changes; under PRoot\'s fake root a script can still rewrite them, and any change turns the plugin off at the next start.</string>
+    <string name="plugin_termux_access_body">In Termux environments the plugin has the same file access as the app and can read and change all of the app\'s data, including other plugins and settings. In other environments the plugin\'s files are read-only and checked for changes; a script under PRoot can still rewrite them, and any change turns the plugin off at the next start.</string>
     <string name="plugin_changes">Impact</string>
     <string name="plugin_changes_note">Declared by the developer. Installed plugins run with your permissions.</string>
     <string name="plugin_changes_ui">Interface</string>
@@ -808,7 +808,7 @@
     <string name="ai_fail_rejected">The service refused the request.</string>
     <string name="ai_fail_server">The service returned an error.</string>
     <string name="ai_fail_malformed">The service\'s answer could not be read.</string>
-    <string name="ai_fail_unexpected">Something went wrong. Try again.</string>
+    <string name="ai_fail_unexpected">The request failed for an unknown reason. Try again.</string>
     <string name="ai_key_not_set">Not set</string>
     <string name="ai_edit_connection">Edit</string>
     <string name="ai_remove_connection">Remove connection</string>
@@ -819,7 +819,7 @@
     <string name="ai_send_context_body">The distribution and current folder, so commands fit this environment.</string>
     <string name="ai_includes">Includes: %1$s</string>
     <string name="ai_command_output">output of the commands the AI runs</string>
-    <string name="ai_task_hint">What should the AI do</string>
+    <string name="ai_task_hint">Task for the AI</string>
     <string name="ai_start">Start</string>
     <string name="ai_agent_working">AI is operating the terminal</string>
     <string name="ai_agent_thinking">Working out the next step</string>
@@ -995,7 +995,7 @@
     <string name="plugin_page_number_min">Enter %1$s or more</string>
     <string name="plugin_page_number_max">Enter %1$s or less</string>
     <string name="plugin_item_current">Current</string>
-    <string name="plugin_page_working">Working…</string>
+    <string name="plugin_page_working">The plugin is working…</string>
     <string name="plugin_kind_environment_action">Environment actions</string>
     <string name="ssh_hosts_unreadable_title">SSH host list could not be read</string>
     <string name="ssh_hosts_unreadable_body">The saved SSH hosts could not be read. Nothing has been changed or deleted.</string>
@@ -1013,7 +1013,7 @@
     <string name="action_clone">Clone</string>
     <string name="clone_hide">Hide</string>
     <string name="cloning_environment">Cloning</string>
-    <string name="clone_waiting">Waiting</string>
+    <string name="clone_waiting">Waiting for the clones before it</string>
     <string name="clone_copied">Copied %1$s of %2$s</string>
     <string name="clone_cancel">Stop cloning</string>
     <string name="clone_done">Cloned as %1$s</string>
@@ -1065,7 +1065,7 @@
     <string name="choose_rootfs_file">Choose rootfs file</string>
     <string name="err_generic">The request could not be completed. Try again.</string>
     <string name="err_network">Cannot reach ZeroTermux on the phone. Check that the phone and this computer are on the same network.</string>
-    <string name="err_not_found">It no longer exists. It may have been deleted on the phone.</string>
+    <string name="err_not_found">The item no longer exists. It may have been deleted on the phone.</string>
     <string name="err_permission_denied">Remote access is not allowed to do this. Change the permission on the phone.</string>
     <string name="err_server">ZeroTermux on the phone could not complete the request.</string>
     <string name="err_unsupported">This cannot be done from the web page.</string>

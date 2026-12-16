@@ -34,7 +34,7 @@
     <string name="runtime_root_checking">Demande d\'autorisation root en cours</string>
     <string name="runtime_root_refused">L\'autorisation root n\'a pas été accordée</string>
     <string name="runtime_root_failed">La demande d\'autorisation root a échoué</string>
-    <string name="runtime_checking">Vérification</string>
+    <string name="runtime_checking">Vérification de la prise en charge par cet appareil</string>
     <string name="runtime_profile">Configuration</string>
     <string name="runtime_profiles">Configurations</string>
     <string name="runtime_profile_default">Par défaut</string>
@@ -80,10 +80,10 @@
     <string name="runtime_to_chroot_body_switchable">Les fichiers créés par des utilisateurs autres que root appartiendront à root, et ces utilisateurs risquent de ne plus pouvoir les lire ni les modifier.</string>
     <string name="runtime_switch_confirm">Changer</string>
     <string name="runtime_switch_stop_confirm">Arrêter et changer</string>
-    <string name="runtime_from_chroot_body">Après le changement, certains programmes peuvent ne pas fonctionner. Cela vient de la différence entre les modes d\'exécution ; inutile de le signaler, un signalement ne permettrait pas de le corriger.</string>
-    <string name="import_from_chroot_body">Ce paquet a été exporté sous chroot. Sous chroot-ng ou PRoot, certains programmes peuvent ne pas fonctionner. Cela vient de la différence entre les modes d\'exécution ; inutile de le signaler, un signalement ne permettrait pas de le corriger.</string>
+    <string name="runtime_from_chroot_body">Après le changement, certains programmes peuvent ne pas fonctionner. Cela tient à la différence entre les modes d\'exécution et ce n\'est pas un défaut.</string>
+    <string name="import_from_chroot_body">Ce paquet a été exporté sous chroot. Sous chroot-ng ou PRoot, certains programmes peuvent ne pas fonctionner. Cela tient à la différence entre les modes d\'exécution et ce n\'est pas un défaut.</string>
     <string name="chroot_can_leave">Autoriser les environnements chroot à passer à PRoot ou chroot-ng</string>
-    <string name="chroot_can_leave_body">Une fois activé, les environnements chroot peuvent passer à PRoot ou chroot-ng, mais certains programmes peuvent ne pas fonctionner. Cela vient de la différence entre les modes d\'exécution ; inutile de le signaler, un signalement ne permettrait pas de le corriger.</string>
+    <string name="chroot_can_leave_body">Lorsque cette option est activée, les environnements chroot peuvent passer à PRoot ou chroot-ng, mais certains programmes peuvent ne pas fonctionner. Cela tient à la différence entre les modes d\'exécution et ce n\'est pas un défaut.</string>
     <string name="turn_on">Activer</string>
     <string name="stop_and_save">Arrêter et enregistrer</string>
     <string name="running">En cours d\'exécution</string>
@@ -192,7 +192,7 @@
     <string name="sync_fail_remote">Erreur du service de synchronisation</string>
     <string name="sync_fail_missing">Aucune donnée de synchronisation sur le distant</string>
     <string name="sync_fail_local">Échec de la synchronisation</string>
-    <string name="sync_fail_worker_no_storage">Le Worker n\'a aucun stockage lié</string>
+    <string name="sync_fail_worker_no_storage">Le Worker n\'a aucun stockage lié. Liez un stockage au Worker dans Cloudflare.</string>
     <string name="sync_fail_worker_no_token">Le Worker n\'a aucun jeton configuré</string>
     <string name="sync_fail_worker_bad_token">Jeton incorrect</string>
     <string name="sync_fail_needs_input">L\'envoi automatique demande une action de votre part ; synchronisez une fois manuellement.</string>
@@ -335,7 +335,7 @@
     <string name="batch_delete_ssh_hosts">Les sessions des hôtes SSH sélectionnés se terminent et leurs clés d\'hôte approuvées sont supprimées. Les clés qu\'ils utilisent pour se connecter restent dans Clés SSH.</string>
     <string name="add_environment">Ajouter un environnement</string>
     <string name="session_number">Session %1$d</string>
-    <string name="running_for">Actif depuis %1$s</string>
+    <string name="running_for">Durée d\'activité : %1$s</string>
     <string name="last_used">Dernière utilisation : %1$s</string>
     <string name="not_used_yet">Pas encore utilisé</string>
     <string name="new_session">Nouvelle session</string>
@@ -360,7 +360,7 @@
     <string name="add_termux">Ajouter Termux natif</string>
     <string name="other_distributions">Télécharger une autre distribution</string>
     <string name="from_cloud_body">Téléchargez Ubuntu, Debian ou une autre distribution. Connexion Internet requise.</string>
-    <string name="from_local_body">Restaurez un environnement depuis une sauvegarde exportée précédemment.</string>
+    <string name="from_local_body">Restaurez un environnement à partir d\'une exportation ZeroTermux, d\'une sauvegarde Termux ou d\'une archive rootfs.</string>
     <string name="termux_default_body">L’environnement en ligne de commande Termux et son gestionnaire de paquets, téléchargés quand vous l’ajoutez.</string>
     <string name="plugin_search">Rechercher des plugins</string>
     <string name="filter_all">Tous</string>
@@ -397,7 +397,7 @@
     <string name="plugin_dep_install_failed">%1$s n\'a pas pu être installé : %2$s</string>
     <string name="plugin_import_deps_unmet">Ses dépendances ne peuvent plus être satisfaites. Vérifiez les dépendances et réessayez.</string>
     <string name="plugin_termux_access">Environnements Termux</string>
-    <string name="plugin_termux_access_body">Dans les environnements Termux, le plugin s\'exécute sans changer de répertoire racine et dispose des mêmes accès aux fichiers que l\'application elle-même : il peut lire et modifier toutes les données de l\'application, y compris les autres plugins, les réglages et les enregistrements d\'intégrité. Dans les autres environnements, les fichiers du plugin sont installés sans droit d\'écriture et leurs modifications sont vérifiées ; la fausse racine de PRoot peut tout de même les réécrire, et toute modification désactive le plugin au prochain démarrage.</string>
+    <string name="plugin_termux_access_body">Dans les environnements Termux, le plugin dispose des mêmes droits d\'accès aux fichiers que l\'application et peut lire et modifier toutes les données de celle-ci, y compris les autres plugins et les réglages. Dans les autres environnements, les fichiers du plugin sont en lecture seule et leurs modifications sont vérifiées ; un script exécuté sous PRoot peut toutefois les réécrire, et toute modification désactive le plugin au prochain démarrage.</string>
     <string name="plugin_changes">Impact</string>
     <string name="plugin_changes_note">Déclaré par le développeur. Les plugins installés s\'exécutent avec vos autorisations.</string>
     <string name="plugin_changes_ui">Interface</string>
@@ -684,7 +684,7 @@
     <string name="ai_fail_rejected">Le service a refusé la requête.</string>
     <string name="ai_fail_server">Le service a renvoyé une erreur.</string>
     <string name="ai_fail_malformed">La réponse du service est illisible.</string>
-    <string name="ai_fail_unexpected">Une erreur s\'est produite. Réessayez.</string>
+    <string name="ai_fail_unexpected">La requête a échoué pour une raison inconnue. Réessayez.</string>
     <string name="ai_key_not_set">Non définie</string>
     <string name="ai_edit_connection">Modifier</string>
     <string name="ai_remove_connection">Supprimer la connexion</string>
@@ -695,7 +695,7 @@
     <string name="ai_send_context_body">La distribution et le dossier actuel, pour que les commandes conviennent à cet environnement.</string>
     <string name="ai_includes">Inclus : %1$s</string>
     <string name="ai_command_output">sortie des commandes exécutées par l\'IA</string>
-    <string name="ai_task_hint">Ce que l\'IA doit faire</string>
+    <string name="ai_task_hint">Tâche à confier à l\'IA</string>
     <string name="ai_start">Démarrer</string>
     <string name="ai_agent_working">L\'IA contrôle le terminal</string>
     <string name="ai_agent_thinking">Détermination de la prochaine étape</string>
@@ -847,7 +847,7 @@
     <string name="plugin_page_number_min">Saisissez %1$s ou plus</string>
     <string name="plugin_page_number_max">Saisissez %1$s ou moins</string>
     <string name="plugin_item_current">Actuel</string>
-    <string name="plugin_page_working">Traitement…</string>
+    <string name="plugin_page_working">Le plugin est en cours de traitement…</string>
     <string name="plugin_kind_environment_action">Actions d’environnement</string>
     <string name="ssh_hosts_unreadable_title">Impossible de lire la liste des hôtes SSH</string>
     <string name="ssh_hosts_unreadable_body">Les hôtes SSH enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.</string>
@@ -865,7 +865,7 @@
     <string name="action_clone">Cloner</string>
     <string name="clone_hide">Masquer</string>
     <string name="cloning_environment">Clonage en cours</string>
-    <string name="clone_waiting">En attente</string>
+    <string name="clone_waiting">En attente des clonages précédents</string>
     <string name="clone_copied">%1$s copiés sur %2$s</string>
     <string name="clone_cancel">Arrêter le clonage</string>
     <string name="clone_done">Cloné sous le nom %1$s</string>
@@ -912,7 +912,7 @@
     <string name="choose_rootfs_file">Choisir le fichier rootfs</string>
     <string name="err_generic">La requête n\'a pas abouti. Réessayez.</string>
     <string name="err_network">Impossible de joindre ZeroTermux sur le téléphone. Vérifiez que le téléphone et cet ordinateur sont sur le même réseau.</string>
-    <string name="err_not_found">Cet élément n\'existe plus. Il a peut-être été supprimé sur le téléphone.</string>
+    <string name="err_not_found">L\'élément n\'existe plus. Il a peut-être été supprimé du téléphone.</string>
     <string name="err_permission_denied">L\'accès à distance n\'a pas cette autorisation. Modifiez-la sur le téléphone.</string>
     <string name="err_server">ZeroTermux sur le téléphone n\'a pas pu terminer la requête.</string>
     <string name="err_unsupported">Cette action n\'est pas possible depuis la page web.</string>

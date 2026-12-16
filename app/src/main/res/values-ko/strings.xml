@@ -34,7 +34,7 @@
     <string name="runtime_root_checking">root 권한 요청 중</string>
     <string name="runtime_root_refused">root 권한이 허용되지 않았습니다</string>
     <string name="runtime_root_failed">root 인증 요청에 실패했습니다</string>
-    <string name="runtime_checking">확인 중</string>
+    <string name="runtime_checking">이 기기에서 지원되는지 확인하는 중</string>
     <string name="runtime_profile">구성</string>
     <string name="runtime_profiles">구성</string>
     <string name="runtime_profile_default">기본</string>
@@ -80,10 +80,10 @@
     <string name="runtime_to_chroot_body_switchable">root가 아닌 사용자가 만든 파일은 root 소유가 되며, 해당 사용자는 자신의 파일을 더 이상 읽거나 쓰지 못할 수 있습니다.</string>
     <string name="runtime_switch_confirm">전환</string>
     <string name="runtime_switch_stop_confirm">중지 후 전환</string>
-    <string name="runtime_from_chroot_body">전환한 후 일부 프로그램이 실행되지 않을 수 있습니다. 이는 실행 방식의 차이 때문이며, 신고할 필요가 없습니다. 신고해도 해결할 수 없습니다.</string>
-    <string name="import_from_chroot_body">이 패키지는 chroot에서 내보낸 것입니다. chroot-ng나 PRoot에서는 일부 프로그램이 실행되지 않을 수 있습니다. 이는 실행 방식의 차이 때문이며, 신고할 필요가 없습니다. 신고해도 해결할 수 없습니다.</string>
+    <string name="runtime_from_chroot_body">전환한 뒤에는 일부 프로그램이 실행되지 않을 수 있습니다. 이는 실행 방식의 차이에서 비롯되며 결함이 아닙니다.</string>
+    <string name="import_from_chroot_body">이 패키지는 chroot에서 내보낸 것입니다. chroot-ng 또는 PRoot에서는 일부 프로그램이 실행되지 않을 수 있습니다. 이는 실행 방식의 차이에서 비롯되며 결함이 아닙니다.</string>
     <string name="chroot_can_leave">chroot 환경이 PRoot나 chroot-ng로 전환하도록 허용</string>
-    <string name="chroot_can_leave_body">켜면 chroot 환경을 PRoot나 chroot-ng로 전환할 수 있지만, 일부 프로그램이 실행되지 않을 수 있습니다. 이는 실행 방식의 차이 때문이며, 신고할 필요가 없습니다. 신고해도 해결할 수 없습니다.</string>
+    <string name="chroot_can_leave_body">켜면 chroot 환경을 PRoot 또는 chroot-ng로 전환할 수 있지만, 일부 프로그램이 실행되지 않을 수 있습니다. 이는 실행 방식의 차이에서 비롯되며 결함이 아닙니다.</string>
     <string name="turn_on">켜기</string>
     <string name="stop_and_save">중지 후 저장</string>
     <string name="running">실행 중</string>
@@ -192,7 +192,7 @@
     <string name="sync_fail_remote">동기화 서비스 오류</string>
     <string name="sync_fail_missing">원격에 동기화 데이터가 없음</string>
     <string name="sync_fail_local">동기화 실패</string>
-    <string name="sync_fail_worker_no_storage">Worker에 스토리지가 바인딩되지 않았습니다</string>
+    <string name="sync_fail_worker_no_storage">Worker에 바인딩된 스토리지가 없습니다. Cloudflare에서 Worker에 스토리지를 바인딩하십시오.</string>
     <string name="sync_fail_worker_no_token">Worker에 토큰이 설정되지 않았습니다</string>
     <string name="sync_fail_worker_bad_token">토큰이 올바르지 않습니다</string>
     <string name="sync_fail_needs_input">자동 업로드에 사용자 입력이 필요합니다. 한 번 수동으로 동기화하세요.</string>
@@ -335,7 +335,7 @@
     <string name="batch_delete_ssh_hosts">선택한 SSH 호스트의 세션이 종료되고 신뢰한 호스트 키가 삭제됩니다. 로그인에 쓰는 키는 SSH 키에 남습니다.</string>
     <string name="add_environment">환경 추가</string>
     <string name="session_number">세션 %1$d</string>
-    <string name="running_for">%1$s째 실행 중</string>
+    <string name="running_for">가동 시간 %1$s</string>
     <string name="last_used">마지막 사용: %1$s</string>
     <string name="not_used_yet">아직 사용하지 않음</string>
     <string name="new_session">새 세션</string>
@@ -360,7 +360,7 @@
     <string name="add_termux">네이티브 Termux 추가</string>
     <string name="other_distributions">다른 배포판 다운로드</string>
     <string name="from_cloud_body">Ubuntu, Debian 등의 배포판을 다운로드합니다. 인터넷 연결이 필요합니다.</string>
-    <string name="from_local_body">이전에 내보낸 백업에서 환경을 복원합니다.</string>
+    <string name="from_local_body">ZeroTermux에서 내보낸 백업, Termux 백업 또는 rootfs 압축 파일로 환경을 복원합니다.</string>
     <string name="termux_default_body">Termux 명령줄 환경과 패키지 관리자이며, 추가할 때 다운로드합니다.</string>
     <string name="plugin_search">플러그인 검색</string>
     <string name="filter_all">전체</string>
@@ -397,7 +397,7 @@
     <string name="plugin_dep_install_failed">%1$s을(를) 설치하지 못했습니다: %2$s</string>
     <string name="plugin_import_deps_unmet">종속성을 더 이상 충족할 수 없습니다. 종속성을 확인한 후 다시 시도하세요.</string>
     <string name="plugin_termux_access">Termux 환경</string>
-    <string name="plugin_termux_access_body">Termux 환경에서 플러그인은 루트 디렉터리를 바꾸지 않고 앱과 동일한 파일 접근 권한으로 실행됩니다. 다른 플러그인, 설정, 무결성 기록을 포함해 앱의 모든 데이터를 읽고 변경할 수 있습니다. 다른 환경에서는 플러그인 자체 파일이 쓰기 권한 없이 설치되고 변경 사항이 검사되지만, PRoot의 가짜 루트는 여전히 이를 다시 쓸 수 있으며 변경이 있으면 다음 시작 시 플러그인이 꺼집니다.</string>
+    <string name="plugin_termux_access_body">Termux 환경에서 플러그인은 앱과 같은 파일 접근 권한을 가지며, 다른 플러그인과 설정을 포함해 앱의 모든 데이터를 읽고 수정할 수 있습니다. 그 밖의 환경에서는 플러그인 파일이 읽기 전용이며 변경 여부를 검사합니다. 다만 PRoot 아래의 스크립트는 이 파일을 다시 쓸 수 있고, 변경이 발견되면 다음 시작 때 플러그인이 비활성화됩니다.</string>
     <string name="plugin_changes">영향 범위</string>
     <string name="plugin_changes_note">개발자가 선언한 내용입니다. 설치된 플러그인은 사용자 권한으로 실행됩니다.</string>
     <string name="plugin_changes_ui">인터페이스</string>
@@ -684,7 +684,7 @@
     <string name="ai_fail_rejected">서비스가 이 요청을 거부했습니다.</string>
     <string name="ai_fail_server">서비스가 오류를 반환했습니다.</string>
     <string name="ai_fail_malformed">서비스의 응답을 읽을 수 없습니다.</string>
-    <string name="ai_fail_unexpected">오류가 발생했습니다. 다시 시도하세요.</string>
+    <string name="ai_fail_unexpected">알 수 없는 이유로 요청이 실패했습니다. 다시 시도하십시오.</string>
     <string name="ai_key_not_set">설정되지 않음</string>
     <string name="ai_edit_connection">수정</string>
     <string name="ai_remove_connection">연결 삭제</string>
@@ -695,7 +695,7 @@
     <string name="ai_send_context_body">배포판과 현재 폴더를 보내 해당 환경에 맞는 명령을 내리게 합니다.</string>
     <string name="ai_includes">포함: %1$s</string>
     <string name="ai_command_output">AI가 실행한 명령의 출력</string>
-    <string name="ai_task_hint">AI가 할 작업</string>
+    <string name="ai_task_hint">AI에 맡길 작업</string>
     <string name="ai_start">시작</string>
     <string name="ai_agent_working">AI가 터미널을 조작하는 중</string>
     <string name="ai_agent_thinking">다음 단계를 결정하는 중</string>
@@ -847,7 +847,7 @@
     <string name="plugin_page_number_min">%1$s 이상의 숫자를 입력하세요</string>
     <string name="plugin_page_number_max">%1$s 이하의 숫자를 입력하세요</string>
     <string name="plugin_item_current">현재</string>
-    <string name="plugin_page_working">처리 중…</string>
+    <string name="plugin_page_working">플러그인이 처리하는 중…</string>
     <string name="plugin_kind_environment_action">환경 작업</string>
     <string name="ssh_hosts_unreadable_title">SSH 호스트 목록을 읽을 수 없습니다</string>
     <string name="ssh_hosts_unreadable_body">저장된 SSH 호스트를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
@@ -865,7 +865,7 @@
     <string name="action_clone">복제</string>
     <string name="clone_hide">숨기기</string>
     <string name="cloning_environment">복제 중</string>
-    <string name="clone_waiting">대기 중</string>
+    <string name="clone_waiting">앞선 복제가 끝나기를 기다리는 중</string>
     <string name="clone_copied">%2$s 중 %1$s 복사됨</string>
     <string name="clone_cancel">복제 중지</string>
     <string name="clone_done">%1$s(으)로 복제됨</string>
@@ -912,7 +912,7 @@
     <string name="choose_rootfs_file">rootfs 파일 선택</string>
     <string name="err_generic">요청을 완료하지 못했습니다. 다시 시도하세요.</string>
     <string name="err_network">휴대전화의 ZeroTermux에 연결할 수 없습니다. 휴대전화와 이 컴퓨터가 같은 네트워크에 있는지 확인하세요.</string>
-    <string name="err_not_found">더 이상 존재하지 않습니다. 휴대전화에서 삭제되었을 수 있습니다.</string>
+    <string name="err_not_found">항목이 더 이상 없습니다. 휴대전화에서 삭제되었을 수 있습니다.</string>
     <string name="err_permission_denied">원격 액세스에 이 작업 권한이 없습니다. 휴대전화에서 권한을 변경하세요.</string>
     <string name="err_server">휴대전화의 ZeroTermux가 요청을 완료하지 못했습니다.</string>
     <string name="err_unsupported">이 작업은 웹 페이지에서 할 수 없습니다.</string>
