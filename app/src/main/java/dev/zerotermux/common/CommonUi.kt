@@ -52,6 +52,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.delay
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import dev.zerotermux.R
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,12 +154,20 @@ internal fun AppActionRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val labelColor = if (destructive) colors.error else colors.onSurface
+    val leadingContent: (@Composable () -> Unit)? = leading ?: icon?.let { drawable ->
+        { Icon(painterResource(drawable), contentDescription = null, tint = labelColor, modifier = Modifier.size(LEADING_ICON_SIZE)) }
+    }
+    var leadingWidthPx by remember { mutableIntStateOf(0) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val measurer = rememberTextMeasurer()
         val headlineStyle = MaterialTheme.typography.bodyLarge
         val valueStyle = MaterialTheme.typography.bodyMedium
-        val leadingReserve = if (leading != null || icon != null) 40.dp else 0.dp
+        val leadingReserve = if (leadingContent != null) {
+            with(density) { if (leadingWidthPx > 0) leadingWidthPx.toDp() + 16.dp else 40.dp }
+        } else {
+            0.dp
+        }
         val tagReserve = if (tag != null) {
             with(density) {
                 measurer.measure(tag, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false).size.width.toDp()
@@ -207,9 +217,6 @@ internal fun AppActionRow(
             }
             else -> detailContent
         }
-        val leadingContent: (@Composable () -> Unit)? = leading ?: icon?.let { drawable ->
-            { Icon(painterResource(drawable), contentDescription = null, tint = labelColor, modifier = Modifier.size(LEADING_ICON_SIZE)) }
-        }
         // A stacked value keeps its place above the detail lines; the trailing slot stays put.
         val trailingContent: (@Composable () -> Unit)? = if (stackValue) {
             trailing
@@ -238,7 +245,9 @@ internal fun AppActionRow(
                 ) { (shownLabel, shownTag) -> TaggedText(shownLabel, shownTag, color = labelColor) }
             },
             colors = ListItemDefaults.colors(containerColor = containerColor),
-            leadingContent = leadingContent,
+            leadingContent = leadingContent?.let { content ->
+                { Box(Modifier.onSizeChanged { leadingWidthPx = it.width }) { content() } }
+            },
             supportingContent = supportingSlot,
             trailingContent = trailingContent,
         )
@@ -259,12 +268,17 @@ internal fun AppInfoRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    var leadingWidthPx by remember { mutableIntStateOf(0) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val measurer = rememberTextMeasurer()
         val headlineStyle = MaterialTheme.typography.bodyLarge
         val valueStyle = MaterialTheme.typography.bodyMedium
-        val leadingReserve = if (leading != null) 40.dp else 0.dp
+        val leadingReserve = if (leading != null) {
+            with(density) { if (leadingWidthPx > 0) leadingWidthPx.toDp() + 16.dp else 40.dp }
+        } else {
+            0.dp
+        }
         val valueOverflowsRow = value != null && with(density) {
             val labelWidth = measurer.measure(label, style = headlineStyle, maxLines = 1, softWrap = false).size.width.toDp()
             val valueWidth = measurer.measure(value, style = valueStyle, maxLines = 1, softWrap = false).size.width.toDp()
@@ -314,7 +328,9 @@ internal fun AppInfoRow(
         ListItem(
             headlineContent = { Text(label, color = colors.onSurface) },
             colors = ListItemDefaults.colors(containerColor = containerColor),
-            leadingContent = leading,
+            leadingContent = leading?.let { content ->
+                { Box(Modifier.onSizeChanged { leadingWidthPx = it.width }) { content() } }
+            },
             supportingContent = supportingSlot,
             trailingContent = trailingContent,
         )
