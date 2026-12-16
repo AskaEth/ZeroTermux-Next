@@ -452,7 +452,7 @@
     <string name="plugin_verified">已验证身份</string>
     <string name="plugin_details">插件详情</string>
     <string name="uninstall_confirm">卸载 %1$s？</string>
-    <string name="uninstall_body">插件的设置和数据会一并删除。若仅需暂时停用，可关闭“启用”。</string>
+    <string name="uninstall_body">插件的设置和数据会一并删除。</string>
     <string name="plugin_no_results">没有符合条件的插件</string>
     <string name="all_environments">所有环境</string>
     <string name="plugin_installs">%1$s 次安装</string>

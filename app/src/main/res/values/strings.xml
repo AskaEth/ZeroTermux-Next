@@ -485,7 +485,7 @@
     <string name="plugin_verified">Verified identity</string>
     <string name="plugin_details">Plugin details</string>
     <string name="uninstall_confirm">Uninstall %1$s?</string>
-    <string name="uninstall_body">Its settings and data will be removed. To stop using it for now, turn off Enabled instead.</string>
+    <string name="uninstall_body">Its settings and data will be removed.</string>
     <string name="plugin_no_results">No matching plugins</string>
     <string name="all_environments">All environments</string>
     <string name="plugin_installs">%1$s installs</string>
