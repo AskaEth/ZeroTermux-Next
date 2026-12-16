@@ -279,7 +279,10 @@ svg { display: block; }
 .zt-row-support { color: var(--muted); font-size: 12.5px; }
 .zt-row-value { color: var(--muted); font-size: 13px; }
 .zt-action-row .zt-row-main { flex-direction: row; align-items: center; flex-wrap: wrap; column-gap: 12px; }
-.zt-action-row .zt-row-label { flex: 1; }
+/* The label keeps its own width; a value too long to sit beside it moves under it, as on the
+   phone, instead of squeezing the label to one character per line. */
+.zt-action-row .zt-row-label { flex: 1 0 auto; max-width: 100%; }
+.zt-action-row .zt-row-value { min-width: 0; overflow-wrap: anywhere; }
 .zt-action-row .zt-row-support { flex-basis: 100%; order: 3; }
 .zt-row-chevron { color: var(--faint); display: grid; }
 .zt-row-chevron .zt-icon { width: 18px; height: 18px; }
@@ -489,6 +492,8 @@ textarea.field-input { min-height: 96px; resize: vertical; line-height: 1.5; }
 
 .zt-slider, .zt-plugin-slider { width: 100%; accent-color: var(--brand); }
 .zt-stepper-row { display: flex; align-items: center; gap: 10px; }
+.zt-stepper-row .zt-row-main { flex: none; }
+.zt-stepper-row .zt-slider { flex: 1; width: auto; min-width: 0; }
 .zt-stepper-value { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
 .zt-file-input { font-size: 13px; }
 
