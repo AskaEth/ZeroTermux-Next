@@ -973,6 +973,9 @@
     <string name="plugin_entry_on_home">在首页显示</string>
     <string name="plugin_entry_add_to_home_screen">添加到桌面</string>
     <string name="plugin_entry_pinned">已添加</string>
+    <plurals name="plugin_entry_environments">
+        <item quantity="other">%1$d 个环境</item>
+    </plurals>
     <string name="plugin_boot_run">开机运行“%1$s”</string>
     <string name="plugin_boot_run_note">手机开机后启动 %1$s 并运行</string>
     <string name="plugin_entries_home">插件入口</string>
