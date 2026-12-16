@@ -685,7 +685,7 @@ export default {
   "remote_access_last_access": "最終アクセス：{1}",
   "remote_access_no_certificate": "証明書を使用できないため、リモートアクセスを起動できません。",
   "remote_access_on": "オン",
-  "remote_access_pair": "新しいデバイスをペア設定",
+  "remote_access_pair": "新しいブラウザをペア設定",
   "remote_access_pair_body": "ブラウザで上のアドレスを開き、このコードを入力してください。ブラウザに表示される証明書のフィンガープリントが同じであることを確認してください。",
   "remote_access_pair_expired": "このコードは期限切れです。",
   "remote_access_pair_expires": "あと {1} で期限切れ",

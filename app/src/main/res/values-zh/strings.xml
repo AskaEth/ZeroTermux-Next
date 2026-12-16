@@ -1148,7 +1148,7 @@
     <plurals name="mcp_clients_online">
         <item quantity="other">%1$d 个客户端在线</item>
     </plurals>
-    <string name="remote_access_pair">配对新设备</string>
+    <string name="remote_access_pair">配对新浏览器</string>
     <string name="remote_access_pair_body">在浏览器中打开上面的地址并输入这个配对码。请核对浏览器显示的证书指纹与这里一致。</string>
     <string name="remote_access_pair_expires">%1$s 后过期</string>
     <string name="remote_access_pair_expired">配对码已过期。</string>

@@ -685,7 +685,7 @@ export default {
   "remote_access_last_access": "上次访问：{1}",
   "remote_access_no_certificate": "证书无法使用，远程访问无法启动。",
   "remote_access_on": "已启用",
-  "remote_access_pair": "配对新设备",
+  "remote_access_pair": "配对新浏览器",
   "remote_access_pair_body": "在浏览器中打开上面的地址并输入这个配对码。请核对浏览器显示的证书指纹与这里一致。",
   "remote_access_pair_expired": "配对码已过期。",
   "remote_access_pair_expires": "{1} 后过期",

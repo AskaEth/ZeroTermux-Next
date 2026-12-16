@@ -685,7 +685,7 @@ export default {
   "remote_access_last_access": "Dernier accès : {1}",
   "remote_access_no_certificate": "Le certificat est inutilisable, l'accès à distance ne peut pas démarrer.",
   "remote_access_on": "Activé",
-  "remote_access_pair": "Associer un appareil",
+  "remote_access_pair": "Associer un nouveau navigateur",
   "remote_access_pair_body": "Ouvrez l'adresse ci-dessus dans le navigateur et saisissez ce code. Vérifiez que le navigateur affiche la même empreinte de certificat.",
   "remote_access_pair_expired": "Ce code a expiré.",
   "remote_access_pair_expires": "Expire dans {1}",

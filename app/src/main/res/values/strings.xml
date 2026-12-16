@@ -1209,7 +1209,7 @@
         <item quantity="one">%1$d client online</item>
         <item quantity="other">%1$d clients online</item>
     </plurals>
-    <string name="remote_access_pair">Pair new device</string>
+    <string name="remote_access_pair">Pair a new browser</string>
     <string name="remote_access_pair_body">Open the address above in the browser and enter this code. Check that the browser shows the same certificate fingerprint.</string>
     <string name="remote_access_pair_expires">Expires in %1$s</string>
     <string name="remote_access_pair_expired">This code has expired.</string>

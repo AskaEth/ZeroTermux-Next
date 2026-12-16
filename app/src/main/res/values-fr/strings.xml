@@ -1044,7 +1044,7 @@
     <string name="remote_access_certificate_regenerate_confirm">Régénérer</string>
     <string name="remote_access_no_certificate">Le certificat est inutilisable, l\'accès à distance ne peut pas démarrer.</string>
     <string name="remote_access_running">En marche · %1$s</string>
-    <string name="remote_access_pair">Associer un appareil</string>
+    <string name="remote_access_pair">Associer un nouveau navigateur</string>
     <string name="remote_access_pair_body">Ouvrez l\'adresse ci-dessus dans le navigateur et saisissez ce code. Vérifiez que le navigateur affiche la même empreinte de certificat.</string>
     <string name="remote_access_pair_expires">Expire dans %1$s</string>
     <string name="remote_access_pair_expired">Ce code a expiré.</string>
