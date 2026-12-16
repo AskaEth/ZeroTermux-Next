@@ -4,10 +4,13 @@ import dev.zerotermux.mcp.McpPendingConfirmation
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * A pending command confirmation exposed to the app layer with its expiration time
@@ -50,6 +53,7 @@ internal data class McpConfirmationEntry(
 internal class McpConfirmationGate(
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
     private val now: () -> Long = System::currentTimeMillis,
+    private val delayFn: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val _pending = MutableStateFlow<List<McpPendingConfirmation>>(emptyList())
     private val _entries = MutableStateFlow<List<McpConfirmationEntry>>(emptyList())
@@ -88,7 +92,17 @@ internal class McpConfirmationGate(
         _pending.update { it + request }
         _entries.update { it + entry }
         return try {
-            deferred.await()
+            coroutineScope {
+                val timeoutJob = launch {
+                    delayFn(timeoutMs)
+                    deferred.complete(false)
+                }
+                try {
+                    deferred.await()
+                } finally {
+                    timeoutJob.cancel()
+                }
+            }
         } finally {
             answers.remove(request.id)
             _pending.update { list -> list.filterNot { it.id == request.id } }
