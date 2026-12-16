@@ -628,13 +628,17 @@ function sshHostDialog(host) {
       },
     });
   }
+  const portField = input("port", t("ssh_port"), { inputmode: "numeric" });
+  portField.classList.add("is-narrow");
   dialog({
     title: host ? t("edit_ssh_host") : t("add_ssh_host"),
-    body: h("div", { class: "zt-dialog-body" },
-      input("name", t("ssh_host_name")),
-      input("address", t("ssh_address"), { autocomplete: "off", spellcheck: "false" }),
+    body: [
+      h("div", { class: "zt-field-row" },
+        input("address", t("ssh_address"), { autocomplete: "off", spellcheck: "false" }),
+        portField),
       input("username", t("ssh_username"), { autocomplete: "off", spellcheck: "false" }),
-      input("port", t("ssh_port"), { inputmode: "numeric" })),
+      input("name", t("ssh_host_name")),
+    ],
     actions,
   });
   // The dialog is mounted synchronously; its primary button is Save.
