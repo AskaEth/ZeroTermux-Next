@@ -340,6 +340,173 @@ class McpToolsPermissionTest {
     }
 
     @Test
+    fun sendKeysEveryApprovalConfirmsEnterAndDenialStopsIt() = runBlocking {
+        val gate = McpConfirmationGate()
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))
+        val handler = fakeHandler(fakeBackend(sessions = sessions, gate = gate))
+        val caller = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                approval = AiApproval.Every,
+            ),
+        )
+        val args = JSONObject()
+            .put("sessionId", "7")
+            .put(
+                "keys",
+                JSONArray()
+                    .put(JSONObject().put("type", "text").put("text", "ls"))
+                    .put(JSONObject().put("type", "key").put("key", "enter")),
+            )
+
+        val deniedDeferred = async {
+            rpc(
+                handler, caller, "tools/call",
+                FakeData.callParams("sessions/send-keys", args),
+                methodHeader = "tools/call", nameHeader = "sessions/send-keys",
+            )
+        }
+        val deniedPending = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        assertEquals("ls", deniedPending.command)
+        gate.answer(deniedPending.id, run = false)
+
+        val deniedResult = (deniedDeferred.await() as McpReply.Json).json().result()
+        assertTrue(deniedResult.getBoolean("isError"))
+        assertEquals("user_denied", structuredError(deniedResult).getString("kind"))
+        assertFalse(sessions.calls.any { it.startsWith("sessions.sendKeys") })
+
+        val allowedDeferred = async {
+            rpc(
+                handler, caller, "tools/call",
+                FakeData.callParams("sessions/send-keys", args),
+                methodHeader = "tools/call", nameHeader = "sessions/send-keys",
+            )
+        }
+        val allowedPending = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        assertEquals("ls", allowedPending.command)
+        gate.answer(allowedPending.id, run = true)
+
+        val allowedResult = (allowedDeferred.await() as McpReply.Json).json().result()
+        assertFalse(allowedResult.getBoolean("isError"))
+        assertTrue(sessions.calls.contains("sessions.sendKeys:7:2"))
+    }
+
+    @Test
+    fun sendKeysReadOnlySkipsSafeCommandAndGatesNewlinesAndControlChars() = runBlocking {
+        val gate = McpConfirmationGate()
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))
+        val handler = fakeHandler(fakeBackend(sessions = sessions, gate = gate))
+        val caller = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                approval = AiApproval.ReadOnly,
+            ),
+        )
+
+        val safeArgs = JSONObject()
+            .put("sessionId", "7")
+            .put(
+                "keys",
+                JSONArray()
+                    .put(JSONObject().put("type", "text").put("text", "ls"))
+                    .put(JSONObject().put("type", "key").put("key", "enter")),
+            )
+        val safeResult = callTool(handler, caller, "sessions/send-keys", safeArgs)
+        assertFalse(safeResult.getBoolean("isError"))
+        assertTrue(gate.pending.value.isEmpty())
+        assertTrue(sessions.calls.contains("sessions.sendKeys:7:2"))
+
+        val newlineArgs = JSONObject()
+            .put("sessionId", "7")
+            .put("keys", JSONArray().put(JSONObject().put("type", "text").put("text", "rm -rf /tmp/x\n")))
+        val newlineDeferred = async {
+            rpc(
+                handler, caller, "tools/call",
+                FakeData.callParams("sessions/send-keys", newlineArgs),
+                methodHeader = "tools/call", nameHeader = "sessions/send-keys",
+            )
+        }
+        val newlinePending = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        assertEquals("rm -rf /tmp/x", newlinePending.command)
+        gate.answer(newlinePending.id, run = false)
+        val newlineResult = (newlineDeferred.await() as McpReply.Json).json().result()
+        assertTrue(newlineResult.getBoolean("isError"))
+        assertEquals("user_denied", structuredError(newlineResult).getString("kind"))
+
+        val controlArgs = JSONObject()
+            .put("sessionId", "7")
+            .put("keys", JSONArray().put(JSONObject().put("type", "text").put("text", "echo hi\u0003")))
+        val controlDeferred = async {
+            rpc(
+                handler, caller, "tools/call",
+                FakeData.callParams("sessions/send-keys", controlArgs),
+                methodHeader = "tools/call", nameHeader = "sessions/send-keys",
+            )
+        }
+        val controlPending = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        assertEquals("echo hi\u0003", controlPending.command)
+        gate.answer(controlPending.id, run = false)
+        val controlResult = (controlDeferred.await() as McpReply.Json).json().result()
+        assertTrue(controlResult.getBoolean("isError"))
+        assertEquals("user_denied", structuredError(controlResult).getString("kind"))
+    }
+
+    @Test
+    fun sendKeysSplitAcrossTwoCallsGatesSecondEnter() = runBlocking {
+        val gate = McpConfirmationGate()
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))
+        val handler = fakeHandler(fakeBackend(sessions = sessions, gate = gate))
+        val caller = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                approval = AiApproval.ReadOnly,
+            ),
+        )
+
+        val textOnly = JSONObject()
+            .put("sessionId", "7")
+            .put("keys", JSONArray().put(JSONObject().put("type", "text").put("text", "rm -rf /tmp/x")))
+        val firstResult = callTool(handler, caller, "sessions/send-keys", textOnly)
+        assertFalse(firstResult.getBoolean("isError"))
+        assertTrue(gate.pending.value.isEmpty())
+        assertEquals(1, sessions.calls.count { it.startsWith("sessions.sendKeys") })
+
+        val enterOnly = JSONObject()
+            .put("sessionId", "7")
+            .put("keys", JSONArray().put(JSONObject().put("type", "key").put("key", "enter")))
+        val deniedDeferred = async {
+            rpc(
+                handler, caller, "tools/call",
+                FakeData.callParams("sessions/send-keys", enterOnly),
+                methodHeader = "tools/call", nameHeader = "sessions/send-keys",
+            )
+        }
+        val pending = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        assertEquals("rm -rf /tmp/x", pending.command)
+        gate.answer(pending.id, run = false)
+
+        val deniedResult = (deniedDeferred.await() as McpReply.Json).json().result()
+        assertTrue(deniedResult.getBoolean("isError"))
+        assertEquals("user_denied", structuredError(deniedResult).getString("kind"))
+        assertEquals(1, sessions.calls.count { it.startsWith("sessions.sendKeys") })
+
+        val approvedDeferred = async {
+            rpc(
+                handler, caller, "tools/call",
+                FakeData.callParams("sessions/send-keys", enterOnly),
+                methodHeader = "tools/call", nameHeader = "sessions/send-keys",
+            )
+        }
+        val pendingRetry = withTimeout(5_000) { gate.pending.first { it.isNotEmpty() } }.single()
+        assertEquals("rm -rf /tmp/x", pendingRetry.command)
+        gate.answer(pendingRetry.id, run = true)
+
+        val approvedResult = (approvedDeferred.await() as McpReply.Json).json().result()
+        assertFalse(approvedResult.getBoolean("isError"))
+        assertEquals(2, sessions.calls.count { it.startsWith("sessions.sendKeys") })
+    }
+
+    @Test
     fun toolExceptionBecomesGenericFailureAndIsLogged() {
         val logs = mutableListOf<Pair<String, Throwable>>()
         val sessions = object : FakeSessionOps(listOf(FakeData.envSession("7", 1))) {

@@ -9,13 +9,18 @@ import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpFileContent
 import dev.zerotermux.mcp.McpFileWrite
 import dev.zerotermux.mcp.McpImportSource
+import dev.zerotermux.mcp.McpKeyStroke
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpPendingConfirmation
 import dev.zerotermux.mcp.McpPluginCatalogState
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpSession
+import dev.zerotermux.mcp.McpSpecialKey
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.McpToolResult
+import java.util.Collections
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -145,6 +150,110 @@ private suspend fun McpToolContext.sessionTarget(args: JSONObject): AccessTarget
     }
 }
 
+private suspend fun McpToolContext.confirmCommand(sessionKey: String, command: String): Boolean {
+    if (!caller.effectivePermission.needsConfirmation(command)) return true
+    val session = sessionByKey(sessionKey)
+    return backend.confirmations.request(
+        McpPendingConfirmation(
+            id = McpConfirmationGate.newId(),
+            serviceId = caller.service.id,
+            serviceName = caller.service.name,
+            sessionKey = sessionKey,
+            environmentId = session?.environmentId,
+            command = command,
+            createdAt = System.currentTimeMillis(),
+        ),
+    )
+}
+
+private val pendingSendKeyBuffers: MutableMap<McpConfirmationGate, ConcurrentHashMap<String, String>> =
+    Collections.synchronizedMap(WeakHashMap())
+
+private fun sendKeyBuffersFor(gate: McpConfirmationGate): ConcurrentHashMap<String, String> =
+    synchronized(pendingSendKeyBuffers) {
+        pendingSendKeyBuffers.getOrPut(gate) { ConcurrentHashMap() }
+    }
+
+private data class SendKeysPlan(
+    val submitted: List<String>,
+    val nextBuffer: String,
+)
+
+private fun planSendKeys(existingBuffer: String, strokes: List<McpKeyStroke>): SendKeysPlan {
+    val line = StringBuilder(existingBuffer)
+    val submitted = mutableListOf<String>()
+    for (stroke in strokes) {
+        when (stroke) {
+            is McpKeyStroke.Text -> {
+                val text = stroke.text
+                var i = 0
+                var sawControlInStroke = false
+                while (i < text.length) {
+                    val cp = text.codePointAt(i)
+                    val charCount = Character.charCount(cp)
+                    if (cp == '\r'.code || cp == '\n'.code) {
+                        if (cp == '\r'.code && i + charCount < text.length && text.codePointAt(i + charCount) == '\n'.code) {
+                            i += charCount
+                        }
+                        submitted += line.toString()
+                        line.clear()
+                        sawControlInStroke = false
+                    } else {
+                        line.appendCodePoint(cp)
+                        if (Character.getType(cp) == Character.CONTROL.toInt()) {
+                            sawControlInStroke = true
+                        }
+                    }
+                    i += charCount
+                }
+                if (sawControlInStroke) {
+                    submitted += line.toString()
+                    line.clear()
+                }
+            }
+            is McpKeyStroke.Key -> when (stroke.key) {
+                McpSpecialKey.Enter -> {
+                    submitted += line.toString()
+                    line.clear()
+                }
+                McpSpecialKey.Backspace -> {
+                    if (line.isNotEmpty()) {
+                        val lastStart = line.offsetByCodePoints(line.length, -1)
+                        line.delete(lastStart, line.length)
+                    }
+                }
+                McpSpecialKey.CtrlC, McpSpecialKey.CtrlD, McpSpecialKey.CtrlZ -> {
+                    line.clear()
+                }
+                else -> Unit
+            }
+        }
+    }
+    return SendKeysPlan(submitted = submitted, nextBuffer = line.toString())
+}
+
+private suspend fun McpToolContext.sendKeysCall(): McpToolResult {
+    val key = args.str("sessionId")?.takeIf { it.isNotBlank() }
+        ?: return invalid("sessionId is required")
+    val strokes = parseKeyStrokes(args.opt("keys"))
+        ?.takeIf { it.isNotEmpty() }
+        ?: return invalid("keys must be a non-empty array of strokes")
+    val buffers = sendKeyBuffersFor(backend.confirmations)
+    val existing = buffers[key].orEmpty()
+    val plan = planSendKeys(existing, strokes)
+    if (plan.submitted.any { caller.effectivePermission.needsConfirmation(it) }) {
+        val pendingCommand = plan.submitted.joinToString("\n")
+        if (!confirmCommand(key, pendingCommand)) {
+            return McpToolResult.Err(McpToolError.UserDenied)
+        }
+    }
+    val result = backend.sessions.sendKeys(key, strokes)
+    if (result is McpOpResult.Ok) {
+        if (plan.nextBuffer.isEmpty()) buffers.remove(key) else buffers[key] = plan.nextBuffer
+    }
+    return result.done("Sent ${strokes.size} strokes")
+}
+
 private suspend fun McpToolContext.runCommandCall(): McpToolResult {
     val key = args.str("sessionId")?.takeIf { it.isNotBlank() }
         ?: return invalid("sessionId is required")
@@ -156,22 +265,7 @@ private suspend fun McpToolContext.runCommandCall(): McpToolResult {
     } else {
         DEFAULT_COMMAND_TIMEOUT_SECONDS
     }
-    val permission = caller.effectivePermission
-    if (permission.needsConfirmation(command)) {
-        val session = sessionByKey(key)
-        val allowed = backend.confirmations.request(
-            McpPendingConfirmation(
-                id = McpConfirmationGate.newId(),
-                serviceId = caller.service.id,
-                serviceName = caller.service.name,
-                sessionKey = key,
-                environmentId = session?.environmentId,
-                command = command,
-                createdAt = System.currentTimeMillis(),
-            ),
-        )
-        if (!allowed) return McpToolResult.Err(McpToolError.UserDenied)
-    }
+    if (!confirmCommand(key, command)) return McpToolResult.Err(McpToolError.UserDenied)
     return backend.sessions
         .runCommand(
             sessionKey = key,
@@ -575,7 +669,7 @@ internal object McpToolCatalog {
         McpTool(
             name = "sessions/send-keys",
             title = "Send keys",
-            description = "Types text and special keys into a session's terminal. Raw input: it bypasses per-command confirmation, so services that need command gating should use sessions/run-command.",
+            description = "Types text and special keys into a session's terminal. Submitting input (enter, newlines or control characters) goes through the service's command confirmation gate.",
             zone = AccessZone.Sessions,
             level = AccessLevel.Operate,
             inputSchema = schema(
@@ -597,14 +691,7 @@ internal object McpToolCatalog {
             ),
             annotations = ann(openWorld = true),
             target = { ctx -> ctx.sessionTarget(ctx.args) },
-            call = { ctx ->
-                val key = ctx.args.str("sessionId")?.takeIf { it.isNotBlank() }
-                    ?: return@McpTool invalid("sessionId is required")
-                val strokes = parseKeyStrokes(ctx.args.opt("keys"))
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: return@McpTool invalid("keys must be a non-empty array of strokes")
-                ctx.backend.sessions.sendKeys(key, strokes).done("Sent ${strokes.size} strokes")
-            },
+            call = { ctx -> ctx.sendKeysCall() },
         ),
         McpTool(
             name = "sessions/run-command",
