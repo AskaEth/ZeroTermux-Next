@@ -233,8 +233,14 @@ export const appearanceRoute = {
   render: appearancePage,
 };
 
-// --- SSH keys: listed, inspected, renamed and deleted from the web; generating and
-// importing private keys stays on the phone, where the key material lives.
+// --- SSH keys: listed, inspected, generated, imported, renamed and deleted from the
+// web; private key material and passphrases are write-only and stay on the phone.
+
+const SSH_KEY_TYPES = [
+  { value: "ecdsa-p384", label: "ECDSA P-384" },
+  { value: "ed25519", label: "Ed25519" },
+  { value: "rsa", label: "RSA 4096" },
+];
 
 function keyFacts(key) {
   return facts(
@@ -246,9 +252,11 @@ function keyFacts(key) {
 
 function sshKeysPage() {
   return mountPage(async () => {
-    const keys = await backend().listSshKeys();
+    const b = backend();
+    const keys = await b.listSshKeys();
     setTopbarTitle(null);
-    setTopbarActions(null);
+    const canAdd = can(b, "ssh", "operate") && supports(b, "ssh/save-key");
+    setTopbarActions(canAdd ? textButton(t("add"), openAddKey, { tone: "primary", iconName: "ic_add" }) : null);
     renderShell();
     const body = keys.length
       ? h("div", { class: "zt-row-group" }, keys.map((key) => actionRow({
@@ -259,6 +267,226 @@ function sshKeysPage() {
         })))
       : emptyPanel({ iconName: "ic_key", title: t("ssh_keys"), message: t("ssh_keys_empty") });
     return h("div", { class: "zt-page zt-settings" }, centeredList([body]));
+  });
+}
+
+function closeAllDialogs() {
+  document.getElementById("dialogRegion")?.replaceChildren();
+}
+
+function openAddKey() {
+  dialog({
+    title: t("add"),
+    wide: true,
+    body: h("div", { class: "zt-dialog-body" },
+      actionRow({
+        label: t("ssh_key_generate"),
+        iconName: "ic_add",
+        inPlace: true,
+        onClick: () => { closeAllDialogs(); generateKeyDialog(); },
+      }),
+      actionRow({
+        label: t("ssh_key_import"),
+        iconName: "ic_file_import",
+        inPlace: true,
+        onClick: () => { closeAllDialogs(); pickAndImportKeyFile(); },
+      })),
+    actions: [{ label: t("cancel"), onClick: () => false }],
+  });
+}
+
+function generateKeyDialog() {
+  let name = "";
+  let typeIndex = 0;
+  let passphrase = "";
+  let busy = false;
+  let confirmBtn = null;
+  let submit = null;
+
+  const syncConfirm = () => {
+    if (confirmBtn) confirmBtn.disabled = busy || !name.trim();
+  };
+
+  dialog({
+    title: t("ssh_key_generate"),
+    body: (close) => {
+      const nameInput = textInput({
+        value: name,
+        onInput: (v) => { name = v; syncConfirm(); },
+        attrs: { autocomplete: "off" },
+      });
+      const typeWrap = h("div");
+      const drawTypes = () => {
+        typeWrap.replaceChildren(segmented(
+          SSH_KEY_TYPES.map((item) => ({ label: item.label })),
+          typeIndex,
+          (index) => { typeIndex = index; drawTypes(); },
+        ));
+      };
+      drawTypes();
+      const passphraseInput = textInput({
+        value: passphrase,
+        type: "password",
+        onInput: (v) => { passphrase = v; },
+        attrs: { autocomplete: "new-password" },
+      });
+
+      const body = h("div", { class: "zt-dialog-body" },
+        field({ label: t("ssh_key_name") }, nameInput),
+        field({ label: t("ssh_key_type") }, typeWrap),
+        field({ label: t("ssh_key_passphrase_optional"), help: t("ssh_key_passphrase_purpose") }, passphraseInput));
+
+      queueMicrotask(() => {
+        confirmBtn = body.closest(".dialog")?.querySelector(".dialog-actions .button-primary") ?? null;
+        syncConfirm();
+      });
+
+      submit = async () => {
+        const trimmed = name.trim();
+        if (!trimmed || busy) return;
+        busy = true;
+        syncConfirm();
+        try {
+          await backend().saveSshKey({
+            name: trimmed,
+            type: SSH_KEY_TYPES[typeIndex].value,
+            ...(passphrase ? { passphrase } : {}),
+          });
+          close();
+          sshKeysPage();
+        } catch (error) {
+          busy = false;
+          syncConfirm();
+          toast(error?.message || t("err_generic"), { error: true });
+        }
+      };
+      return body;
+    },
+    actions: [
+      { label: t("cancel") },
+      {
+        label: t("ssh_key_generate_action"),
+        primary: true,
+        disabled: true,
+        onClick: () => {
+          submit?.();
+          return false;
+        },
+      },
+    ],
+  });
+}
+
+function pickAndImportKeyFile() {
+  const input = h("input", { type: "file", attrs: { accept: "*/*" } });
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    let privateKey;
+    try {
+      privateKey = await file.text();
+    } catch (error) {
+      console.error(error);
+      showImportError(t("ssh_key_import_unreadable"));
+      return;
+    }
+    if (!privateKey) {
+      showImportError(t("ssh_key_import_unreadable"));
+      return;
+    }
+    const name = file.name.replace(/\.[^.]+$/, "").trim() || file.name.trim() || "imported-key";
+    await attemptImportKey(name, privateKey, null, false);
+  });
+  input.click();
+}
+
+function importErrorKey(error) {
+  const detail = String(error?.detail?.detail ?? error?.message ?? "").toLowerCase();
+  if (detail.includes("passphrase")) return "passphrase";
+  if (detail.includes("curve")) return "ssh_key_import_ecdsa_only";
+  if (detail.includes("unsupported ssh key type")) return "ssh_key_import_unsupported";
+  if (detail.includes("could not read private key")) return "ssh_key_import_unreadable";
+  return null;
+}
+
+async function attemptImportKey(name, privateKey, passphrase, wrongPassphrase) {
+  try {
+    await backend().saveSshKey({
+      name,
+      privateKey,
+      ...(passphrase ? { passphrase } : {}),
+    });
+    sshKeysPage();
+  } catch (error) {
+    const mapped = importErrorKey(error);
+    if (mapped === "passphrase") {
+      importPassphraseDialog(name, privateKey, wrongPassphrase);
+      return;
+    }
+    if (mapped) {
+      showImportError(t(mapped));
+      return;
+    }
+    toast(error?.message || t("err_generic"), { error: true });
+  }
+}
+
+function importPassphraseDialog(name, privateKey, wrong) {
+  let passphrase = "";
+  let confirmBtn = null;
+  let submit = null;
+
+  const syncConfirm = () => {
+    if (confirmBtn) confirmBtn.disabled = passphrase.length === 0;
+  };
+
+  dialog({
+    title: t("ssh_passphrase_prompt"),
+    body: (close) => {
+      const input = textInput({
+        value: passphrase,
+        type: "password",
+        onInput: (v) => { passphrase = v; syncConfirm(); },
+        attrs: { autocomplete: "current-password" },
+      });
+      const body = h("div", { class: "zt-dialog-body" },
+        field({
+          label: t("ssh_passphrase_label"),
+          help: wrong ? t("ssh_passphrase_wrong") : null,
+        }, input));
+
+      queueMicrotask(() => {
+        confirmBtn = body.closest(".dialog")?.querySelector(".dialog-actions .button-primary") ?? null;
+        syncConfirm();
+      });
+
+      submit = () => {
+        if (!passphrase) return;
+        const entered = passphrase;
+        close();
+        attemptImportKey(name, privateKey, entered, true);
+      };
+      return body;
+    },
+    actions: [
+      { label: t("cancel") },
+      {
+        label: t("ssh_continue"),
+        primary: true,
+        disabled: true,
+        onClick: () => {
+          submit?.();
+          return false;
+        },
+      },
+    ],
+  });
+}
+
+function showImportError(message) {
+  dialog({
+    body: h("p", { class: "zt-dialog-text", text: message }),
+    actions: [{ label: t("close"), primary: true }],
   });
 }
 
@@ -308,8 +536,8 @@ function sshKeyDetailPage(params) {
         : h("p", { class: "zt-dialog-text zt-settings-block", text: t("ssh_key_hosts_none") }));
     if (can(backend(), "ssh", "operate")) {
       children.push(h("div", { class: "zt-row-group zt-manage" },
-        supports(backend(), "ssh/keys/save") ? actionRow({ label: t("rename"), iconName: "ic_edit", inPlace: true, onClick: () => renameKey(key) }) : null,
-        supports(backend(), "ssh/keys/delete") ? actionRow({ label: t("ssh_key_delete"), iconName: "ic_delete", danger: true, inPlace: true, onClick: () => deleteKey(key, hostNames) }) : null));
+        supports(backend(), "ssh/save-key") ? actionRow({ label: t("rename"), iconName: "ic_edit", inPlace: true, onClick: () => renameKey(key) }) : null,
+        supports(backend(), "ssh/delete-key") ? actionRow({ label: t("ssh_key_delete"), iconName: "ic_delete", danger: true, inPlace: true, onClick: () => deleteKey(key, hostNames) }) : null));
     }
     return h("div", { class: "zt-page zt-settings" }, centeredList(children));
   });
