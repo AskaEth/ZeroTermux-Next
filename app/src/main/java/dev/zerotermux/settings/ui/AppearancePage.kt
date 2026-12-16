@@ -190,12 +190,6 @@ internal fun AppearancePage(
                     steps = TERMINAL_FONT_SIZES.last - TERMINAL_FONT_SIZES.first - 1,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = sizeLabel },
                 )
-                Text(
-                    stringResource(R.string.terminal_font_size_body),
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 SwitchRow(
                     label = stringResource(R.string.terminal_bell_vibrate),
                     checked = bellVibrate,
@@ -342,10 +336,13 @@ private fun MotionScaleSlider(factor: Float, onChange: (Float) -> Unit) {
             stateDescription = value
         },
     )
-    Text(
-        stringResource(R.string.motion_scale_body),
-        modifier = Modifier.padding(horizontal = 16.dp),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        val labelStyle = MaterialTheme.typography.bodySmall
+        val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+        Text(stringResource(R.string.motion_scale_quicker), style = labelStyle, color = labelColor)
+        Text(stringResource(R.string.motion_scale_slower), style = labelStyle, color = labelColor)
+    }
 }

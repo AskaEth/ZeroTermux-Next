@@ -136,7 +136,8 @@
     <string name="motion_scale">动画时长</string>
     <string name="motion_scale_standard">标准</string>
     <string name="motion_scale_value">%1$s 倍</string>
-    <string name="motion_scale_body">往左更快，往右更慢。</string>
+    <string name="motion_scale_quicker">快</string>
+    <string name="motion_scale_slower">慢</string>
     <string name="terminal_colors_heading">终端配色</string>
     <string name="system_colors">系统配色</string>
     <string name="blue_theme">雾蓝</string>
@@ -861,7 +862,6 @@
     <string name="terminal_bar_app">跟随应用</string>
     <string name="terminal_font_size">字号</string>
     <string name="terminal_font_size_value">%1$d</string>
-    <string name="terminal_font_size_body">在终端里也可以用双指缩放调整。</string>
     <string name="terminal_bell_vibrate">响铃震动</string>
     <string name="terminal_key_vibrate">按键震动</string>
     <string name="terminal_gesture_mode">手势模式</string>

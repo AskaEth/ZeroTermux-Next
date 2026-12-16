@@ -143,7 +143,8 @@
     <string name="motion_scale">Animation length</string>
     <string name="motion_scale_standard">Standard</string>
     <string name="motion_scale_value">%1$s×</string>
-    <string name="motion_scale_body">Left is quicker, right is slower.</string>
+    <string name="motion_scale_quicker">Fast</string>
+    <string name="motion_scale_slower">Slow</string>
     <string name="terminal_colors_heading">Terminal colors</string>
     <string name="system_colors">System colors</string>
     <string name="blue_theme">Mist blue</string>
@@ -915,7 +916,6 @@
     <string name="terminal_bar_app">Follow the app</string>
     <string name="terminal_font_size">Font size</string>
     <string name="terminal_font_size_value">%1$d</string>
-    <string name="terminal_font_size_body">You can also pinch the terminal to change it.</string>
     <string name="terminal_bell_vibrate">Bell vibration</string>
     <string name="terminal_key_vibrate">Key press vibration</string>
     <string name="terminal_gesture_mode">Gesture mode</string>
