@@ -232,7 +232,8 @@ internal class RemoteHttpRoute(
         if (caller !is RemoteToolsCaller.Paired) {
             return errorReply(401, RemoteErrorKind.AUTH_REQUIRED)
         }
-        if (!caller.permission.allows(AccessZone.Environments, AccessLevel.Manage)) {
+        // A permission that no longer resolves (its template was deleted) grants nothing.
+        if (caller.permission?.allows(AccessZone.Environments, AccessLevel.Manage) != true) {
             return errorReply(403, RemoteErrorKind.PERMISSION_DENIED)
         }
         val ticket = bearerCred?.takeIf { it != pairedCred || it.endsWith(McpBackupDownloadRoute.TICKET_SUFFIX) }
