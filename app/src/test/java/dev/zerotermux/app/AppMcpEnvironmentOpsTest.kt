@@ -34,6 +34,7 @@ import dev.zerotermux.plugins.PluginRuntimeContribution
 import dev.zerotermux.plugins.PluginServices
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.server.data.McpBackupDownloadRoute
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -447,8 +448,8 @@ class AppMcpEnvironmentOpsTest {
         )
         val result = ops.export(7, null)
         val exported = (result as McpOpResult.Ok).value
-        assertEquals("7-work.ztbackup.tar.zst", exported.fileName)
-        val staged = File(filesDir, "mcp-exports/${exported.fileName}")
+        assertTrue(exported.fileName.endsWith(McpBackupDownloadRoute.TICKET_SUFFIX))
+        val staged = File(filesDir, "mcp-exports").listFiles()!!.single()
         assertTrue(staged.isFile)
         assertEquals(staged.length(), exported.sizeBytes)
         assertTrue(exported.sizeBytes > 0)
@@ -520,7 +521,7 @@ class AppMcpEnvironmentOpsTest {
         val error = (result as McpOpResult.Failed).error as McpToolError.Failed
         assertEquals(McpFailReason.Unknown, error.reason)
         assertEquals("the backup pack failed", error.detail)
-        assertFalse(File(filesDir, "mcp-exports/7-work.ztbackup.tar.zst").exists())
+        assertTrue(File(filesDir, "mcp-exports").listFiles()!!.isEmpty())
     }
 
     // ---- import ---------------------------------------------------------------
