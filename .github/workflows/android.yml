@@ -55,6 +55,13 @@ jobs:
       - name: Check translation tables
         run: python3 tools/i18n.py check
 
+      # The remote web pages in app/src/main/assets/remote are generated from tools/remote-web
+      # and committed with it; a source change without a rebuild would ship stale pages.
+      - name: Check the remote web build is committed
+        run: |
+          (cd tools/remote-web && npm ci && npm run build)
+          git diff --exit-code app/src/main/assets/remote tools/remote-web/src/i18n-data || { echo "随包网页与 tools/remote-web 源码不一致，重新构建 tools/remote-web 并提交" >&2; exit 1; }
+
       - name: Build and lint
         run: ./gradlew :app:checkArchitecture :app:checkDocs :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:checkNativeAlignment
 
