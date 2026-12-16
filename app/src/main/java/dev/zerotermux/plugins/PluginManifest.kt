@@ -24,6 +24,8 @@ internal data class PluginManifest(
     val sourceUrl: String,
     /** Issue tracker or feedback page; null hides the row on the detail page. */
     val feedbackUrl: String? = null,
+    /** Package-relative path to a monochrome 24x24 SVG icon; null uses the fallback initial. */
+    val icon: String? = null,
     /**
      * os-release words the plugin's scripts understand (`ID` or an `ID_LIKE` word, lowercased)
      * plus the literal `termux`; null means every environment. Matching lives in

@@ -124,6 +124,7 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
     if (feedback != null && !isHttpsUrl(feedback)) {
         problems += ManifestProblem(Kind.InvalidSource, "feedback")
     }
+    val icon = readOptionalPath(document, "icon", "icon", problems)
 
     val contributions = readContributions(document, problems)
     val settings = readOptionalString(document, "settings", "settings", problems)
@@ -144,6 +145,7 @@ private fun readManifest(document: JSONObject, problems: MutableList<ManifestPro
         license = license.orEmpty(),
         sourceUrl = source.orEmpty(),
         feedbackUrl = feedback,
+        icon = icon,
         environments = readEnvironments(document, problems),
         capabilities = capabilities,
         modifyEnvironment = modifyEnvironment,

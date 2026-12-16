@@ -1,5 +1,6 @@
 package dev.zerotermux.plugins
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.PluginRuntimeRef
 import dev.zerotermux.environment.RuntimeKind
@@ -26,6 +27,8 @@ internal data class InstalledPlugin(
     val outdatedSchema: Boolean = false,
     /** Unmet runtime dependencies blocking this plugin; non-empty keeps [enabled] false. */
     val dependencyIssues: List<PluginDependencyIssue> = emptyList(),
+    /** Parsed monochrome icon from the installed package; null shows the fallback initial. */
+    val icon: ImageVector? = null,
 ) {
     val id: String get() = manifest.id
     val dependencyBlocked: Boolean get() = dependencyIssues.isNotEmpty()

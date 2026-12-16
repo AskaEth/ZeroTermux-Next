@@ -1,6 +1,8 @@
 package dev.zerotermux.plugins.data
 
 import android.util.Log
+import dev.zerotermux.common.PathIcon
+import dev.zerotermux.common.PathIconResult
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.plugins.ExtraKeySpec
 import dev.zerotermux.plugins.PluginDataFileKind
@@ -422,7 +424,29 @@ internal object PluginPackages {
                 }
             }
         }
+        // Invalid or missing icon files are logged with the concrete reason; the plugin still
+        // installs and falls back to its initial avatar.
+        manifest.icon?.let { iconPath ->
+            val svg = entryText(archive, iconPath)
+            if (svg == null) {
+                logWarn("plugin ${manifest.id} icon '$iconPath' is missing in package")
+            } else {
+                when (val parsed = PathIcon.parse(svg)) {
+                    is PathIconResult.Success -> Unit
+                    is PathIconResult.Invalid ->
+                        logWarn("plugin ${manifest.id} icon '$iconPath' is invalid: ${parsed.reason}")
+                }
+            }
+        }
         return null
+    }
+
+    private fun logWarn(message: String) {
+        try {
+            Log.w(TAG, message)
+        } catch (_: RuntimeException) {
+            // Unit tests run against android.jar stubs where Log.w throws.
+        }
     }
 
     /** The text of a package entry already verified present by [referencedFiles]; null when unreadable as text. */
