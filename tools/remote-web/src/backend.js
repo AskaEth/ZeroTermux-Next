@@ -34,7 +34,8 @@ export function levelAtLeast(have, need) {
 // Session { key:string, kind:"environment"|"ssh", environmentId:number|null,
 //   sshHostId:string|null, number, directory, title, lastCommand, runningProgram,
 //   exitCode, connection, openedAt, lastActiveAt }
-// SshHost { id, name, address, username, port, systemPrettyName, lastConnectedAt }
+// SshHost { id, name, address, username, port, authMethod, keyId, systemPrettyName, lastConnectedAt }
+// SshKey { id, name, type, origin, hasPassphrase, hasPin, publicKey, fingerprint, usedBy, createdAt }
 // Plugin { id, name, version, summary, enabled, capabilities:string[], environments:number[],
 //   tampered, outdatedSchema, developer }
 // CatalogState { state:"ready"|"loading"|"unavailable"|"failed", entries:[{id,name,version,
@@ -122,7 +123,25 @@ export function normSession(raw) {
 
 export function normSshHost(raw) {
   if (!raw) return raw;
-  return { ...raw, systemPrettyName: raw.systemPrettyName ?? null, lastConnectedAt: raw.lastConnectedAt ?? null };
+  return {
+    ...raw,
+    authMethod: raw.authMethod ?? "password",
+    keyId: raw.keyId ?? null,
+    systemPrettyName: raw.systemPrettyName ?? null,
+    lastConnectedAt: raw.lastConnectedAt ?? null,
+  };
+}
+
+export function normSshKey(raw) {
+  if (!raw) return raw;
+  return {
+    ...raw,
+    hasPassphrase: raw.hasPassphrase ?? false,
+    hasPin: raw.hasPin ?? false,
+    publicKey: raw.publicKey ?? null,
+    fingerprint: raw.fingerprint ?? null,
+    usedBy: raw.usedBy ?? [],
+  };
 }
 
 export function normPlugin(raw) {
