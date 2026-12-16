@@ -1,20 +1,14 @@
 package dev.zerotermux.environment.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.key
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,7 +18,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,22 +29,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
-import dev.zerotermux.common.LEADING_ICON_SIZE
-import dev.zerotermux.common.AppTopBar
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.CheckRow
 import dev.zerotermux.common.facts
@@ -64,7 +54,6 @@ import dev.zerotermux.environment.ROOTFS_RUNTIMES
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.RuntimeProfileActions
-import dev.zerotermux.environment.defaultProfileId
 import dev.zerotermux.environment.isValidBindGuest
 import dev.zerotermux.environment.parseDnsServers
 
@@ -90,11 +79,13 @@ internal fun RuntimeProfileField(
     modifier: Modifier = Modifier,
     /** An icon for rows that sit among other icon rows, such as the details page's manage group. */
     icon: Int? = null,
+    /** Opens the profile detail page for editing an existing profile or creating a new one. */
+    onEditProfile: ((id: String, runtime: RuntimeKind?) -> Unit)? = null,
 ) {
     val options = profiles.filter { it.runtime == runtime }
     val selected = options.firstOrNull { it.id == selectedId } ?: options.firstOrNull { it.builtIn } ?: return
     var picking by rememberSaveable { mutableStateOf(false) }
-    var editing by rememberSaveable { mutableStateOf<RuntimeProfile?>(null) }
+    val canEdit = actions != null && onEditProfile != null
     AppActionRow(
         label = stringResource(R.string.runtime_profile),
         value = profileName(selected),
@@ -117,22 +108,30 @@ internal fun RuntimeProfileField(
                                 picking = false
                             },
                             supporting = usageText(usage[profile.id] ?: 0),
-                            trailingContent = actions?.let {
+                            trailingContent = if (canEdit) {
                                 {
-                                    ActionIconButton(onClick = { editing = profile }) {
+                                    ActionIconButton(
+                                        onClick = {
+                                            picking = false
+                                            onEditProfile(profile.id, null)
+                                        },
+                                    ) {
                                         AppIcon(
                                             R.drawable.ic_edit,
                                             description = stringResource(R.string.runtime_profile_edit_named, profileName(profile)),
                                         )
                                     }
                                 }
-                            },
+                            } else null,
                         )
                     }
-                    actions?.let {
+                    if (canEdit) {
                         AppActionRow(
                             stringResource(R.string.runtime_profile_new),
-                            onClick = { editing = RuntimeProfile(it.newId(), runtime, name = "") },
+                            onClick = {
+                                picking = false
+                                onEditProfile(actions.newId(), runtime)
+                            },
                             icon = R.drawable.ic_add,
                         )
                     }
@@ -141,31 +140,6 @@ internal fun RuntimeProfileField(
             confirmButton = {
                 ActionTextButton(onClick = { picking = false }) { Text(stringResource(R.string.close)) }
             },
-        )
-    }
-    val editActions = actions ?: return
-    editing?.let { profile ->
-        val isNew = options.none { it.id == profile.id }
-        RuntimeProfileEditor(
-            initial = profile,
-            isNew = isNew,
-            usedBy = usage[profile.id] ?: 0,
-            onSave = {
-                editActions.save(it)
-                // A configuration made from here is the one the person wants for this environment.
-                if (isNew) {
-                    onSelect(it.id)
-                    picking = false
-                }
-                editing = null
-            },
-            onCopy = { editing = it.copy(id = editActions.newId()) },
-            onDelete = {
-                editActions.delete(profile.id)
-                if (profile.id == selected.id) onSelect(defaultProfileId(runtime))
-                editing = null
-            },
-            onDismiss = { editing = null },
         )
     }
 }
@@ -180,12 +154,12 @@ internal fun RuntimeProfilesPage(
     profiles: List<RuntimeProfile>,
     usage: Map<String, Int>,
     actions: RuntimeProfileActions,
+    onOpenProfile: (id: String, runtime: RuntimeKind?) -> Unit,
     modifier: Modifier = Modifier,
     /** The saved profiles could not be read; the store keeps them untouched and takes no edits. */
     unreadable: Boolean = false,
     onReport: (() -> Unit)? = null,
 ) {
-    var editing by rememberSaveable { mutableStateOf<RuntimeProfile?>(null) }
     CenteredList(modifier) {
         if (unreadable) {
             item(key = "unreadable") {
@@ -208,58 +182,43 @@ internal fun RuntimeProfilesPage(
                         key(profile.id) {
                             AppActionRow(
                                 profileName(profile),
-                                onClick = { editing = profile },
+                                onClick = { onOpenProfile(profile.id, null) },
                                 supporting = usageText(usage[profile.id] ?: 0),
                             )
                         }
                     }
                     AppActionRow(
                         stringResource(R.string.runtime_profile_new),
-                        onClick = { editing = RuntimeProfile(actions.newId(), runtime, name = "") },
+                        onClick = { onOpenProfile(actions.newId(), runtime) },
                         icon = R.drawable.ic_add,
                     )
                 }
             }
         }
     }
-    editing?.let { profile ->
-        RuntimeProfileEditor(
-            initial = profile,
-            isNew = profiles.none { it.id == profile.id },
-            usedBy = usage[profile.id] ?: 0,
-            onSave = {
-                actions.save(it)
-                editing = null
-            },
-            onCopy = { editing = it.copy(id = actions.newId()) },
-            onDelete = {
-                actions.delete(profile.id)
-                editing = null
-            },
-            onDismiss = { editing = null },
-        )
-    }
 }
 
 /**
- * Edits one profile on a full screen of its own, since a chroot profile has many settings. Only
- * the settings its runtime uses are shown. Saving is explicit; closing discards the changes.
+ * Edits one profile as a secondary page, since a chroot profile has many settings. Only the
+ * settings its runtime uses are shown. Saving is explicit; navigating back discards changes.
  */
 @Composable
-private fun RuntimeProfileEditor(
+internal fun RuntimeProfileDetailPage(
     initial: RuntimeProfile,
-    isNew: Boolean,
-    usedBy: Int,
-    onSave: (RuntimeProfile) -> Unit,
-    /** Starts a new profile from the current settings, for one environment that needs its own; the caller gives it an id. */
-    onCopy: (RuntimeProfile) -> Unit,
-    onDelete: () -> Unit,
-    onDismiss: () -> Unit,
+    profiles: List<RuntimeProfile>,
+    usage: Map<String, Int>,
+    actions: RuntimeProfileActions,
+    onSaved: (profile: RuntimeProfile, isNew: Boolean) -> Unit,
+    onDeleted: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    var draft by rememberSaveable(initial.id) { mutableStateOf(initial) }
-    var dnsText by rememberSaveable(initial.id) { mutableStateOf(initial.dns.joinToString(", ")) }
-    var memoryText by rememberSaveable(initial.id) { mutableStateOf(initial.memoryLimitMb?.toString().orEmpty()) }
-    var cpuText by rememberSaveable(initial.id) { mutableStateOf(initial.cpuLimitPercent?.toString().orEmpty()) }
+    var currentInitial by rememberSaveable(initial.id) { mutableStateOf(initial) }
+    val isNew = profiles.none { it.id == currentInitial.id }
+    val usedBy = usage[currentInitial.id] ?: 0
+    var draft by rememberSaveable(currentInitial.id) { mutableStateOf(currentInitial) }
+    var dnsText by rememberSaveable(currentInitial.id) { mutableStateOf(currentInitial.dns.joinToString(", ")) }
+    var memoryText by rememberSaveable(currentInitial.id) { mutableStateOf(currentInitial.memoryLimitMb?.toString().orEmpty()) }
+    var cpuText by rememberSaveable(currentInitial.id) { mutableStateOf(currentInitial.cpuLimitPercent?.toString().orEmpty()) }
     var addingBind by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val memory = memoryText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
@@ -269,185 +228,188 @@ private fun RuntimeProfileEditor(
     // Null while the text holds an entry that is not an IP address; saving is
     // refused rather than writing a resolv.conf the resolver cannot use.
     val dnsServers = parseDnsServers(dnsText)
-    val canSave = (initial.builtIn || !draft.name.isNullOrBlank()) && numbersValid && dnsServers != null
+    val canSave = (currentInitial.builtIn || !draft.name.isNullOrBlank()) && numbersValid && dnsServers != null
     fun result() = draft.copy(
-        name = if (initial.builtIn) null else draft.name?.trim(),
+        name = if (currentInitial.builtIn) null else draft.name?.trim(),
         dns = dnsServers.orEmpty(),
         memoryLimitMb = memory,
         cpuLimitPercent = cpu,
         // The engine sets a host name only inside its own namespace, so it is dropped without one.
         hostname = draft.hostname?.trim()?.takeIf { it.isNotEmpty() && draft.isolate },
     )
-    val chroot = initial.runtime == RuntimeKind.Chroot
+    val chroot = currentInitial.runtime == RuntimeKind.Chroot
     val copyName = stringResource(
         R.string.runtime_profile_copy_name,
         draft.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.runtime_profile_default),
     )
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        // Edge to edge like the pages it opens from; the Scaffold keeps content clear of the system bars.
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Scaffold(
-            topBar = {
-                AppTopBar(
-                    title = stringResource(if (isNew) R.string.runtime_profile_new else R.string.runtime_profile_edit),
-                    navigationIcon = {
-                        ActionIconButton(onClick = onDismiss) {
-                            AppIcon(R.drawable.ic_close, modifier = Modifier.size(LEADING_ICON_SIZE), description = stringResource(R.string.cancel))
-                        }
+    CenteredList(modifier.fillMaxSize()) {
+        item(key = "header") {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionHeading(
+                        stringResource(if (isNew) R.string.runtime_profile_new else R.string.runtime_profile_edit),
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        stringResource(currentInitial.runtime.label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ActionTextButton(
+                    onClick = {
+                        val saved = result()
+                        actions.save(saved)
+                        onSaved(saved, isNew)
                     },
-                    actions = {
-                        ActionTextButton(onClick = { onSave(result()) }, enabled = canSave) {
-                            Text(stringResource(R.string.save))
-                        }
-                    },
+                    enabled = canSave,
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            }
+        }
+        item(key = "name") {
+            // Texts and fields take the rows' 16 dp inset, so the page keeps one left edge.
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (currentInitial.builtIn) {
+                    Text(stringResource(R.string.runtime_profile_default), style = MaterialTheme.typography.titleMedium)
+                } else {
+                    OutlinedTextField(
+                        value = draft.name.orEmpty(),
+                        onValueChange = { draft = draft.copy(name = it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.runtime_profile_name)) },
+                        supportingText = { FieldSupportingText(null) },
+                        singleLine = true,
+                    )
+                }
+                // Profiles are shared on purpose; saying how widely keeps an edit from surprising anyone.
+                if (usedBy > 1) {
+                    Text(
+                        pluralStringResource(R.plurals.runtime_profile_shared, usedBy, usedBy),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        item {
+            RowGroup(title = null) {
+                SwitchRow(
+                    label = stringResource(R.string.profile_storage),
+                    supporting = stringResource(R.string.profile_storage_body),
+                    checked = draft.sharedStorage,
+                    onChecked = { draft = draft.copy(sharedStorage = it) },
                 )
-            },
-        ) { padding ->
-            CenteredList(Modifier.fillMaxSize().padding(padding)) {
-                item {
-                    // Texts and fields take the rows' 16 dp inset, so the page keeps one left edge.
-                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(initial.runtime.label), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (initial.builtIn) {
-                            Text(stringResource(R.string.runtime_profile_default), style = MaterialTheme.typography.headlineSmall)
-                        } else {
+                if (currentInitial.runtime == RuntimeKind.PRoot) {
+                    SwitchRow(
+                        label = stringResource(R.string.profile_fake_root),
+                        supporting = stringResource(R.string.profile_fake_root_body),
+                        checked = draft.fakeRoot,
+                        onChecked = { draft = draft.copy(fakeRoot = it) },
+                    )
+                }
+                if (chroot) {
+                    SwitchRow(
+                        label = stringResource(R.string.profile_isolate),
+                        supporting = stringResource(R.string.profile_isolate_body),
+                        checked = draft.isolate,
+                        onChecked = { draft = draft.copy(isolate = it) },
+                    )
+                    SwitchRow(
+                        label = stringResource(R.string.profile_read_only_root),
+                        supporting = stringResource(R.string.profile_read_only_root_body),
+                        checked = draft.readOnlyRoot,
+                        onChecked = { draft = draft.copy(readOnlyRoot = it) },
+                    )
+                }
+            }
+        }
+        item(key = "binds") {
+            RowGroup(
+                stringResource(R.string.profile_binds),
+                modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
+            ) {
+                draft.binds.forEach { bind ->
+                    key(bind.host to bind.guest) {
+                        ListItem(
+                            headlineContent = { Text(keepTogether(bind.guest)) },
+                            supportingContent = {
+                                Text(
+                                    facts(
+                                        bind.host,
+                                        stringResource(R.string.profile_bind_read_only).takeIf { bind.readOnly },
+                                    ),
+                                )
+                            },
+                            trailingContent = {
+                                ActionIconButton(onClick = { draft = draft.copy(binds = draft.binds - bind) }) {
+                                    AppIcon(R.drawable.ic_delete, description = stringResource(R.string.profile_bind_remove, bind.guest))
+                                }
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        )
+                    }
+                }
+                AppActionRow(stringResource(R.string.profile_bind_add), onClick = { addingBind = true }, icon = R.drawable.ic_add)
+            }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = dnsText,
+                    onValueChange = { dnsText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.profile_dns)) },
+                    placeholder = { Text(stringResource(R.string.profile_dns_hint)) },
+                    isError = dnsText.isNotBlank() && dnsServers == null,
+                    supportingText = {
+                        FieldSupportingText(
+                            if (dnsText.isNotBlank() && dnsServers == null) {
+                                stringResource(R.string.profile_dns_invalid)
+                            } else null,
+                        )
+                    },
+                    singleLine = true,
+                )
+                Reveal(visible = chroot) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        NumberField(memoryText, { memoryText = it }, R.string.profile_memory)
+                        NumberField(cpuText, { cpuText = it }, R.string.profile_cpu)
+                        // A host name only exists inside separate namespaces, so the field follows that switch.
+                        Reveal(visible = draft.isolate) {
                             OutlinedTextField(
-                                value = draft.name.orEmpty(),
-                                onValueChange = { draft = draft.copy(name = it) },
+                                value = draft.hostname.orEmpty(),
+                                onValueChange = { draft = draft.copy(hostname = it) },
                                 modifier = Modifier.fillMaxWidth(),
-                                label = { Text(stringResource(R.string.runtime_profile_name)) },
+                                label = { Text(stringResource(R.string.profile_hostname)) },
                                 supportingText = { FieldSupportingText(null) },
+                                placeholder = { Text(stringResource(R.string.profile_hostname_hint)) },
                                 singleLine = true,
                             )
                         }
-                        // Profiles are shared on purpose; saying how widely keeps an edit from surprising anyone.
-                        if (usedBy > 1) {
-                            Text(
-                                pluralStringResource(R.plurals.runtime_profile_shared, usedBy, usedBy),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                 }
-                item {
-                    RowGroup(title = null) {
-                        SwitchRow(
-                            label = stringResource(R.string.profile_storage),
-                            supporting = stringResource(R.string.profile_storage_body),
-                            checked = draft.sharedStorage,
-                            onChecked = { draft = draft.copy(sharedStorage = it) },
+            }
+        }
+        if (!isNew) {
+            item {
+                Column {
+                    AppActionRow(
+                        stringResource(R.string.runtime_profile_copy),
+                        onClick = { currentInitial = result().copy(id = actions.newId(), name = copyName) },
+                        icon = R.drawable.ic_add,
+                    )
+                    if (!currentInitial.builtIn) {
+                        AppActionRow(
+                            stringResource(R.string.runtime_profile_delete),
+                            onClick = { confirmDelete = true },
+                            icon = R.drawable.ic_delete,
+                            destructive = true,
                         )
-                        if (initial.runtime == RuntimeKind.PRoot) {
-                            SwitchRow(
-                                label = stringResource(R.string.profile_fake_root),
-                                supporting = stringResource(R.string.profile_fake_root_body),
-                                checked = draft.fakeRoot,
-                                onChecked = { draft = draft.copy(fakeRoot = it) },
-                            )
-                        }
-                        if (chroot) {
-                            SwitchRow(
-                                label = stringResource(R.string.profile_isolate),
-                                supporting = stringResource(R.string.profile_isolate_body),
-                                checked = draft.isolate,
-                                onChecked = { draft = draft.copy(isolate = it) },
-                            )
-                            SwitchRow(
-                                label = stringResource(R.string.profile_read_only_root),
-                                supporting = stringResource(R.string.profile_read_only_root_body),
-                                checked = draft.readOnlyRoot,
-                                onChecked = { draft = draft.copy(readOnlyRoot = it) },
-                            )
-                        }
-                    }
-                }
-                item(key = "binds") {
-                    RowGroup(
-                        stringResource(R.string.profile_binds),
-                        modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
-                    ) {
-                        draft.binds.forEach { bind ->
-                            key(bind.host to bind.guest) {
-                                ListItem(
-                                headlineContent = { Text(keepTogether(bind.guest)) },
-                                supportingContent = {
-                                    Text(
-                                        facts(
-                                            bind.host,
-                                            stringResource(R.string.profile_bind_read_only).takeIf { bind.readOnly },
-                                        ),
-                                    )
-                                },
-                                trailingContent = {
-                                    ActionIconButton(onClick = { draft = draft.copy(binds = draft.binds - bind) }) {
-                                        AppIcon(R.drawable.ic_delete, description = stringResource(R.string.profile_bind_remove, bind.guest))
-                                    }
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            )
-                            }
-                        }
-                        AppActionRow(stringResource(R.string.profile_bind_add), onClick = { addingBind = true }, icon = R.drawable.ic_add)
-                    }
-                }
-                item {
-                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(
-                            value = dnsText,
-                            onValueChange = { dnsText = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.profile_dns)) },
-                            placeholder = { Text(stringResource(R.string.profile_dns_hint)) },
-                            isError = dnsText.isNotBlank() && dnsServers == null,
-                            supportingText = {
-                                FieldSupportingText(
-                                    if (dnsText.isNotBlank() && dnsServers == null) {
-                                        stringResource(R.string.profile_dns_invalid)
-                                    } else null,
-                                )
-                            },
-                            singleLine = true,
-                        )
-                        Reveal(visible = chroot) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                NumberField(memoryText, { memoryText = it }, R.string.profile_memory)
-                                NumberField(cpuText, { cpuText = it }, R.string.profile_cpu)
-                                // A host name only exists inside separate namespaces, so the field follows that switch.
-                                Reveal(visible = draft.isolate) {
-                                    OutlinedTextField(
-                                        value = draft.hostname.orEmpty(),
-                                        onValueChange = { draft = draft.copy(hostname = it) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        label = { Text(stringResource(R.string.profile_hostname)) },
-                                        supportingText = { FieldSupportingText(null) },
-                                        placeholder = { Text(stringResource(R.string.profile_hostname_hint)) },
-                                        singleLine = true,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                if (!isNew) {
-                    item {
-                        Column {
-                            AppActionRow(
-                                stringResource(R.string.runtime_profile_copy),
-                                onClick = { onCopy(result().copy(name = copyName)) },
-                                icon = R.drawable.ic_add,
-                            )
-                            if (!initial.builtIn) {
-                                AppActionRow(
-                                    stringResource(R.string.runtime_profile_delete),
-                                    onClick = { confirmDelete = true },
-                                    icon = R.drawable.ic_delete,
-                                    destructive = true,
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -466,11 +428,18 @@ private fun RuntimeProfileEditor(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.runtime_profile_delete_confirm, keepTogether(profileName(initial)))) },
+            title = { Text(stringResource(R.string.runtime_profile_delete_confirm, keepTogether(profileName(currentInitial)))) },
             text = { Text(stringResource(R.string.runtime_profile_delete_body)) },
             dismissButton = { ActionTextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
             confirmButton = {
-                ActionTextButton(onClick = onDelete, contentColor = MaterialTheme.colorScheme.error) {
+                ActionTextButton(
+                    onClick = {
+                        confirmDelete = false
+                        actions.delete(currentInitial.id)
+                        onDeleted()
+                    },
+                    contentColor = MaterialTheme.colorScheme.error,
+                ) {
                     Text(stringResource(R.string.delete))
                 }
             },

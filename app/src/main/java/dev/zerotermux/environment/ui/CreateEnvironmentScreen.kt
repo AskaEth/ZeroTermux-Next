@@ -146,6 +146,9 @@ internal fun CreateEnvironmentScreen(
     onSendReport: ((ProblemReportDraft) -> Unit)? = null,
     initialDistribution: Distribution? = null,
     existingNames: List<String> = emptyList(),
+    createdProfileId: String? = null,
+    onConsumedCreatedProfile: () -> Unit = {},
+    onEditProfile: ((id: String, runtime: RuntimeKind?) -> Unit)? = null,
 ) {
     // A second copy of the same distribution gets a numbered name up front, so two rows never look identical.
     fun uniqueName(text: String): String {
@@ -173,6 +176,12 @@ internal fun CreateEnvironmentScreen(
     var distribution by rememberSaveable { mutableStateOf(initialPackage?.distribution ?: Distribution.Debian) }
     var name by rememberSaveable { mutableStateOf(initialName) }
     var profileId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(createdProfileId) {
+        if (createdProfileId != null) {
+            profileId = createdProfileId
+            onConsumedCreatedProfile()
+        }
+    }
     // A runtime picked for a package exported under chroot, waiting for the warning to be confirmed.
     var leavingChrootFor by rememberSaveable { mutableStateOf<RuntimeKind?>(null) }
     // The first runtime the package allows that this device can run.
@@ -642,6 +651,7 @@ internal fun CreateEnvironmentScreen(
                                 actions = profileActions,
                                 onSelect = { profileId = it },
                                 modifier = Modifier.rowBleed(),
+                                onEditProfile = onEditProfile,
                             )
                         }
                         if (source == CreationSource.Cloud) {

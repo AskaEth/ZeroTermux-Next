@@ -389,6 +389,7 @@ internal fun ZeroTermuxApp(
         itemId = nav.pluginId.takeIf { page == Page.PluginDetail || page == Page.PluginHome }
             ?: nav.sshKeyId.takeIf { page == Page.SshKeyDetail }
             ?: nav.accessTemplateId.takeIf { page == Page.AccessTemplateDetail }
+            ?: nav.runtimeProfileId.takeIf { page == Page.RuntimeProfileDetail }
             ?: nav.mcpServiceId.takeIf { page == Page.McpService || page == Page.McpServicePermission }
             ?: nav.licenseId.takeIf { page == Page.LicenseDetail },
         sshHostId = sshHost?.id.takeIf { page == Page.SshTerminal },
@@ -476,6 +477,13 @@ internal fun ZeroTermuxApp(
     fun showTerminal(environment: Long, session: Long) = nav.showTerminal(environment, session)
 
     var openWhenRunning by rememberSaveable { mutableStateOf<Long?>(null) }
+    var createdProfileIdForCreation by rememberSaveable { mutableStateOf<String?>(null) }
+    fun openProfileEditor(origin: Page?, id: String, runtime: RuntimeKind?) {
+        nav.runtimeProfileOrigin = origin
+        nav.runtimeProfileId = id
+        nav.runtimeProfileRuntime = runtime
+        nav.page = Page.RuntimeProfileDetail
+    }
 
     fun openTerminal(id: Long) {
         model.backend.openSession(id)?.let { showTerminal(id, it) }
@@ -961,7 +969,7 @@ internal fun ZeroTermuxApp(
             val title = when (key.page) {
                 Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
                 Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai, Page.RuntimeProfiles,
-                Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors, Page.AccessTemplates, Page.AccessTemplateDetail,
+                Page.RuntimeProfileDetail, Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors, Page.AccessTemplates, Page.AccessTemplateDetail,
                 Page.Mcp, Page.McpService, Page.McpServicePermission, Page.RemoteAccess, Page.RemoteAccessPermission -> settingsTitle(key.page)
                 Page.Repair -> stringResource(R.string.repair_mode)
                 Page.Creation -> stringResource(R.string.create_environment_title)
@@ -1148,6 +1156,9 @@ internal fun ZeroTermuxApp(
                     profiles = profiles,
                     profileUsage = profileUsage(snapshot.environments),
                     profileActions = profileActions,
+                    createdProfileId = createdProfileIdForCreation,
+                    onConsumedCreatedProfile = { createdProfileIdForCreation = null },
+                    onEditProfile = { id, rt -> openProfileEditor(Page.Creation, id, rt) },
                     catalog = catalogItems,
                     catalogState = catalogState,
                     catalogConfigured = model.catalogRepository.configured,
@@ -1370,7 +1381,7 @@ internal fun ZeroTermuxApp(
                     Page.Creation -> Unit
                     Page.Settings, Page.Debug, Page.HomeDisplay, Page.StartPage, Page.Language, Page.Permissions,
                     Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai,
-                    Page.RuntimeProfiles, Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors, Page.AccessTemplates, Page.AccessTemplateDetail,
+                    Page.RuntimeProfiles, Page.RuntimeProfileDetail, Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors, Page.AccessTemplates, Page.AccessTemplateDetail,
                     Page.Mcp, Page.McpService, Page.McpServicePermission, Page.RemoteAccess, Page.RemoteAccessPermission -> SettingsRoute(
                         page = key.page,
                         keyId = key.itemId,
@@ -1392,6 +1403,15 @@ internal fun ZeroTermuxApp(
                         permissionStates = permissionStates,
                         onGrantPermission = requestPermission,
                         onClose = ::closePage,
+                        onProfileSaved = { saved, isNew ->
+                            if (isNew) {
+                                when (nav.runtimeProfileOrigin) {
+                                    Page.Creation -> createdProfileIdForCreation = saved.id
+                                    Page.Details -> nav.environmentId?.let { model.backend.setProfile(it, saved.id) }
+                                    else -> Unit
+                                }
+                            }
+                        },
                         modifier = modifier,
                     )
                     Page.Repair -> RepairPage(
@@ -1450,6 +1470,7 @@ internal fun ZeroTermuxApp(
                             profileUsage = profileUsage(snapshot.environments),
                             profileActions = profileActions,
                             onProfile = { model.backend.setProfile(environment.id, it) },
+                            onEditProfile = { id, rt -> openProfileEditor(Page.Details, id, rt) },
                             exportJobs = model.exportJobs,
                             onCancelExport = model::cancelExport,
                             onExport = { uri, name ->

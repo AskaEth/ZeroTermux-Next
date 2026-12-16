@@ -84,6 +84,7 @@ import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.ManifestExport
+import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.RuntimeProfileActions
 import dev.zerotermux.environment.TerminalSession
@@ -161,6 +162,7 @@ internal fun EnvironmentDetails(
     onSendExportReport: ((ExportJob.Failed) -> Unit)? = null,
     /** The plugin runtime's resolved name; null for environments on built-in runtimes. */
     pluginRuntimeName: String? = null,
+    onEditProfile: ((id: String, runtime: RuntimeKind?) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val name = environment.displayName()
@@ -448,6 +450,7 @@ internal fun EnvironmentDetails(
                         actions = profileActions,
                         onSelect = onProfile,
                         icon = R.drawable.ic_settings,
+                        onEditProfile = onEditProfile,
                     )
                 }
                 // Export packs the real files on disk; a runtime without a backup path has none.

@@ -10,13 +10,14 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import dev.zerotermux.environment.Distribution
+import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.settings.Destination
 
 /** Every screen above the three top-level destinations. */
 internal enum class Page {
     Settings, Debug, HomeDisplay, StartPage, Language, Permissions, Repair, Sync, SshKeys, SshKeyDetail,
     About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginHome, PluginDetail, PluginImport,
-    RuntimeProfiles, TerminalSettings, ProblemReport, Community, Appearance, TerminalColors,
+    RuntimeProfiles, RuntimeProfileDetail, TerminalSettings, ProblemReport, Community, Appearance, TerminalColors,
     AccessTemplates, AccessTemplateDetail, Mcp, McpService, McpServicePermission, RemoteAccess, RemoteAccessPermission,
 }
 
@@ -44,6 +45,8 @@ internal class AppNavigation(startPage: Destination) {
     var pluginId by mutableStateOf<String?>(null)
     var sshKeyId by mutableStateOf<String?>(null)
     var accessTemplateId by mutableStateOf<String?>(null)
+    var runtimeProfileId by mutableStateOf<String?>(null)
+    var runtimeProfileRuntime by mutableStateOf<RuntimeKind?>(null)
     var mcpServiceId by mutableStateOf<String?>(null)
     var licenseId by mutableStateOf<String?>(null)
     var createFor by mutableStateOf<Distribution?>(null)
@@ -63,9 +66,12 @@ internal class AppNavigation(startPage: Destination) {
     var communityFromReport by mutableStateOf(false)
     /** A template opened from a service's permission page goes back there instead of to the template list. */
     var templateOrigin by mutableStateOf<Page?>(null)
+    /** A runtime profile opened from creation or details goes back there instead of to Settings > Runtime configurations. */
+    var runtimeProfileOrigin by mutableStateOf<Page?>(null)
 
     private fun Page.parent(): Page? = when (this) {
         Page.SshKeyDetail -> Page.SshKeys
+        Page.RuntimeProfileDetail -> runtimeProfileOrigin ?: Page.RuntimeProfiles
         Page.AccessTemplateDetail -> templateOrigin ?: Page.AccessTemplates
         Page.McpServicePermission -> Page.McpService
         Page.McpService -> Page.Mcp
@@ -114,6 +120,7 @@ internal class AppNavigation(startPage: Destination) {
             if (current == Page.ProblemReport) reportOrigin = null
             if (current == Page.Community) communityFromReport = false
             if (current == Page.AccessTemplateDetail) templateOrigin = null
+            if (current == Page.RuntimeProfileDetail) runtimeProfileOrigin = null
             page = parent
             return
         }
@@ -156,6 +163,8 @@ internal class AppNavigation(startPage: Destination) {
         pluginId = null
         sshKeyId = null
         accessTemplateId = null
+        runtimeProfileId = null
+        runtimeProfileRuntime = null
         mcpServiceId = null
         licenseId = null
         createFor = null
@@ -166,6 +175,7 @@ internal class AppNavigation(startPage: Destination) {
         reportOrigin = null
         communityFromReport = false
         templateOrigin = null
+        runtimeProfileOrigin = null
     }
 
     companion object {
@@ -176,6 +186,7 @@ internal class AppNavigation(startPage: Destination) {
                     it.pluginId, it.sshKeyId, it.licenseId, it.createFor?.name, it.permissionsFromSettings, it.terminalFromDetails,
                     it.pluginFromDetails, it.reportOrigin?.name, it.communityFromReport, it.accessTemplateId,
                     it.mcpServiceId, it.pluginDetailFromHome, it.templateOrigin?.name,
+                    it.runtimeProfileId, it.runtimeProfileRuntime?.name, it.runtimeProfileOrigin?.name,
                 )
             },
             restore = { saved ->
@@ -197,6 +208,9 @@ internal class AppNavigation(startPage: Destination) {
                     mcpServiceId = saved[15] as String?
                     pluginDetailFromHome = saved[16] as Boolean
                     templateOrigin = (saved[17] as String?)?.let(Page::valueOf)
+                    runtimeProfileId = saved[18] as String?
+                    runtimeProfileRuntime = (saved[19] as String?)?.let(RuntimeKind::valueOf)
+                    runtimeProfileOrigin = (saved[20] as String?)?.let(Page::valueOf)
                 }
             },
         )

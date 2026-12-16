@@ -32,6 +32,7 @@ import dev.zerotermux.ai.ui.AiSettingsPage
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.ui.RuntimeProfileDetailPage
 import dev.zerotermux.environment.ui.RuntimeProfilesPage
 import dev.zerotermux.environment.ui.displayName
 import dev.zerotermux.plugins.ui.resolve
@@ -90,7 +91,7 @@ internal fun settingsTitle(page: Page): String = when (page) {
         Page.Licenses, Page.LicenseDetail -> stringResource(R.string.open_source_licenses)
         Page.Sync -> stringResource(R.string.sync)
         Page.Ai -> stringResource(R.string.ai_assistant)
-        Page.RuntimeProfiles -> stringResource(R.string.runtime_profiles)
+        Page.RuntimeProfiles, Page.RuntimeProfileDetail -> stringResource(R.string.runtime_profiles)
         Page.TerminalSettings -> stringResource(R.string.terminal)
         Page.Appearance -> stringResource(R.string.appearance_settings)
         Page.TerminalColors -> stringResource(R.string.custom_colors)
@@ -125,6 +126,7 @@ internal fun SettingsRoute(
     permissionStates: Map<AppPermission, Boolean>,
     onGrantPermission: (AppPermission) -> Unit,
     onClose: () -> Unit,
+    onProfileSaved: (RuntimeProfile, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -221,10 +223,38 @@ internal fun SettingsRoute(
             profiles = profiles,
             usage = profileUsage,
             actions = model.profileActions,
+            onOpenProfile = { id, runtime ->
+                nav.runtimeProfileOrigin = null
+                nav.runtimeProfileId = id
+                nav.runtimeProfileRuntime = runtime
+                nav.page = Page.RuntimeProfileDetail
+            },
             modifier = modifier,
             unreadable = profilesUnreadable,
             onReport = onSendReport?.let { send -> { send(runtimeProfilesReportDraft()) } },
         )
+        Page.RuntimeProfileDetail -> {
+            val target = latestNonNull(
+                profiles.find { it.id == nav.runtimeProfileId }
+                    ?: nav.runtimeProfileId?.let { id ->
+                        nav.runtimeProfileRuntime?.let { runtime -> RuntimeProfile(id, runtime, name = "") }
+                    },
+            )
+            target?.let { initial ->
+                RuntimeProfileDetailPage(
+                    initial = initial,
+                    profiles = profiles,
+                    usage = profileUsage,
+                    actions = model.profileActions,
+                    onSaved = { saved, isNew ->
+                        onProfileSaved(saved, isNew)
+                        onClose()
+                    },
+                    onDeleted = onClose,
+                    modifier = modifier,
+                )
+            }
+        }
         Page.HomeDisplay -> HomeDisplayPage(
             settings = navigation.home,
             onChange = { model.setNavigation(navigation.copy(home = it)) },
