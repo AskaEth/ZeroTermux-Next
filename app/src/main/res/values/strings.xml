@@ -721,7 +721,7 @@
     <string name="community_groups">Community groups</string>
     <string name="community_qq">QQ groups</string>
     <string name="community_qq_quiet">Quiet group</string>
-    <string name="community_qq_quiet_note">join this one first</string>
+    <string name="community_qq_quiet_note">Join this one first</string>
     <string name="community_qq_first">Group 1</string>
     <string name="community_qq_second">Group 2</string>
     <string name="community_telegram" translatable="false">Telegram</string>

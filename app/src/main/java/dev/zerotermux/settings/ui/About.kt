@@ -176,9 +176,10 @@ internal fun LicensesPage(
             RowGroup(title = null) {
                 components.forEach { component ->
                     val purpose = component.purpose?.let { it.resolved() }
+                    val summary = facts(component.version, component.license.resolved())
                     LinkRow(
                         component.name,
-                        facts(purpose, component.license.resolved(), component.version),
+                        listOfNotNull(summary.takeIf { it.isNotEmpty() }, purpose).joinToString("\n"),
                         R.drawable.ic_chevron,
                         onClick = { onOpen(component.id) },
                     )
