@@ -164,7 +164,8 @@ export function environmentState(env, sessions, now = Date.now()) {
     : installing || status === "starting" ? "warn"
     : status === "running" ? "ok" : "neutral";
   return h("div", { class: "zt-env-state" },
-    label ? h("span", { class: `zt-dot is-${tone}` }) : null,
+    // As on the phone: a busy state (starting, installing) spins in amber; the others are dots.
+    label ? h("span", { class: tone === "warn" ? "zt-spinner zt-state-spinner" : `zt-dot is-${tone}` }) : null,
     h("span", { class: "zt-env-state-text", text: facts(label, detail) }));
 }
 

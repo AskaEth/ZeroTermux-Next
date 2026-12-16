@@ -360,11 +360,9 @@ svg { display: block; }
 .zt-dot.is-ok { background: var(--ok); }
 .zt-dot.is-warn { background: var(--warn); }
 .zt-dot.is-bad { background: var(--bad); }
-.zt-dot.is-warn::after {
-  content: ""; position: absolute; inset: 0; border-radius: 50%;
-  background: var(--warn);
-  animation: zt-ring 2.4s cubic-bezier(0, 0, .2, 1) infinite;
-}
+/* The phone's StatusAmber spinner for a state still under way; status dots never pulse. */
+.zt-state-spinner { width: 10px; height: 10px; border-width: 2px; color: #e0a100; }
+.zt-env-state > .zt-state-spinner { margin-top: calc((1lh - 10px) / 2); }
 
 /* The highlight that glides between selected rows in the split view. */
 .zt-glide {
@@ -892,7 +890,6 @@ textarea.field-input { min-height: 96px; resize: vertical; line-height: 1.5; }
 /* ---------- motion ---------- */
 
 @keyframes zt-spin { to { transform: rotate(360deg); } }
-@keyframes zt-ring { from { transform: scale(1); opacity: .45; } to { transform: scale(2.8); opacity: 0; } }
 @keyframes zt-fade { from { opacity: 0; } }
 @keyframes zt-fade-out { to { opacity: 0; } }
 @keyframes zt-pop { from { opacity: 0; transform: scale(.96); } }
