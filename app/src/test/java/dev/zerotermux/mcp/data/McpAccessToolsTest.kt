@@ -19,7 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Permission gating, wire JSON shapes and full-access rejection for `access/*` tools.
+ * Permission gating, wire JSON shapes and full-access rejection for access tools.
  */
 class McpAccessToolsTest {
 

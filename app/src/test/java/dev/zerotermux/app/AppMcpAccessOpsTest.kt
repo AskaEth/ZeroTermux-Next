@@ -1,8 +1,10 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.access.AccessPermission
 import dev.zerotermux.access.BuiltInAccessTemplate
 import dev.zerotermux.access.CertificateMetadata
 import dev.zerotermux.access.ServicePermission
+import dev.zerotermux.access.UserAccessTemplate
 import dev.zerotermux.access.data.AccessSealer
 import dev.zerotermux.access.data.AccessTemplateStore
 import dev.zerotermux.access.data.McpServiceStore
@@ -203,7 +205,7 @@ class AppMcpAccessOpsTest {
             data = "Y2VydA==",
             privateKey = byteArrayOf(1, 2, 3),
         )
-        remoteStore.addPairedBrowser("Chrome", "digest-secret", now = 1500L)
+        remoteStore.addPairedBrowser("Chrome", "digest-secret")
 
         val info = ok(ops.accessInfo())
         assertTrue(info.enabled)
@@ -214,12 +216,32 @@ class AppMcpAccessOpsTest {
         assertEquals("Chrome", info.pairedBrowsers.single().name)
     }
 
+    private fun corruptStorage(populate: (KeyValueStorage) -> Unit): MemoryStorage {
+        val storage = MemoryStorage()
+        populate(storage)
+        val keys = storage.values.keys.toList()
+        check(keys.isNotEmpty()) { "expected store to write at least one key" }
+        return MemoryStorage(keys.associateWith { "{not-json" })
+    }
+
     @Test
     fun `damaged stores fail with Io instead of returning empty`() = runBlocking {
+        val sealer = AccessSealer(ReversingSealer())
         val (ops, _, _) = createOps(
-            templateStorage = MemoryStorage(mapOf(AccessTemplateStore.KEY_TEMPLATES to "{not-json")),
-            mcpStorage = MemoryStorage(mapOf(McpServiceStore.KEY_SERVICES to "{not-json")),
-            remoteStorage = MemoryStorage(mapOf(RemoteAccessStore.KEY_CONFIG to "{not-json")),
+            templateStorage = corruptStorage { storage ->
+                AccessTemplateStore(storage).save(
+                    UserAccessTemplate("tpl-1", "Temp", AccessPermission()),
+                )
+            },
+            mcpStorage = corruptStorage { storage ->
+                McpServiceStore(storage, sealer).addService(
+                    "Claude",
+                    ServicePermission.TemplateRef(BuiltInAccessTemplate.ReadOnly.id),
+                )
+            },
+            remoteStorage = corruptStorage { storage ->
+                RemoteAccessStore(storage, sealer).setEnabled(true)
+            },
         )
 
         assertEquals(McpFailReason.Io, failedReason(ops.listTemplates()))

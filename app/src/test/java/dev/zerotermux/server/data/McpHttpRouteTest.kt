@@ -225,7 +225,7 @@ class McpHttpRouteTest {
             )
             val viewer = store.addService(
                 "viewer",
-                ServicePermission.Custom(AccessPermission(zones = mapOf(AccessZone.Environments to AccessLevel.View))),
+                ServicePermission.Custom(AccessPermission(zones = mapOf(AccessZone.Environments to AccessLevel.ReadOnly))),
             )
             val managerToken = store.accessToken(manager.id)!!
             val viewerToken = store.accessToken(viewer.id)!!
