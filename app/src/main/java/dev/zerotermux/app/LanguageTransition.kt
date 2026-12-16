@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import dev.zerotermux.common.LANGUAGE_FADE_MS
 import dev.zerotermux.settings.AppLanguage
 import dev.zerotermux.settings.data.AppLanguages
 
@@ -72,5 +73,3 @@ internal fun LanguageTransition(content: @androidx.compose.runtime.Composable ()
         }
     }
 }
-
-private const val LANGUAGE_FADE_MS = 400

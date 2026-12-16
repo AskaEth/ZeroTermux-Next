@@ -61,6 +61,9 @@ internal val PRESS_RELEASE_MS: Int get() = MotionScale.ms(200)
 /** One direction of the breathing pulse on the agent mark. */
 internal val PULSE_TRANSITION_MS: Int get() = MotionScale.ms(800)
 
+/** Crossfade from the old language to the new one; follows the motion setting like every other duration. */
+internal val LANGUAGE_FADE_MS: Int get() = MotionScale.ms(400)
+
 internal val supportsSystemColors: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
