@@ -289,14 +289,16 @@ internal fun ZeroTermuxApp(
     val canBatchDelete = selectedCount > 0 && deletingIds.isEmpty()
     // SSH hosts have nothing to pack or locally start/stop, so any host in the selection turns those actions off.
     val canBatchExport = selected.isNotEmpty() && selectedHosts.isEmpty()
+    // Ready is installed with no session running and nothing mounted: idle, as its row shows with
+    // Start, so the selection starts it and offers no Stop for it.
     val batchStartable = selected.filter {
         (it.install == null || it.install is RootfsInstall.Installed) &&
-            (it.status == EnvironmentStatus.Stopped || it.status == EnvironmentStatus.Failed) &&
+            it.status in setOf(EnvironmentStatus.Stopped, EnvironmentStatus.Failed, EnvironmentStatus.Ready) &&
             it.id !in deletingIds &&
             it.id !in exportJobs.keys
     }
     val batchStoppable = selected.filter {
-        (it.status == EnvironmentStatus.Running || it.status == EnvironmentStatus.Ready) &&
+        it.status == EnvironmentStatus.Running &&
             it.id !in deletingIds
     }
     val canBatchStart = selectedHosts.isEmpty() && batchStartable.isNotEmpty() && !batchExportRunning
