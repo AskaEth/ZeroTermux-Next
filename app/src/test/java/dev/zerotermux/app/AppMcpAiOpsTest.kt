@@ -67,19 +67,34 @@ class AppMcpAiOpsTest {
         private val probePattern = Regex("__ZT_AI_PROBE_\\d+_[0-9a-z]+_")
         private val endPattern = Regex("__ZT_AI_END_\\d+_[0-9a-z]+_")
         private val seenMarkers = mutableSetOf<String>()
+        private val typed = StringBuilder()
+        private val screen = StringBuilder()
 
         override val output: Flow<ByteArray> = out
         override val exitStatus: StateFlow<Int?> = exit
 
+        fun screenText(): String = synchronized(screen) { screen.toString() }
+
         override suspend fun write(bytes: ByteArray) {
             val text = String(bytes, StandardCharsets.UTF_8)
-            val probe = probePattern.find(text)?.value
-            if (probe != null && seenMarkers.add(probe)) {
-                out.tryEmit("\r\n${probe}0\r\n".toByteArray(StandardCharsets.UTF_8))
-            }
-            val end = endPattern.find(text)?.value
-            if (end != null && seenMarkers.add(end)) {
-                out.tryEmit("\r\nok\r\n${end}0\r\n".toByteArray(StandardCharsets.UTF_8))
+            synchronized(typed) {
+                typed.append(text)
+                for (match in probePattern.findAll(typed)) {
+                    val probe = match.value
+                    if (seenMarkers.add(probe)) {
+                        val line = "\r\n${probe}0\r\n"
+                        synchronized(screen) { screen.append(line) }
+                        out.tryEmit(line.toByteArray(StandardCharsets.UTF_8))
+                    }
+                }
+                for (match in endPattern.findAll(typed)) {
+                    val end = match.value
+                    if (seenMarkers.add(end)) {
+                        val line = "\r\nok\r\n${end}0\r\n"
+                        synchronized(screen) { screen.append(line) }
+                        out.tryEmit(line.toByteArray(StandardCharsets.UTF_8))
+                    }
+                }
             }
         }
 
@@ -100,11 +115,15 @@ class AppMcpAiOpsTest {
         },
         sessions: Map<String, AppMcpAiOps.SessionBinding> = emptyMap(),
     ): Pair<AppMcpAiOps, TerminalWorkspace> {
-        val workspace = TerminalWorkspace(
+        lateinit var workspace: TerminalWorkspace
+        workspace = TerminalWorkspace(
             scope = scope,
             screenTextEnabled = { store.settings.value.ready },
             cursorBlinkEnabled = { false },
             scrollbackLines = { 200 },
+            readScreen = { key ->
+                (workspace.transport(key)?.delegate as? EchoMarkerTransport)?.screenText().orEmpty()
+            },
         )
         val aiOps = AppMcpAiOps(
             store = store,
@@ -119,6 +138,7 @@ class AppMcpAiOpsTest {
                     is AgentText.Res -> "res:${text.id}"
                 }
             },
+            ensureRuntime = {},
         )
         return aiOps to workspace
     }

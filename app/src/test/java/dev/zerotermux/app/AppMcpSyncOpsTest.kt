@@ -5,6 +5,7 @@ import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
 import dev.zerotermux.mcp.McpSyncConfigurePatch
 import dev.zerotermux.mcp.McpToolError
+import dev.zerotermux.ssh.AuthStep
 import dev.zerotermux.ssh.SshConnectCallbacks
 import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.data.PreferencesKeyValueStorage
@@ -19,6 +20,7 @@ import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.SyncOutcome
 import dev.zerotermux.sync.data.AndroidSyncSecrets
 import dev.zerotermux.sync.data.LocalSyncSettings
+import dev.zerotermux.sync.data.PreferencesSyncSecretStorage
 import dev.zerotermux.sync.data.SyncBaselineStore
 import dev.zerotermux.sync.data.SyncCipher
 import dev.zerotermux.sync.data.SyncFileCodec
@@ -32,7 +34,9 @@ import java.security.KeyPairGenerator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory
 import org.apache.sshd.common.keyprovider.KeyPairProvider
@@ -51,11 +55,14 @@ class AppMcpSyncOpsTest {
     @get:Rule val directory = TemporaryFolder()
 
     private val settings = LocalSyncSettings(FakePreferences(emptyMap()))
-    private val secrets = AndroidSyncSecrets(FakePreferences(emptyMap()))
     private val sealer = object : PrivateKeySealer {
         override fun seal(plain: ByteArray) = plain.copyOf()
         override fun open(sealed: ByteArray) = sealed.copyOf()
     }
+    private val secrets = AndroidSyncSecrets(
+        PreferencesSyncSecretStorage(FakePreferences(emptyMap())),
+        sealer,
+    )
     private val keys = SshKeyStore(PreferencesKeyValueStorage(FakePreferences(emptyMap())), sealer)
 
     private fun service(
@@ -343,24 +350,40 @@ class AppMcpSyncOpsTest {
             )
             val ops = AppMcpSyncOps(service)
 
-            settings.save(
-                SyncConfiguration(
-                    method = SyncMethod.Sftp,
-                    address = "127.0.0.1",
-                    username = "sync",
-                    directory = "",
-                    port = port,
-                ),
-            )
-            val wrong = ops.configure(
-                McpSyncConfigurePatch(passphrase = "wrong-passphrase", passphraseSet = true),
-            )
-            val err = (wrong as? McpOpResult.Failed)?.error as? McpToolError.Failed
-                ?: error("expected Failed, got $wrong")
-            assertEquals(McpFailReason.NeedsAuth, err.reason)
-            assertFalse(settings.keySyncEnabled.value)
+            val authResponder = launch {
+                service.authRequest.collectLatest { request ->
+                    request?.flow?.state?.collect { state ->
+                        when (state.step) {
+                            AuthStep.HostKeyNew -> request.flow.trustHostKey()
+                            AuthStep.Password -> request.flow.submitSecret("pw")
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+            try {
+                settings.save(
+                    SyncConfiguration(
+                        method = SyncMethod.Sftp,
+                        address = "127.0.0.1",
+                        username = "sync",
+                        directory = "",
+                        port = port,
+                    ),
+                )
+                val wrong = ops.configure(
+                    McpSyncConfigurePatch(passphrase = "wrong-passphrase", passphraseSet = true),
+                )
+                val err = (wrong as? McpOpResult.Failed)?.error as? McpToolError.Failed
+                    ?: error("expected Failed, got $wrong")
+                assertEquals(McpFailReason.NeedsAuth, err.reason)
+                assertFalse(settings.keySyncEnabled.value)
+            } finally {
+                authResponder.cancel()
+            }
         } finally {
             server.stop(true)
+            remoteRoot.deleteRecursively()
         }
     }
 }

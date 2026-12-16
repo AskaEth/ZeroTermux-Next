@@ -14,7 +14,12 @@ import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -214,10 +219,13 @@ class McpHttpRouteTest {
 
     @Test
     fun backupDownloadAndUploadRouteRespectServiceAuthAndPermissions() = runBlocking {
-        val rootDir = Files.createTempDirectory("mcp-route-backup").toFile()
-        try {
-            val exportStaging = McpBackupStaging(java.io.File(rootDir, "exports"), this)
-            val uploadStaging = McpBackupStaging(java.io.File(rootDir, "uploads"), this)
+        withTimeout(10_000) {
+            val rootDir = Files.createTempDirectory("mcp-route-backup").toFile()
+            // Staging launches 30-minute expiration jobs; isolate them so unconsumed tickets do not hang runBlocking.
+            val stagingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val exportStaging = McpBackupStaging(java.io.File(rootDir, "exports"), stagingScope)
+                val uploadStaging = McpBackupStaging(java.io.File(rootDir, "uploads"), stagingScope)
             val store = newStore()
             val manager = store.addService(
                 "manager",
@@ -278,8 +286,10 @@ class McpHttpRouteTest {
             assertEquals(201, uploadReply.status)
             val ticketPath = JSONObject(uploadReply.body!!.toString(Charsets.UTF_8)).getString("path")
             assertTrue(ticketPath.startsWith(McpBackupUploadRoute.PATH_PREFIX))
-        } finally {
-            rootDir.deleteRecursively()
+            } finally {
+                stagingScope.cancel()
+                rootDir.deleteRecursively()
+            }
         }
     }
 }
