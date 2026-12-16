@@ -2,6 +2,7 @@ package dev.zerotermux.common
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -611,6 +612,34 @@ internal fun HomeGroupHeading(title: String) {
         modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp),
         style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
     )
+}
+
+/**
+ * A group of rows inside a 20 dp `surfaceContainerLow` card, with an optional [HomeGroupHeading]
+ * above it. Matches the home page's group cards.
+ */
+@Composable
+internal fun RowGroup(
+    title: String?,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier) {
+        if (title != null) HomeGroupHeading(title)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(content = content)
+        }
+    }
+}
+
+/** A small label above a control inside a group or form, such as a segmented choice or slider. */
+@Composable
+internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, style = MaterialTheme.typography.labelLarge)
 }
 
 /**
