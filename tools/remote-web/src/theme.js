@@ -41,6 +41,16 @@ function systemDark() {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 }
 
+/**
+ * The three appearance modes in the order the phone lists them, with their label and icon. The
+ * top bar's menu and the settings page both read this one table, so they never disagree.
+ */
+export const APPEARANCE_MODES = [
+  { mode: "system", label: "system_theme", icon: "ic_theme_system" },
+  { mode: "light", label: "light_theme", icon: "ic_theme_light" },
+  { mode: "dark", label: "dark_theme", icon: "ic_theme_dark" },
+];
+
 export function resolvedMode() {
   if (state.mode === "system") return systemDark() ? "dark" : "light";
   return state.mode;

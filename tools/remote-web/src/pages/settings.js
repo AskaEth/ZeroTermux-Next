@@ -8,14 +8,8 @@ import { navigate } from "../router.js";
 import { store } from "../store.js";
 import { can, supports } from "../backend.js";
 import { mountPage, runtimeLabel, loggedFallback } from "./common.js";
-import { appearance, setAppearance } from "../theme.js";
+import { APPEARANCE_MODES, appearance, setAppearance } from "../theme.js";
 import { setTopbarTitle, setTopbarActions, renderShell } from "../shell.js";
-
-const MODES = [
-  ["system", "system_theme", "ic_theme_system"],
-  ["light", "light_theme", "ic_theme_light"],
-  ["dark", "dark_theme", "ic_theme_dark"],
-];
 
 const COLORS = [
   ["blue", "blue_theme"],
@@ -67,9 +61,9 @@ function render(node) {
 /** The values the phone shows at the row's end, here for the web's own appearance. */
 function appearanceSummary() {
   const current = appearance();
-  const mode = MODES.find(([id]) => id === current.mode) ?? MODES[0];
+  const mode = APPEARANCE_MODES.find((m) => m.mode === current.mode) ?? APPEARANCE_MODES[0];
   const color = COLORS.find(([id]) => id === current.color) ?? COLORS[0];
-  return facts(t(mode[1]), t(color[1]));
+  return facts(t(mode.label), t(color[1]));
 }
 
 const backend = () => store.backend;
@@ -180,9 +174,9 @@ function appearancePage() {
       groupHeading(t("appearance")),
       h("div", { class: "zt-settings-block" },
         segmented(
-          MODES.map(([, label, icon]) => ({ label: t(label), icon })),
-          Math.max(0, MODES.findIndex(([id]) => id === current.mode)),
-          (index) => { setAppearance({ mode: MODES[index][0] }); draw(); },
+          APPEARANCE_MODES.map(({ label, icon }) => ({ label: t(label), icon })),
+          Math.max(0, APPEARANCE_MODES.findIndex((m) => m.mode === current.mode)),
+          (index) => { setAppearance({ mode: APPEARANCE_MODES[index].mode }); draw(); },
         )),
       groupHeading(t("theme_color")),
       h("div", { class: "zt-settings-block" },

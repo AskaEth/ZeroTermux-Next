@@ -9,7 +9,7 @@ import { icon } from "./icons.js";
 import { currentRoute, back, navigate } from "./router.js";
 import { store } from "./store.js";
 import { can } from "./backend.js";
-import { appearance, setAppearance } from "./theme.js";
+import { APPEARANCE_MODES, appearance, setAppearance } from "./theme.js";
 import { calm, transition } from "./motion.js";
 
 // A tab appears only when this user may see what it lists: Environments also lists SSH
@@ -77,14 +77,8 @@ function brandMark() {
 
 // --- appearance menu ---------------------------------------------------------
 
-const MODES = [
-  ["light", "ic_theme_light", "light_theme"],
-  ["dark", "ic_theme_dark", "dark_theme"],
-  ["system", "ic_theme_system", "system_theme"],
-];
-
 function modeIcon() {
-  return MODES.find(([mode]) => mode === appearance().mode)?.[1] ?? "ic_theme_system";
+  return APPEARANCE_MODES.find((m) => m.mode === appearance().mode)?.icon ?? "ic_theme_system";
 }
 
 /** The appearance button: its icon is the mode in effect; it opens a three-way menu. */
@@ -121,7 +115,7 @@ function showThemeMenu(anchor, fromKeyboard) {
   closeMenu();
   const mode = appearance().mode;
   const menu = h("div", { class: "zt-menu", role: "menu", attrs: { "aria-label": t("appearance") } },
-    MODES.map(([value, iconName, label]) => {
+    APPEARANCE_MODES.map(({ mode: value, icon: iconName, label }) => {
       const item = h("button", {
         type: "button",
         role: "menuitemradio",
