@@ -26,7 +26,7 @@
 
 ## 安装与要求
 
-前往 [GitHub Releases](https://github.com/hanxinhao000/ZeroTermux-Next/releases) 下载最新安装包。
+正在开发，尚未发布正式版。
 
 - **系统**：Android 8.0（API 26）及以上
 - **架构**：`arm64-v8a`

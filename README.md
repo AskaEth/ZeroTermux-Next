@@ -31,7 +31,7 @@ English · [简体中文](doc/readme/README.zh.md) · [Français](doc/readme/REA
 
 ## Installation and requirements
 
-Download the latest release from [GitHub Releases](https://github.com/hanxinhao000/ZeroTermux-Next/releases). 最新安装包请前往 [GitHub Releases](https://github.com/hanxinhao000/ZeroTermux-Next/releases) 下载。
+Currently under development. No official release yet. 正在开发，尚未发布正式版。
 
 - **Android**: 8.0 (API 26) or higher
 - **Architectures**: `arm64-v8a`

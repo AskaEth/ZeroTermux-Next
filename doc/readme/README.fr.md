@@ -26,7 +26,7 @@
 
 ## Installation et prérequis
 
-Téléchargez la dernière version sur [GitHub Releases](https://github.com/hanxinhao000/ZeroTermux-Next/releases).
+En cours de développement, aucune version officielle n'est encore publiée.
 
 - **Android** : 8.0 (API 26) ou supérieur
 - **Architectures** : `arm64-v8a`
