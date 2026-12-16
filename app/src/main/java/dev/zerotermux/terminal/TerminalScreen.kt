@@ -65,6 +65,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -608,31 +609,35 @@ internal fun TerminalScreen(
                                 }
                             },
                         )
-                        pluginActions.forEach { pluginAction ->
-                            val running = pluginActionRunning(pluginAction)
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(pluginAction.action.title.resolve())
-                                        PluginSourceLine(pluginAction.plugin.manifest.name)
-                                    }
-                                },
-                                enabled = !running,
-                                trailingIcon = if (running) {
-                                    {
-                                        CircularProgressIndicator(
-                                            Modifier.size(INLINE_PROGRESS_SIZE),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    onPluginAction(pluginAction)
-                                },
-                            )
+                        if (pluginActions.isNotEmpty()) {
+                            HorizontalDivider()
+                            pluginActions.forEach { pluginAction ->
+                                val running = pluginActionRunning(pluginAction)
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(pluginAction.action.title.resolve())
+                                            PluginSourceLine(pluginAction.plugin.manifest.name)
+                                        }
+                                    },
+                                    enabled = !running,
+                                    trailingIcon = if (running) {
+                                        {
+                                            CircularProgressIndicator(
+                                                Modifier.size(INLINE_PROGRESS_SIZE),
+                                                strokeWidth = 2.dp,
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        onPluginAction(pluginAction)
+                                    },
+                                )
+                            }
+                            HorizontalDivider()
                         }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.close_session), color = MaterialTheme.colorScheme.error) },
