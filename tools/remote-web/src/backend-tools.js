@@ -51,6 +51,9 @@ const TOOL_LEVELS = {
   "plugins/set-enabled": ["plugins", "operate"],
   "plugins/uninstall": ["plugins", "manage"],
   "plugins/run": ["plugins", "operate"],
+  "plugins/contributions": ["plugins", "readonly"],
+  "plugins/ui-open": ["plugins", "readonly"],
+  "plugins/ui-submit": ["plugins", "operate"],
   "sync/status": ["sync", "readonly"],
   "sync/run": ["sync", "operate"],
   "profiles/list": ["profiles", "readonly"],
@@ -70,7 +73,10 @@ const RANK = { unavailable: 0, readonly: 1, operate: 2, manage: 3 };
 
 // Page-level op names that differ from the catalog tool serving them; every other
 // op is named exactly like its tool, so supports() can ask the tools/list set directly.
-const OP_TO_TOOL = { "sessions/open": "sessions/new" };
+const OP_TO_TOOL = {
+  "sessions/open": "sessions/new",
+  "plugins/ui": "plugins/contributions",
+};
 
 async function tool(name, args) {
   const { result } = await callTool(name, args);
@@ -133,12 +139,12 @@ export function createToolsBackend() {
     },
 
     supports(op) {
-      // The terminal rides its own WebSocket, not a tool; plugin pages/panels,
-      // AI ops, access management, SSH key/host editing and the file browser
-      // have no catalog tool yet — the r5-web-backend ticket adds them.
+      // The terminal rides its own WebSocket, not a tool; AI ops, access
+      // management, SSH key/host editing and the file browser have no catalog
+      // tool yet.
       if (op === "terminal" || op === "pairing") return true;
       if (
-        op === "plugins/ui" || op === "ai/read" || op === "ai/modify" ||
+        op === "ai/read" || op === "ai/modify" ||
         op === "access/services" || op === "access/templates" ||
         op === "access/templates/save" || op === "access/templates/delete" ||
         op === "access/services/permission" || op === "access/info" ||
@@ -372,10 +378,45 @@ export function createToolsBackend() {
       return tool("plugins/run", { pluginId, contributionId, environmentId, values });
     },
 
-    // Plugin pages/panels: the contribution descriptions and their component
-    // JSON are app-side data; until the backend exposes them this stays
-    // unsupported and the pages hide their entries.
-    pluginUi: unsupportedOp("plugins/ui"),
+    async pluginContributions() {
+      requireTool("plugins/contributions");
+      const result = await tool("plugins/contributions");
+      return {
+        pages: result?.pages ?? [],
+        panels: result?.panels ?? [],
+        keyLayouts: result?.keyLayouts ?? [],
+        colorSchemes: result?.colorSchemes ?? [],
+        terminalActions: result?.terminalActions ?? [],
+      };
+    },
+
+    async pluginUiOpen(pluginId, targetId, environmentId = null) {
+      requireTool("plugins/ui-open");
+      let envId = environmentId;
+      if (envId == null && has("environments/list")) {
+        const envs = await tool("environments/list");
+        envId = envs?.environments?.[0]?.id ?? null;
+      }
+      return tool("plugins/ui-open", { pluginId, targetId, environmentId: envId });
+    },
+
+    async pluginUiSubmit(pluginId, targetId, component, values, row = null, environmentId = null) {
+      requireTool("plugins/ui-submit");
+      let envId = environmentId;
+      if (envId == null && has("environments/list")) {
+        const envs = await tool("environments/list");
+        envId = envs?.environments?.[0]?.id ?? null;
+      }
+      const rowId = typeof row === "string" ? row : (row?.id ?? null);
+      return tool("plugins/ui-submit", {
+        pluginId,
+        targetId,
+        environmentId: envId,
+        component,
+        values: values ?? {},
+        ...(rowId != null ? { rowId } : {}),
+      });
+    },
 
     // --- sync / profiles / settings ------------------------------------------------
     async syncStatus() {
@@ -428,9 +469,6 @@ export function createToolsBackend() {
     aiChatHistory: unsupportedOp("ai/chat"),
     aiChatSend: unsupportedOp("ai/chat"),
     aiChatAnswer: unsupportedOp("ai/chat"),
-    pluginContributions: unsupportedOp("plugins/ui"),
-    pluginUiOpen: unsupportedOp("plugins/ui"),
-    pluginUiSubmit: unsupportedOp("plugins/ui"),
     saveSshKey: unsupportedOp("ssh/save-key"),
     deleteSshKey: unsupportedOp("ssh/delete-key"),
 
