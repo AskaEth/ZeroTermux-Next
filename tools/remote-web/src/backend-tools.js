@@ -5,7 +5,8 @@
 // tools this caller may see comes from tools/list — the same filter the MCP
 // dispatcher applies — so denied entries never reach the page.
 
-import { callTool, listTools, pair as pairRequest, subscribeEvents } from "./api.js";
+import { callTool, listTools, pair as pairRequest, subscribeEvents, uploadBackup } from "./api.js";
+import { t } from "./i18n.js";
 import {
   normEnvironment,
   normPermission,
@@ -70,7 +71,10 @@ const RANK = { unavailable: 0, readonly: 1, operate: 2, manage: 3 };
 
 // Page-level op names that differ from the catalog tool serving them; every other
 // op is named exactly like its tool, so supports() can ask the tools/list set directly.
-const OP_TO_TOOL = { "sessions/open": "sessions/new" };
+const OP_TO_TOOL = {
+  "sessions/open": "sessions/new",
+  "environments/import-upload": "environments/import",
+};
 
 async function tool(name, args) {
   const { result } = await callTool(name, args);
@@ -422,7 +426,21 @@ export function createToolsBackend() {
 
     // --- web-only ops: no catalog tools yet ---------------------------------------
     exportDownloadUrl: (id) => Promise.resolve(`/api/environments/${encodeURIComponent(id)}/export`),
-    importEnvironmentFile: unsupportedOp("environments/import-upload"),
+
+    async importEnvironmentFile(file, { name } = {}) {
+      requireTool("environments/import");
+      if (!file) {
+        const err = new Error(t("err_generic"));
+        err.kind = "failed.invalid_argument";
+        throw err;
+      }
+      const path = await uploadBackup(file);
+      const args = { path };
+      const trimmed = typeof name === "string" ? name.trim() : "";
+      if (trimmed) args.name = trimmed;
+      const result = await tool("environments/import", args);
+      return result?.environmentId;
+    },
     aiCheck: unsupportedOp("ai/check"),
     aiModels: unsupportedOp("ai/models"),
     aiChatHistory: unsupportedOp("ai/chat"),

@@ -61,6 +61,67 @@ export function pair(code) {
   return apiRequest("/api/pairing", { method: "POST", body: JSON.stringify({ code }) });
 }
 
+function uploadErrorKind(status) {
+  if (status === 401) return "auth.required";
+  if (status === 403) return "permission_denied";
+  if (status === 400 || status === 411 || status === 413 || status === 415) return "request.malformed";
+  if (status === 507) return "failed.io";
+  return "internal_error";
+}
+
+function uploadErrorMessage(kind, status) {
+  if (kind === "permission_denied") return t("err_permission_denied");
+  return messageFor(kind, status);
+}
+
+/**
+ * POST /api/backups/upload — streams the raw backup File/Blob with pairing
+ * credentials and returns the opaque `mcp-upload:<ticket>` path.
+ */
+export async function uploadBackup(file) {
+  let response;
+  try {
+    response = await fetch("/api/backups/upload", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+  } catch (_) {
+    throw { network: true, status: 0, kind: null, message: t("err_network") };
+  }
+
+  const text = await response.text();
+  let payload = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch (_) {
+      payload = null;
+    }
+  }
+
+  if (!response.ok) {
+    const err = payload?.error || {};
+    const kind = err.kind || uploadErrorKind(response.status);
+    throw {
+      status: response.status,
+      kind,
+      detail: err,
+      message: err.message || uploadErrorMessage(kind, response.status),
+    };
+  }
+
+  if (typeof payload?.path !== "string" || payload.path.length === 0) {
+    throw {
+      status: response.status,
+      kind: "internal_error",
+      message: t("err_server"),
+    };
+  }
+  return payload.path;
+}
+
 function unwrapToolPayload(payload) {
   // JSON-RPC envelope: {jsonrpc, id, result|error}
   if (payload && typeof payload === "object" && "jsonrpc" in payload) {
