@@ -458,19 +458,25 @@ internal class AppMcpEnvironmentOps(
             val entry = uploads.reserve(token)
                 ?: return@withContext invalid("the upload ticket is invalid, expired or in use")
             var handedOff = false
+            var handedOffFile: File? = null
             try {
                 inspectAndImport(entry.file, progress) {
-                    // The installer owns the archive after handoff. Its existing picked-file
-                    // claims can keep a paused install's input alive independently of expiry.
+                    // The installer owns the archive after handoff. Register the handoff
+                    // under PickedBackups' sweep lock before moving so a concurrent sweep
+                    // cannot delete the file before the environment record or claim lands.
                     val pickedDir = PickedBackups.dir(filesDir).canonicalFile.toPath()
                     Files.createDirectories(pickedDir)
-                    val picked = Files.move(entry.file.toPath(), pickedDir.resolve("mcp-${entry.file.name}"))
+                    val target = pickedDir.resolve("mcp-${entry.file.name}").toFile()
+                    PickedBackups.beginHandoff(target)
+                    handedOffFile = target
+                    Files.move(entry.file.toPath(), target.toPath())
                     handedOff = true
-                    picked.toFile()
+                    target
                 }
             } catch (_: IOException) {
                 refused(McpFailReason.Io, "the uploaded backup could not be staged for import")
             } finally {
+                handedOffFile?.let(PickedBackups::endHandoff)
                 uploads.finish(entry, consumed = handedOff)
             }
         }

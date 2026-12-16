@@ -155,4 +155,42 @@ class PickedBackupsTest {
         PickedBackups.releaseDistro(filesDir, 3)
         assertFalse(claimed.exists())
     }
+
+    @Test
+    fun concurrentSweepDoesNotDeleteFileDuringHandoff() {
+        val target = File(PickedBackups.dir(filesDir).apply { mkdirs() }, "mcp-handoff.tar")
+        val stopSweeps = java.util.concurrent.atomic.AtomicBoolean(false)
+        val sweepFailure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        val sweeper = Thread {
+            try {
+                while (!stopSweeps.get()) {
+                    PickedBackups.sweep(filesDir, emptyList())
+                }
+            } catch (t: Throwable) {
+                sweepFailure.set(t)
+            }
+        }
+        sweeper.start()
+        try {
+            repeat(50) {
+                PickedBackups.beginHandoff(target)
+                try {
+                    target.writeText("handoff-$it")
+                    Thread.sleep(2)
+                    assertTrue("concurrent sweep deleted file during active handoff", target.isFile)
+                    PickedBackups.claimTermux(100L + it, target)
+                } finally {
+                    PickedBackups.endHandoff(target)
+                }
+                PickedBackups.sweep(filesDir, emptyList())
+                assertTrue("claimed file must survive sweep after handoff", target.isFile)
+                PickedBackups.releaseTermux(filesDir, 100L + it)
+                assertFalse(target.exists())
+            }
+        } finally {
+            stopSweeps.set(true)
+            sweeper.join(3_000)
+        }
+        sweepFailure.get()?.let { throw it }
+    }
 }

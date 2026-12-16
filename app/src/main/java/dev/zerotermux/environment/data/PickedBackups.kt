@@ -20,8 +20,20 @@ internal object PickedBackups {
     private val distroClaims = HashMap<Long, String>()
     /** environment id -> picked copy path a Termux restore is reading until its job ends. */
     private val termuxClaims = HashMap<Long, String>()
+    /** 正在从上传暂存转交到环境记录或安装认领的文件绝对路径，防止并发 sweep 误删。 */
+    private val pendingHandoffs = HashSet<String>()
 
     fun dir(filesDir: File): File = File(filesDir, DIR_NAME)
+
+    /** 在文件移入 [dir] 前登记转交保护，与 [sweep] 共享同一临界区。 */
+    fun beginHandoff(file: File) {
+        synchronized(lock) { pendingHandoffs += file.absolutePath }
+    }
+
+    /** 结束转交保护；调用前应已完成环境记录写入或认领登记。 */
+    fun endHandoff(file: File) {
+        synchronized(lock) { pendingHandoffs.remove(file.absolutePath) }
+    }
 
     /** A file:// install claims its picked copy; retries re-claim the same path. */
     fun claimDistro(id: Long, file: File) {
@@ -62,7 +74,7 @@ internal object PickedBackups {
      * process left interrupted — keeps its copy, because install() reads it again then.
      */
     fun sweep(filesDir: File, environments: List<LinuxEnvironment>) {
-        val needed = HashSet<String>()
+        val baseNeeded = HashSet<String>()
         environments.forEach { env ->
             val path = env.rootfs?.url
                 ?.takeIf { it.startsWith(LOCAL_FILE_PREFIX) }
@@ -71,14 +83,16 @@ internal object PickedBackups {
                 ?: return@forEach
             val staged = installArchiveFile(filesDir, env.id).isFile ||
                 rootfsReadyMarker(filesDir, env.id).isFile
-            if (!staged) needed += path
+            if (!staged) baseNeeded += path
         }
         synchronized(lock) {
+            val needed = HashSet(baseNeeded)
             needed += distroClaims.values
             needed += termuxClaims.values
-        }
-        dir(filesDir).listFiles()?.forEach { file ->
-            if (file.absolutePath !in needed) file.delete()
+            needed += pendingHandoffs
+            dir(filesDir).listFiles()?.forEach { file ->
+                if (file.absolutePath !in needed) file.delete()
+            }
         }
     }
 
