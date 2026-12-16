@@ -327,7 +327,11 @@ internal fun SyncSettingsPage(
                         }
                         val reportable = (status.outcome as? SyncOutcome.Failed)?.kind
                             ?.takeIf { !status.running && !status.keysSkippedForPassphrase && it.reportable }
-                        AnimatedVisibility(reportable != null && onReportFailure != null) {
+                        AnimatedVisibility(
+                            visible = reportable != null && onReportFailure != null,
+                            enter = reveal,
+                            exit = hide,
+                        ) {
                             ActionTextButton(
                                 onClick = { reportable?.let { onReportFailure?.invoke(it) } },
                                 contentPadding = PaddingValues(vertical = 12.dp),

@@ -639,7 +639,11 @@ internal fun TerminalScreen(
             }
         }
 
-        AnimatedVisibility(visible = showTabStrip) {
+        AnimatedVisibility(
+            visible = showTabStrip,
+            enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
+            exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
+        ) {
             SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
         }
 
