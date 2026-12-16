@@ -330,7 +330,7 @@ internal fun SshKeysPage(
         }
         if (keys.isNotEmpty()) item(key = "keys") {
             RowGroup(
-                stringResource(R.string.ssh_key_files),
+                title = null,
                 modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
             ) {
                 keys.forEach { key ->

@@ -649,7 +649,6 @@
     <string name="ssh_keys_empty">还没有 SSH 密钥。生成或导入后，可用于连接 SSH 主机和 SFTP 同步。</string>
     <string name="ssh_keys_empty_title">还没有 SSH 密钥</string>
     <string name="ssh_keys_empty_body">生成或导入后，可用于连接 SSH 主机和 SFTP 同步。</string>
-    <string name="ssh_key_files">SSH 密钥</string>
     <string name="ssh_public_key">公钥</string>
     <string name="ssh_public_key_purpose">把公钥加入主机的 ~/.ssh/authorized_keys，即可用这个 SSH 密钥登录。</string>
     <string name="share">分享</string>

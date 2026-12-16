@@ -581,7 +581,6 @@
     <string name="ssh_keys_empty">Belum ada kunci SSH. Buat atau impor kunci untuk masuk ke host SSH dan sinkronisasi SFTP.</string>
     <string name="ssh_keys_empty_title">Belum ada kunci SSH</string>
     <string name="ssh_keys_empty_body">Buat atau impor kunci untuk masuk ke host SSH dan sinkronisasi SFTP.</string>
-    <string name="ssh_key_files">Kunci SSH</string>
     <string name="ssh_public_key">Kunci publik</string>
     <string name="ssh_public_key_purpose">Tambahkan kunci publik ke ~/.ssh/authorized_keys di host untuk masuk dengan kunci SSH ini.</string>
     <string name="share">Bagikan</string>

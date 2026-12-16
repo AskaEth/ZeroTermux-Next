@@ -581,7 +581,6 @@
     <string name="ssh_keys_empty">아직 SSH 키가 없습니다. 생성하거나 가져오면 SSH 호스트 연결과 SFTP 동기화에 사용할 수 있습니다.</string>
     <string name="ssh_keys_empty_title">아직 SSH 키가 없습니다</string>
     <string name="ssh_keys_empty_body">생성하거나 가져오면 SSH 호스트 연결과 SFTP 동기화에 사용할 수 있습니다.</string>
-    <string name="ssh_key_files">SSH 키</string>
     <string name="ssh_public_key">공개 키</string>
     <string name="ssh_public_key_purpose">호스트의 ~/.ssh/authorized_keys에 공개 키를 추가하면 이 SSH 키로 로그인할 수 있습니다.</string>
     <string name="share">공유</string>

@@ -581,7 +581,6 @@
     <string name="ssh_keys_empty">SSH 鍵がまだありません。生成またはインポートすると、SSH ホストへのログインと SFTP 同期に使えます。</string>
     <string name="ssh_keys_empty_title">SSH 鍵がまだありません</string>
     <string name="ssh_keys_empty_body">生成またはインポートすると、SSH ホストへのログインと SFTP 同期に使えます。</string>
-    <string name="ssh_key_files">SSH 鍵</string>
     <string name="ssh_public_key">公開鍵</string>
     <string name="ssh_public_key_purpose">ホストの ~/.ssh/authorized_keys に公開鍵を追加すると、この SSH 鍵でログインできます。</string>
     <string name="share">共有</string>

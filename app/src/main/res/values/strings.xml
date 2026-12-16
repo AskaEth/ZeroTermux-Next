@@ -697,7 +697,6 @@
     <string name="ssh_keys_empty">No SSH keys yet. Generate or import one to sign in to SSH hosts and SFTP sync.</string>
     <string name="ssh_keys_empty_title">No SSH keys yet</string>
     <string name="ssh_keys_empty_body">Generate or import one to sign in to SSH hosts and SFTP sync.</string>
-    <string name="ssh_key_files">SSH keys</string>
     <string name="ssh_public_key">Public key</string>
     <string name="ssh_public_key_purpose">Add the public key to ~/.ssh/authorized_keys on a host to sign in with this SSH key.</string>
     <string name="share">Share</string>

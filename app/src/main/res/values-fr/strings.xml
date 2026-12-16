@@ -581,7 +581,6 @@
     <string name="ssh_keys_empty">Aucune clé SSH pour l\'instant. Générez-en une ou importez-en une pour vous connecter aux hôtes SSH et à la synchronisation SFTP.</string>
     <string name="ssh_keys_empty_title">Aucune clé SSH pour l’instant</string>
     <string name="ssh_keys_empty_body">Générez-en une ou importez-en une pour vous connecter aux hôtes SSH et à la synchronisation SFTP.</string>
-    <string name="ssh_key_files">Clés SSH</string>
     <string name="ssh_public_key">Clé publique</string>
     <string name="ssh_public_key_purpose">Ajoutez la clé publique à ~/.ssh/authorized_keys sur un hôte pour vous connecter avec cette clé SSH.</string>
     <string name="share">Partager</string>
