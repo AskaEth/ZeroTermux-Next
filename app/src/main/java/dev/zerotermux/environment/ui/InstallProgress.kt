@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -53,8 +52,6 @@ import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.RootfsInstall
-
-private const val PHASE_FILL_MS = 120
 
 internal enum class PhaseState { Pending, Active, Done, Failed }
 
@@ -220,7 +217,6 @@ internal fun InstallProgress(
 @Composable
 private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: String?, rate: Long?) {
     val colors = MaterialTheme.colorScheme
-    val animatedFraction by animateFloatAsState(fraction, tween(PHASE_FILL_MS), label = "phase progress")
     val textColor by animateColorAsState(
         when (state) {
             PhaseState.Pending -> colors.onSurfaceVariant
@@ -306,8 +302,10 @@ private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: 
             enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)) + expandVertically(tween(SHORT_UI_TRANSITION_MS)),
             exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)) + shrinkVertically(tween(SHORT_UI_TRANSITION_MS)),
         ) {
+            // Progress is a reading that changes every few seconds. design.md asks readings to update
+            // in place, so the fill is not animated: an animated step would trail the real progress.
             LinearProgressIndicator(
-                progress = { animatedFraction },
+                progress = { fraction },
                 modifier = Modifier.fillMaxWidth().padding(start = 40.dp),
                 color = if (state == PhaseState.Failed) colors.error else colors.primary,
             )
