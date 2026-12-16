@@ -5,6 +5,7 @@ import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.PersistableBundle
 import androidx.core.content.edit
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.environment.data.EnvironmentListing
@@ -20,7 +21,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 /**
  * Background tasks contributed by plugins (doc/plugins.md): each `backgroundTasks` entry is
@@ -154,12 +154,17 @@ internal object PluginTasks {
 
     /**
      * Reconciles JobScheduler with the tasks that should run: desired tasks get a periodic
-     * job, everything else loses its slot. Job ids are allocated once per task key and kept,
-     * so a restart never reshuffles them.
+     * job, everything else loses its slot. Keep matching jobs so opening the app doesn't
+     * reset their periodic window. Replace jobs from older versions that weren't persisted.
      */
+    @Synchronized
     private fun reconcile(context: Context) {
         val app = context.applicationContext
-        val scheduler = app.getSystemService(JobScheduler::class.java) ?: return
+        val systemScheduler = app.getSystemService(JobScheduler::class.java) ?: return
+        val scheduler = AndroidPluginTaskScheduler(
+            systemScheduler,
+            ComponentName(app, PluginTaskJobService::class.java),
+        )
         val desired = PluginTaskPlan.scheduled(
             PluginHosts.store(app).plugins.value,
             stoppedKeys(app),
@@ -178,23 +183,16 @@ internal object PluginTasks {
         }
         desired.forEach { (plugin, task) ->
             val key = PluginTaskPlan.key(plugin.id, task.id)
-            val jobId = jobs.getInt(key, 0).takeIf { it != 0 } ?: allocateJobId(app, jobs)
+            val jobId = jobs.getInt(key, 0).takeIf { it != 0 } ?: allocateJobId(jobs)
             if (jobs.getInt(key, 0) != jobId) jobs.edit { putInt(key, jobId) }
-            scheduler.schedule(
-                JobInfo.Builder(jobId, ComponentName(app, PluginTaskJobService::class.java))
-                    .setPeriodic(task.everyMinutes * MINUTE_MS, task.everyMinutes * MINUTE_MS)
-                    .setExtras(
-                        android.os.PersistableBundle().apply {
-                            putString(EXTRA_PLUGIN, plugin.id)
-                            putString(EXTRA_TASK, task.id)
-                        },
-                    )
-                    .build(),
+            scheduler.scheduleIfChanged(
+                jobId,
+                PluginTaskJob(plugin.id, task.id, task.everyMinutes * MINUTE_MS, persisted = true),
             )
         }
     }
 
-    private fun allocateJobId(context: Context, jobs: SharedPreferences): Int {
+    private fun allocateJobId(jobs: SharedPreferences): Int {
         val next = jobs.getInt(NEXT_JOB_KEY, FIRST_JOB_ID)
         jobs.edit { putInt(NEXT_JOB_KEY, next + 1) }
         return next
@@ -266,4 +264,53 @@ internal object PluginTasks {
 
     private const val NEXT_JOB_KEY = "next"
     private const val FIRST_JOB_ID = 10_000
+}
+
+internal data class PluginTaskJob(
+    val pluginId: String,
+    val taskId: String,
+    val intervalMs: Long,
+    val persisted: Boolean,
+)
+
+internal interface PluginTaskScheduler {
+    fun getPendingJob(jobId: Int): PluginTaskJob?
+    fun schedule(jobId: Int, job: PluginTaskJob)
+    fun cancel(jobId: Int)
+}
+
+internal fun PluginTaskScheduler.scheduleIfChanged(jobId: Int, job: PluginTaskJob) {
+    if (getPendingJob(jobId) != job) schedule(jobId, job)
+}
+
+private class AndroidPluginTaskScheduler(
+    private val scheduler: JobScheduler,
+    private val service: ComponentName,
+) : PluginTaskScheduler {
+    override fun getPendingJob(jobId: Int): PluginTaskJob? {
+        val job = scheduler.getPendingJob(jobId) ?: return null
+        if (job.service != service || !job.isPeriodic) return null
+        val pluginId = job.extras.getString(PluginTasks.EXTRA_PLUGIN) ?: return null
+        val taskId = job.extras.getString(PluginTasks.EXTRA_TASK) ?: return null
+        return PluginTaskJob(pluginId, taskId, job.intervalMillis, job.isPersisted)
+    }
+
+    override fun schedule(jobId: Int, job: PluginTaskJob) {
+        scheduler.schedule(
+            JobInfo.Builder(jobId, service)
+                .setPeriodic(job.intervalMs, job.intervalMs)
+                .setPersisted(job.persisted)
+                .setExtras(
+                    PersistableBundle().apply {
+                        putString(PluginTasks.EXTRA_PLUGIN, job.pluginId)
+                        putString(PluginTasks.EXTRA_TASK, job.taskId)
+                    },
+                )
+                .build(),
+        )
+    }
+
+    override fun cancel(jobId: Int) {
+        scheduler.cancel(jobId)
+    }
 }
