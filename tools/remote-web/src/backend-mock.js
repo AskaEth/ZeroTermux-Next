@@ -1091,20 +1091,78 @@ export function createMockBackend(scenario = "normal") {
     },
 
     async saveSshKey(draft) {
+      if (draft.id) {
+        const index = state.sshKeys.findIndex((k) => k.id === draft.id);
+        if (index < 0) {
+          const err = new Error(`key ${draft.id} not found`);
+          err.kind = "not_found";
+          throw err;
+        }
+        const nextName = (draft.name ?? "").trim();
+        if (!nextName) {
+          const err = new Error("name is required");
+          err.kind = "failed.invalid_argument";
+          throw err;
+        }
+        state.sshKeys[index] = { ...state.sshKeys[index], name: nextName };
+        emit("ssh");
+        return state.sshKeys[index].id;
+      }
+
+      if (draft.privateKey !== undefined && draft.privateKey !== null) {
+        const text = String(draft.privateKey);
+        if (!text.includes("PRIVATE KEY")) {
+          const err = new Error("could not read private key");
+          err.kind = "failed.invalid_argument";
+          throw err;
+        }
+        const encrypted = text.includes("ENCRYPTED") || text.includes("bcrypt");
+        if (encrypted && (!draft.passphrase || draft.passphrase === "wrong")) {
+          const err = new Error("passphrase is required or incorrect");
+          err.kind = "failed.invalid_argument";
+          throw err;
+        }
+        const inferredType = text.includes("RSA PRIVATE KEY") ? "rsa"
+          : text.includes("EC PRIVATE KEY") ? "ecdsa-p384"
+          : "ed25519";
+        const id = `key-${++sessionCounter}`;
+        const key = {
+          id,
+          name: (draft.name ?? "SSH key").trim() || "SSH key",
+          type: inferredType,
+          origin: "imported",
+          hasPassphrase: Boolean(draft.passphrase),
+          hasPin: false,
+          publicKey: `ssh-${inferredType === "rsa" ? "rsa" : inferredType === "ecdsa-p384" ? "ecdsa-sha2-nistp384" : "ed25519"} AAAA${id} mock-imported-key`,
+          fingerprint: `SHA256:mockimported${sessionCounter}`,
+          usedBy: [],
+          createdAt: NOW,
+        };
+        state.sshKeys.push(key);
+        emit("ssh");
+        return key.id;
+      }
+
+      const keyType = draft.type ?? "ed25519";
+      const prefix = keyType === "ecdsa-p384"
+        ? "ecdsa-sha2-nistp384"
+        : keyType === "rsa"
+          ? "ssh-rsa"
+          : "ssh-ed25519";
+      const id = `key-${++sessionCounter}`;
       const key = {
-        id: draft.id ?? `key-${++sessionCounter}`,
-        name: draft.name ?? "SSH key",
-        type: draft.type ?? "ed25519",
-        hasPassphrase: draft.hasPassphrase ?? false,
+        id,
+        name: (draft.name ?? "SSH key").trim() || "SSH key",
+        type: keyType,
+        origin: "generated",
+        hasPassphrase: Boolean(draft.passphrase),
         hasPin: false,
-        publicKey: draft.publicKey ?? `ssh-ed25519 AAAA${draft.id ?? "mock"} mock-public-key`,
-        fingerprint: draft.fingerprint ?? "SHA256:mockfingerprint",
+        publicKey: draft.publicKey ?? `${prefix} AAAA${id} mock-public-key`,
+        fingerprint: draft.fingerprint ?? `SHA256:mockfingerprint${sessionCounter}`,
         usedBy: draft.usedBy ?? [],
         createdAt: NOW,
       };
-      const index = state.sshKeys.findIndex((k) => k.id === key.id);
-      if (index >= 0) state.sshKeys[index] = { ...state.sshKeys[index], ...key };
-      else state.sshKeys.push(key);
+      state.sshKeys.push(key);
       emit("ssh");
       return key.id;
     },

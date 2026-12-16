@@ -629,8 +629,6 @@ export function createToolsBackend() {
     pluginContributions: unsupportedOp("plugins/ui"),
     pluginUiOpen: unsupportedOp("plugins/ui"),
     pluginUiSubmit: unsupportedOp("plugins/ui"),
-    saveSshKey: unsupportedOp("ssh/save-key"),
-    deleteSshKey: unsupportedOp("ssh/delete-key"),
 
     // The interactive connect flow rides the same ssh/connect tool; the backend
     // ticket defines the state-carrying response. A bare session result means
