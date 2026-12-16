@@ -839,8 +839,22 @@ export function createMockBackend(scenario = "normal") {
     },
 
     async aiModify(patch) {
-      state.ai = { ...state.ai, ...clone(patch) };
-      if (patch.connection) state.ai.connection = { ...state.ai.connection, ...clone(patch.connection) };
+      const next = { ...state.ai, ...clone(patch) };
+      if (patch.connection === null) {
+        next.connection = null;
+      } else if (patch.connection) {
+        const prev = state.ai.connection ?? {};
+        const { apiKey, ...rest } = clone(patch.connection);
+        const hasNewKey = typeof apiKey === "string" && apiKey.trim().length > 0;
+        next.connection = {
+          format: rest.format ?? prev.format ?? "openai",
+          address: rest.address ?? prev.address ?? "",
+          model: rest.model ?? prev.model ?? "",
+          apiKeySet: prev.apiKeySet === true || hasNewKey,
+          contextLength: "contextLength" in rest ? (rest.contextLength ?? null) : (prev.contextLength ?? null),
+        };
+      }
+      state.ai = next;
       emit("ai");
       return clone(state.ai);
     },
@@ -906,16 +920,23 @@ export function createMockBackend(scenario = "normal") {
 
     // --- ai ---------------------------------------------------------------------
     async aiCheck(connection) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
       const conn = connection ?? state.ai.connection;
       if (!conn?.address) return { ok: false, failure: "no_connection" };
+      const hasKey = Boolean(connection?.apiKey?.trim()) || state.ai.connection?.apiKeySet === true;
+      if (!hasKey) return { ok: false, failure: "no_key" };
       if (conn.address.includes("invalid")) return { ok: false, failure: "unreachable" };
+      if (conn.address.includes("unauthorized")) return { ok: false, failure: "unauthorized" };
       return { ok: true, latencyMs: 180 };
     },
 
     async aiModels(connection) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
       const conn = connection ?? state.ai.connection;
-      const base = conn?.model ?? "gpt-5";
-      return [base, `${base}-mini`, "claude-sonnet-4-5"];
+      if (conn?.format === "anthropic") {
+        return ["claude-sonnet-4-5", "claude-haiku-4-5", "claude-opus-4-1"];
+      }
+      return ["gpt-5", "gpt-5-mini", "o4-mini"];
     },
 
     aiChats: new Map(),
