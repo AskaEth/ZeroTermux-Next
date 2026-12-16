@@ -573,10 +573,11 @@ class SyncEngineTest {
             // A key is created on the device while the confirmation waits.
             localKeys = listOf(key("k1"), key("created-while-waiting"))
             engine.confirmPlan()
-            engine.plan.first { it == null }
 
             // The sync merges again and asks again, and the new plan includes the new key.
-            val secondPlan = engine.plan.filterNotNull().first()
+            // The flow goes null and straight to the next value; a StateFlow collector may never
+            // see the null in between, so wait for a value that is not the first one.
+            val secondPlan = engine.plan.filterNotNull().first { it !== firstPlan }
             assertEquals(3, secondPlan.keysIncoming)
             assertEquals(3, secondPlan.keysOutgoing)
             engine.confirmPlan()
@@ -603,15 +604,16 @@ class SyncEngineTest {
 
         coroutineScope {
             val job = async { engine.syncNow() }
-            engine.plan.filterNotNull().first()
+            val firstPlan = engine.plan.filterNotNull().first()
 
             // The device's config changes while the confirmation waits.
             localConfig = config(hostsJson(host("h1"), host("h3")))
             engine.confirmPlan()
-            engine.plan.first { it == null }
 
             // The sync merges again and asks again.
-            engine.plan.filterNotNull().first()
+            // The flow goes null and straight to the next value; a StateFlow collector may never
+            // see the null in between, so wait for a value that is not the first one.
+            engine.plan.filterNotNull().first { it !== firstPlan }
             engine.confirmPlan()
             job.await()
         }
@@ -640,9 +642,10 @@ class SyncEngineTest {
             localKeys = listOf(key("k1"), key("created-while-waiting"))
             localConfig = config(hostsJson(host("h1"), host("h2")))
             engine.confirmPlan()
-            engine.plan.first { it == null }
 
-            val secondPlan = engine.plan.filterNotNull().first()
+            // The flow goes null and straight to the next value; a StateFlow collector may never
+            // see the null in between, so wait for a value that is not the first one.
+            val secondPlan = engine.plan.filterNotNull().first { it !== firstPlan }
             assertEquals(listOf("k1", "created-while-waiting"), secondPlan.keysRemoved)
             engine.confirmPlan()
             job.await()
@@ -671,9 +674,10 @@ class SyncEngineTest {
             // Host h2 is added on the device while the conflict waits.
             localConfig = config(hostsJson(host("h1", name = "local"), host("h2", name = "added")))
             engine.resolveConflicts(firstConflicts.conflicts.associate { it.key to SyncConflictChoice.Local })
-            engine.conflicts.first { it == null }
 
-            val secondConflicts = engine.conflicts.filterNotNull().first()
+            // The flow goes null and straight to the next value; a StateFlow collector may never
+            // see the null in between, so wait for a value that is not the first one.
+            val secondConflicts = engine.conflicts.filterNotNull().first { it !== firstConflicts }
             engine.resolveConflicts(secondConflicts.conflicts.associate { it.key to SyncConflictChoice.Local })
             job.await()
         }
