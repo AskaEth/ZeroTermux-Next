@@ -1007,6 +1007,9 @@
     <string name="mcp_service_on">Aktifkan layanan ini</string>
     <string name="mcp_service_on_note">Saat nonaktif, pengaturannya tetap dan klien tidak dapat terhubung.</string>
     <string name="mcp_service_delete">Hapus layanan</string>
+    <string name="mcp_confirm_title">%1$s ingin menjalankan perintah</string>
+    <string name="mcp_confirm_deny">Tolak</string>
+    <string name="mcp_confirm_channel">Konfirmasi perintah</string>
     <string name="mcp_service_delete_confirm">Hapus %1$s? Tindakan ini tidak dapat dibatalkan, dan klien yang memakainya tidak dapat terhubung lagi.</string>
     <string name="mcp_service_new">Tambah layanan MCP</string>
     <string name="mcp_service_name">Nama</string>

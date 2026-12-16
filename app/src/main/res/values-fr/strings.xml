@@ -1007,6 +1007,9 @@
     <string name="mcp_service_on">Activer ce service</string>
     <string name="mcp_service_on_note">Désactivé, ses réglages sont conservés et les clients ne peuvent pas se connecter.</string>
     <string name="mcp_service_delete">Supprimer le service</string>
+    <string name="mcp_confirm_title">%1$s veut exécuter une commande</string>
+    <string name="mcp_confirm_deny">Refuser</string>
+    <string name="mcp_confirm_channel">Confirmations de commandes</string>
     <string name="mcp_service_delete_confirm">Supprimer %1$s ? Cette action est irréversible, et les clients qui l’utilisent ne pourront plus se connecter.</string>
     <string name="mcp_service_new">Ajouter un service MCP</string>
     <string name="mcp_service_name">Nom</string>

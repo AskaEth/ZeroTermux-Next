@@ -1007,6 +1007,9 @@
     <string name="mcp_service_on">このサービスを有効にする</string>
     <string name="mcp_service_on_note">オフの間は設定を残し、クライアントは接続できません。</string>
     <string name="mcp_service_delete">サービスを削除</string>
+    <string name="mcp_confirm_title">%1$s がコマンドの実行を求めています</string>
+    <string name="mcp_confirm_deny">拒否</string>
+    <string name="mcp_confirm_channel">コマンドの確認</string>
     <string name="mcp_service_delete_confirm">%1$s を削除しますか？元に戻せません。これを使うクライアントは接続できなくなります。</string>
     <string name="mcp_service_new">MCP サービスを追加</string>
     <string name="mcp_service_name">名前</string>

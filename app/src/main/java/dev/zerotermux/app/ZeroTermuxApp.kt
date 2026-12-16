@@ -153,6 +153,8 @@ import dev.zerotermux.plugins.ui.PluginHome
 import dev.zerotermux.plugins.settings
 import dev.zerotermux.plugins.PluginTerminalApply
 import androidx.compose.runtime.key
+import dev.zerotermux.access.ui.McpConfirmationDialog
+import dev.zerotermux.common.facts
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1630,6 +1632,20 @@ internal fun ZeroTermuxApp(
     }
 
     pluginImportError?.let { PluginImportErrorDialog(it, onDismiss = { pluginImportError = null }) }
+    // A command an MCP client is waiting to run: asked over whatever page is open, oldest first.
+    val mcpConfirmations by AppMcpBackend.pendingConfirmations.collectAsStateWithLifecycle()
+    mcpConfirmations.firstOrNull()?.let { request ->
+        val environmentName = snapshot.environments.find { it.id == request.environmentId }?.displayName()
+        val session = snapshot.terminals.find { it.id.toString() == request.sessionKey }
+        McpConfirmationDialog(
+            serviceName = request.serviceName,
+            target = environmentName?.let { name ->
+                facts(name, session?.let { stringResource(R.string.session_number, it.number) })
+            },
+            command = request.command,
+            onAnswer = request.answer,
+        )
+    }
 
     crashReportJson?.let { json ->
         AlertDialog(
