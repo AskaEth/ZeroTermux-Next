@@ -36,6 +36,10 @@ class SocketListenerTest {
             { _, _ -> HttpReply.Fixed(200, body = OK_BODY) },
         onConnectionError: (Throwable) -> Unit = {},
         requestTimeoutMs: Long = 30_000,
+        sseKeepaliveMs: Long = 15_000,
+        wsPingIntervalMs: Long = 15_000,
+        wsPongTimeoutMs: Long = 15_000,
+        routeDisconnectPollMs: Long = 200,
     ): Int {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also(scopes::add)
         val listener = SocketListener(
@@ -43,6 +47,10 @@ class SocketListenerTest {
             route,
             onConnectionError = onConnectionError,
             requestTimeoutMs = requestTimeoutMs,
+            sseKeepaliveMs = sseKeepaliveMs,
+            wsPingIntervalMs = wsPingIntervalMs,
+            wsPongTimeoutMs = wsPongTimeoutMs,
+            routeDisconnectPollMs = routeDisconnectPollMs,
         ).also(listeners::add)
         val port = ServerSocket(0).use { it.localPort }
         val bound = listener.bind(listOf(InetAddress.getByName("127.0.0.1")), port, null)
@@ -309,6 +317,152 @@ class SocketListenerTest {
         } finally {
             held.forEach { runCatching { it.close() } }
         }
+    }
+
+    @Test
+    fun sseStreamEmitsKeepaliveCommentsAndReleasesSlotsAcrossReconnects() {
+        val port = newListener(
+            route = { _, _ ->
+                HttpReply.Stream(
+                    200,
+                    SSE_HEADERS,
+                    kotlinx.coroutines.flow.flow {
+                        kotlinx.coroutines.awaitCancellation()
+                    },
+                )
+            },
+            sseKeepaliveMs = 30,
+        )
+        val listener = listeners.single()
+
+        var sawKeepalive = false
+        repeat(12) {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+                socket.soTimeout = 2_000
+                socket.getOutputStream().write(
+                    "GET /api/events HTTP/1.1\r\nHost: t\r\n\r\n".toByteArray(Charsets.ISO_8859_1),
+                )
+                socket.getOutputStream().flush()
+                val buf = ByteArray(1024)
+                val reply = StringBuilder()
+                while (!reply.contains(": keepalive\n\n")) {
+                    val read = socket.getInputStream().read(buf)
+                    if (read < 0) break
+                    reply.append(String(buf, 0, read, Charsets.UTF_8))
+                }
+                if (reply.contains(": keepalive\n\n")) sawKeepalive = true
+            }
+        }
+        assertTrue("expected SSE keepalive comment line", sawKeepalive)
+        awaitZeroClients(listener)
+
+        val ok = exchange(port, "GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+        assertTrue("listener rejected post-reconnect request: ${ok.take(80)}", ok.startsWith("HTTP/1.1 200"))
+    }
+
+    @Test
+    fun webSocketSendsPingAndClosesSilentClientReleasingSlots() {
+        val port = newListener(
+            route = { head, _ ->
+                val upgrade = WebSocket.upgradeHeaders(head) ?: return@newListener HttpReply.Fixed(200, body = OK_BODY)
+                HttpReply.Upgrade(upgrade) { ws ->
+                    while (ws.next() != null) {
+                    }
+                }
+            },
+            wsPingIntervalMs = 30,
+            wsPongTimeoutMs = 50,
+        )
+        val listener = listeners.single()
+
+        repeat(12) {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+                socket.soTimeout = 2_000
+                val out = socket.getOutputStream()
+                out.write(
+                    (
+                        "GET /api/terminal/1 HTTP/1.1\r\n" +
+                            "Host: t\r\n" +
+                            "Upgrade: websocket\r\n" +
+                            "Connection: Upgrade\r\n" +
+                            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+                            "Sec-WebSocket-Version: 13\r\n\r\n"
+                        ).toByteArray(Charsets.ISO_8859_1),
+                )
+                out.flush()
+                val input = socket.getInputStream()
+                // Read until the HTTP 101 header terminator.
+                val headBuf = StringBuilder()
+                while (!headBuf.endsWith("\r\n\r\n")) {
+                    val b = input.read()
+                    if (b < 0) fail("unexpected EOF during upgrade")
+                    headBuf.append(b.toChar())
+                }
+                assertTrue(headBuf.toString().startsWith("HTTP/1.1 101"))
+                // Expect a server ping frame (0x89, 0x00) and ignore it so the server closes us.
+                val b0 = input.read()
+                val b1 = input.read()
+                assertEquals(0x89, b0)
+                assertEquals(0x00, b1)
+                val eof = try {
+                    input.read() < 0
+                } catch (_: java.net.SocketException) {
+                    true
+                }
+                assertTrue("expected silent WebSocket client to be closed", eof)
+            }
+        }
+        awaitZeroClients(listener)
+
+        val ok = exchange(port, "GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+        assertTrue("listener rejected post-reconnect request: ${ok.take(80)}", ok.startsWith("HTTP/1.1 200"))
+    }
+
+    private fun awaitZeroClients(listener: SocketListener) {
+        val settleBy = System.currentTimeMillis() + 3_000
+        while (listener.runtime.value.connectedClients != 0 && System.currentTimeMillis() < settleBy) {
+            Thread.sleep(20)
+        }
+        assertEquals(0, listener.runtime.value.connectedClients)
+    }
+
+    @Test
+    fun suspendedRouteIsCancelledWhenPeerDisconnects() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val cancelled = java.util.concurrent.CountDownLatch(1)
+        val port = newListener(
+            route = { _, body ->
+                body.read(HttpLimits.MAX_BODY_BYTES)
+                entered.countDown()
+                try {
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    cancelled.countDown()
+                }
+            },
+            routeDisconnectPollMs = 30,
+        )
+        val listener = listeners.single()
+
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+            val payload = "{\"cmd\":\"sleep 10\"}"
+            socket.getOutputStream().write(
+                (
+                    "POST /api/tools/call HTTP/1.1\r\n" +
+                        "Host: t\r\n" +
+                        "Content-Length: ${payload.length}\r\n\r\n" +
+                        payload
+                    ).toByteArray(Charsets.ISO_8859_1),
+            )
+            socket.getOutputStream().flush()
+            assertTrue("route did not start", entered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        }
+
+        assertTrue("suspended route was not cancelled on disconnect", cancelled.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        awaitZeroClients(listener)
     }
 
     private companion object {

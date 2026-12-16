@@ -62,6 +62,10 @@ internal class SocketListener(
     },
     /** Head+body budget per request; tests shrink it to watch stalled reads die. */
     private val requestTimeoutMs: Long = REQUEST_TIMEOUT_MS,
+    private val sseKeepaliveMs: Long = SSE_KEEPALIVE_MS,
+    private val wsPingIntervalMs: Long = WS_PING_INTERVAL_MS,
+    private val wsPongTimeoutMs: Long = WS_PONG_TIMEOUT_MS,
+    private val routeDisconnectPollMs: Long = ROUTE_DISCONNECT_POLL_MS,
 ) {
     private val lock = Any()
     private var servers = emptyList<ServerSocket>()
@@ -207,7 +211,15 @@ internal class SocketListener(
             scope.launch(Dispatchers.IO) {
                 try {
                     client.soTimeout = HTTP_READ_TIMEOUT_MS.toInt()
-                    HttpConnection(client, route, requestTimeoutMs).serve()
+                    HttpConnection(
+                        client,
+                        route,
+                        requestTimeoutMs,
+                        sseKeepaliveMs = sseKeepaliveMs,
+                        wsPingIntervalMs = wsPingIntervalMs,
+                        wsPongTimeoutMs = wsPongTimeoutMs,
+                        routeDisconnectPollMs = routeDisconnectPollMs,
+                    ).serve()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -253,5 +265,9 @@ internal class SocketListener(
         const val MAX_CLIENTS = 64
         const val MAX_CLIENTS_PER_ADDRESS = 8
         const val REQUEST_TIMEOUT_MS = 30_000L
+        const val SSE_KEEPALIVE_MS = 15_000L
+        const val WS_PING_INTERVAL_MS = 15_000L
+        const val WS_PONG_TIMEOUT_MS = 15_000L
+        const val ROUTE_DISCONNECT_POLL_MS = 200L
     }
 }

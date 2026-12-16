@@ -77,11 +77,20 @@ internal class WsException(val closeCode: Int) : Exception("WebSocket protocol e
 internal class WebSocketSession(
     private val input: InputStream,
     private val output: OutputStream,
+    private val nowNanos: () -> Long = System::nanoTime,
+    private val onClose: () -> Unit = {},
 ) {
     private val writeMutex = Mutex()
 
     @Volatile private var closeSent = false
     @Volatile private var peerClosed = false
+    @Volatile private var lastInboundNanos = nowNanos()
+
+    /** Whether a valid frame (including pong) arrived at or after [sinceNanos]. */
+    fun hasInboundSince(sinceNanos: Long): Boolean = lastInboundNanos >= sinceNanos
+
+    val isClosed: Boolean
+        get() = closeSent || peerClosed
 
     /**
      * The next complete message, reassembling fragments; null once the session ended
@@ -130,6 +139,12 @@ internal class WebSocketSession(
 
     suspend fun sendBinary(bytes: ByteArray) = sendData(OPCODE_BINARY, bytes)
 
+    /** Sends a control ping frame; dropped once the session is closing or closed. */
+    suspend fun sendPing(payload: ByteArray = ByteArray(0)) {
+        if (closeSent || peerClosed) return
+        sendRaw(OPCODE_PING, payload)
+    }
+
     /** Close handshake: idempotent, and later sends are dropped. */
     suspend fun sendClose(code: Int = 1000, reason: String = "") {
         if (closeSent) return
@@ -142,10 +157,16 @@ internal class WebSocketSession(
         sendRaw(OPCODE_CLOSE, payload)
     }
 
-    /** Ends the session; best-effort close frame, then the caller closes the socket. */
+    /** Ends the session; best-effort close frame, then closes the underlying transport. */
     suspend fun close() {
         peerClosed = true
-        sendClose()
+        try {
+            sendClose()
+        } catch (_: IOException) {
+            // The peer may already be gone; closing the transport still unblocks readers.
+        } finally {
+            onClose()
+        }
     }
 
     private suspend fun sendData(opcode: Int, payload: ByteArray) {
@@ -207,6 +228,7 @@ internal class WebSocketSession(
         val payload = ByteArray(length.toInt())
         readFully(payload)
         for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+        lastInboundNanos = nowNanos()
         if (opcode == OPCODE_CLOSE) {
             var code = 1005
             var reason = ""

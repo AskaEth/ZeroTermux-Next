@@ -2,9 +2,12 @@ package dev.zerotermux.server.data
 
 import dev.zerotermux.access.AccessLevel
 import dev.zerotermux.access.AccessPermission
+import dev.zerotermux.access.AccessScope
+import dev.zerotermux.access.AccessTemplate
 import dev.zerotermux.access.AccessZone
 import dev.zerotermux.access.BuiltInAccessTemplate
 import dev.zerotermux.access.ServicePermission
+import dev.zerotermux.access.UserAccessTemplate
 import dev.zerotermux.access.data.AccessSealer
 import dev.zerotermux.access.data.RemoteAccessStore
 import dev.zerotermux.ai.AiApproval
@@ -18,18 +21,31 @@ import dev.zerotermux.mcp.data.McpRequestHandler
 import dev.zerotermux.mcp.data.fakeBackend
 import dev.zerotermux.remote.RemoteBackend
 import dev.zerotermux.remote.RemoteEvents
+import dev.zerotermux.remote.RemoteObserverEnd
 import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
+import dev.zerotermux.remote.RemoteTerminalSize
 import dev.zerotermux.remote.data.PairingManager
 import dev.zerotermux.remote.data.RemoteAssets
 import dev.zerotermux.remote.data.RemoteRequestHandler
 import dev.zerotermux.server.McpEndpointHandler
 import dev.zerotermux.ssh.data.KeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -63,9 +79,29 @@ class RemoteHttpRouteTest {
         override fun open(sealed: ByteArray): ByteArray = sealed.reversedArray()
     }
 
-    private class FakeBackend : RemoteBackend {
-        override fun sessions(): List<RemoteSession> = emptyList()
-        override fun attachTerminal(sessionId: Long): RemoteTerminalObserver? = null
+    private class FakeBackend(
+        private val sessionList: List<RemoteSession> = emptyList(),
+        private val observerById: Map<Long, RemoteTerminalObserver> = emptyMap(),
+    ) : RemoteBackend {
+        override fun sessions(): List<RemoteSession> = sessionList
+        override fun attachTerminal(sessionId: Long): RemoteTerminalObserver? = observerById[sessionId]
+    }
+
+    private class FakeTerminalObserver : RemoteTerminalObserver {
+        val closed = CountDownLatch(1)
+        override val snapshot: ByteArray = ByteArray(0)
+        override val snapshotComplete: Boolean = true
+        override val output: Flow<ByteArray> = flow {
+            awaitCancellation()
+        }
+        override val exitStatus: StateFlow<Int?> = MutableStateFlow(null)
+        override val endReason: StateFlow<RemoteObserverEnd?> = MutableStateFlow(null)
+        override val sessionSize: StateFlow<RemoteTerminalSize?> = MutableStateFlow(null)
+        override suspend fun write(bytes: ByteArray) = Unit
+        override fun resize(size: RemoteTerminalSize) = Unit
+        override fun close() {
+            closed.countDown()
+        }
     }
 
     private fun newStore(): RemoteAccessStore =
@@ -77,13 +113,16 @@ class RemoteHttpRouteTest {
             throw AssertionError("the tools endpoint was not expected to run")
         },
         events: RemoteEvents = RemoteEvents { emptyFlow() },
+        backend: RemoteBackend = FakeBackend(),
+        templateFlow: StateFlow<List<AccessTemplate>>? = null,
     ): RemoteHttpRoute = RemoteHttpRoute(
         RemoteRequestHandler(
             store = store,
             pairing = PairingManager(store),
-            backend = FakeBackend(),
-            templates = { BuiltInAccessTemplate.entries.toList() },
+            backend = backend,
+            templates = { templateFlow?.value ?: BuiltInAccessTemplate.entries.toList() },
             assets = RemoteAssets { null },
+            templateFlow = templateFlow,
         ),
         mcpHandler,
         events,
@@ -92,7 +131,7 @@ class RemoteHttpRouteTest {
     private fun realMcpHandler(backend: McpBackend = fakeBackend()): McpEndpointHandler =
         AppMcpEndpointHandler(McpRequestHandler(backend, "TestServer", "9.9.9"))
 
-    private fun upgradeHead(origin: String?): HttpRequestHead = HttpRequestHead(
+    private fun upgradeHead(origin: String?, credential: String? = null): HttpRequestHead = HttpRequestHead(
         method = "GET",
         target = "/api/terminal/10",
         path = "/api/terminal/10",
@@ -100,6 +139,7 @@ class RemoteHttpRouteTest {
         headers = buildList {
             add("Host" to "192.168.1.5:8443")
             if (origin != null) add("Origin" to origin)
+            if (credential != null) add("Authorization" to "Bearer $credential")
             add("Upgrade" to "websocket")
             add("Connection" to "upgrade")
             add("Sec-WebSocket-Key" to "dGhlIHNhbXBsZSBub25jZQ==")
@@ -377,5 +417,159 @@ class RemoteHttpRouteTest {
         val fixed = reply(upgradeHead("https://192.168.1.5"))
         assertTrue(fixed is HttpReply.Fixed)
         assertEquals(403, (fixed as HttpReply.Fixed).status)
+    }
+
+    @Test
+    fun eventsStreamClosesWhenBrowserIsRemoved() = runBlocking {
+        val store = newStore()
+        val browser = store.addPairedBrowser("Test browser", "pair-credential")
+        val httpRoute = route(
+            store = store,
+            events = RemoteEvents { flow { awaitCancellation() } },
+        )
+
+        val reply = httpRoute.route(eventsHead("pair-credential")) { ByteArray(0) }
+        assertTrue(reply is HttpReply.Stream)
+        val stream = reply as HttpReply.Stream
+
+        val collector = launch(Dispatchers.Default) {
+            stream.chunks.collect()
+        }
+        store.removePairedBrowser(browser.id)
+        withTimeout(3_000) { collector.join() }
+    }
+
+    @Test
+    fun terminalSessionClosesWhenBrowserIsRemoved() = runBlocking {
+        val store = newStore()
+        val browser = store.addPairedBrowser("Test browser", "pair-credential")
+        store.setPermission(
+            ServicePermission.Custom(
+                AccessPermission(zones = mapOf(AccessZone.Sessions to AccessLevel.Operate)),
+            ),
+        )
+        val observer = FakeTerminalObserver()
+        val session = RemoteSession(10L, 1L, 1, "/", null, null, 0L, null, null)
+        val httpRoute = route(
+            store = store,
+            backend = FakeBackend(listOf(session), mapOf(10L to observer)),
+        )
+
+        val reply = httpRoute.route(upgradeHead("https://192.168.1.5:8443", "pair-credential")) {
+            ByteArray(0)
+        }
+        assertTrue(reply is HttpReply.Upgrade)
+        val upgrade = reply as HttpReply.Upgrade
+
+        val (ws, closePipes) = newPipedWebSocket()
+        val sessionJob = launch(Dispatchers.IO) {
+            upgrade.session(ws)
+        }
+        store.removePairedBrowser(browser.id)
+        withTimeout(3_000) { sessionJob.join() }
+        assertTrue(observer.closed.await(1, TimeUnit.SECONDS))
+        closePipes()
+    }
+
+    @Test
+    fun terminalSessionClosesWhenPermissionTightens() = runBlocking {
+        val store = pairedStore(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                environments = AccessScope.All,
+            ),
+        )
+        val observer = FakeTerminalObserver()
+        val session = RemoteSession(10L, 1L, 1, "/", null, null, 0L, null, null)
+        val httpRoute = route(
+            store = store,
+            backend = FakeBackend(listOf(session), mapOf(10L to observer)),
+        )
+
+        val reply = httpRoute.route(upgradeHead("https://192.168.1.5:8443", "pair-credential")) {
+            ByteArray(0)
+        }
+        assertTrue(reply is HttpReply.Upgrade)
+        val upgrade = reply as HttpReply.Upgrade
+
+        val (ws, closePipes) = newPipedWebSocket()
+        val sessionJob = launch(Dispatchers.IO) {
+            upgrade.session(ws)
+        }
+        store.setPermission(
+            ServicePermission.Custom(
+                AccessPermission(
+                    zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                    environments = AccessScope.Selected(setOf(2L)),
+                ),
+            ),
+        )
+        withTimeout(3_000) { sessionJob.join() }
+        assertTrue(observer.closed.await(1, TimeUnit.SECONDS))
+        closePipes()
+    }
+
+    @Test
+    fun terminalSessionClosesWhenTemplateTightens() = runBlocking {
+        val templateId = "tpl-1"
+        val templatesFlow = MutableStateFlow<List<AccessTemplate>>(
+            listOf(
+                UserAccessTemplate(
+                    id = templateId,
+                    name = "Full",
+                    permission = AccessPermission(zones = mapOf(AccessZone.Sessions to AccessLevel.Operate)),
+                ),
+            ),
+        )
+        val store = newStore()
+        store.addPairedBrowser("Test browser", "pair-credential")
+        store.setPermission(ServicePermission.Template(templateId))
+        val observer = FakeTerminalObserver()
+        val session = RemoteSession(10L, 1L, 1, "/", null, null, 0L, null, null)
+        val httpRoute = route(
+            store = store,
+            backend = FakeBackend(listOf(session), mapOf(10L to observer)),
+            templateFlow = templatesFlow,
+        )
+
+        val reply = httpRoute.route(upgradeHead("https://192.168.1.5:8443", "pair-credential")) {
+            ByteArray(0)
+        }
+        assertTrue(reply is HttpReply.Upgrade)
+        val upgrade = reply as HttpReply.Upgrade
+
+        val (ws, closePipes) = newPipedWebSocket()
+        val sessionJob = launch(Dispatchers.IO) {
+            upgrade.session(ws)
+        }
+        templatesFlow.value = listOf(
+            UserAccessTemplate(
+                id = templateId,
+                name = "ReadOnly",
+                permission = AccessPermission(zones = mapOf(AccessZone.Sessions to AccessLevel.View)),
+            ),
+        )
+        withTimeout(3_000) { sessionJob.join() }
+        assertTrue(observer.closed.await(1, TimeUnit.SECONDS))
+        closePipes()
+    }
+
+    private fun newPipedWebSocket(): Pair<WebSocketSession, () -> Unit> {
+        val clientOut = PipedOutputStream()
+        val serverIn = PipedInputStream(clientOut)
+        val serverOut = PipedOutputStream()
+        val clientIn = PipedInputStream(serverOut)
+        val ws = WebSocketSession(
+            serverIn,
+            serverOut,
+            onClose = {
+                runCatching { serverIn.close() }
+                runCatching { serverOut.close() }
+            },
+        )
+        return ws to {
+            runCatching { clientOut.close() }
+            runCatching { clientIn.close() }
+        }
     }
 }

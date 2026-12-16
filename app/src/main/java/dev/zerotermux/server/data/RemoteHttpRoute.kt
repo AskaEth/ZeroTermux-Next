@@ -14,8 +14,11 @@ import dev.zerotermux.server.MCP_HEADER_NAME
 import dev.zerotermux.server.MCP_HEADER_PROTOCOL_VERSION
 import dev.zerotermux.server.McpEndpointCall
 import dev.zerotermux.server.McpEndpointHandler
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,7 +54,20 @@ internal class RemoteHttpRoute(
             val remote = remoteRequest(head, ByteArray(0))
             return when (val attach = handler.attachTerminal(remote)) {
                 is RemoteTerminalAttach.Attached -> HttpReply.Upgrade(upgrade) { ws ->
-                    pumpTerminalSession(ws, attach.observer, sessionId)
+                    val credential = remote.credential
+                    coroutineScope {
+                        val pumpJob = launch {
+                            pumpTerminalSession(ws, attach.observer, sessionId)
+                        }
+                        val accessJob = launch {
+                            handler.observeTerminalAccess(credential, sessionId).first { !it }
+                            ws.close()
+                            attach.observer.close()
+                            pumpJob.cancel()
+                        }
+                        pumpJob.join()
+                        accessJob.cancel()
+                    }
                 }
                 RemoteTerminalAttach.Unauthenticated -> errorReply(401, RemoteErrorKind.AUTH_REQUIRED)
                 RemoteTerminalAttach.PermissionDenied -> errorReply(403, RemoteErrorKind.PERMISSION_DENIED)
@@ -116,13 +132,19 @@ internal class RemoteHttpRoute(
         if (!handler.isPairedRequest(request)) {
             return errorReply(401, RemoteErrorKind.AUTH_REQUIRED)
         }
-        return HttpReply.Stream(
-            200,
-            SSE_HEADERS,
+        val stream = channelFlow {
+            val authWatcher = launch {
+                handler.observeCredentialValid(request.credential).first { !it }
+                close()
+            }
             events.invalidations()
                 .conflate()
-                .map { domains -> sseEncode(invalidationEvent(domains)).toByteArray(Charsets.UTF_8) },
-        )
+                .collect { domains ->
+                    send(sseEncode(invalidationEvent(domains)).toByteArray(Charsets.UTF_8))
+                }
+            authWatcher.cancel()
+        }
+        return HttpReply.Stream(200, SSE_HEADERS, stream)
     }
 
     /** `{"type":"invalidate","domains":[...]}` — sorted so a set's wire form is stable. */

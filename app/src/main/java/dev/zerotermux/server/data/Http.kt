@@ -11,7 +11,14 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The minimal HTTP/1.1 surface the access servers need: request-head parsing with
@@ -154,6 +161,10 @@ internal class HttpConnection(
     private val socket: Socket,
     private val route: suspend (HttpRequestHead, HttpBodyReader) -> HttpReply,
     private val requestTimeoutMs: Long,
+    private val sseKeepaliveMs: Long = DEFAULT_SSE_KEEPALIVE_MS,
+    private val wsPingIntervalMs: Long = DEFAULT_WS_PING_INTERVAL_MS,
+    private val wsPongTimeoutMs: Long = DEFAULT_WS_PONG_TIMEOUT_MS,
+    private val routeDisconnectPollMs: Long = DEFAULT_ROUTE_DISCONNECT_POLL_MS,
 ) {
     /** End of the in-flight request's head+body budget, in System.nanoTime() units. */
     private var requestDeadlineNanos = 0L
@@ -173,22 +184,18 @@ internal class HttpConnection(
                 val head = parser.readHead() ?: return
                 if (head.expectContinue) writeInterim100(output)
                 var bodyRead = false
+                val hasBody = head.chunked || head.contentLength > 0
+                val bodyReady = CompletableDeferred<Unit>()
+                if (!hasBody) bodyReady.complete(Unit)
                 val body = HttpBodyReader { maxBytes ->
                     if (bodyRead) throw IllegalStateException("request body already read")
                     bodyRead = true
-                    parser.readBody(head, maxBytes)
+                    val bytes = parser.readBody(head, maxBytes)
+                    bodyReady.complete(Unit)
+                    bytes
                 }
-                val reply = try {
-                    route(head, body)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: HttpError) {
-                    // A body that hit its cap or a malformed frame leaves the stream
-                    // desynchronized; the outer handler answers once and closes.
-                    throw e
-                } catch (e: Exception) {
-                    HttpReply.Fixed(500)
-                }
+                val reply = runRouteWithDisconnectProbe(head, body, bodyReady, input)
+                    ?: return
                 // A route that answered from the head alone leaves an announced body
                 // unread; consume it inside the anonymous budget so the next request on
                 // a keep-alive connection still parses at a frame boundary. Past the
@@ -212,9 +219,9 @@ internal class HttpConnection(
                         // The socket's read timeout is an HTTP-phase guard; a WebSocket
                         // session may idle for hours between frames.
                         socket.soTimeout = 0
-                        val ws = WebSocketSession(input, output)
+                        val ws = WebSocketSession(input, output, onClose = ::closeSocketQuietly)
                         try {
-                            reply.session(ws)
+                            runWebSocketSession(ws, reply.session)
                         } catch (e: WsException) {
                             // A protocol violation still owes the peer its close code;
                             // a dead socket makes that best-effort.
@@ -232,7 +239,7 @@ internal class HttpConnection(
                             if (head.method == "HEAD") {
                                 writeChunkEnd(output)
                             } else {
-                                reply.chunks.collect { chunk -> writeChunk(output, chunk) }
+                                streamBody(output, reply)
                                 writeChunkEnd(output)
                             }
                         } catch (e: CancellationException) {
@@ -274,6 +281,153 @@ internal class HttpConnection(
         if (remaining <= 0) throw SocketTimeoutException("request deadline exceeded")
         val remainingMs = TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1)
         socket.soTimeout = minOf(remainingMs, HTTP_READ_TIMEOUT_MS).toInt()
+    }
+
+    /**
+     * Runs [route] while polling the socket for peer disconnect once any request body has
+     * been consumed. Returns null if the peer disconnected while the route was suspended.
+     */
+    private suspend fun runRouteWithDisconnectProbe(
+        head: HttpRequestHead,
+        body: HttpBodyReader,
+        bodyReady: CompletableDeferred<Unit>,
+        input: InputStream,
+    ): HttpReply? {
+        if (routeDisconnectPollMs <= 0L) {
+            return try {
+                route(head, body)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpError) {
+                throw e
+            } catch (e: Exception) {
+                HttpReply.Fixed(500)
+            }
+        }
+        var peerDisconnected = false
+        var routeReply: HttpReply = HttpReply.Fixed(500)
+        var routeFailure: Throwable? = null
+        coroutineScope {
+            val routeJob = launch {
+                try {
+                    routeReply = route(head, body)
+                } catch (e: CancellationException) {
+                    routeFailure = e
+                    throw e
+                } catch (e: Throwable) {
+                    routeFailure = e
+                }
+            }
+            val probeJob = launch {
+                bodyReady.await()
+                delay(routeDisconnectPollMs)
+                val pollMs = routeDisconnectPollMs.toInt().coerceAtLeast(1)
+                while (isActive) {
+                    socket.soTimeout = pollMs
+                    if (input.markSupported()) input.mark(1)
+                    val byteOrEof = try {
+                        input.read()
+                    } catch (_: SocketTimeoutException) {
+                        continue
+                    } catch (_: IOException) {
+                        -1
+                    }
+                    if (byteOrEof < 0) {
+                        peerDisconnected = true
+                        routeJob.cancel()
+                        return@launch
+                    }
+                    if (input.markSupported()) input.reset()
+                    return@launch
+                }
+            }
+            routeJob.join()
+            probeJob.cancel()
+        }
+        socket.soTimeout = HTTP_READ_TIMEOUT_MS.toInt()
+        if (peerDisconnected) return null
+        routeFailure?.let { failure ->
+            when (failure) {
+                is CancellationException -> throw failure
+                is HttpError -> throw failure
+                is Exception -> return HttpReply.Fixed(500)
+                else -> throw failure
+            }
+        }
+        return routeReply
+    }
+
+    private suspend fun runWebSocketSession(
+        ws: WebSocketSession,
+        session: suspend (WebSocketSession) -> Unit,
+    ) {
+        if (wsPingIntervalMs <= 0L) {
+            session(ws)
+            return
+        }
+        coroutineScope {
+            val sessionJob = launch { session(ws) }
+            val heartbeatJob = launch {
+                while (isActive && !ws.isClosed) {
+                    delay(wsPingIntervalMs)
+                    if (ws.isClosed) break
+                    val pingSentAt = System.nanoTime()
+                    try {
+                        ws.sendPing()
+                    } catch (_: IOException) {
+                        closeSocketQuietly()
+                        sessionJob.cancel()
+                        return@launch
+                    }
+                    delay(wsPongTimeoutMs)
+                    if (!ws.isClosed && !ws.hasInboundSince(pingSentAt)) {
+                        closeSocketQuietly()
+                        sessionJob.cancel()
+                        return@launch
+                    }
+                }
+            }
+            sessionJob.join()
+            heartbeatJob.cancel()
+        }
+    }
+
+    private suspend fun streamBody(output: OutputStream, reply: HttpReply.Stream) {
+        val isEventStream = reply.headers.any { (name, value) ->
+            name.equals("Content-Type", ignoreCase = true) &&
+                value.contains("text/event-stream", ignoreCase = true)
+        }
+        if (!isEventStream || sseKeepaliveMs <= 0L) {
+            reply.chunks.collect { chunk -> writeChunk(output, chunk) }
+            return
+        }
+        val writeMutex = Mutex()
+        coroutineScope {
+            val keepaliveJob = launch {
+                while (isActive) {
+                    delay(sseKeepaliveMs)
+                    writeMutex.withLock {
+                        writeChunk(output, SSE_KEEPALIVE_BYTES)
+                    }
+                }
+            }
+            try {
+                reply.chunks.collect { chunk ->
+                    writeMutex.withLock {
+                        writeChunk(output, chunk)
+                    }
+                }
+            } finally {
+                keepaliveJob.cancel()
+            }
+        }
+    }
+
+    private fun closeSocketQuietly() {
+        try {
+            socket.close()
+        } catch (_: IOException) {
+        }
     }
 
     private fun writeInterim100(output: OutputStream) {
@@ -411,6 +565,11 @@ internal class HttpConnection(
         val DATE_FORMAT = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("GMT") }
         const val INPUT_BUFFER_BYTES = 16 * 1024
+        const val DEFAULT_SSE_KEEPALIVE_MS = 15_000L
+        const val DEFAULT_WS_PING_INTERVAL_MS = 15_000L
+        const val DEFAULT_WS_PONG_TIMEOUT_MS = 15_000L
+        const val DEFAULT_ROUTE_DISCONNECT_POLL_MS = 200L
+        val SSE_KEEPALIVE_BYTES = ": keepalive\n\n".toByteArray(Charsets.UTF_8)
     }
 
     private fun httpDate(): String = synchronized(DATE_FORMAT) { DATE_FORMAT.format(Date()) }

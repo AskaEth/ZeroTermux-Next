@@ -248,6 +248,7 @@ internal class AccessServer(
                 backend = remoteBackend,
                 templates = { templateStore.templates.value },
                 assets = assets,
+                templateFlow = templateStore.templates,
             )
             return AccessServer(
                 mcpStore = mcpStore,

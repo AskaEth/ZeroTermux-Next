@@ -15,6 +15,13 @@ import dev.zerotermux.remote.RemoteResponse
 import dev.zerotermux.remote.RemoteTerminalAttach
 import dev.zerotermux.remote.RemoteToolsCaller
 import dev.zerotermux.access.data.RemoteAccessStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -43,6 +50,7 @@ internal class RemoteRequestHandler(
     private val templates: () -> List<AccessTemplate>,
     private val assets: RemoteAssets,
     private val now: () -> Long = System::currentTimeMillis,
+    private val templateFlow: StateFlow<List<AccessTemplate>>? = null,
 ) {
 
     /** Handles one HTTP request; [RemoteRequest.path] carries no query string. */
@@ -106,6 +114,34 @@ internal class RemoteRequestHandler(
      */
     fun isPairedRequest(request: RemoteRequest): Boolean =
         authenticate(request) is RemoteAuth.Paired
+
+    /**
+     * Emits whether [credential] still resolves to a paired browser in [store].
+     * Long-lived streams collect this to close when a paired browser is removed.
+     */
+    fun observeCredentialValid(credential: String?): Flow<Boolean> {
+        val value = credential?.takeIf { it.isNotBlank() } ?: return flowOf(false)
+        return store.config
+            .map { store.pairedBrowserForCredential(value) != null }
+            .distinctUntilChanged()
+    }
+
+    /**
+     * Emits whether [credential] remains paired and the resolved remote-access permission
+     * still grants Sessions Operate on [sessionId]'s environment.
+     */
+    fun observeTerminalAccess(credential: String?, sessionId: Long): Flow<Boolean> {
+        val value = credential?.takeIf { it.isNotBlank() } ?: return flowOf(false)
+        val environmentId = backend.sessions().firstOrNull { it.id == sessionId }?.environmentId
+            ?: return flowOf(false)
+        val templatesSource = templateFlow ?: MutableStateFlow(templates())
+        return combine(store.config, templatesSource) { config, currentTemplates ->
+            if (store.pairedBrowserForCredential(value) == null) return@combine false
+            val resolved = if (templateFlow != null) currentTemplates else templates()
+            val permission = config.permission.resolve(resolved) ?: return@combine false
+            allowsOn(permission, AccessZone.Sessions, AccessLevel.Operate, environmentId)
+        }.distinctUntilChanged()
+    }
 
     /**
      * The caller for the MCP-shaped `/api/tools/{list,call}` endpoints: the same authentication
