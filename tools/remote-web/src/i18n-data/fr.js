@@ -293,6 +293,7 @@ export default {
   "failure_delete_files": "Les fichiers de l'environnement n'ont pas pu être supprimés.",
   "failure_delete_mounts": "L'environnement a encore des montages qui n'ont pas pu être démontés.",
   "failure_delete_sessions": "L'environnement a encore des sessions qui n'ont pas pu être fermées.",
+  "failure_install_app_update": "Cette version de l’application ne peut plus installer Termux. Mettez l’application à jour.",
   "failure_install_download": "Le téléchargement a échoué. Vérifiez la connexion et réessayez.",
   "failure_install_files": "Les fichiers n'ont pas pu être extraits ou configurés.",
   "failure_install_no_network": "Aucune connexion réseau. Connectez-vous à Internet et réessayez.",

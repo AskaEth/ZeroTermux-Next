@@ -293,6 +293,7 @@ export default {
   "failure_delete_files": "环境文件无法删除。",
   "failure_delete_mounts": "环境中还有无法卸载的挂载。",
   "failure_delete_sessions": "环境中还有无法结束的会话。",
+  "failure_install_app_update": "当前版本的应用已无法安装 Termux，请更新应用。",
   "failure_install_download": "下载失败。检查网络连接后重试。",
   "failure_install_files": "文件解压或配置没有完成。",
   "failure_install_no_network": "没有可用的网络连接。连接网络后重试。",

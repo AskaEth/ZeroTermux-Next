@@ -305,6 +305,7 @@ export default {
   "failure_delete_files": "The environment's files could not be removed.",
   "failure_delete_mounts": "The environment still has mounts that could not be removed.",
   "failure_delete_sessions": "The environment still has sessions that could not be closed.",
+  "failure_install_app_update": "This version of the app cannot install Termux any more. Update the app.",
   "failure_install_download": "The download failed. Check the connection and try again.",
   "failure_install_files": "The files could not be extracted or set up.",
   "failure_install_no_network": "No network connection. Connect to the internet and try again.",

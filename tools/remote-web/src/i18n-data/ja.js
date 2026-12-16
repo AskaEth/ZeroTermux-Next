@@ -293,6 +293,7 @@ export default {
   "failure_delete_files": "環境のファイルを削除できませんでした。",
   "failure_delete_mounts": "環境には解除できないマウントがまだあります。",
   "failure_delete_sessions": "環境には終了できないセッションがまだあります。",
+  "failure_install_app_update": "このバージョンのアプリでは Termux をインストールできなくなりました。アプリを更新してください。",
   "failure_install_download": "ダウンロードに失敗しました。接続を確認して再試行してください。",
   "failure_install_files": "ファイルの展開または設定を完了できませんでした。",
   "failure_install_no_network": "ネットワーク接続がありません。インターネットに接続してから再試行してください。",

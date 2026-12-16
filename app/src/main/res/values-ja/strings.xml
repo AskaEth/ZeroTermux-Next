@@ -95,6 +95,7 @@
     <string name="failure_install_verify">ダウンロードしたファイルの検証に失敗しました。</string>
     <string name="failure_install_space">ストレージの空き容量が不足しています。</string>
     <string name="failure_install_files">ファイルの展開または設定を完了できませんでした。</string>
+    <string name="failure_install_app_update">このバージョンのアプリでは Termux をインストールできなくなりました。アプリを更新してください。</string>
     <string name="failure_plugin_unavailable">この環境を提供するプラグインは無効またはアンインストールされています。</string>
     <string name="failure_plugin_script">環境を開始できませんでした。</string>
     <string name="failure_ownership_restore">ファイルの所有権を復元できませんでした。</string>

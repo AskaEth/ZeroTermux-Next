@@ -100,6 +100,7 @@
     <string name="failure_install_verify">The downloaded file failed verification.</string>
     <string name="failure_install_space">Not enough storage space.</string>
     <string name="failure_install_files">The files could not be extracted or set up.</string>
+    <string name="failure_install_app_update">This version of the app cannot install Termux any more. Update the app.</string>
     <string name="failure_plugin_unavailable">The plugin that provides this runtime is disabled or uninstalled.</string>
     <string name="failure_plugin_script">The runtime could not start.</string>
     <string name="failure_ownership_restore">File ownership could not be restored.</string>

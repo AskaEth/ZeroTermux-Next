@@ -293,6 +293,7 @@ export default {
   "failure_delete_files": "환경 파일을 삭제할 수 없습니다.",
   "failure_delete_mounts": "환경에 해제할 수 없는 마운트가 아직 남아 있습니다.",
   "failure_delete_sessions": "환경에 종료할 수 없는 세션이 아직 남아 있습니다.",
+  "failure_install_app_update": "이 버전의 앱으로는 더 이상 Termux를 설치할 수 없습니다. 앱을 업데이트하세요.",
   "failure_install_download": "다운로드에 실패했습니다. 연결을 확인한 후 다시 시도하세요.",
   "failure_install_files": "파일 압축 해제 또는 설정을 완료하지 못했습니다.",
   "failure_install_no_network": "네트워크에 연결되어 있지 않습니다. 인터넷에 연결한 후 다시 시도하세요.",

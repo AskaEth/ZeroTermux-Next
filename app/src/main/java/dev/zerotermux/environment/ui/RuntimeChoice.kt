@@ -145,7 +145,7 @@ internal val EnvironmentFailure.Install.failureLabel: Int
         EnvironmentFailure.Install.Verify -> R.string.failure_install_verify
         EnvironmentFailure.Install.Space -> R.string.failure_install_space
         EnvironmentFailure.Install.Files -> R.string.failure_install_files
-        EnvironmentFailure.Install.AppUpdateRequired -> R.string.bootstrap_app_update_required
+        EnvironmentFailure.Install.AppUpdateRequired -> R.string.failure_install_app_update
     }
 
 /**

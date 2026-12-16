@@ -293,6 +293,7 @@ export default {
   "failure_delete_files": "File lingkungan tidak dapat dihapus.",
   "failure_delete_mounts": "Lingkungan masih memiliki mount yang tidak dapat dilepas.",
   "failure_delete_sessions": "Lingkungan masih memiliki sesi yang tidak dapat ditutup.",
+  "failure_install_app_update": "Versi aplikasi ini tidak dapat lagi memasang Termux. Perbarui aplikasi.",
   "failure_install_download": "Unduhan gagal. Periksa koneksi lalu coba lagi.",
   "failure_install_files": "Berkas tidak dapat diekstrak atau disiapkan.",
   "failure_install_no_network": "Tidak ada koneksi jaringan. Hubungkan ke internet lalu coba lagi.",
