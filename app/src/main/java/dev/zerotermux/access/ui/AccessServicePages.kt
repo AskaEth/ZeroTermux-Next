@@ -1,6 +1,7 @@
 package dev.zerotermux.access.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.StoredDataUnreadableNotice
@@ -139,11 +141,13 @@ internal fun McpPage(
         item(key = "services-heading") { HomeGroupHeading(stringResource(R.string.mcp_services)) }
         if (services.isEmpty()) {
             item(key = "empty") {
-                Text(
-                    stringResource(R.string.mcp_services_empty),
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Box(Modifier.animateItem().padding(vertical = 24.dp, horizontal = 16.dp)) {
+                    EmptyState(
+                        icon = R.drawable.ic_server,
+                        title = stringResource(R.string.mcp_services_empty_title),
+                        body = stringResource(R.string.mcp_services_empty_body),
+                    )
+                }
             }
         }
         items(services, key = { it.id }) { service ->
@@ -613,11 +617,13 @@ internal fun RemoteAccessPage(
         item(key = "browsers-heading") { HomeGroupHeading(stringResource(R.string.remote_access_browsers)) }
         if (config.pairedBrowsers.isEmpty()) {
             item(key = "browsers-empty") {
-                Text(
-                    stringResource(R.string.remote_access_browsers_empty),
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Box(Modifier.animateItem().padding(vertical = 24.dp, horizontal = 16.dp)) {
+                    EmptyState(
+                        icon = R.drawable.ic_monitor,
+                        title = stringResource(R.string.remote_access_browsers_empty),
+                        body = stringResource(R.string.remote_access_browsers_empty_body),
+                    )
+                }
             }
         }
         items(config.pairedBrowsers, key = { it.id }) { browser ->

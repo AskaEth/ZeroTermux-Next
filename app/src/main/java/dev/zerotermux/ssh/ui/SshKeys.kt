@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
+import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AddButton
@@ -302,13 +303,14 @@ internal fun SshKeysPage(
                 )
             }
         } else if (keys.isEmpty()) {
-            item {
-                Text(
-                    stringResource(R.string.ssh_keys_empty),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            item(key = "empty") {
+                Box(Modifier.animateItem().padding(start = 16.dp, top = 48.dp, end = 16.dp)) {
+                    EmptyState(
+                        icon = R.drawable.ic_key,
+                        title = stringResource(R.string.ssh_keys_empty_title),
+                        body = stringResource(R.string.ssh_keys_empty_body),
+                    )
+                }
             }
         }
         if (keys.isNotEmpty()) item(key = "keys") {
