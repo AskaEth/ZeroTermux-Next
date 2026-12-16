@@ -22,7 +22,7 @@
     <string name="runtime_chroot_ng_body">启动程序和读写文件明显更快，但部分程序可能无法运行。</string>
     <string name="runtime_chroot_body">接近原生速度，挂载由 su 完成；以 root 身份进行的修改可能影响 Android 系统。选用后不能再改用 PRoot 或 chroot-ng。</string>
     <string name="runtime_chroot_body_switchable">接近原生速度，挂载由 su 完成；以 root 身份进行的修改可能影响 Android 系统。</string>
-    <string name="runtime_plugin">插件运行时</string>
+    <string name="runtime_plugin">插件提供的运行方式</string>
     <string name="runtime_plugin_provided">由 %1$s 提供</string>
     <string name="runtime_root">需要 root</string>
     <string name="runtime_root_missing">需要 root，但你的设备没有 root</string>
@@ -80,7 +80,7 @@
     <string name="runtime_switch_confirm">改用</string>
     <string name="runtime_switch_stop_confirm">停止并改用</string>
     <string name="runtime_from_chroot_body">改用后部分软件可能无法运行。这是运行方式的差异造成的，不是故障。</string>
-    <string name="import_from_chroot_body">此包是在 chroot 下导出的。改用 chroot-ng 或 PRoot 运行时，部分软件可能无法运行。这是运行方式的差异造成的，不是故障。</string>
+    <string name="import_from_chroot_body">此包是在 chroot 下导出的。改用 chroot-ng 或 PRoot 运行方式后，部分软件可能无法运行。这是运行方式的差异造成的，不是故障。</string>
     <string name="chroot_can_leave">允许 chroot 环境改用 PRoot 或 chroot-ng</string>
     <string name="chroot_can_leave_body">打开后，chroot 环境可以改用 PRoot 或 chroot-ng，但部分软件可能无法运行。这是运行方式的差异造成的，不是故障。</string>
     <string name="turn_on">打开</string>
@@ -88,15 +88,15 @@
     <string name="running">运行中</string>
     <string name="starting">启动中</string>
     <string name="start_failed">启动失败</string>
-    <string name="runtime_no_response">运行核心暂未响应。</string>
+    <string name="runtime_no_response">运行方式暂未响应。</string>
     <string name="failure_install_no_network">没有可用的网络连接。连接网络后重试。</string>
     <string name="failure_install_download">下载失败。检查网络连接后重试。</string>
     <string name="failure_install_verify">下载的文件校验失败。</string>
     <string name="failure_install_space">存储空间不足。</string>
     <string name="failure_install_files">文件解压或配置没有完成。</string>
     <string name="failure_install_app_update">当前版本的应用已无法安装 Termux，请更新应用。</string>
-    <string name="failure_plugin_unavailable">提供此运行时的插件已停用或卸载。</string>
-    <string name="failure_plugin_script">运行时无法启动。</string>
+    <string name="failure_plugin_unavailable">提供此运行方式的插件已停用或卸载。</string>
+    <string name="failure_plugin_script">运行方式无法启动。</string>
     <string name="failure_ownership_restore">文件属主还原没有完成。</string>
     <string name="failure_storage">设备无法保存环境状态。</string>
     <string name="failure_delete_sessions">环境中还有无法结束的会话。</string>
@@ -548,7 +548,7 @@
     <string name="plugin_kind_terminal_action">终端菜单项</string>
     <string name="plugin_kind_panel">面板</string>
     <string name="plugin_kind_info_row">环境信息行</string>
-    <string name="plugin_kind_runtime">新环境类型</string>
+    <string name="plugin_kind_runtime">新运行方式</string>
     <string name="plugin_kind_background_task">后台任务</string>
     <string name="plugin_exec_network">访问网络</string>
     <string name="plugin_exec_modify_files">修改环境中的文件</string>
@@ -846,7 +846,7 @@
     <string name="statement_intro">在开始使用之前，请了解以下事项：</string>
     <string name="statement_commands_title">命令执行</string>
     <string name="statement_commands_body">执行命令可能修改或删除本地及远程数据。</string>
-    <string name="statement_runtime_title">运行环境</string>
+    <string name="statement_runtime_title">运行方式</string>
     <string name="statement_runtime_body">部分运行方式不提供完整的安全隔离。</string>
     <string name="statement_access_title">权限与凭据</string>
     <string name="statement_access_body">请谨慎授予系统权限，并妥善保管访问凭据。</string>

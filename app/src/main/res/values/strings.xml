@@ -588,7 +588,7 @@
     <string name="plugin_kind_terminal_action">Terminal menu items</string>
     <string name="plugin_kind_panel">Panels</string>
     <string name="plugin_kind_info_row">Environment info rows</string>
-    <string name="plugin_kind_runtime">New environment types</string>
+    <string name="plugin_kind_runtime">New runtimes</string>
     <string name="plugin_kind_background_task">Background tasks</string>
     <string name="plugin_exec_network">Access the network</string>
     <string name="plugin_exec_modify_files">Modify files in the environment</string>
