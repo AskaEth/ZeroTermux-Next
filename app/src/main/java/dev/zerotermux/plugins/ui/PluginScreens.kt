@@ -57,6 +57,7 @@ import dev.zerotermux.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.zerotermux.common.CenteredList
+import dev.zerotermux.common.LineMark
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
@@ -1001,10 +1002,9 @@ internal fun PluginImportConfirm(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.Top,
                                 ) {
-                                    Box(
-                                        Modifier.padding(top = 8.dp).size(5.dp)
-                                            .background(colors.primary, CircleShape),
-                                    )
+                                    LineMark(MaterialTheme.typography.bodyMedium) {
+                                        Box(Modifier.size(5.dp).background(colors.primary, CircleShape))
+                                    }
                                     Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
@@ -1165,10 +1165,9 @@ private fun ChangeGroup(title: String, items: List<Int>) {
         Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         items.forEach { item ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier.padding(top = 8.dp).size(5.dp)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
-                )
+                LineMark(MaterialTheme.typography.bodyMedium) {
+                    Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+                }
                 Text(stringResource(item), style = MaterialTheme.typography.bodyMedium)
             }
         }

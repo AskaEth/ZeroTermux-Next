@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -567,6 +568,17 @@ internal fun HomeGroupHeading(title: String) {
         modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp),
         style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
     )
+}
+
+/**
+ * Holds a small mark (a status dot, a spinner, a bullet, an icon) in a box one line of [style]
+ * tall, centred in it, for a Row aligned to the top of text that may wrap. A fixed top padding
+ * only centres the mark for one font size: at 150 % the dot sat above the line's middle.
+ */
+@Composable
+internal fun LineMark(style: TextStyle, content: @Composable () -> Unit) {
+    val line = with(LocalDensity.current) { style.lineHeight.toDp() }
+    Box(Modifier.height(line), contentAlignment = Alignment.Center) { content() }
 }
 
 /** The color of a healthy state: running, granted, done. */

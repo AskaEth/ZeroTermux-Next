@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.LineMark
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.pluralStringResource
@@ -690,14 +691,16 @@ internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null,
             if (detail != null) Text(facts(detail), color = color, style = MaterialTheme.typography.bodySmall)
             return@Row
         }
-        if (busy && ValueAnimator.areAnimatorsEnabled()) {
-            CircularProgressIndicator(
-                Modifier.padding(top = 2.dp).size(12.dp).clearAndSetSemantics {},
-                color = dot,
-                strokeWidth = 2.dp,
-            )
-        } else {
-            Box(Modifier.padding(top = 4.dp).size(8.dp).background(dotColor, CircleShape))
+        LineMark(MaterialTheme.typography.labelMedium) {
+            if (busy && ValueAnimator.areAnimatorsEnabled()) {
+                CircularProgressIndicator(
+                    Modifier.size(12.dp).clearAndSetSemantics {},
+                    color = dot,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Box(Modifier.size(8.dp).background(dotColor, CircleShape))
+            }
         }
         Text(
             facts(stringResource(label), detail),
