@@ -38,6 +38,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionIconButton
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
@@ -101,7 +102,7 @@ internal fun RuntimeProfileField(
             onDismissRequest = { picking = false },
             title = { Text(stringResource(R.string.runtime_profile)) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                Column(Modifier.rowBleed().verticalScroll(rememberScrollState()).selectableGroup()) {
                     options.forEach { profile ->
                         ChoiceRow(
                             label = profileName(profile),

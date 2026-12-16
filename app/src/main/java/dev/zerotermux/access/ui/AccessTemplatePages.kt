@@ -1,6 +1,7 @@
 package dev.zerotermux.access.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +34,7 @@ import dev.zerotermux.access.BuiltInAccessTemplate
 import dev.zerotermux.access.TemplateUser
 import dev.zerotermux.access.UserAccessTemplate
 import dev.zerotermux.common.ActionIconButton
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
@@ -321,13 +323,15 @@ internal fun NewAccessTemplateDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(stringResource(R.string.access_template_based_on), style = MaterialTheme.typography.labelLarge)
-                templates.forEach { template ->
-                    ChoiceRow(
-                        label = template.displayName(),
-                        selected = from == template.id,
-                        onClick = { if (template.permission.fullAccess) confirmFull = template.id else from = template.id },
-                        trailingContent = fullAccessMark(template),
-                    )
+                Column(Modifier.rowBleed().selectableGroup()) {
+                    templates.forEach { template ->
+                        ChoiceRow(
+                            label = template.displayName(),
+                            selected = from == template.id,
+                            onClick = { if (template.permission.fullAccess) confirmFull = template.id else from = template.id },
+                            trailingContent = fullAccessMark(template),
+                        )
+                    }
                 }
             }
         },

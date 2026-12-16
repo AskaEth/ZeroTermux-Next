@@ -57,6 +57,7 @@ import dev.zerotermux.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.zerotermux.common.CenteredList
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
@@ -741,17 +742,19 @@ internal fun PluginDetail(
             text = {
                 Column {
                     Text(stringResource(R.string.plugin_install_to_body), color = colors.onSurfaceVariant)
-                    targets.forEach { environment ->
-                        val checked = environment.id in chosen
-                        ListItem(
-                            modifier = Modifier.actionCheckbox(checked) {
-                                chosen = if (checked) chosen - environment.id else chosen + environment.id
-                            },
-                            leadingContent = { DistributionIcon(environment.distribution, size = 32.dp) },
-                            headlineContent = { Text(environment.displayName()) },
-                            trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        )
+                    Column(Modifier.rowBleed()) {
+                        targets.forEach { environment ->
+                            val checked = environment.id in chosen
+                            ListItem(
+                                modifier = Modifier.actionCheckbox(checked) {
+                                    chosen = if (checked) chosen - environment.id else chosen + environment.id
+                                },
+                                leadingContent = { DistributionIcon(environment.distribution, size = 32.dp) },
+                                headlineContent = { Text(environment.displayName()) },
+                                trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            )
+                        }
                     }
                 }
             },

@@ -2,6 +2,7 @@ package dev.zerotermux.terminal
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.stringResource
 import kotlinx.coroutines.launch
@@ -57,19 +59,21 @@ internal fun LoginShellDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(stringResource(R.string.default_shell_hint))
-                    loaded.shells.forEach { shell ->
-                        // The name is what people look for; the path tells apart the same shell
-                        // listed twice, as /bin/bash and /usr/bin/bash on merged-/usr systems.
-                        ChoiceRow(
-                            label = shell.substringAfterLast('/'),
-                            supporting = shell,
-                            selected = shell == selected,
-                            enabled = !saving,
-                            onClick = {
-                                selected = shell
-                                failed = false
-                            },
-                        )
+                    Column(Modifier.rowBleed().selectableGroup()) {
+                        loaded.shells.forEach { shell ->
+                            // The name is what people look for; the path tells apart the same shell
+                            // listed twice, as /bin/bash and /usr/bin/bash on merged-/usr systems.
+                            ChoiceRow(
+                                label = shell.substringAfterLast('/'),
+                                supporting = shell,
+                                selected = shell == selected,
+                                enabled = !saving,
+                                onClick = {
+                                    selected = shell
+                                    failed = false
+                                },
+                            )
+                        }
                     }
                     AnimatedVisibility(failed) {
                         Column {

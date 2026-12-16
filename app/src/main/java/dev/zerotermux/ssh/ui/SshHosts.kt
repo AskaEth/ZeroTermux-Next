@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.SelectionMark
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.hiddenWhile
 import dev.zerotermux.common.ActionTextButton
@@ -166,7 +167,7 @@ internal fun SshHostDialog(
                         onClick = { confirmDelete = true },
                         icon = R.drawable.ic_delete,
                         destructive = true,
-                        alignToContainer = true,
+                        modifier = Modifier.rowBleed(),
                     )
                 }
             }

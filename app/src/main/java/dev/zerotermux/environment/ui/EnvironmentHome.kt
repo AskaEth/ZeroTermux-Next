@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.HomeGroupHeading
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.pluralStringResource
 import kotlinx.coroutines.launch
@@ -251,7 +252,7 @@ internal fun EnvironmentHome(
             onDismissRequest = { onShowAdd(false) },
             title = { Text(stringResource(R.string.add)) },
             text = {
-                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.rowBleed().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                     AppActionRow(
                         label = stringResource(R.string.add_environment),
                         icon = R.drawable.ic_layers,

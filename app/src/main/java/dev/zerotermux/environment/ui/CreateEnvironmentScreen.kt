@@ -1,6 +1,7 @@
 package dev.zerotermux.environment.ui
 
 import dev.zerotermux.common.pageBackward
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.pageForward
 import androidx.compose.foundation.background
 import android.net.Uri
