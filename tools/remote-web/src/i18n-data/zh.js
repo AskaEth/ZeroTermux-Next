@@ -873,7 +873,6 @@ export default {
   "ssh_key_delete_title": "删除“{1}”？",
   "ssh_key_details": "SSH 密钥详情",
   "ssh_key_error_title": "SSH 密钥错误",
-  "ssh_key_files": "SSH 密钥",
   "ssh_key_generate": "生成新 SSH 密钥",
   "ssh_key_generate_action": "生成",
   "ssh_key_generated": "{1}生成",

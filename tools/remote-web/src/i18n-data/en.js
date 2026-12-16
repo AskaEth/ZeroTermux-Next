@@ -896,7 +896,6 @@ export default {
   "ssh_key_delete_title": "Delete “{1}”?",
   "ssh_key_details": "SSH key details",
   "ssh_key_error_title": "SSH key error",
-  "ssh_key_files": "SSH keys",
   "ssh_key_generate": "Generate new SSH key",
   "ssh_key_generate_action": "Generate",
   "ssh_key_generated": "Generated {1}",
