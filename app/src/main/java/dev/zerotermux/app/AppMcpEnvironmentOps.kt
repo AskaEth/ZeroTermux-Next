@@ -61,6 +61,7 @@ import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.data.TermuxBootstrap
 import dev.zerotermux.server.data.McpBackupDownloadRoute
 import dev.zerotermux.server.data.McpBackupStaging
+import dev.zerotermux.server.data.McpBackupUploadRoute
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -93,6 +94,7 @@ internal class AppMcpEnvironmentOps(
     private val restoreTermuxBackup: (id: Long, archive: File, compression: String) -> Unit,
     private val installBootstrapArchive: (id: Long, archive: File) -> Unit,
     private val exports: McpBackupStaging = McpBackupDownloadRoute.staging(filesDir),
+    private val uploads: McpBackupStaging = McpBackupUploadRoute.staging(filesDir),
 ) : McpEnvironmentOps {
 
     override suspend fun list(): McpOpResult<List<McpEnvironment>> {
@@ -428,9 +430,9 @@ internal class AppMcpEnvironmentOps(
     }
 
     override suspend fun import(source: McpImportSource, progress: McpProgressSink?): McpOpResult<Long> {
-        // Only files already inside the app's own storage are importable: the document
-        // picker's SAF copy is what the screen flow stages, and an MCP client can only
-        // point at what the server layer already put under filesDir.
+        if (source.path.startsWith(McpBackupUploadRoute.PATH_PREFIX)) {
+            return importUpload(source.path.removePrefix(McpBackupUploadRoute.PATH_PREFIX), progress)
+        }
         val requested = File(source.path)
         val file = try {
             (if (requested.isAbsolute) requested else File(filesDir, source.path)).canonicalFile
@@ -441,9 +443,43 @@ internal class AppMcpEnvironmentOps(
         if (!file.path.startsWith(root.path + File.separator)) {
             return invalid("path must name a file inside the app's storage")
         }
+        // The transfer directories are private to the ticket registry, including when
+        // a caller uses a symlink or a different spelling of the same path.
+        if (listOf(exports.directory, uploads.directory).any { file.toPath().startsWith(it.canonicalFile.toPath()) }) {
+            return invalid("use an upload ticket to import an uploaded backup")
+        }
         if (!file.isFile) return invalid("the backup file does not exist")
         if (file.length() == 0L) return invalid("the backup file is empty")
+        return inspectAndImport(file, progress) { file }
+    }
 
+    private suspend fun importUpload(token: String, progress: McpProgressSink?): McpOpResult<Long> =
+        withContext(Dispatchers.IO) {
+            val entry = uploads.reserve(token)
+                ?: return@withContext invalid("the upload ticket is invalid, expired or in use")
+            var handedOff = false
+            try {
+                inspectAndImport(entry.file, progress) {
+                    // The installer owns the archive after handoff. Its existing picked-file
+                    // claims can keep a paused install's input alive independently of expiry.
+                    val pickedDir = PickedBackups.dir(filesDir).canonicalFile.toPath()
+                    Files.createDirectories(pickedDir)
+                    val picked = Files.move(entry.file.toPath(), pickedDir.resolve("mcp-${entry.file.name}"))
+                    handedOff = true
+                    picked.toFile()
+                }
+            } catch (_: IOException) {
+                refused(McpFailReason.Io, "the uploaded backup could not be staged for import")
+            } finally {
+                uploads.finish(entry, consumed = handedOff)
+            }
+        }
+
+    private suspend fun inspectAndImport(
+        file: File,
+        progress: McpProgressSink?,
+        handOff: () -> File,
+    ): McpOpResult<Long> {
         progress?.report(McpProgress(null, "Checking the backup"))
         val job = coroutineContext
         val (compression, inspection) = try {
@@ -459,9 +495,7 @@ internal class AppMcpEnvironmentOps(
                 }
                 compression to inspection
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        } catch (_: IOException) {
             return McpOpResult.Failed(
                 McpToolError.Failed(McpFailReason.Io, "the backup file could not be read"),
             )
@@ -485,9 +519,9 @@ internal class AppMcpEnvironmentOps(
                 McpFailReason.Unsupported,
                 "the bootstrap archive is not the release this app accepts",
             )
-            is BackupInspection.Distro -> importDistro(inspection, file)
-            is BackupInspection.TermuxEnv -> importTermuxEnv(inspection.name, file, compression)
-            is BackupInspection.Bootstrap -> importBootstrap(file)
+            is BackupInspection.Distro -> importDistro(inspection, handOff)
+            is BackupInspection.TermuxEnv -> importTermuxEnv(inspection.name, handOff(), compression)
+            is BackupInspection.Bootstrap -> importBootstrap(handOff())
         }
     }
 
@@ -497,9 +531,10 @@ internal class AppMcpEnvironmentOps(
      */
     private suspend fun importDistro(
         inspection: BackupInspection.Distro,
-        file: File,
+        handOff: () -> File,
     ): McpOpResult<Long> {
         val runtime = inspection.runtime ?: defaultRuntime(runtimeChecks(), null)
+        val file = handOff()
         val id = backend.createEnvironment(
             distribution = inspection.distribution,
             name = uniqueImportName(inspection.name ?: distributionName(inspection.distribution)),

@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.access.AccessPermission
 import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogOrigin
 import dev.zerotermux.catalog.CatalogState
@@ -34,7 +35,10 @@ import dev.zerotermux.plugins.PluginRuntimeContribution
 import dev.zerotermux.plugins.PluginServices
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.RuntimePaths
+import dev.zerotermux.server.data.HttpReply
+import dev.zerotermux.server.data.HttpRequestHead
 import dev.zerotermux.server.data.McpBackupDownloadRoute
+import dev.zerotermux.server.data.McpBackupUploadRoute
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -53,6 +57,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -525,6 +531,46 @@ class AppMcpEnvironmentOpsTest {
     }
 
     // ---- import ---------------------------------------------------------------
+
+    @Test
+    fun importsAnUploadedArchiveOnceAndHandsItToTheInstaller() = runBlocking {
+        val payload = gzTar(
+            listOf(
+                "zerotermux-next.json" to (
+                    """{"format":"zerotermux-rootfs","name":"Uploaded Debian",""" +
+                        """"distribution":"debian","arch":"arm64","runtime":"proot"}"""
+                    ).toByteArray(),
+                "rootfs/etc/os-release" to "ID=debian\n".toByteArray(),
+            ),
+        )
+        val staging = McpBackupUploadRoute.staging(filesDir)
+        val route = McpBackupUploadRoute(staging)
+        val endpoint = "/mcp/test/backups/upload"
+        val head = HttpRequestHead(
+            method = "POST",
+            target = endpoint,
+            path = endpoint,
+            version = "HTTP/1.1",
+            headers = listOf("Content-Type" to "application/octet-stream"),
+            contentLength = payload.size.toLong(),
+            chunked = false,
+            expectContinue = false,
+        )
+        val reply = route.route(head, "test", AccessPermission(fullAccess = true)) { output, _ ->
+            output.write(payload)
+        } as HttpReply.Fixed
+        val source = McpImportSource(JSONObject(reply.body!!.toString(Charsets.UTF_8)).getString("path"))
+        val stagedFile = staging.directory.listFiles()!!.single()
+
+        assertTrue(ops.import(McpImportSource(stagedFile.absolutePath), null) is McpOpResult.Failed)
+        val imported = ops.import(source, null)
+        assertEquals(8L, (imported as McpOpResult.Ok).value)
+        assertFalse(stagedFile.exists())
+        val pickedFile = File(filesDir, "picked-backups").listFiles()!!.single()
+        assertArrayEquals(payload, pickedFile.readBytes())
+        assertTrue(ops.import(source, null) is McpOpResult.Failed)
+        assertEquals(listOf("create:Debian:Uploaded Debian:PRoot:::backup-import:"), backend.calls)
+    }
 
     @Test
     fun importDistroBackupCreatesEnvironmentWithFileSource() = runBlocking {
