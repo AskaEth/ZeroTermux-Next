@@ -1086,6 +1086,8 @@
     <string name="access_notification_channel">MCP and remote access</string>
     <string name="access_templates">Permission templates</string>
     <string name="access_template_name">Name</string>
+    <string name="access_template_edit_named">Edit %1$s</string>
+    <string name="access_template_view_named">View %1$s</string>
     <string name="access_full_access">Full access</string>
     <string name="access_full_access_summary">Everything, including deletes and settings</string>
     <string name="access_full_access_risk_title">Allow full access?</string>

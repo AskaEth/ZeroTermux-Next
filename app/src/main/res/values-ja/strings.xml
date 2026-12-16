@@ -941,6 +941,8 @@
     <string name="access_notification_channel">MCP とリモートアクセス</string>
     <string name="access_templates">権限テンプレート</string>
     <string name="access_template_name">名前</string>
+    <string name="access_template_edit_named">%1$sを編集</string>
+    <string name="access_template_view_named">%1$sを表示</string>
     <string name="access_full_access">フルアクセス</string>
     <string name="access_full_access_summary">削除と設定の変更を含むすべて</string>
     <string name="access_full_access_risk_title">フルアクセスを許可しますか？</string>

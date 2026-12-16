@@ -941,6 +941,8 @@
     <string name="access_notification_channel">MCP dan akses jarak jauh</string>
     <string name="access_templates">Templat izin</string>
     <string name="access_template_name">Nama</string>
+    <string name="access_template_edit_named">Edit %1$s</string>
+    <string name="access_template_view_named">Lihat %1$s</string>
     <string name="access_full_access">Akses penuh</string>
     <string name="access_full_access_summary">Semuanya, termasuk penghapusan dan pengaturan</string>
     <string name="access_full_access_risk_title">Izinkan akses penuh?</string>

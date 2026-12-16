@@ -165,6 +165,13 @@ internal fun SettingsRoute(
             ?: colorSchemes.firstOrNull { it.key == colorSelection }?.name?.resolve()
             ?: stringResource(R.string.dark_theme)
     }
+    // A template opened from a permission page is edited there and back returns to that page.
+    fun openTemplateFrom(origin: Page, templateId: String) {
+        nav.templateOrigin = origin
+        nav.accessTemplateId = templateId
+        nav.page = Page.AccessTemplateDetail
+    }
+
     when (page) {
         Page.Settings -> SettingsPage(
             appearance = appearance,
@@ -367,6 +374,7 @@ internal fun SettingsRoute(
                     model.accessTemplates.save(template)
                     model.mcpServices.updateService(service.copy(permission = ServicePermission.TemplateRef(template.id)))
                 },
+                onOpenTemplate = { openTemplateFrom(Page.McpServicePermission, it.id) },
                 modifier = modifier,
             )
         }
@@ -405,6 +413,7 @@ internal fun SettingsRoute(
                     model.accessTemplates.save(template)
                     model.remoteAccess.setPermission(ServicePermission.TemplateRef(template.id))
                 },
+                onOpenTemplate = { openTemplateFrom(Page.RemoteAccessPermission, it.id) },
                 modifier = modifier,
             )
         }

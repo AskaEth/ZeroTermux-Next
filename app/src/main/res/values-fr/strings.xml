@@ -941,6 +941,8 @@
     <string name="access_notification_channel">MCP et accès à distance</string>
     <string name="access_templates">Modèles d’autorisation</string>
     <string name="access_template_name">Nom</string>
+    <string name="access_template_edit_named">Modifier %1$s</string>
+    <string name="access_template_view_named">Afficher %1$s</string>
     <string name="access_full_access">Accès complet</string>
     <string name="access_full_access_summary">Tout, y compris les suppressions et les réglages</string>
     <string name="access_full_access_risk_title">Autoriser l’accès complet ?</string>
