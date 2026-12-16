@@ -3,7 +3,7 @@
 // doc "只留在手机上"), and a row shows only when its page exists and the backend offers it.
 
 import { t, tp, facts, relativeTime } from "../i18n.js";
-import { h, centeredList, groupHeading, actionRow, segmented, switchRow, choiceRow, dialog, confirmDialog, toast, textButton, textInput, field, emptyPanel } from "../ui.js";
+import { h, centeredList, groupHeading, actionRow, infoRow, segmented, switchRow, choiceRow, dialog, confirmDialog, toast, filledButton, textButton, textInput, field, emptyPanel, appIcon } from "../ui.js";
 import { navigate } from "../router.js";
 import { store } from "../store.js";
 import { can, supports } from "../backend.js";
@@ -864,8 +864,8 @@ function profilesPage() {
   });
 }
 
-// --- AI assistant: switch it on or off and choose when to confirm; the connection and its
-// API key are set on the phone.
+// --- AI assistant: switch, connection editor (format, address, model, write-only API key,
+// optional context length), connection check and removal, and confirmation settings.
 
 const APPROVALS = [
   ["read-only", "ai_approval_read_only"],
@@ -873,40 +873,513 @@ const APPROVALS = [
   ["none", "ai_approval_none"],
 ];
 
-function aiPage() {
-  return mountPage(async () => {
-    const ai = await backend().aiRead();
-    frameTop();
-    const editable = supports(backend(), "ai/modify");
-    const update = async (patch) => {
-      try {
-        await backend().aiModify(patch);
-      } catch (error) {
-        toast(error?.message || t("err_generic"), { error: true });
+const AI_FORMATS = [
+  { id: "openai", label: "ai_format_openai", description: "ai_format_openai_body", addressHint: "ai_address_hint_openai" },
+  { id: "anthropic", label: "ai_format_anthropic", description: "ai_format_anthropic_body", addressHint: "ai_address_hint_anthropic" },
+];
+
+const AI_FAILURES = {
+  no_key: "ai_check_no_key",
+  key_unreadable: "ai_fail_key_unreadable",
+  no_connection: "ai_fail_no_connection",
+  unreachable: "ai_fail_unreachable",
+  timeout: "ai_fail_timeout",
+  unauthorized: "ai_fail_unauthorized",
+  rate_limited: "ai_fail_rate_limited",
+  rejected: "ai_fail_rejected",
+  server: "ai_fail_server",
+  malformed: "ai_fail_malformed",
+  unexpected: "ai_fail_unexpected",
+};
+
+function isLocalNetworkHost(host) {
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const octets = ipv4.slice(1).map(Number);
+    if (octets.some((n) => n > 255)) return false;
+    const [a, b] = octets;
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+  }
+  if (!host.includes(":")) return false;
+  const lower = host.toLowerCase();
+  return lower === "::1" || lower === "0:0:0:0:0:0:0:1" || /^f[cd][0-9a-f]{2}:/.test(lower) || /^fe[89ab][0-9a-f]:/.test(lower);
+}
+
+function isValidAiAddress(address) {
+  const trimmed = address.trim();
+  if (!trimmed) return false;
+  let url;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+  if (!host) return false;
+  if (url.protocol === "https:") return true;
+  if (url.protocol === "http:") return host === "localhost" || isLocalNetworkHost(host);
+  return false;
+}
+
+function renderCheckResult(container, state) {
+  container.className = `zt-ai-check-result${state.kind === "none" ? " is-empty" : ""}`;
+  if (state.kind === "none") {
+    container.replaceChildren();
+    return;
+  }
+  if (state.kind === "checking") {
+    container.replaceChildren(h("span", { class: "zt-spinner" }), h("span", { text: t("ai_testing") }));
+    return;
+  }
+  if (state.kind === "ok") {
+    container.replaceChildren(
+      h("span", { class: "zt-ai-check-dot" }),
+      h("span", { text: t("ai_check_ok", state.latencyMs) }),
+    );
+    return;
+  }
+  const key = AI_FAILURES[state.failure] ?? "ai_fail_unexpected";
+  container.replaceChildren(h("span", { class: "is-error", text: t(key) }));
+}
+
+function aiConnectionSummary({ connection, editable, checkable, onEdit, onRemoved }) {
+  let checkState = { kind: "none" };
+  const resultEl = h("div", { class: "zt-ai-check-result is-empty" });
+  const testBtn = textButton(t("ai_test"), async () => {
+    checkState = { kind: "checking" };
+    renderCheckResult(resultEl, checkState);
+    testBtn.disabled = true;
+    try {
+      const res = await backend().aiCheck();
+      checkState = res?.ok
+        ? { kind: "ok", latencyMs: res.latencyMs ?? 0 }
+        : { kind: "failed", failure: res?.failure ?? "unexpected" };
+    } catch (error) {
+      toast(error?.message || t("err_generic"), { error: true });
+      checkState = { kind: "none" };
+    } finally {
+      testBtn.disabled = !checkable;
+      renderCheckResult(resultEl, checkState);
+    }
+  }, { disabled: !checkable });
+
+  const removeBtn = textButton(t("ai_remove_connection"), async () => {
+    const confirmed = await confirmDialog({
+      title: t("ai_remove_title"),
+      body: t("ai_remove_body"),
+      confirmLabel: t("ai_remove_connection"),
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      const next = await backend().aiModify({ connection: null });
+      onRemoved(next);
+    } catch (error) {
+      toast(error?.message || t("err_generic"), { error: true });
+    }
+  }, { tone: "danger", disabled: !editable });
+
+  const fmt = AI_FORMATS.find((f) => f.id === connection.format) ?? AI_FORMATS[0];
+  const rows = [
+    infoRow(t("ai_format"), t(fmt.label)),
+    infoRow(t("ai_address"), connection.address ?? ""),
+    infoRow(t("ai_model"), connection.model ?? ""),
+    infoRow(t("ai_api_key"), t(connection.apiKeySet ? "ai_key_saved" : "ai_key_not_set")),
+  ];
+  if (connection.contextLength != null) {
+    rows.push(infoRow(t("ai_context_length"), String(connection.contextLength)));
+  }
+
+  return h("div", { class: "zt-row-group" },
+    h("div", { class: "zt-ai-summary-rows" }, rows),
+    resultEl,
+    h("div", { class: "zt-ai-summary-actions" },
+      removeBtn,
+      h("div", { class: "zt-ai-summary-right" },
+        textButton(t("ai_edit_connection"), onEdit, { disabled: !editable }),
+        testBtn)));
+}
+
+function aiConnectionForm({ saved, editable, checkable, canListModels, onCancel, onSaved }) {
+  let format = saved?.format ?? AI_FORMATS[0].id;
+  const priorFor = (fmt) => (saved && saved.format === fmt ? saved : null);
+  let prior = priorFor(format);
+  let address = prior?.address ?? "";
+  let model = prior?.model ?? "";
+  let apiKey = "";
+  let contextText = prior?.contextLength != null ? String(prior.contextLength) : "";
+  let showKey = false;
+  let models = null;
+  let loadingModels = false;
+  let menuOpen = false;
+  let testing = false;
+  let saving = false;
+  let checkState = { kind: "none" };
+
+  const formatDescEl = h("p", { class: "field-help" });
+  const formatSegmentWrap = h("div");
+
+  const addressInput = textInput({
+    value: address,
+    type: "url",
+    attrs: { autocomplete: "off", spellcheck: "false" },
+    onInput: (v) => {
+      address = v.trim();
+      models = null;
+      menuOpen = false;
+      clearCheck();
+      sync();
+    },
+  });
+  const addressErrEl = h("span", { class: "field-help is-error", hidden: true });
+
+  const modelInput = textInput({
+    value: model,
+    placeholder: t("ai_model_hint"),
+    attrs: { autocomplete: "off", spellcheck: "false" },
+    onInput: (v) => {
+      model = v.trim();
+      clearCheck();
+      sync();
+    },
+  });
+  const modelBtn = h("button", {
+    class: "zt-ai-input-btn",
+    type: "button",
+    attrs: { "aria-label": t("ai_choose_model") },
+  }, appIcon("ic_expand_more"));
+  const modelMenu = h("div", { class: "zt-ai-model-menu", role: "listbox", hidden: true });
+
+  const keyInput = textInput({
+    value: apiKey,
+    type: "password",
+    attrs: { autocomplete: "off" },
+    onInput: (v) => {
+      apiKey = v.trim();
+      clearCheck();
+      sync();
+    },
+  });
+  const keyToggleBtn = h("button", {
+    class: "zt-ai-input-btn",
+    type: "button",
+    attrs: { "aria-label": t("ai_show_key") },
+  }, appIcon("ic_visibility"));
+
+  const contextInput = textInput({
+    value: contextText,
+    type: "number",
+    attrs: { min: "1", step: "1", inputmode: "numeric" },
+    onInput: (v) => {
+      contextText = v.trim();
+      sync();
+    },
+  });
+  const contextErrEl = h("span", { class: "field-help is-error", hidden: true });
+
+  const resultEl = h("div", { class: "zt-ai-check-result is-empty" });
+
+  function clearCheck() {
+    if (checkState.kind !== "none") {
+      checkState = { kind: "none" };
+      renderCheckResult(resultEl, checkState);
+    }
+  }
+
+  function parseContextLength() {
+    if (!contextText) return { valid: true, value: null };
+    if (!/^[1-9]\d*$/.test(contextText)) return { valid: false, value: null };
+    const n = Number(contextText);
+    return Number.isSafeInteger(n) && n > 0 ? { valid: true, value: n } : { valid: false, value: null };
+  }
+
+  function renderFormat() {
+    const idx = Math.max(0, AI_FORMATS.findIndex((f) => f.id === format));
+    const fmt = AI_FORMATS[idx];
+    formatSegmentWrap.replaceChildren(
+      segmented(AI_FORMATS.map((f) => ({ label: t(f.label) })), idx, (nextIdx) => {
+        const nextFormat = AI_FORMATS[nextIdx].id;
+        if (nextFormat === format) return;
+        format = nextFormat;
+        prior = priorFor(format);
+        address = prior?.address ?? "";
+        model = prior?.model ?? "";
+        apiKey = "";
+        contextText = prior?.contextLength != null ? String(prior.contextLength) : "";
+        models = null;
+        menuOpen = false;
+        addressInput.value = address;
+        modelInput.value = model;
+        keyInput.value = "";
+        contextInput.value = contextText;
+        clearCheck();
+        renderFormat();
+        sync();
+      }),
+    );
+    formatDescEl.textContent = t(fmt.description);
+    addressInput.placeholder = t(fmt.addressHint);
+    keyInput.placeholder = prior?.apiKeySet ? "••••••••••••" : "";
+  }
+
+  function renderModelMenu() {
+    modelMenu.hidden = !menuOpen;
+    if (!menuOpen) {
+      modelMenu.replaceChildren();
+      return;
+    }
+    const items = (models ?? []).map((name) => {
+      const selected = name === model;
+      const btn = h("button", {
+        class: `zt-ai-model-item${selected ? " is-selected" : ""}`,
+        type: "button",
+        role: "option",
+        attrs: { "aria-selected": String(selected) },
+      }, h("span", { text: name }), selected ? appIcon("ic_check", "zt-icon is-small") : null);
+      btn.addEventListener("click", () => {
+        model = name;
+        modelInput.value = name;
+        menuOpen = false;
+        clearCheck();
+        renderModelMenu();
+        sync();
+      });
+      return btn;
+    });
+    modelMenu.replaceChildren(...items);
+  }
+
+  modelBtn.addEventListener("click", async () => {
+    if (!isValidAiAddress(address) || !canListModels || loadingModels) return;
+    if (models !== null) {
+      menuOpen = !menuOpen;
+      renderModelMenu();
+      return;
+    }
+    loadingModels = true;
+    const requestedFormat = format;
+    const requestedAddress = address;
+    const typedKey = apiKey || undefined;
+    sync();
+    try {
+      const found = await backend().aiModels({
+        format: requestedFormat,
+        address: requestedAddress,
+        ...(typedKey ? { apiKey: typedKey } : {}),
+      });
+      if (format === requestedFormat && address === requestedAddress) {
+        models = Array.isArray(found) ? found : [];
+        menuOpen = models.length > 0;
+        renderModelMenu();
       }
-      aiPage();
-    };
-    const children = [
-      h("div", { class: "zt-row-group" },
-        switchRow({ label: t("ai_enable"), supporting: t("ai_enable_body"), checked: ai.enabled, disabled: !editable, onChange: (on) => update({ enabled: on }) })),
-    ];
-    if (ai.connection) {
-      children.push(groupHeading(t("ai_connection")), h("div", { class: "zt-row-group" },
-        actionRow({ label: t("ai_model"), value: ai.connection.model ?? "", trailing: h("span") }),
-        actionRow({ label: t("ai_address"), value: ai.connection.address ?? "", trailing: h("span") })));
+    } catch (error) {
+      toast(error?.message || t("err_generic"), { error: true });
+    } finally {
+      loadingModels = false;
+      sync();
     }
-    if (ai.enabled) {
-      children.push(groupHeading(t("ai_approval")), h("div", { class: "zt-row-group" },
-        APPROVALS.map(([id, label]) => choiceRow({
-          label: t(label),
-          selected: ai.approval === id,
-          disabled: !editable,
-          onClick: () => update({ approval: id }),
-        }))),
+  });
+
+  keyToggleBtn.addEventListener("click", () => {
+    showKey = !showKey;
+    keyInput.type = showKey ? "text" : "password";
+    keyToggleBtn.setAttribute("aria-label", t(showKey ? "ai_hide_key" : "ai_show_key"));
+    keyToggleBtn.replaceChildren(appIcon(showKey ? "ic_visibility_off" : "ic_visibility"));
+  });
+
+  const testBtn = textButton(t("ai_test"), async () => {
+    if (testing) return;
+    testing = true;
+    checkState = { kind: "checking" };
+    renderCheckResult(resultEl, checkState);
+    sync();
+    try {
+      const res = await backend().aiCheck({
+        format,
+        address,
+        model,
+        ...(apiKey ? { apiKey } : {}),
+      });
+      checkState = res?.ok
+        ? { kind: "ok", latencyMs: res.latencyMs ?? 0 }
+        : { kind: "failed", failure: res?.failure ?? "unexpected" };
+    } catch (error) {
+      toast(error?.message || t("err_generic"), { error: true });
+      checkState = { kind: "none" };
+    } finally {
+      testing = false;
+      renderCheckResult(resultEl, checkState);
+      sync();
+    }
+  });
+
+  const saveBtn = filledButton(t("ai_save"), async () => {
+    if (saving) return;
+    const ctx = parseContextLength();
+    if (!ctx.valid) return;
+    saving = true;
+    sync();
+    try {
+      const conn = {
+        format,
+        address,
+        model,
+        contextLength: ctx.value,
+        ...(apiKey ? { apiKey } : {}),
+      };
+      const next = await backend().aiModify({ connection: conn });
+      onSaved(next);
+    } catch (error) {
+      toast(error?.message || t("err_generic"), { error: true });
+      saving = false;
+      sync();
+    }
+  });
+
+  function sync() {
+    const addressValid = isValidAiAddress(address);
+    const showAddrErr = address.length > 0 && !addressValid;
+    addressInput.classList.toggle("is-error", showAddrErr);
+    addressErrEl.hidden = !showAddrErr;
+    addressErrEl.textContent = showAddrErr ? t("ai_address_invalid") : "";
+
+    const ctx = parseContextLength();
+    contextInput.classList.toggle("is-error", !ctx.valid);
+    contextErrEl.hidden = ctx.valid;
+    contextErrEl.textContent = ctx.valid ? "" : t("ai_context_length_invalid");
+
+    modelBtn.disabled = !addressValid || !canListModels || loadingModels;
+    modelBtn.replaceChildren(loadingModels ? h("span", { class: "zt-spinner" }) : appIcon("ic_expand_more"));
+    if (!addressValid && menuOpen) {
+      menuOpen = false;
+      renderModelMenu();
+    }
+
+    const hasKey = apiKey.length > 0 || prior?.apiKeySet === true;
+    const ready = addressValid && model.length > 0 && hasKey;
+    const changed = !saved
+      || format !== saved.format
+      || address !== saved.address
+      || model !== saved.model
+      || ctx.value !== (saved.contextLength ?? null)
+      || apiKey.length > 0;
+
+    testBtn.disabled = !ready || testing || !checkable;
+    saveBtn.disabled = !editable || !ready || !ctx.valid || !changed || saving;
+  }
+
+  const modelBox = h("div", { class: "zt-ai-model-box" },
+    h("div", { class: "zt-ai-input-wrap" }, modelInput, modelBtn),
+    modelMenu);
+  const onDocClick = (event) => {
+    if (!menuOpen) return;
+    if (!modelBox.isConnected) {
+      document.removeEventListener("click", onDocClick);
+      return;
+    }
+    if (!modelBox.contains(event.target)) {
+      menuOpen = false;
+      renderModelMenu();
+    }
+  };
+  document.addEventListener("click", onDocClick);
+
+  renderFormat();
+  sync();
+
+  return h("div", { class: "zt-row-group zt-ai-form" },
+    h("div", { class: "zt-ai-format-wrap" },
+      h("div", { class: "zt-field-label", text: t("ai_format") }),
+      formatSegmentWrap,
+      formatDescEl),
+    field({ label: t("ai_address") }, addressInput, addressErrEl),
+    field({ label: t("ai_model") }, modelBox),
+    field({ label: t("ai_api_key") },
+      h("div", { class: "zt-ai-input-wrap" }, keyInput, keyToggleBtn)),
+    field({ label: t("ai_context_length_optional") }, contextInput, contextErrEl),
+    resultEl,
+    h("div", { class: "zt-ai-form-actions" },
+      onCancel ? textButton(t("cancel"), onCancel) : null,
+      testBtn,
+      saveBtn));
+}
+
+function aiPage() {
+  let editing = false;
+  return mountPage(async () => {
+    let ai = await backend().aiRead();
+    frameTop();
+    const container = h("div", { class: "zt-page zt-settings" });
+
+    const draw = () => {
+      const editable = supports(backend(), "ai/modify");
+      const checkable = supports(backend(), "ai/check");
+      const canListModels = supports(backend(), "ai/models");
+      const update = async (patch) => {
+        try {
+          ai = await backend().aiModify(patch);
+        } catch (error) {
+          toast(error?.message || t("err_generic"), { error: true });
+        }
+        draw();
+      };
+
+      const children = [
         h("div", { class: "zt-row-group" },
-          switchRow({ label: t("ai_send_context"), supporting: t("ai_send_context_body"), checked: ai.sendContext, disabled: !editable, onChange: (on) => update({ sendContext: on }) })));
-    }
-    return h("div", { class: "zt-page zt-settings" }, centeredList(children));
+          switchRow({
+            label: t("ai_enable"),
+            supporting: t("ai_enable_body"),
+            checked: ai.enabled,
+            disabled: !editable,
+            onChange: (on) => update({ enabled: on }),
+          })),
+      ];
+
+      if (ai.enabled) {
+        children.push(groupHeading(t("ai_connection")));
+        const showForm = editing || !ai.connection;
+        if (showForm) {
+          children.push(aiConnectionForm({
+            saved: ai.connection,
+            editable,
+            checkable,
+            canListModels,
+            onCancel: ai.connection ? () => { editing = false; draw(); } : null,
+            onSaved: (next) => { ai = next; editing = false; draw(); },
+          }));
+        } else {
+          children.push(aiConnectionSummary({
+            connection: ai.connection,
+            editable,
+            checkable,
+            onEdit: () => { editing = true; draw(); },
+            onRemoved: (next) => { ai = next; editing = false; draw(); },
+          }));
+        }
+
+        children.push(groupHeading(t("ai_approval")), h("div", { class: "zt-row-group" },
+          APPROVALS.map(([id, label]) => choiceRow({
+            label: t(label),
+            selected: ai.approval === id,
+            disabled: !editable,
+            onClick: () => update({ approval: id }),
+          }))));
+
+        children.push(groupHeading(t("ai_in_terminal")), h("div", { class: "zt-row-group" },
+          switchRow({
+            label: t("ai_send_context"),
+            supporting: t("ai_send_context_body"),
+            checked: ai.sendContext,
+            disabled: !editable,
+            onChange: (on) => update({ sendContext: on }),
+          })));
+      }
+
+      container.replaceChildren(centeredList(children));
+    };
+
+    draw();
+    return container;
   });
 }
 
