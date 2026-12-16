@@ -1064,6 +1064,11 @@
     <string name="remote_access_pair_expires">Kedaluwarsa dalam %1$s</string>
     <string name="remote_access_pair_expired">Kode ini sudah kedaluwarsa.</string>
     <string name="remote_access_pair_new">Kode baru</string>
+    <string name="mcp_progress_packing_backup">Mengemas cadangan</string>
+    <string name="mcp_progress_packed_bytes">Terkemas %1$s</string>
+    <string name="mcp_progress_checking_backup">Memeriksa cadangan</string>
+    <string name="mcp_progress_downloading_plugin">Mengunduh %1$s</string>
+    <string name="mcp_progress_running_plugin_action">Menjalankan %1$s</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

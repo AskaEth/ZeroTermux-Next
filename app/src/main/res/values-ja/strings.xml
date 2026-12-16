@@ -1064,6 +1064,11 @@
     <string name="remote_access_pair_expires">あと %1$s で期限切れ</string>
     <string name="remote_access_pair_expired">このコードは期限切れです。</string>
     <string name="remote_access_pair_new">新しいコード</string>
+    <string name="mcp_progress_packing_backup">バックアップをパッケージ化しています</string>
+    <string name="mcp_progress_packed_bytes">%1$s パッケージ化済み</string>
+    <string name="mcp_progress_checking_backup">バックアップを確認しています</string>
+    <string name="mcp_progress_downloading_plugin">%1$s をダウンロードしています</string>
+    <string name="mcp_progress_running_plugin_action">%1$s を実行しています</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>

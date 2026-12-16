@@ -1177,4 +1177,9 @@
     <string name="remote_access_pair_expires">%1$s 后过期</string>
     <string name="remote_access_pair_expired">配对码已过期。</string>
     <string name="remote_access_pair_new">重新生成</string>
+    <string name="mcp_progress_packing_backup">正在打包备份</string>
+    <string name="mcp_progress_packed_bytes">已打包 %1$s</string>
+    <string name="mcp_progress_checking_backup">正在检查备份</string>
+    <string name="mcp_progress_downloading_plugin">正在下载 %1$s</string>
+    <string name="mcp_progress_running_plugin_action">正在运行 %1$s</string>
 </resources>

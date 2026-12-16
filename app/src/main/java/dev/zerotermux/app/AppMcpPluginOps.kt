@@ -1,6 +1,7 @@
 package dev.zerotermux.app
 
 import android.content.Context
+import dev.zerotermux.R
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.PluginItem
 import dev.zerotermux.catalog.data.CatalogRepositories
@@ -598,6 +599,7 @@ internal class AppMcpPluginOps(
                 uninstallPlugin = { id -> store.uninstall(id).join() },
                 installCatalogItem = { item, progress ->
                     downloadAndInstall(
+                        context = app,
                         item = item,
                         downloads = downloads,
                         dependencyInstaller = dependencyInstaller,
@@ -609,7 +611,7 @@ internal class AppMcpPluginOps(
                 environments = { backend.snapshot.value.environments },
                 profiles = { profilesStore.profiles.value },
                 runContribution = { plugin, environment, profile, target, values, progress ->
-                    executeContribution(runs, plugin, environment, profile, target, values, progress)
+                    executeContribution(app, runs, plugin, environment, profile, target, values, uiLocaleTag(app), progress)
                 },
                 colorSchemes = { store.colorSchemes.value },
                 keyLayouts = { store.keyLayouts.value },
@@ -623,6 +625,7 @@ internal class AppMcpPluginOps(
         }
 
         private suspend fun downloadAndInstall(
+            context: Context,
             item: PluginItem,
             downloads: PluginPackageDownloads,
             dependencyInstaller: PluginDependencyInstaller,
@@ -641,7 +644,15 @@ internal class AppMcpPluginOps(
             val downloadState = try {
                 downloads.download(item.toPackageRequest(installScope = null)) { done, total ->
                     val fraction = if (total > 0L) (done.toDouble() / total.toDouble()).coerceIn(0.0, 1.0) else null
-                    progressChannel?.trySend(McpProgress(fraction = fraction, message = "Downloading ${item.id}"))
+                    progressChannel?.trySend(
+                        McpProgress(
+                            fraction = fraction,
+                            message = context.getString(
+                                R.string.mcp_progress_downloading_plugin,
+                                item.manifest.name.resolve(localeTag()),
+                            ),
+                        ),
+                    )
                 }
             } finally {
                 progressChannel?.close()
@@ -705,12 +716,14 @@ internal class AppMcpPluginOps(
         }
 
         private suspend fun executeContribution(
+            context: Context,
             runs: PluginRuns,
             plugin: InstalledPlugin,
             environment: LinuxEnvironment,
             profile: RuntimeProfile?,
             target: ContributionTarget,
             values: Map<String, Any?>,
+            localeTag: String,
             progress: McpProgressSink?,
         ): McpOpResult<McpPluginRunOutcome> {
             val started = runs.start(
@@ -732,7 +745,15 @@ internal class AppMcpPluginOps(
                     McpToolError.Failed(McpFailReason.Unavailable, started.message ?: "plugin run failed to start"),
                 )
                 is PluginRunStart.Started -> {
-                    progress?.report(McpProgress(fraction = null, message = "Running ${target.id}"))
+                    progress?.report(
+                        McpProgress(
+                            fraction = null,
+                            message = context.getString(
+                                R.string.mcp_progress_running_plugin_action,
+                                target.title.resolve(localeTag),
+                            ),
+                        ),
+                    )
                     val result = runs.awaitResult(started.runId)
                         ?: return McpOpResult.Failed(
                             McpToolError.Failed(McpFailReason.Unknown, "plugin run ended without a result"),

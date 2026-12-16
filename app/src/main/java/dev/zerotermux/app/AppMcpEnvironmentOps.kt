@@ -1,6 +1,7 @@
 package dev.zerotermux.app
 
 import android.content.Context
+import dev.zerotermux.R
 import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogOrigin
 import dev.zerotermux.catalog.CatalogState
@@ -95,6 +96,9 @@ internal class AppMcpEnvironmentOps(
     private val installBootstrapArchive: (id: Long, archive: File) -> Unit,
     private val exports: McpBackupStaging = McpBackupDownloadRoute.staging(filesDir),
     private val uploads: McpBackupStaging = McpBackupUploadRoute.staging(filesDir),
+    private val backupPackingMessage: () -> String = { "Packing the backup" },
+    private val backupPackedMessage: (String) -> String = { bytes -> "Packed $bytes" },
+    private val backupCheckingMessage: () -> String = { "Checking the backup" },
 ) : McpEnvironmentOps {
 
     override suspend fun list(): McpOpResult<List<McpEnvironment>> {
@@ -377,7 +381,7 @@ internal class AppMcpEnvironmentOps(
         val staged = exports.createFile()
         var published = false
         try {
-            progress?.report(McpProgress(null, "Packing the backup"))
+            progress?.report(McpProgress(null, backupPackingMessage()))
             val ok = coroutineScope {
                 // packedBytes is the only figure the pack publishes and the archive's final
                 // size is unknown up front, so progress reports bytes without a fraction.
@@ -385,7 +389,7 @@ internal class AppMcpEnvironmentOps(
                     launch {
                         exporter.states.collect { states ->
                             (states[id] as? ExportJob.Running)?.let { running ->
-                                sink.report(McpProgress(null, "Packed ${formatBytes(running.packedBytes)}"))
+                                sink.report(McpProgress(null, backupPackedMessage(formatBytes(running.packedBytes))))
                             }
                         }
                     }
@@ -492,7 +496,7 @@ internal class AppMcpEnvironmentOps(
         progress: McpProgressSink?,
         handOff: () -> File,
     ): McpOpResult<Long> {
-        progress?.report(McpProgress(null, "Checking the backup"))
+        progress?.report(McpProgress(null, backupCheckingMessage()))
         val job = coroutineContext
         val (compression, inspection) = try {
             withContext(Dispatchers.IO) {
@@ -681,6 +685,9 @@ internal class AppMcpEnvironmentOps(
                 installBootstrapArchive = { id, archive ->
                     TermuxInstalls.installer(app).installFromFile(id, archive)
                 },
+                backupPackingMessage = { app.getString(R.string.mcp_progress_packing_backup) },
+                backupPackedMessage = { bytes -> app.getString(R.string.mcp_progress_packed_bytes, bytes) },
+                backupCheckingMessage = { app.getString(R.string.mcp_progress_checking_backup) },
             )
         }
     }

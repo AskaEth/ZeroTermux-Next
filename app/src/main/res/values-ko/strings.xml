@@ -1064,6 +1064,11 @@
     <string name="remote_access_pair_expires">%1$s 후 만료</string>
     <string name="remote_access_pair_expired">이 코드는 만료되었습니다.</string>
     <string name="remote_access_pair_new">새 코드</string>
+    <string name="mcp_progress_packing_backup">백업 패키징 중</string>
+    <string name="mcp_progress_packed_bytes">%1$s 패키징됨</string>
+    <string name="mcp_progress_checking_backup">백업 확인 중</string>
+    <string name="mcp_progress_downloading_plugin">%1$s 다운로드 중</string>
+    <string name="mcp_progress_running_plugin_action">%1$s 실행 중</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>

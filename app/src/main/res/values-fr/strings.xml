@@ -1064,6 +1064,11 @@
     <string name="remote_access_pair_expires">Expire dans %1$s</string>
     <string name="remote_access_pair_expired">Ce code a expiré.</string>
     <string name="remote_access_pair_new">Nouveau code</string>
+    <string name="mcp_progress_packing_backup">Empaquetage de la sauvegarde</string>
+    <string name="mcp_progress_packed_bytes">%1$s empaqueté</string>
+    <string name="mcp_progress_checking_backup">Vérification de la sauvegarde</string>
+    <string name="mcp_progress_downloading_plugin">Téléchargement de %1$s</string>
+    <string name="mcp_progress_running_plugin_action">Exécution de %1$s</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>

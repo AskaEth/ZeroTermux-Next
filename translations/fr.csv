@@ -1176,3 +1176,8 @@ remote_access_pair_body,,Open the address above in the browser and enter this co
 remote_access_pair_expires,,Expires in %1$s,%1$s 后过期,Expire dans %1$s,
 remote_access_pair_expired,,This code has expired.,配对码已过期。,Ce code a expiré.,
 remote_access_pair_new,,New code,重新生成,Nouveau code,
+mcp_progress_packing_backup,,Packing the backup,正在打包备份,Empaquetage de la sauvegarde,
+mcp_progress_packed_bytes,,Packed %1$s,已打包 %1$s,%1$s empaqueté,
+mcp_progress_checking_backup,,Checking the backup,正在检查备份,Vérification de la sauvegarde,
+mcp_progress_downloading_plugin,,Downloading %1$s,正在下载 %1$s,Téléchargement de %1$s,
+mcp_progress_running_plugin_action,,Running %1$s,正在运行 %1$s,Exécution de %1$s,
