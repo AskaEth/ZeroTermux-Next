@@ -42,7 +42,7 @@ adb shell am start -n dev.zerotermux/.MainActivity
 - 环境的导入导出是真实实现：导出由 `environment/data/EnvironmentExporter` 在运行引擎里执行环境自带的 `tar` 完成，本地导入由 `environment/data/BackupProbe` 一遍扫描识别来源、`BackupImports` 与 `RootfsInstaller` 分别完成 Termux 备份与发行版包的导入；格式与取舍见 runtime.md「备份的导入与导出」。
 - 环境记录用本地稳定 ID 区分；运行状态和终端会话在进程重开后重置。
 - AI 助手发出真实请求。`ai/data/RealAi` 是正式后端：`ai/data/AiHttp` 只负责 HTTP 传输（JDK HttpURLConnection，无第三方网络库），`ai/data/AiApi` 组装 OpenAI Chat Completions 与 Anthropic Messages 两种格式的请求并解析应答、把 HTTP 状态和服务商错误体映射为 `AiFailure` 种类，`RealAi` 组装系统提示词和用户消息（任务、可选的环境信息、每步命令与输出，含截断规则，见 design.md）。API 密钥由 `ai/data/AiKeyStore` 用 Android Keystore 封存。连接测试和模型列表走同一套请求。单元测试在 `app/src/test/.../ai/data/`：`AiApiTest` 测请求组装与应答解析，`RealAiTest` 用本机 HttpServer 假服务端走 check/models/next 全流程，`AiKeyStoreTest` 用内存存储与伪封装器测密钥读写。
-- 长按图标的入口可以用 adb 直接触发，例如 `adb shell am start -a dev.zerotermux.action.REPAIR -n dev.zerotermux/.MainActivity`，其余动作是 `CONTINUE`、`NEW_SESSION`、`SSH`、`PLUGINS`。
+- 长按图标的入口指向未导出的 `.app.ShortcutActivity`，需要 root 后用 adb 触发（先 `adb root`，或通过 `su 0`），例如 `adb shell su 0 am start -a dev.zerotermux.action.REPAIR -n dev.zerotermux/.app.ShortcutActivity`，其余动作是 `CONTINUE`、`NEW_SESSION`、`SSH`、`PLUGINS`。
 - 测试与 CI 都有超时兜底：`Test` 任务设整体超时，测试里启动子进程的辅助函数统一带超时（等待有上限，超时销毁进程并让测试失败），CI job 也设 `timeout-minutes`。挂住的检查按超时失败，不会无限等待：2026-12-14 一个单元测试等子进程结束等了 3 个多小时，期间所有排队的 CI 都被堵住。
 
 界面上每种状态都能在模拟器或真机上真实复现，不依赖任何模拟数据。下表按状态列出复现方法；标“需要特定设备”的状态在不满足条件的机器上天然出现，无法在一台满足全部条件的设备上人为触发。
