@@ -62,7 +62,6 @@ export function levelAtLeast(have, need) {
 // PluginUiResult { ok, message?, updates:{values?,options?,items?,page?,close?,progress?,apply?} }
 // SshConnectState { status:"connecting"|"hostkey"|"auth"|"questions"|"connected"|"failed"|
 //   "canceled"|"timedout", key?, step?, prompt?, methods?, failure?, session? }
-// TermuxConfigReport { keysFrom?, colorsFrom?, skipped:[[file,name]], errors:[[file,line]], unreadable }
 
 const ENV_STATUS = { Running: "running", Stopped: "stopped", Ready: "ready", Starting: "starting", Failed: "failed" };
 const INSTALL_STATE = { Installing: "installing", Interrupted: "interrupted", Failed: "failed" };
