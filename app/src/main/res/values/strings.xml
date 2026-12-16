@@ -1028,6 +1028,10 @@
     <string name="plugin_entry_on_home">Show on the home page</string>
     <string name="plugin_entry_add_to_home_screen">Add to home screen</string>
     <string name="plugin_entry_pinned">Added</string>
+    <plurals name="plugin_entry_environments">
+        <item quantity="one">%1$d environment</item>
+        <item quantity="other">%1$d environments</item>
+    </plurals>
     <string name="plugin_boot_run">Run %1$s on boot</string>
     <string name="plugin_boot_run_note">After the phone starts, %1$s starts and runs it</string>
     <string name="plugin_entries_home">Plugin entries</string>

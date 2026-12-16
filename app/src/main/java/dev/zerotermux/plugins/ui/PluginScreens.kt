@@ -30,7 +30,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -69,6 +71,7 @@ import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
+import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.stringResource
@@ -1022,7 +1025,8 @@ internal data class PluginBootRow(
 /**
  * Where a plugin's entries can be reached from outside the plugin page: the home page's
  * plugin entries and the launcher, plus the scripts it may run after the phone boots.
- * Each entry names its environment, since the same action runs in a different one per row.
+ * Each row represents one entry across all environments; tapping it opens a dialog to
+ * toggle each environment individually.
  */
 @Composable
 private fun PluginEntriesSection(
@@ -1033,41 +1037,143 @@ private fun PluginEntriesSection(
     onShowOnHome: (String, Boolean) -> Unit,
     onBoot: (String, Boolean) -> Unit,
 ) {
+    val entryGroups = entries.groupBy { it.title }
+    val bootGroups = bootEntries.groupBy { it.title }
+    var activeEntryTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeBootTitle by rememberSaveable { mutableStateOf<String?>(null) }
+
     DetailSection(stringResource(R.string.plugin_entries)) {
-        entries.forEach { entry ->
-            Column {
-                Text(entry.title, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    entry.environment,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SwitchRow(
-                    label = stringResource(R.string.plugin_entry_on_home),
-                    modifier = Modifier.rowBleed(),
-                    checked = entry.onHome,
-                    onChecked = { onShowOnHome(entry.key, it) },
-                )
-                if (canPin && entry.runnable) {
-                    AppActionRow(
-                        label = stringResource(R.string.plugin_entry_add_to_home_screen),
-                        modifier = Modifier.rowBleed(),
-                        onClick = { onPin(entry.key) },
-                        value = if (entry.pinned) stringResource(R.string.plugin_entry_pinned) else null,
-                    )
-                }
-            }
-        }
-        bootEntries.forEach { boot ->
-            SwitchRow(
-                label = stringResource(R.string.plugin_boot_run, keepTogether(boot.title)),
+        entryGroups.forEach { (title, items) ->
+            val activeCount = items.count { it.onHome || it.pinned }
+            AppActionRow(
+                label = title,
+                value = if (activeCount > 0) {
+                    pluralStringResource(R.plurals.plugin_entry_environments, activeCount, activeCount)
+                } else {
+                    null
+                },
+                onClick = { activeEntryTitle = title },
                 modifier = Modifier.rowBleed(),
-                supporting = stringResource(R.string.plugin_boot_run_note, keepTogether(boot.environment)),
-                checked = boot.enabled,
-                onChecked = { onBoot(boot.key, it) },
+            )
+        }
+        bootGroups.forEach { (title, items) ->
+            val enabledCount = items.count { it.enabled }
+            AppActionRow(
+                label = stringResource(R.string.plugin_boot_run, keepTogether(title)),
+                value = if (enabledCount > 0) {
+                    pluralStringResource(R.plurals.plugin_entry_environments, enabledCount, enabledCount)
+                } else {
+                    null
+                },
+                onClick = { activeBootTitle = title },
+                modifier = Modifier.rowBleed(),
             )
         }
     }
+
+    val selectedEntries = activeEntryTitle?.let { entryGroups[it] }?.takeIf { it.isNotEmpty() }
+    if (selectedEntries != null) {
+        PluginEntryDialog(
+            title = selectedEntries.first().title,
+            entries = selectedEntries,
+            canPin = canPin,
+            onPin = onPin,
+            onShowOnHome = onShowOnHome,
+            onDismiss = { activeEntryTitle = null },
+        )
+    }
+
+    val selectedBoots = activeBootTitle?.let { bootGroups[it] }?.takeIf { it.isNotEmpty() }
+    if (selectedBoots != null) {
+        PluginBootDialog(
+            title = selectedBoots.first().title,
+            entries = selectedBoots,
+            onBoot = onBoot,
+            onDismiss = { activeBootTitle = null },
+        )
+    }
+}
+
+@Composable
+private fun PluginEntryDialog(
+    title: String,
+    entries: List<PluginEntryRow>,
+    canPin: Boolean,
+    onPin: (String) -> Unit,
+    onShowOnHome: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                entries.forEach { entry ->
+                    Column {
+                        Text(
+                            entry.environment,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Column(Modifier.rowBleed()) {
+                            SwitchRow(
+                                label = stringResource(R.string.plugin_entry_on_home),
+                                checked = entry.onHome,
+                                onChecked = { onShowOnHome(entry.key, it) },
+                            )
+                            AnimatedVisibility(
+                                visible = canPin && entry.runnable,
+                                enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)),
+                                exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+                            ) {
+                                AppActionRow(
+                                    label = stringResource(R.string.plugin_entry_add_to_home_screen),
+                                    onClick = { onPin(entry.key) },
+                                    value = if (entry.pinned) stringResource(R.string.plugin_entry_pinned) else null,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        },
+    )
+}
+
+@Composable
+private fun PluginBootDialog(
+    title: String,
+    entries: List<PluginBootRow>,
+    onBoot: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.plugin_boot_run, keepTogether(title))) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.rowBleed()) {
+                    entries.forEach { boot ->
+                        SwitchRow(
+                            label = boot.environment,
+                            supporting = stringResource(R.string.plugin_boot_run_note, keepTogether(boot.environment)),
+                            checked = boot.enabled,
+                            onChecked = { onBoot(boot.key, it) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        },
+    )
 }
 
 @Composable
