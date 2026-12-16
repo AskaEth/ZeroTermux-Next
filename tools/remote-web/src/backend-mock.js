@@ -176,6 +176,22 @@ function seedState() {
       keysSkippedForPassphrase: false,
       configuration: { method: "webdav", address: "https://dav.example.com/zt", username: "me", directory: "/", port: 443 },
     },
+    syncSettings: {
+      configured: true,
+      method: "webdav",
+      address: "https://dav.example.com/zt",
+      username: "me",
+      directory: "/",
+      port: 443,
+      authMethod: "password",
+      keyId: null,
+      autoSync: false,
+      keySyncEnabled: false,
+      webdavPasswordSet: true,
+      webdavPasswordUnreadable: false,
+      workersTokenSet: false,
+      workersTokenUnreadable: false,
+    },
     profiles: [
       {
         id: "default", runtime: "proot", name: null, builtIn: true,
@@ -771,6 +787,57 @@ export function createMockBackend(scenario = "normal") {
       state.sync = { ...state.sync, running: false, outcome: "synced", at: NOW, keysSkippedForPassphrase: false };
       emit("sync");
       return clone(state.sync);
+    },
+
+    async syncSettings() {
+      return clone(state.syncSettings);
+    },
+
+    async configureSync(patch = {}) {
+      const next = { ...state.syncSettings };
+      if (patch.method !== undefined) next.method = patch.method;
+      if (patch.address !== undefined) next.address = patch.address;
+      if (patch.username !== undefined) next.username = patch.username;
+      if (patch.directory !== undefined) next.directory = patch.directory;
+      if (patch.port !== undefined) next.port = patch.port;
+      if (patch.authMethod !== undefined) next.authMethod = patch.authMethod;
+      if ("keyId" in patch) next.keyId = patch.keyId || null;
+      if (patch.autoSync !== undefined) next.autoSync = Boolean(patch.autoSync);
+      if ("webdavPassword" in patch) {
+        next.webdavPasswordSet = Boolean(patch.webdavPassword);
+        next.webdavPasswordUnreadable = false;
+      }
+      if ("workersToken" in patch) {
+        next.workersTokenSet = Boolean(patch.workersToken && String(patch.workersToken).trim());
+        next.workersTokenUnreadable = false;
+      }
+      if ("passphrase" in patch) {
+        const value = patch.passphrase ?? "";
+        if (value.length > 0 && Array.from(value).length < 8) {
+          const err = new Error("passphrase must be at least 8 characters");
+          err.kind = "failed.invalid-argument";
+          throw err;
+        }
+        next.keySyncEnabled = value.length > 0;
+      }
+      if (next.method && next.address) {
+        next.configured = true;
+        state.sync = {
+          ...state.sync,
+          configured: true,
+          configuration: {
+            method: next.method,
+            address: next.address,
+            username: next.username ?? "",
+            directory: next.directory ?? "",
+            port: next.port ?? 22,
+          },
+        };
+      }
+      state.syncSettings = next;
+      emit("sync");
+      emit("settings");
+      return clone(state.syncSettings);
     },
 
     async listProfiles() {

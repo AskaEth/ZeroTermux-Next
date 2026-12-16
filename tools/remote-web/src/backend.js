@@ -41,6 +41,9 @@ export function levelAtLeast(have, need) {
 // CatalogState { state:"ready"|"loading"|"unavailable"|"failed", entries:[{id,name,version,
 //   summary,sizeBytes,installed?:Plugin}] }
 // SyncStatus { configured, running, outcome, at, keysSkippedForPassphrase, configuration }
+// SyncSettings { configured, method, address, username, directory, port, authMethod,
+//   keyId, autoSync, keySyncEnabled, webdavPasswordSet, webdavPasswordUnreadable,
+//   workersTokenSet, workersTokenUnreadable }  (secrets are write-only via configureSync)
 // RuntimeProfile { id, runtime, name, builtIn, sharedStorage, binds, dns, fakeRoot,
 //   isolate, memoryLimitMb, cpuLimitPercent, hostname, readOnlyRoot }
 // AppSettings = the McpAppSettings fields (appearanceMode, appearanceColor, startPage,

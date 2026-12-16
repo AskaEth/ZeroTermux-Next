@@ -63,6 +63,8 @@ const TOOL_LEVELS = {
   "plugins/ui-submit": ["plugins", "operate"],
   "sync/status": ["sync", "readonly"],
   "sync/run": ["sync", "operate"],
+  "sync/settings": ["settings", "readonly"],
+  "sync/configure": ["settings", "operate"],
   "profiles/list": ["profiles", "readonly"],
   "profiles/save": ["profiles", "operate"],
   "settings/read": ["settings", "readonly"],
@@ -473,6 +475,16 @@ export function createToolsBackend() {
     async runSync() {
       requireTool("sync/run");
       return tool("sync/run");
+    },
+
+    async syncSettings() {
+      requireTool("sync/settings");
+      return tool("sync/settings");
+    },
+
+    async configureSync(patch) {
+      requireTool("sync/configure");
+      return tool("sync/configure", patch ?? {});
     },
 
     async listProfiles() {
