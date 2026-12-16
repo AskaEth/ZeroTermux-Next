@@ -228,10 +228,11 @@ internal class TerminalAgent(
                     if (sessionEnded()) return
                     pendingStep = step
                     if (approval.needsConfirmation(step.command)) {
+                        // Publish decision before AwaitingConfirmation so an immediate answer() cannot be lost.
+                        val answer = CompletableDeferred<Boolean>().also { decision = it }
                         state = AgentState.Asking(task, step)
                         chatStatus = AiChatStatus.AwaitingConfirmation
                         publishChat()
-                        val answer = CompletableDeferred<Boolean>().also { decision = it }
                         val run = answer.await()
                         decision = null
                         if (!run) {

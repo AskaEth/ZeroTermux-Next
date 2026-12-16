@@ -121,6 +121,7 @@ class McpConfirmationGateTest {
 
     @Test
     fun timedOutRequestReturnsDeniedAndClearsPending() = runBlocking {
+        val delayStarted = CompletableDeferred<Unit>()
         val delayTrigger = CompletableDeferred<Unit>()
         var observedDelayMs = -1L
         val gate = McpConfirmationGate(
@@ -128,6 +129,7 @@ class McpConfirmationGateTest {
             now = { 10_000L },
             delayFn = { ms ->
                 observedDelayMs = ms
+                delayStarted.complete(Unit)
                 delayTrigger.await()
             },
         )
@@ -149,6 +151,7 @@ class McpConfirmationGateTest {
             )
         }
         val entry = withTimeout(5_000) { gate.entries.first { it.isNotEmpty() } }.single()
+        withTimeout(5_000) { delayStarted.await() }
         assertEquals(70_000L, entry.expiresAt)
         assertEquals(60_000L, observedDelayMs)
 

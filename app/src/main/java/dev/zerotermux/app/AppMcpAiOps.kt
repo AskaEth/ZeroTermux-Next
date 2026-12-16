@@ -56,6 +56,7 @@ internal class AppMcpAiOps(
     private val resolveSession: suspend (String) -> SessionBinding?,
     private val resolveText: (AgentText) -> String,
     private val waitSettleMs: Long = CHAT_WAIT_SETTLE_MS,
+    private val ensureRuntime: (String) -> Unit = { workspace.runtime(it) },
 ) : McpAiOps {
 
     internal class SessionBinding(
@@ -157,6 +158,8 @@ internal class AppMcpAiOps(
                 ?: return unavailable("session $sessionKey has no running process")
             workspace.attach(sessionKey, transport)
         }
+        // Start the screen runtime if no UI surface has opened this session yet.
+        ensureRuntime(sessionKey)
 
         val priorEntries = workspace.existingAgent(sessionKey)?.chatState?.value?.entries?.size ?: 0
         workspace.start(
@@ -181,7 +184,7 @@ internal class AppMcpAiOps(
         }
         val priorEntries = agent.chatState.value.entries.size
         agent.answer(approved)
-        awaitSettled(agent, requireProgressAfter = priorEntries)
+        awaitSettled(agent, requireProgressAfter = priorEntries, requireEntryAdvance = true)
         return McpOpResult.Ok(chatSnapshot(sessionKey))
     }
 
@@ -189,7 +192,11 @@ internal class AppMcpAiOps(
      * Waits until the agent reaches an interactive pause (`Asking`) or finishes the turn
      * (`!active`), bounded by [waitSettleMs] so an HTTP tool call never hangs indefinitely.
      */
-    private suspend fun awaitSettled(agent: TerminalAgent, requireProgressAfter: Int) {
+    private suspend fun awaitSettled(
+        agent: TerminalAgent,
+        requireProgressAfter: Int,
+        requireEntryAdvance: Boolean = false,
+    ) {
         if (waitSettleMs <= 0L) return
         withTimeoutOrNull(waitSettleMs) {
             // Give the launched agent coroutine a moment to flip `active` / append the new turn
@@ -200,8 +207,11 @@ internal class AppMcpAiOps(
                 waitedForStart += POLL_MS
             }
             agent.chatState.first { state ->
-                state.status == AiChatStatus.AwaitingConfirmation ||
-                    (state.status == AiChatStatus.Idle && !agent.active)
+                val advanced = !requireEntryAdvance || state.entries.size > requireProgressAfter
+                advanced && (
+                    state.status == AiChatStatus.AwaitingConfirmation ||
+                        (state.status == AiChatStatus.Idle && !agent.active)
+                    )
             }
         }
     }

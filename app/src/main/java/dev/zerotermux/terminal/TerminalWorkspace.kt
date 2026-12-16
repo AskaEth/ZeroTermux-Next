@@ -39,6 +39,8 @@ internal class TerminalWorkspace(
      * The compaction backend handed to each session's agent; null disables compression.
      */
     private val chatOps: AiChatOps? = null,
+    /** Test hook to supply screen text without instantiating Android's [TerminalEmulator]. */
+    private val readScreen: ((key: String) -> String)? = null,
 ) {
     private val transports = mutableStateMapOf<String, OrderedTransport>()
     private val runtimes = mutableMapOf<String, TerminalRuntime>()
@@ -152,7 +154,7 @@ internal class TerminalWorkspace(
             TerminalAgent(
                 scope,
                 transport,
-                { runtimes[key]?.readScreen().orEmpty() },
+                { readScreen?.invoke(key) ?: runtimes[key]?.readScreen().orEmpty() },
                 { transport.exitStatus.value == null && linkAlive(key) },
                 chatOps = chatOps,
             ).also { agents[key] = it }
