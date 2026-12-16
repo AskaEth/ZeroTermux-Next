@@ -286,7 +286,7 @@
     <string name="edit_ssh_host">编辑 SSH 主机</string>
     <string name="ssh_host_delete">删除主机</string>
     <string name="ssh_host_delete_title">删除 %1$s？</string>
-    <string name="ssh_host_delete_body">这台主机的会话会结束，已信任的主机指纹会删除。登录用的 SSH 密钥会保留。</string>
+    <string name="ssh_host_delete_body">这台主机的会话会结束，已信任的主机密钥会删除。登录用的 SSH 密钥会保留。</string>
     <string name="edit_ssh_host_for">编辑 SSH 主机 %1$s</string>
     <string name="ssh_passphrase_prompt">SSH 密钥口令</string>
     <string name="ssh_passphrase_body">密钥“%1$s”有口令保护，输入口令后继续。</string>
@@ -365,7 +365,7 @@
     <plurals name="batch_delete_items_confirmation">
         <item quantity="other">删除 %d 项？</item>
     </plurals>
-    <string name="batch_delete_ssh_hosts">所选 SSH 主机的会话会结束，已信任的主机指纹会删除。登录用的 SSH 密钥会保留。</string>
+    <string name="batch_delete_ssh_hosts">所选 SSH 主机的会话会结束，已信任的主机密钥会删除。登录用的 SSH 密钥会保留。</string>
     <plurals name="batch_delete_sessions">
         <item quantity="other">这也会结束 %d 个本地终端会话。</item>
     </plurals>
@@ -722,14 +722,14 @@
     <string name="ssh_connecting">正在连接</string>
     <string name="ssh_signing_in">正在登录</string>
     <string name="ssh_host_key_new">确认主机</string>
-    <string name="ssh_host_key_new_body">首次连接该主机。请向管理员核对下方指纹，确认一致后再连接。</string>
+    <string name="ssh_host_key_new_body">首次连接该主机。请向管理员核对下方的指纹，确认一致后再连接。</string>
     <string name="ssh_host_key_trust">信任并连接</string>
-    <string name="ssh_host_key_changed">主机指纹已改变</string>
-    <string name="ssh_host_key_changed_body">这台主机出示的指纹与上次连接时不同。可能是系统重装过，也可能是另一台机器在冒充它。确认原因前请勿连接。</string>
+    <string name="ssh_host_key_changed">主机密钥已改变</string>
+    <string name="ssh_host_key_changed_body">这台主机出示的主机密钥与上次连接时不同。可能是系统重装过，也可能是另一台机器在冒充它。确认原因前请勿连接。</string>
     <string name="ssh_host_key_previous">上次连接</string>
     <string name="ssh_host_key_current">这次连接</string>
     <string name="ssh_host_key_dont_connect">不连接</string>
-    <string name="ssh_host_key_replace">信任新指纹</string>
+    <string name="ssh_host_key_replace">信任新的主机密钥</string>
     <string name="ssh_questions_title">登录问题</string>
     <string name="ssh_answers_wrong">主机没有接受这些回答</string>
     <string name="ssh_reconnecting">连接中断，正在重新连接</string>
