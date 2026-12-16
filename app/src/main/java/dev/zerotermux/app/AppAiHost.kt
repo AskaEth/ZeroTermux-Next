@@ -3,6 +3,7 @@ package dev.zerotermux.app
 import android.content.Context
 import dev.zerotermux.ai.data.AiKeyStore
 import dev.zerotermux.ai.data.AiSettingsStore
+import dev.zerotermux.ai.data.AiStores
 import dev.zerotermux.ai.data.RealAi
 import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.ssh.SshConnection
@@ -19,12 +20,6 @@ import kotlinx.coroutines.SupervisorJob
  */
 internal object AppAiHost {
     @Volatile
-    private var keysInstance: AiKeyStore? = null
-
-    @Volatile
-    private var settingsInstance: AiSettingsStore? = null
-
-    @Volatile
     private var clientInstance: RealAi? = null
 
     @Volatile
@@ -32,27 +27,9 @@ internal object AppAiHost {
 
     private val workspaceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    fun keys(context: Context): AiKeyStore {
-        val existing = keysInstance
-        if (existing != null) return existing
-        return synchronized(this) {
-            keysInstance ?: AiKeyStore(
-                context.applicationContext.getSharedPreferences("ai", Context.MODE_PRIVATE),
-            ).also { keysInstance = it }
-        }
-    }
+    fun keys(context: Context): AiKeyStore = AiStores.keys(context)
 
-    fun settings(context: Context): AiSettingsStore {
-        val existing = settingsInstance
-        if (existing != null) return existing
-        val app = context.applicationContext
-        return synchronized(this) {
-            settingsInstance ?: AiSettingsStore(
-                app.getSharedPreferences("ai", Context.MODE_PRIVATE),
-                keys(app),
-            ).also { settingsInstance = it }
-        }
-    }
+    fun settings(context: Context): AiSettingsStore = AiStores.settings(context)
 
     fun client(context: Context): RealAi {
         val existing = clientInstance

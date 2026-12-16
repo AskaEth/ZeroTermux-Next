@@ -550,10 +550,7 @@ export function createToolsBackend() {
     },
 
     // --- ai: no catalog tools yet --------------------------------------------------
-    aiRead: unsupportedOp("ai/read"),
-    aiModify: unsupportedOp("ai/modify"),
 
-    // --- web-only ops: no catalog tools yet ---------------------------------------
     exportDownloadUrl: (id) => Promise.resolve(`/api/environments/${encodeURIComponent(id)}/export`),
 
     async importEnvironmentFile(file, { name } = {}) {
@@ -570,11 +567,6 @@ export function createToolsBackend() {
       const result = await tool("environments/import", args);
       return result?.environmentId;
     },
-    aiCheck: unsupportedOp("ai/check"),
-    aiModels: unsupportedOp("ai/models"),
-    aiChatHistory: unsupportedOp("ai/chat"),
-    aiChatSend: unsupportedOp("ai/chat"),
-    aiChatAnswer: unsupportedOp("ai/chat"),
     async saveSshKey(draft) {
       requireTool("ssh/save-key");
       const args = { name: draft.name };
@@ -626,21 +618,6 @@ export function createToolsBackend() {
       requireTool("ai/chat-answer");
       return tool("ai/chat-answer", { sessionId: String(sessionKey), approved: Boolean(approved) });
     },
-
-    // --- access: no catalog tools yet -----------------------------------------------
-    listServices: unsupportedOp("access/services"),
-    listTemplates: unsupportedOp("access/templates"),
-    saveTemplate: unsupportedOp("access/templates/save"),
-    deleteTemplate: unsupportedOp("access/templates/delete"),
-    updateServicePermission: unsupportedOp("access/services/permission"),
-    accessInfo: unsupportedOp("access/info"),
-
-    // --- web-only ops: no catalog tools yet ---------------------------------------
-    exportDownloadUrl: (id) => Promise.resolve(`/api/environments/${encodeURIComponent(id)}/export`),
-    importEnvironmentFile: unsupportedOp("environments/import-upload"),
-    pluginContributions: unsupportedOp("plugins/ui"),
-    pluginUiOpen: unsupportedOp("plugins/ui"),
-    pluginUiSubmit: unsupportedOp("plugins/ui"),
 
     // The interactive connect flow rides the same ssh/connect tool; the backend
     // ticket defines the state-carrying response. A bare session result means
