@@ -309,7 +309,7 @@
     <string name="edit_ssh_host">Edit SSH host</string>
     <string name="ssh_host_delete">Delete host</string>
     <string name="ssh_host_delete_title">Delete %1$s?</string>
-    <string name="ssh_host_delete_body">Its sessions end and its trusted host key is removed. The keys it signs in with stay in SSH keys.</string>
+    <string name="ssh_host_delete_body">Its sessions end and its trusted host key is removed. The SSH keys it signs in with are kept.</string>
     <string name="edit_ssh_host_for">Edit SSH host %1$s</string>
     <string name="ssh_passphrase_prompt">SSH key passphrase</string>
     <string name="ssh_passphrase_body">The key “%1$s” is protected by a passphrase. Enter it to continue.</string>
@@ -395,7 +395,7 @@
         <item quantity="one">Delete %d item?</item>
         <item quantity="other">Delete %d items?</item>
     </plurals>
-    <string name="batch_delete_ssh_hosts">Sessions on the selected SSH hosts end and their trusted host keys are removed. The keys they sign in with stay in SSH keys.</string>
+    <string name="batch_delete_ssh_hosts">Sessions on the selected SSH hosts end and their trusted host keys are removed. The SSH keys they sign in with are kept.</string>
     <plurals name="batch_delete_sessions">
         <item quantity="one">This also ends %d local terminal session.</item>
         <item quantity="other">This also ends %d local terminal sessions.</item>
@@ -707,7 +707,7 @@
     <string name="ssh_key_used_by_sync">SFTP sync</string>
     <string name="ssh_key_delete">Delete key</string>
     <string name="ssh_key_delete_title">Delete “%1$s”?</string>
-    <string name="ssh_key_delete_body">This cannot be undone. The public key stays on servers until you remove it there.</string>
+    <string name="ssh_key_delete_body">This cannot be undone. The public key stays on servers.</string>
     <string name="ssh_key_delete_body_hosts">This cannot be undone. %1$s will need a new sign-in method.</string>
     <string name="rename">Rename</string>
     <string name="ssh_choose_key">Choose key</string>

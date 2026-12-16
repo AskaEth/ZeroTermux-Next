@@ -286,7 +286,7 @@
     <string name="edit_ssh_host">编辑 SSH 主机</string>
     <string name="ssh_host_delete">删除主机</string>
     <string name="ssh_host_delete_title">删除 %1$s？</string>
-    <string name="ssh_host_delete_body">这台主机的会话会结束，已信任的主机指纹会删除。它登录用的密钥保留在“SSH 密钥”中。</string>
+    <string name="ssh_host_delete_body">这台主机的会话会结束，已信任的主机指纹会删除。登录用的 SSH 密钥会保留。</string>
     <string name="edit_ssh_host_for">编辑 SSH 主机 %1$s</string>
     <string name="ssh_passphrase_prompt">SSH 密钥口令</string>
     <string name="ssh_passphrase_body">密钥“%1$s”有口令保护，输入口令后继续。</string>
@@ -365,7 +365,7 @@
     <plurals name="batch_delete_items_confirmation">
         <item quantity="other">删除 %d 项？</item>
     </plurals>
-    <string name="batch_delete_ssh_hosts">所选 SSH 主机的会话会结束，已信任的主机指纹会删除。登录用的密钥保留在“SSH 密钥”中。</string>
+    <string name="batch_delete_ssh_hosts">所选 SSH 主机的会话会结束，已信任的主机指纹会删除。登录用的 SSH 密钥会保留。</string>
     <plurals name="batch_delete_sessions">
         <item quantity="other">这也会结束 %d 个本地终端会话。</item>
     </plurals>
@@ -659,7 +659,7 @@
     <string name="ssh_key_used_by_sync">SFTP 同步</string>
     <string name="ssh_key_delete">删除密钥</string>
     <string name="ssh_key_delete_title">删除“%1$s”？</string>
-    <string name="ssh_key_delete_body">删除后无法恢复。服务器上的公钥不会随之移除。</string>
+    <string name="ssh_key_delete_body">删除后无法恢复，服务器上的公钥会保留。</string>
     <string name="ssh_key_delete_body_hosts">删除后无法恢复。%1$s 需要重新选择认证方式。</string>
     <string name="rename">重命名</string>
     <string name="ssh_choose_key">选择密钥</string>
