@@ -1,13 +1,16 @@
 package dev.zerotermux.app
 
 import dev.zerotermux.environment.data.FakePreferences
+import dev.zerotermux.mcp.McpFailReason
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpSyncConfigurePatch
+import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.ssh.SshConnectCallbacks
 import dev.zerotermux.ssh.SshConnectException
 import dev.zerotermux.ssh.data.PreferencesKeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
 import dev.zerotermux.ssh.data.SshClientSession
-import dev.zerotermux.ssh.data.SshFileStore
+import dev.zerotermux.ssh.data.SshConnector
 import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.sync.SyncAppConfig
 import dev.zerotermux.sync.SyncConfiguration
@@ -17,15 +20,25 @@ import dev.zerotermux.sync.SyncOutcome
 import dev.zerotermux.sync.data.AndroidSyncSecrets
 import dev.zerotermux.sync.data.LocalSyncSettings
 import dev.zerotermux.sync.data.SyncBaselineStore
+import dev.zerotermux.sync.data.SyncCipher
+import dev.zerotermux.sync.data.SyncFileCodec
+import dev.zerotermux.sync.data.SyncSecrets
 import dev.zerotermux.sync.data.SyncService
 import dev.zerotermux.sync.data.SyncSnapshotStore
-import dev.zerotermux.terminal.TerminalSize
 import java.io.File
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.security.KeyPairGenerator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.apache.sshd.common.keyprovider.KeyPairProvider
+import org.apache.sshd.server.SshServer
+import org.apache.sshd.server.auth.password.PasswordAuthenticator
+import org.apache.sshd.sftp.SftpModuleProperties
+import org.apache.sshd.sftp.server.SftpSubsystemFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -205,5 +218,149 @@ class AppMcpSyncOpsTest {
 
         assertTrue(status.running)
         assertTrue(status.configured)
+    }
+
+    @Test
+    fun `settings before configuration reports unconfigured and unset secret flags`() = runSyncTest {
+        val ops = AppMcpSyncOps(service(this))
+
+        val result = ok(ops.settings())
+
+        assertFalse(result.configured)
+        assertNull(result.method)
+        assertNull(result.address)
+        assertNull(result.username)
+        assertNull(result.directory)
+        assertNull(result.port)
+        assertNull(result.authMethod)
+        assertNull(result.keyId)
+        assertFalse(result.autoSync)
+        assertFalse(result.keySyncEnabled)
+        assertFalse(result.webdavPasswordSet)
+        assertFalse(result.webdavPasswordUnreadable)
+        assertFalse(result.workersTokenSet)
+        assertFalse(result.workersTokenUnreadable)
+    }
+
+    @Test
+    fun `configure seals secrets without exposing them and preserves omitted secrets`() = runSyncTest {
+        val ops = AppMcpSyncOps(service(this))
+
+        val saved = ok(
+            ops.configure(
+                McpSyncConfigurePatch(
+                    method = "webdav",
+                    address = "https://dav.example.com/zt",
+                    username = "alice",
+                    directory = "/sync",
+                    autoSync = true,
+                    webdavPassword = "super-secret-password",
+                    webdavPasswordSet = true,
+                ),
+            ),
+        )
+
+        assertTrue(saved.configured)
+        assertEquals("webdav", saved.method)
+        assertEquals("https://dav.example.com/zt", saved.address)
+        assertEquals("alice", saved.username)
+        assertEquals("/sync", saved.directory)
+        assertTrue(saved.autoSync)
+        assertTrue(saved.webdavPasswordSet)
+        assertEquals("super-secret-password", secrets.read(SyncSecrets.WEB_DAV_PASSWORD))
+
+        // Omitting webdavPassword keeps the sealed password intact.
+        val updated = ok(ops.configure(McpSyncConfigurePatch(directory = "/sync-v2")))
+        assertEquals("/sync-v2", updated.directory)
+        assertTrue(updated.webdavPasswordSet)
+        assertEquals("super-secret-password", secrets.read(SyncSecrets.WEB_DAV_PASSWORD))
+
+        // Passing "" clears the sealed password.
+        val cleared = ok(ops.configure(McpSyncConfigurePatch(webdavPassword = "", webdavPasswordSet = true)))
+        assertFalse(cleared.webdavPasswordSet)
+        assertNull(secrets.read(SyncSecrets.WEB_DAV_PASSWORD))
+    }
+
+    @Test
+    fun `configure validates URL, workers token, SFTP fields and passphrase length`() = runSyncTest {
+        val ops = AppMcpSyncOps(service(this))
+
+        fun assertInvalid(patch: McpSyncConfigurePatch) = runBlocking {
+            val res = ops.configure(patch)
+            val err = (res as? McpOpResult.Failed)?.error as? McpToolError.Failed
+                ?: error("expected Failed, got $res")
+            assertEquals(McpFailReason.InvalidArgument, err.reason)
+        }
+
+        assertInvalid(McpSyncConfigurePatch(method = "webdav", address = "http://dav.example.com"))
+        assertInvalid(McpSyncConfigurePatch(method = "webdav", address = "https://u:p@dav.example.com"))
+        assertInvalid(McpSyncConfigurePatch(method = "workers", address = "https://w.example.com"))
+        assertInvalid(McpSyncConfigurePatch(method = "sftp", address = "bad host", username = "u"))
+        assertInvalid(McpSyncConfigurePatch(method = "sftp", address = "sftp.example.com", username = "u", port = 70000))
+        assertInvalid(McpSyncConfigurePatch(method = "sftp", address = "sftp.example.com", username = "u", authMethod = "key"))
+        // Fewer than 8 characters (even 7 emoji code points) must be rejected.
+        assertInvalid(McpSyncConfigurePatch(passphrase = "1234567", passphraseSet = true))
+        assertInvalid(McpSyncConfigurePatch(passphrase = "\uD83D\uDD11".repeat(7), passphraseSet = true))
+    }
+
+    @Test
+    fun `configure enables key sync when passphrase has at least 8 characters and no target yet`() = runSyncTest {
+        val ops = AppMcpSyncOps(service(this))
+
+        val res = ok(ops.configure(McpSyncConfigurePatch(passphrase = "correct-passphrase", passphraseSet = true)))
+
+        assertTrue(res.keySyncEnabled)
+        assertTrue(settings.keySyncEnabled.value)
+    }
+
+    @Test(timeout = 60_000)
+    fun `configure returns NeedsAuth when passphrase fails verification against remote keys`() = runSyncTest {
+        val remoteRoot = Files.createTempDirectory("mcp-sync-passphrase-test").toFile()
+        val sealedKeys = SyncCipher.seal(SyncFileCodec.encodeKeys(emptyList()), "right-passphrase")
+        File(remoteRoot, "keys.ztenc").writeBytes(sealedKeys)
+
+        val server = SshServer.setUpDefaultServer().apply {
+            port = 0
+            val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+            keyPairProvider = KeyPairProvider.wrap(pair)
+            passwordAuthenticator = PasswordAuthenticator { _, _, _ -> true }
+            subsystemFactories = listOf(SftpSubsystemFactory())
+            SftpModuleProperties.ROOT_DIR.set(this, remoteRoot.toPath())
+            start()
+        }
+        try {
+            val port = (server.boundAddresses.single() as InetSocketAddress).port
+            val service = SyncService(
+                settings = settings,
+                secrets = secrets,
+                keyStore = keys,
+                scope = this,
+                exportConfig = { SyncAppConfig() },
+                importConfig = {},
+                baselineStore = SyncBaselineStore(File(directory.root, "baseline")),
+                snapshotStore = SyncSnapshotStore(File(directory.root, "snapshots")),
+                connectSsh = { host, callbacks, _ -> SshConnector().connect(host, callbacks) },
+            )
+            val ops = AppMcpSyncOps(service)
+
+            settings.save(
+                SyncConfiguration(
+                    method = SyncMethod.Sftp,
+                    address = "127.0.0.1",
+                    username = "sync",
+                    directory = "",
+                    port = port,
+                ),
+            )
+            val wrong = ops.configure(
+                McpSyncConfigurePatch(passphrase = "wrong-passphrase", passphraseSet = true),
+            )
+            val err = (wrong as? McpOpResult.Failed)?.error as? McpToolError.Failed
+                ?: error("expected Failed, got $wrong")
+            assertEquals(McpFailReason.NeedsAuth, err.reason)
+            assertFalse(settings.keySyncEnabled.value)
+        } finally {
+            server.stop(true)
+        }
     }
 }

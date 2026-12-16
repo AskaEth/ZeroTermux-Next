@@ -1,6 +1,8 @@
 package dev.zerotermux.mcp.data
 
 import dev.zerotermux.mcp.McpOpResult
+import dev.zerotermux.mcp.McpSyncConfigurePatch
+import dev.zerotermux.mcp.McpSyncSettings
 import dev.zerotermux.mcp.McpSyncStatus
 
 /**
@@ -18,4 +20,10 @@ internal interface McpSyncOps {
      * resolution). The result is the status after the run.
      */
     suspend fun syncNow(): McpOpResult<McpSyncStatus>
+
+    /** Reads non-secret sync settings and credential-presence flags; never returns secrets. */
+    suspend fun settings(): McpOpResult<McpSyncSettings>
+
+    /** Updates sync settings and seals any provided credentials on the device. */
+    suspend fun configure(patch: McpSyncConfigurePatch): McpOpResult<McpSyncSettings>
 }

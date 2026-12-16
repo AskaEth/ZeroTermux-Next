@@ -681,6 +681,48 @@ class McpToolsPermissionTest {
     }
 
     @Test
+    fun syncSettingsToolsUseSettingsZoneLevels() {
+        val syncOps = FakeSyncOps()
+        val handler = fakeHandler(fakeBackend(sync = syncOps))
+        val syncOnly = FakeData.caller(AccessPermission(zones = mapOf(AccessZone.Sync to AccessLevel.Operate)))
+        val settingsReadOnly = FakeData.caller(AccessPermission(zones = mapOf(AccessZone.Settings to AccessLevel.ReadOnly)))
+        val settingsOperate = FakeData.caller(AccessPermission(zones = mapOf(AccessZone.Settings to AccessLevel.Operate)))
+
+        // sync/settings and sync/configure live under Settings, not Sync.
+        assertFalse("sync/settings" in toolNames(handler, syncOnly))
+        assertFalse("sync/configure" in toolNames(handler, syncOnly))
+        assertTrue("sync/settings" in toolNames(handler, settingsReadOnly))
+        assertFalse("sync/configure" in toolNames(handler, settingsReadOnly))
+        assertTrue("sync/configure" in toolNames(handler, settingsOperate))
+
+        val readAllowed = callTool(handler, settingsReadOnly, "sync/settings")
+        assertFalse(readAllowed.getBoolean("isError"))
+        assertTrue(syncOps.calls.contains("sync.settings"))
+
+        val writeDenied = callTool(
+            handler,
+            settingsReadOnly,
+            "sync/configure",
+            JSONObject().put("autoSync", true),
+        )
+        assertTrue(writeDenied.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(writeDenied).getString("kind"))
+
+        val writeEmpty = callTool(handler, settingsOperate, "sync/configure", JSONObject())
+        assertTrue(writeEmpty.getBoolean("isError"))
+        assertEquals("invalid-argument", structuredError(writeEmpty).getString("reason"))
+
+        val writeAllowed = callTool(
+            handler,
+            settingsOperate,
+            "sync/configure",
+            JSONObject().put("autoSync", true),
+        )
+        assertFalse(writeAllowed.getBoolean("isError"))
+        assertTrue(syncOps.calls.contains("sync.configure"))
+    }
+
+    @Test
     fun everyZoneHasAtLeastOneAllowedAndDeniedTool() {
         val cases = listOf(
             Triple(AccessZone.Environments, "environments/list", JSONObject()),
