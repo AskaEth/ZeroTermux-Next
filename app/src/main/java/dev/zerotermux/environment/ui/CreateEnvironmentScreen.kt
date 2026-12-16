@@ -429,7 +429,8 @@ internal fun CreateEnvironmentScreen(
                             LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
                         }
                         CatalogState.Unreachable -> item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Plain text takes the rows' 16 dp inset, on the line of the catalog rows' text.
+                            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     stringResource(R.string.catalog_unreachable),
                                     color = MaterialTheme.colorScheme.error,
@@ -449,6 +450,7 @@ internal fun CreateEnvironmentScreen(
                                     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                                         .format(Date(writtenAt)),
                                 ),
+                                modifier = Modifier.padding(horizontal = 16.dp),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -500,7 +502,7 @@ internal fun CreateEnvironmentScreen(
                     }
                 }
                 CreationStage.LocalFile -> item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.local_import_preview), style = MaterialTheme.typography.bodyMedium)
                         archMismatch?.let { (pkg, dev) ->
                             Text(
@@ -530,7 +532,9 @@ internal fun CreateEnvironmentScreen(
                     }
                 }
                 CreationStage.Review -> item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // The same 16 dp inset as the source rows before it; the choice rows inside
+                    // reach back out with rowBleed(), so the whole flow keeps one left edge.
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionHeading(selectedName)
                         chosenPackage?.sharedBy?.takeIf { source == CreationSource.Cloud }?.let { sharer ->
                             Text(
