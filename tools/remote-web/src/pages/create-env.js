@@ -4,8 +4,8 @@
 // and install progress live on the environment detail page after creation.
 
 import {
-  h, actionRow, appIcon, centeredList, groupHeading, sectionHeading,
-  textInput, field, choiceRow, segmented, filledButton, toast, emptyPanel,
+  h, actionRow, appIcon, centeredList, sectionHeading,
+  textInput, field, choiceRow, segmented, filledButton, dialog, toast, emptyPanel,
 } from "../ui.js";
 import { t, facts, formatBytes } from "../i18n.js";
 import { store } from "../store.js";
@@ -36,16 +36,22 @@ export function createEnvPage() {
     renderShell();
     // The runtimes come from the device, as on the phone: AVF, chroot and plugin runtimes
     // only appear where they can run.
-    const [catalog, envs, runtimes] = await Promise.all([
+    const [catalog, envs, runtimes, profiles] = await Promise.all([
       supports(b, "environments/catalog") ? b.environmentCatalog().catch(loggedFallback([])) : Promise.resolve([]),
       b.listEnvironments().catch(loggedFallback([])),
       supports(b, "environments/runtimes") ? b.environmentRuntimes() : Promise.resolve([]),
+      can(b, "profiles") && supports(b, "profiles/list") ? b.listProfiles().catch(loggedFallback([])) : Promise.resolve([]),
     ]);
-    return wizard({ catalog: Array.isArray(catalog) ? catalog : catalog?.entries ?? [], envs, runtimes });
+    return wizard({
+      catalog: Array.isArray(catalog) ? catalog : catalog?.entries ?? [],
+      envs,
+      runtimes,
+      profiles: Array.isArray(profiles) ? profiles : [],
+    });
   });
 }
 
-function wizard({ catalog, envs, runtimes }) {
+function wizard({ catalog, envs, runtimes, profiles }) {
   let stage = "sources";
   let selected = null;
   let originFilter = 0;
@@ -53,6 +59,7 @@ function wizard({ catalog, envs, runtimes }) {
   let name = "";
   const firstAvailable = () => runtimes.find((r) => runtimeChoice(r).available) ?? null;
   let runtime = firstAvailable();
+  let profileId = null;
   let busy = false;
 
   const page = h("div", { class: "zt-page zt-create" });
@@ -187,6 +194,7 @@ function wizard({ catalog, envs, runtimes }) {
       selected = entry;
       name = uniqueName(entry.name ?? distributionLabel(entry.distribution));
       runtime = firstAvailable();
+      profileId = null;
       go("review");
     });
     return h("div", { class: "zt-env-row-wrap" }, row);
@@ -235,63 +243,142 @@ function wizard({ catalog, envs, runtimes }) {
             h("span", { class: "zt-row-support", text: t("from_local_body") }),
             chosen),
           filledButton(t("choose_file"), () => fileInput.click()),
-          fileInput),
-        field({ label: t("environment_name") }, nameInput),
-        h("div", { class: "zt-create-actions" }, importButton)),
+          fileInput)),
+      field({ label: t("environment_name") }, nameInput),
+      h("div", { class: "zt-create-actions" }, importButton),
     ]));
   }
 
   // --- review -------------------------------------------------------------------
+  function runtimeOptionRow(rt) {
+    const c = runtimeChoice(rt);
+    const row = choiceRow({
+      label: c.label,
+      supporting: c.supporting,
+      tag: c.tag,
+      selected: runtime === rt,
+      disabled: !c.available,
+      onClick: () => {
+        runtime = rt;
+        profileId = null;
+        render();
+      },
+    });
+    const tagEl = row.querySelector(".zt-tag");
+    const labelEl = row.querySelector(".zt-row-label");
+    if (tagEl && labelEl) {
+      const headline = h("span", { class: "zt-row-headline" });
+      labelEl.replaceWith(headline);
+      headline.append(labelEl, tagEl);
+    }
+    return row;
+  }
+
+  async function openProfileDialog(options, currentId) {
+    let picked = currentId;
+    const list = h("div", { class: "zt-dialog-body zt-choice-list", role: "radiogroup" });
+    const draw = () => {
+      list.replaceChildren(...options.map((p) => choiceRow({
+        label: p.name ?? t("runtime_profile_default"),
+        selected: picked === p.id,
+        onClick: () => {
+          picked = p.id;
+          draw();
+        },
+      })));
+    };
+    draw();
+    await dialog({
+      title: t("runtime_profile"),
+      wide: true,
+      body: list,
+      actions: [
+        { label: t("cancel") },
+        {
+          label: t("save"),
+          primary: true,
+          onClick: () => {
+            profileId = picked;
+            render();
+            return true;
+          },
+        },
+      ],
+    });
+  }
+
   function renderReview() {
     setTopbarTitle(t("confirm_environment"));
     const entry = selected;
+    const displayName = entry?.name ?? distributionLabel(entry?.distribution);
     const nameInput = textInput({ value: name, attrs: { autocomplete: "off" } });
-    nameInput.addEventListener("input", () => { name = nameInput.value; });
 
-    const sizeBits = [
+    const distName = entry?.distribution ? distributionLabel(entry.distribution) : "";
+    const versionText = entry?.release
+      ? (distName && !String(entry.release).toLowerCase().includes(distName.toLowerCase())
+          ? `${distName} ${entry.release}`
+          : String(entry.release))
+      : null;
+    const metaText = facts(
+      versionText,
       entry?.sizeBytes != null ? t("preview_download_size", formatBytes(entry.sizeBytes)) : null,
       entry?.installedSizeBytes != null ? t("install_size", formatBytes(entry.installedSizeBytes)) : null,
-    ].filter(Boolean);
+    );
 
-    const summaryRow = h("div", { class: "zt-env-row zt-catalog-row is-first" },
+    const summaryHead = h("div", { class: "zt-review-head" },
       distributionIcon(entry?.distribution),
       h("div", { class: "zt-env-row-main" },
-        h("div", { class: "zt-env-row-name", text: entry?.name ?? distributionLabel(entry?.distribution) }),
-        h("div", { class: "zt-env-row-meta", text: facts(entry?.release, sizeBits.join(" · ") || null) })));
+        h("div", { class: "zt-review-name", text: displayName }),
+        metaText ? h("div", { class: "zt-env-row-meta", text: metaText }) : null,
+        entry?.sharedBy ? h("div", { class: "zt-env-row-meta", text: t("package_shared_by", entry.sharedBy) }) : null));
 
-    const runtimeGroup = h("div", { class: "zt-group is-choices" },
-      ...runtimes.map((rt) => {
-        const c = runtimeChoice(rt);
-        return choiceRow({
-          label: c.label,
-          supporting: c.supporting,
-          tag: c.tag,
-          selected: runtime === rt,
-          disabled: !c.available,
-          onClick: () => { runtime = rt; render(); },
-        });
+    const runtimeGroup = h("div", { class: "zt-group is-choices", attrs: { role: "radiogroup" } },
+      ...runtimes.map((rt) => runtimeOptionRow(rt)));
+
+    const runtimeKey = runtime?.runtime;
+    const matchingProfiles = runtimeKey ? profiles.filter((p) => p.runtime === runtimeKey) : [];
+    const activeProfile = matchingProfiles.find((p) => p.id === profileId)
+      ?? matchingProfiles.find((p) => p.builtIn)
+      ?? matchingProfiles[0]
+      ?? null;
+    const canPickProfile = can(backend(), "profiles") && supports(backend(), "profiles/list") && matchingProfiles.length > 0;
+    const profileRow = h("div", { class: "zt-group zt-review-profile" },
+      actionRow({
+        label: t("runtime_profile"),
+        value: activeProfile?.name ?? t("runtime_profile_default"),
+        inPlace: true,
+        onClick: canPickProfile ? () => openProfileDialog(matchingProfiles, activeProfile?.id ?? null) : null,
       }));
 
-    const actions = h("div", { class: "zt-create-actions" },
-      filledButton(t("start_download"), () => {
-        const finalName = uniqueName(name.trim() || entry?.name || distributionLabel(entry?.distribution));
-        create({
-          distribution: entry?.distribution ?? entry?.id,
-          name: finalName,
-          runtime: runtime?.runtime,
-          pluginRuntime: runtime?.ref,
-          rootfsItemId: entry?.id,
-        });
-      }, { disabled: busy || !name.trim() || !runtime }));
+    const startButton = filledButton(t("start_download"), () => {
+      const finalName = uniqueName(name.trim() || displayName);
+      create({
+        distribution: entry?.distribution ?? entry?.id,
+        name: finalName,
+        runtime: runtime?.runtime,
+        pluginRuntime: runtime?.ref,
+        profileId: activeProfile?.id ?? null,
+        rootfsItemId: entry?.id,
+      });
+    }, { disabled: busy || !name.trim() || !runtime });
+
+    const syncStart = () => {
+      startButton.disabled = busy || !name.trim() || !runtime;
+    };
+    nameInput.addEventListener("input", () => {
+      name = nameInput.value;
+      syncStart();
+    });
+
+    const actions = h("div", { class: "zt-create-actions" }, startButton);
 
     body.append(centeredList([
-      groupHeading(entry?.name ?? distributionLabel(entry?.distribution)),
-      h("div", { class: "zt-group" },
-        summaryRow,
-        field({ label: t("environment_name") }, nameInput),
-        sectionHeading(t("runtime_method"), { small: true }),
-        runtimeGroup,
-        actions),
+      summaryHead,
+      field({ label: t("environment_name") }, nameInput),
+      sectionHeading(t("runtime_method"), { small: true, className: "zt-create-section" }),
+      runtimeGroup,
+      profileRow,
+      actions,
     ]));
   }
 

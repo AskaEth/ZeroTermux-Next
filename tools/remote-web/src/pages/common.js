@@ -83,9 +83,6 @@ export function runtimeLabel(runtime, { short = false, pluginName } = {}) {
 
 // Where a runtime is picked the phone drops the privilege in parentheses, since the
 // support line under each option already says whether it needs root.
-const RUNTIME_CHOICE_LABELS = {
-  proot: "runtime_proot_choice", "chroot-ng": "runtime_chroot_ng_choice", chroot: "runtime_chroot_choice",
-};
 const RUNTIME_BODIES = {
   proot: "runtime_proot_body", "chroot-ng": "runtime_chroot_ng_body", chroot: "runtime_chroot_body",
 };
@@ -115,7 +112,7 @@ export function runtimeChoice(option) {
     support = t(key);
   }
   return {
-    label: t(RUNTIME_CHOICE_LABELS[option.runtime]),
+    label: runtimeLabel(option.runtime, { short: true }),
     supporting: `${support}\n${t(RUNTIME_BODIES[option.runtime])}`,
     tag: option.runtime === "chroot-ng" ? t("runtime_experimental") : null,
     // Root can only be granted on the phone itself, so from here only a supported runtime is picked.
