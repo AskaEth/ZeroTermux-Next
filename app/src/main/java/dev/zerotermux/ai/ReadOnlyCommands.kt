@@ -14,7 +14,7 @@ internal fun isReadOnlyCommand(command: String): Boolean {
     // unreadable ones can hide inside any word — both checked before trimming, which would
     // otherwise hide them at the edges (CR counts here too: the shared rule leaves it to the
     // confirmation bar, but it is never read-only) — while history expansion can substitute an
-    // earlier command, and each of ! | ; & > < ` $ \ can hide a change or a sensitive read
+    // earlier command, and each of ! | ; & > < ` $ \ " ' can hide a change or a sensitive read
     // inside what looks like one word.
     if (text.isEmpty() || containsForbiddenCommandChars(command) || '\r' in command || text.any { it in UNSAFE_CHARACTERS }) return false
     val words = text.split(WHITESPACE)
@@ -92,17 +92,54 @@ internal fun alwaysRequiresConfirmation(command: String): Boolean {
     // Checked before trimming, which would otherwise hide them at the edges; CR counts here
     // because it submits the line early, even though the shared rule lets it reach the bar.
     if (containsForbiddenCommandChars(command) || '\r' in command) return true
-    val words = command.trim().split(WHITESPACE)
-    if (words.firstOrNull() in SENSITIVE_READERS) return true
-    return words.any { it.touchesSensitiveName() }
+    // 剥离引号与反斜杠后再按命令分隔符拆段，避免通过拼接或前缀包装绕过敏感判定。
+    val normalized = command.filter { it != '"' && it != '\'' && it != '\\' }
+    for (segment in normalized.split(SEGMENT_SEPARATORS)) {
+        val words = segment.trim().split(WHITESPACE).filter { it.isNotEmpty() }
+        if (words.isEmpty()) continue
+        if (words.any { it.touchesSensitiveName() }) return true
+        val commandName = extractCommandName(words)
+        if (commandName != null && commandName in SENSITIVE_READERS) return true
+    }
+    return false
+}
+
+/** 跳过环境变量赋值以及 sudo/command 等包装前缀，返回实际执行命令的文件名。 */
+private fun extractCommandName(words: List<String>): String? {
+    var index = 0
+    while (index < words.size) {
+        val word = words[index]
+        val baseName = word.substringAfterLast('/')
+        if ('=' in word && !word.startsWith("-")) {
+            index++
+            continue
+        }
+        if (baseName in SENSITIVE_READERS) return baseName
+        if (baseName in COMMAND_PREFIXES) {
+            index++
+            while (index < words.size && words[index].startsWith("-")) {
+                val flag = words[index]
+                index++
+                if (baseName == "sudo" && flag in SUDO_VALUE_FLAGS && index < words.size) {
+                    index++
+                }
+            }
+            continue
+        }
+        return baseName
+    }
+    return null
 }
 
 /** Absolute, home and parent paths can all reach files the command line does not name safely. */
 private fun String.isEscapingPath(): Boolean =
     startsWith("/") || startsWith("~") || split('/').any { it == ".." }
 
-private const val UNSAFE_CHARACTERS = "|;&><`$!\\"
+private const val UNSAFE_CHARACTERS = "|;&><`$!\\\"'"
 private val WHITESPACE = Regex("\\s+")
+private val SEGMENT_SEPARATORS = Regex("[;&|\\n`()]|\\$\\(")
+private val COMMAND_PREFIXES = setOf("sudo", "command", "nohup", "exec", "builtin", "time", "nice", "doas")
+private val SUDO_VALUE_FLAGS = setOf("-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U")
 private const val GLOB_CHARACTERS = "*?["
 
 /** Tools that print status or their arguments and never open file contents. */
@@ -139,6 +176,7 @@ private val FIND_ACTIONS = setOf("-delete", "-exec", "-execdir", "-ok", "-okdir"
 private val SENSITIVE_NAMES = setOf(
     ".ssh", ".gnupg", ".env", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
     ".aws", ".kube", ".docker", "shadow", "id_rsa", "id_ed25519", "id_ecdsa", "environ",
+    "_history", ".config/gh", ".pgpass",
 )
 
 /** Commands whose whole purpose is printing the environment or the command history. */
