@@ -108,13 +108,13 @@ function seedState() {
     sshHosts: [
       {
         id: "host-nas", name: "Home NAS", address: "192.168.1.20",
-        username: "admin", port: 22, systemPrettyName: "Synology DSM",
-        lastConnectedAt: NOW - 6 * HOUR,
+        username: "admin", port: 22, authMethod: "password", keyId: null,
+        systemPrettyName: "Synology DSM", lastConnectedAt: NOW - 6 * HOUR,
       },
       {
         id: "host-vps", name: "", address: "203.0.113.10",
-        username: "deploy", port: 2222, systemPrettyName: "Ubuntu 24.04",
-        lastConnectedAt: NOW - 30 * MIN,
+        username: "deploy", port: 2222, authMethod: "key", keyId: "key-laptop",
+        systemPrettyName: "Ubuntu 24.04", lastConnectedAt: NOW - 30 * MIN,
       },
     ],
     sshKeys: [
@@ -695,17 +695,27 @@ export function createMockBackend(scenario = "normal") {
 
     async saveSshHost(draft) {
       const index = state.sshHosts.findIndex((host) => host.id === draft.id);
+      const authMethod = draft.authMethod === "key" ? "key" : "password";
+      const keyId = authMethod === "key" ? (draft.keyId ?? null) : null;
       const host = {
         id: draft.id ?? `host-${++sessionCounter}`,
         name: draft.name ?? "",
         address: draft.address,
         username: draft.username ?? "root",
         port: draft.port ?? 22,
+        authMethod,
+        keyId,
         systemPrettyName: draft.systemPrettyName ?? null,
         lastConnectedAt: null,
       };
       if (index >= 0) state.sshHosts[index] = { ...state.sshHosts[index], ...host };
       else state.sshHosts.push(host);
+      for (const key of state.sshKeys) {
+        const used = new Set(key.usedBy ?? []);
+        if (keyId === key.id) used.add(host.id);
+        else used.delete(host.id);
+        key.usedBy = [...used];
+      }
       emit("ssh");
       return host.id;
     },

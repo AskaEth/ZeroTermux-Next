@@ -6,8 +6,9 @@
 import {
   h, appIcon, centeredList, groupHeading, actionRow, textButton,
   dialog, confirmDialog, toast, sectionHeading, field, textInput,
+  segmented, choiceRow,
 } from "../ui.js";
-import { t, tp, relativeTime, formatBytes } from "../i18n.js";
+import { t, tp, facts, relativeTime, formatBytes } from "../i18n.js";
 import { store } from "../store.js";
 import { can, supports } from "../backend.js";
 import { navigate } from "../router.js";
@@ -576,8 +577,9 @@ export const homePage = {
 };
 
 /**
- * Adds or edits an SSH host with the phone's fields: name (optional), address, user
- * name and port. Saving or deleting needs the transport's ssh/save and ssh/delete.
+ * Adds or edits an SSH host with the phone's fields: address + port, username,
+ * name (optional) and authentication method (password or existing SSH key).
+ * Saving or deleting needs the transport's ssh/save and ssh/delete.
  */
 function sshHostDialog(host) {
   const b = backend();
@@ -586,14 +588,79 @@ function sshHostDialog(host) {
     address: host?.address ?? "",
     username: host?.username ?? "",
     port: String(host?.port ?? 22),
+    authMethod: host?.authMethod === "key" ? "key" : "password",
+    keyId: host?.authMethod === "key" ? (host?.keyId ?? null) : null,
   };
+  let keys = [];
+  let keysLoaded = !(can(b, "ssh") && supports(b, "ssh/keys"));
   const input = (key, label, attrs = {}) =>
     field({ label }, textInput({ value: draft[key], attrs, onInput: (v) => { draft[key] = v; syncSave(); } }));
   const portValid = () => /^\d+$/.test(draft.port) && Number(draft.port) >= 1 && Number(draft.port) <= 65535;
-  const valid = () => Boolean(draft.address.trim() && draft.username.trim() && portValid());
+  const authValid = () => draft.authMethod !== "key"
+    || Boolean(draft.keyId && (!keysLoaded || keys.some((k) => k.id === draft.keyId)));
+  const valid = () => Boolean(draft.address.trim() && draft.username.trim() && portValid() && authValid());
   // Save follows the fields, like the phone: it is only enabled once the host can be saved.
   let saveButton = null;
   const syncSave = () => { if (saveButton) saveButton.disabled = !valid(); };
+
+  const authSection = h("div", { class: "zt-auth-section" });
+  const renderAuth = ({ animateDetail = true } = {}) => {
+    const methods = ["password", "key"];
+    const selectedIndex = methods.indexOf(draft.authMethod);
+    const seg = segmented(
+      [{ label: t("ssh_auth_password") }, { label: t("ssh_auth_key") }],
+      selectedIndex,
+      (index) => {
+        const next = methods[index];
+        if (next === draft.authMethod) return;
+        draft.authMethod = next;
+        draft.keyId = null;
+        renderAuth();
+        syncSave();
+      },
+    );
+    const detail = h("div", { class: animateDetail ? "zt-auth-detail" : "zt-auth-detail is-static" });
+    if (draft.authMethod === "password") {
+      detail.append(h("p", { class: "field-help", text: t("ssh_password_preview") }));
+    } else if (!keysLoaded) {
+      detail.append(h("p", { class: "field-help", text: t("ssh_choose_key") }));
+    } else if (!keys.length) {
+      detail.append(h("p", { class: "field-help", text: t("ssh_keys_empty") }));
+    } else {
+      detail.append(h("div", { class: "zt-auth-keys zt-choice-list", role: "radiogroup" },
+        keys.map((key) => choiceRow({
+          label: key.name,
+          supporting: facts(
+            key.type ? key.type.toUpperCase() : null,
+            key.hasPassphrase ? t("ssh_key_has_passphrase") : null,
+            key.usedBy?.length ? tp("ssh_key_used_by", key.usedBy.length, key.usedBy.length) : null,
+          ),
+          selected: key.id === draft.keyId,
+          onClick: () => {
+            draft.keyId = key.id;
+            renderAuth({ animateDetail: false });
+            syncSave();
+          },
+        }))));
+    }
+    authSection.replaceChildren(
+      h("span", { class: "field-label-text", text: t("ssh_authentication") }),
+      seg,
+      detail,
+    );
+  };
+  renderAuth({ animateDetail: false });
+
+  if (!keysLoaded) {
+    b.listSshKeys().catch(loggedFallback([])).then((list) => {
+      if (!authSection.isConnected) return;
+      keys = list ?? [];
+      keysLoaded = true;
+      renderAuth({ animateDetail: false });
+      syncSave();
+    });
+  }
+
   const actions = [{ label: t("cancel") }];
   if (host && supports(b, "ssh/delete")) {
     actions.unshift({
@@ -623,6 +690,8 @@ function sshHostDialog(host) {
           address: draft.address.trim(),
           username: draft.username.trim(),
           port: Number(draft.port),
+          authMethod: draft.authMethod,
+          keyId: draft.authMethod === "key" ? draft.keyId : null,
         }).then(() => render()).catch((e) => toast(e?.message || t("err_generic"), { error: true }));
         return true;
       },
@@ -638,6 +707,7 @@ function sshHostDialog(host) {
         portField),
       input("username", t("ssh_username"), { autocomplete: "off", spellcheck: "false" }),
       input("name", t("ssh_host_name")),
+      authSection,
     ],
     actions,
   });
