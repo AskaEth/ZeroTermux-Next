@@ -1077,7 +1077,7 @@ remote_access_certificate_regenerate_confirm,,Regenerate,重新生成,다시 생
 remote_access_no_certificate,,"The certificate cannot be used, so remote access cannot start.",证书无法使用，远程访问无法启动。,인증서를 사용할 수 없어 원격 액세스를 시작할 수 없습니다.,
 remote_access_running,,Running · %1$s,运行中 · %1$s,실행 중 · %1$s,
 mcp_clients_online,other,%1$d clients online,%1$d 个客户端在线,클라이언트 %1$d개 연결됨,
-remote_access_pair,,Pair new device,配对新设备,새 기기 페어링,
+remote_access_pair,,Pair a new browser,配对新浏览器,새 브라우저 페어링,
 remote_access_pair_body,,Open the address above in the browser and enter this code. Check that the browser shows the same certificate fingerprint.,在浏览器中打开上面的地址并输入这个配对码。请核对浏览器显示的证书指纹与这里一致。,브라우저에서 위 주소를 열고 이 코드를 입력하세요. 브라우저에 표시된 인증서 지문이 같은지 확인하세요.,
 remote_access_pair_expires,,Expires in %1$s,%1$s 后过期,%1$s 후 만료,
 remote_access_pair_expired,,This code has expired.,配对码已过期。,이 코드는 만료되었습니다.,

@@ -703,7 +703,7 @@ export default {
   "remote_access_last_access": "Last access: {1}",
   "remote_access_no_certificate": "The certificate cannot be used, so remote access cannot start.",
   "remote_access_on": "On",
-  "remote_access_pair": "Pair new device",
+  "remote_access_pair": "Pair a new browser",
   "remote_access_pair_body": "Open the address above in the browser and enter this code. Check that the browser shows the same certificate fingerprint.",
   "remote_access_pair_expired": "This code has expired.",
   "remote_access_pair_expires": "Expires in {1}",

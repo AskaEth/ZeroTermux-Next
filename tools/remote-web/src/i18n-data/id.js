@@ -685,7 +685,7 @@ export default {
   "remote_access_last_access": "Akses terakhir: {1}",
   "remote_access_no_certificate": "Sertifikat tidak dapat dipakai, akses jarak jauh tidak dapat dimulai.",
   "remote_access_on": "Aktif",
-  "remote_access_pair": "Pasangkan perangkat baru",
+  "remote_access_pair": "Pasangkan browser baru",
   "remote_access_pair_body": "Buka alamat di atas di browser dan masukkan kode ini. Pastikan browser menampilkan sidik jari sertifikat yang sama.",
   "remote_access_pair_expired": "Kode ini sudah kedaluwarsa.",
   "remote_access_pair_expires": "Kedaluwarsa dalam {1}",

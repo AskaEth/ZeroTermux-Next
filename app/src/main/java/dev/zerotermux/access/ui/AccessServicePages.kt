@@ -564,16 +564,6 @@ internal fun RemoteAccessPage(
         problem?.let { item(key = "problem") { ProblemLine(it) } }
         if (addresses.isNotEmpty()) {
             item(key = "addresses") { AddressRows(addresses) }
-            item(key = "pair") {
-                AppActionRow(
-                    stringResource(R.string.remote_access_pair),
-                    onClick = {
-                        browsersAtPairing = config.pairedBrowsers.size
-                        pairing = onStartPairing()
-                    },
-                    icon = R.drawable.ic_add,
-                )
-            }
         }
         item(key = "certificate-heading") { HomeGroupHeading(stringResource(R.string.remote_access_certificate)) }
         item(key = "certificate") {
@@ -632,6 +622,21 @@ internal fun RemoteAccessPage(
         }
         items(config.pairedBrowsers, key = { it.id }) { browser ->
             BrowserRow(browser, onRemove = { removing = browser.id })
+        }
+        // Pairing adds a browser to this group, and needs the running server's address, so it
+        // sits at the end of the list and only while there is an address to pair through.
+        if (addresses.isNotEmpty()) {
+            item(key = "pair") {
+                AppActionRow(
+                    stringResource(R.string.remote_access_pair),
+                    onClick = {
+                        browsersAtPairing = config.pairedBrowsers.size
+                        pairing = onStartPairing()
+                    },
+                    icon = R.drawable.ic_add,
+                    modifier = Modifier.animateItem(),
+                )
+            }
         }
         if (config.pairedBrowsers.size > 1) {
             item(key = "remove-all") {

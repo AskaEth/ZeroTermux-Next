@@ -685,7 +685,7 @@ export default {
   "remote_access_last_access": "마지막 접속: {1}",
   "remote_access_no_certificate": "인증서를 사용할 수 없어 원격 액세스를 시작할 수 없습니다.",
   "remote_access_on": "켜짐",
-  "remote_access_pair": "새 기기 페어링",
+  "remote_access_pair": "새 브라우저 페어링",
   "remote_access_pair_body": "브라우저에서 위 주소를 열고 이 코드를 입력하세요. 브라우저에 표시된 인증서 지문이 같은지 확인하세요.",
   "remote_access_pair_expired": "이 코드는 만료되었습니다.",
   "remote_access_pair_expires": "{1} 후 만료",

@@ -1044,7 +1044,7 @@
     <string name="remote_access_certificate_regenerate_confirm">Buat ulang</string>
     <string name="remote_access_no_certificate">Sertifikat tidak dapat dipakai, akses jarak jauh tidak dapat dimulai.</string>
     <string name="remote_access_running">Berjalan · %1$s</string>
-    <string name="remote_access_pair">Pasangkan perangkat baru</string>
+    <string name="remote_access_pair">Pasangkan browser baru</string>
     <string name="remote_access_pair_body">Buka alamat di atas di browser dan masukkan kode ini. Pastikan browser menampilkan sidik jari sertifikat yang sama.</string>
     <string name="remote_access_pair_expires">Kedaluwarsa dalam %1$s</string>
     <string name="remote_access_pair_expired">Kode ini sudah kedaluwarsa.</string>
