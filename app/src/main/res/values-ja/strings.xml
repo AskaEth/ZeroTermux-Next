@@ -980,7 +980,6 @@
     <string name="access_templates_unreadable_body">保存されたテンプレートを読み込めませんでした。データは変更も削除もされていません。</string>
     <string name="access_templates_clear">消去してやり直す</string>
     <string name="access_templates_clear_confirm">読み取れないテンプレートを消去しますか？元に戻せません。これを使っていたサービスは、別の権限を選ぶまで権限を失います。</string>
-    <string name="access_template_builtin_note">組み込みテンプレートは変更できません。コピーすると編集できます。</string>
     <string name="access_template_mine_note">このテンプレートを使うサービスの権限も一緒に変わります。</string>
     <string name="access_template_duplicate">新しいテンプレートとしてコピー</string>
     <string name="access_template_copy_name">%1$s のコピー</string>

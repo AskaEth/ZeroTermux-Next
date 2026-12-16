@@ -980,7 +980,6 @@
     <string name="access_templates_unreadable_body">저장된 템플릿을 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
     <string name="access_templates_clear">지우고 다시 설정</string>
     <string name="access_templates_clear_confirm">읽을 수 없는 템플릿을 지울까요? 되돌릴 수 없으며, 이를 쓰던 서비스는 다른 권한을 고를 때까지 권한을 잃습니다.</string>
-    <string name="access_template_builtin_note">기본 제공 템플릿은 변경할 수 없습니다. 복사하면 편집할 수 있습니다.</string>
     <string name="access_template_mine_note">이 템플릿을 쓰는 서비스의 권한도 함께 바뀝니다.</string>
     <string name="access_template_duplicate">새 템플릿으로 복사</string>
     <string name="access_template_copy_name">%1$s 사본</string>

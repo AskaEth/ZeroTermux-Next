@@ -238,6 +238,65 @@ internal fun AppActionRow(
 }
 
 /**
+ * 只读信息行：与 [AppActionRow] 保持相同的对齐与换行堆叠规则，但不带点击反馈与交互语义。
+ */
+@Composable
+internal fun AppInfoRow(
+    label: String,
+    modifier: Modifier = Modifier,
+    value: String? = null,
+    supporting: String? = null,
+    containerColor: Color = Color.Transparent,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        val measurer = rememberTextMeasurer()
+        val headlineStyle = MaterialTheme.typography.bodyLarge
+        val valueStyle = MaterialTheme.typography.bodyMedium
+        val leadingReserve = if (leading != null) 40.dp else 0.dp
+        val valueOverflowsRow = value != null && with(density) {
+            val labelWidth = measurer.measure(label, style = headlineStyle, maxLines = 1, softWrap = false).size.width.toDp()
+            val valueWidth = measurer.measure(value, style = valueStyle, maxLines = 1, softWrap = false).size.width.toDp()
+            val available = maxWidth - ListItemInset * 2 - leadingReserve - 24.dp
+            labelWidth + valueWidth > available
+        }
+        val stackValue = maxWidth < 320.dp || density.fontScale >= 1.4f || valueOverflowsRow
+        val valueContent: (@Composable () -> Unit)? = value?.let { status ->
+            {
+                Text(
+                    status,
+                    style = valueStyle,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+        val detailContent: (@Composable () -> Unit)? = supporting?.let {
+            { Text(it, color = colors.onSurfaceVariant) }
+        }
+        val supportingSlot: (@Composable () -> Unit)? = when {
+            stackValue && valueContent != null -> {
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        valueContent()
+                        detailContent?.invoke()
+                    }
+                }
+            }
+            else -> detailContent
+        }
+        ListItem(
+            headlineContent = { Text(label, color = colors.onSurface) },
+            colors = ListItemDefaults.colors(containerColor = containerColor),
+            leadingContent = leading,
+            supportingContent = supportingSlot,
+            trailingContent = if (stackValue) null else valueContent,
+        )
+    }
+}
+
+/**
  * The buttons that finish a form or a step on a page: one row at the form's end, the main action
  * last, as in a dialog. design.md puts a form's main button on the right.
  */

@@ -1071,7 +1071,6 @@ access_templates_unreadable_title,,Permission templates could not be read,权限
 access_templates_unreadable_body,,The saved templates could not be read. Nothing has been changed or deleted.,无法读取已保存的模板，数据未做任何更改。,Les modèles enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.,
 access_templates_clear,,Clear and start over,清除并重新设置,Effacer et recommencer,
 access_templates_clear_confirm,,"Clear the unreadable templates? This cannot be undone, and services that used them lose their permission until you choose another.",清除无法读取的模板？此操作不能撤销，使用它们的服务会失去权限，直到你另选一个。,"Effacer les modèles illisibles ? Cette action est irréversible, et les services qui les utilisaient perdent leur autorisation jusqu’à ce que vous en choisissiez une autre.",
-access_template_builtin_note,,Built-in templates cannot be changed. Copy one to edit it.,内置模板不能修改，复制后可以编辑。,Les modèles intégrés ne peuvent pas être modifiés. Copiez-en un pour le modifier.,
 access_template_mine_note,,Services that use this template change with it.,使用这个模板的服务，权限会随之改变。,Les services qui utilisent ce modèle changent avec lui.,
 access_template_duplicate,,Copy as new template,复制为新模板,Copier comme nouveau modèle,
 access_template_copy_name,,%1$s copy,%1$s 副本,Copie de %1$s,

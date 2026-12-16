@@ -980,7 +980,6 @@
     <string name="access_templates_unreadable_body">Les modèles enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.</string>
     <string name="access_templates_clear">Effacer et recommencer</string>
     <string name="access_templates_clear_confirm">Effacer les modèles illisibles ? Cette action est irréversible, et les services qui les utilisaient perdent leur autorisation jusqu’à ce que vous en choisissiez une autre.</string>
-    <string name="access_template_builtin_note">Les modèles intégrés ne peuvent pas être modifiés. Copiez-en un pour le modifier.</string>
     <string name="access_template_mine_note">Les services qui utilisent ce modèle changent avec lui.</string>
     <string name="access_template_duplicate">Copier comme nouveau modèle</string>
     <string name="access_template_copy_name">Copie de %1$s</string>

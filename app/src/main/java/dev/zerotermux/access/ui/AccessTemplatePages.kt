@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -29,7 +30,9 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.access.AccessLevel
 import dev.zerotermux.access.AccessPermission
+import dev.zerotermux.access.AccessScope
 import dev.zerotermux.access.AccessTemplate
+import dev.zerotermux.access.AccessZone
 import dev.zerotermux.access.BuiltInAccessTemplate
 import dev.zerotermux.access.TemplateUser
 import dev.zerotermux.access.UserAccessTemplate
@@ -38,6 +41,7 @@ import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.AppInfoRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.HomeGroupHeading
@@ -203,11 +207,13 @@ internal fun AccessTemplateDetailPage(
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SectionHeading(name, style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        stringResource(if (builtIn) R.string.access_template_builtin_note else R.string.access_template_mine_note),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (!builtIn) {
+                        Text(
+                            stringResource(R.string.access_template_mine_note),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (!builtIn) {
                     ActionIconButton(onClick = { renaming = true }) {
@@ -216,15 +222,14 @@ internal fun AccessTemplateDetailPage(
                 }
             }
         }
-        // A built-in can only be copied, so that is the first thing it offers; a user template
-        // keeps copying and deleting below its permission.
+        // 内置模板只提供只读摘要与复制为新模板；用户自己的模板保留完整编辑器与删除操作。
         if (builtIn) {
             item(key = "duplicate") {
                 AppActionRow(stringResource(R.string.access_template_duplicate), onClick = { duplicating = true }, icon = R.drawable.ic_copy)
             }
-        }
-        accessPermissionItems(template.permission, environments, sshHosts, enabled = !builtIn, onChange = onChange)
-        if (!builtIn) {
+            accessPermissionSummaryItems(template.permission)
+        } else {
+            accessPermissionItems(template.permission, environments, sshHosts, enabled = true, onChange = onChange)
             item(key = "actions") {
                 Column(Modifier.padding(top = 8.dp)) {
                     AppActionRow(stringResource(R.string.access_template_duplicate), onClick = { duplicating = true }, icon = R.drawable.ic_copy)
@@ -370,4 +375,60 @@ private fun TemplateNameDialog(
         },
         dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/**
+ * 内置权限模板的只读摘要：完全访问行（启用时）、各功能区级别与作用范围，以及命令执行前确认方式。
+ */
+private fun LazyListScope.accessPermissionSummaryItems(permission: AccessPermission) {
+    if (permission.fullAccess) {
+        item(key = "summary-full-access") {
+            AppInfoRow(
+                label = stringResource(R.string.access_full_access),
+                supporting = stringResource(R.string.access_full_access_summary),
+                leading = {
+                    Icon(
+                        painterResource(R.drawable.ic_warning),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                },
+            )
+        }
+    }
+    AccessZone.entries.forEach { zone ->
+        item(key = "summary-zone-${zone.name}") {
+            val level = permission.level(zone)
+            val levelText = stringResource(level.label)
+            val scopeText = if (level == AccessLevel.Unavailable) {
+                null
+            } else {
+                when (zone) {
+                    AccessZone.Environments -> scopeSummaryText(
+                        if (permission.fullAccess) AccessScope.All else permission.environments,
+                    )
+                    AccessZone.Ssh -> scopeSummaryText(
+                        if (permission.fullAccess) AccessScope.All else permission.sshHosts,
+                    )
+                    else -> null
+                }
+            }
+            AppInfoRow(
+                label = stringResource(zone.label),
+                value = facts(levelText, scopeText),
+            )
+        }
+    }
+    item(key = "summary-approval") {
+        AppInfoRow(
+            label = stringResource(R.string.access_approval),
+            value = stringResource(permission.effectiveApproval.label),
+        )
+    }
+}
+
+@Composable
+private fun scopeSummaryText(scope: AccessScope<*>): String = when (scope) {
+    AccessScope.All -> stringResource(R.string.filter_all)
+    is AccessScope.Selected -> pluralStringResource(R.plurals.selection_count, scope.ids.size, scope.ids.size)
 }
