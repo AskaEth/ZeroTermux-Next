@@ -1251,6 +1251,59 @@ internal object McpToolCatalog {
                 )
             },
         ),
+        McpTool(
+            name = "sync/settings",
+            title = "Read sync settings",
+            description = "Reports non-secret sync settings and credential-presence flags; never returns saved passwords, tokens or passphrases.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(emptyList()),
+            annotations = READ,
+            call = { ctx ->
+                ctx.backend.sync.settings().toResult(
+                    text = { settings ->
+                        if (settings.configured) "Sync configured (${settings.method})" else "Sync is not configured"
+                    },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
+        McpTool(
+            name = "sync/configure",
+            title = "Configure sync",
+            description = "Updates sync destination settings and seals any provided credentials on the device. Omitting a secret leaves it unchanged; passing \"\" clears it. Setting a sync passphrase requires at least 8 characters and verifies against remote keys.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.Operate,
+            inputSchema = schema(
+                emptyList(),
+                "method" to prop("string", "Sync method: \"webdav\", \"workers\" or \"sftp\"."),
+                "address" to prop("string", "HTTPS URL (WebDAV/Workers) or hostname (SFTP)."),
+                "username" to prop("string", "Username (required for SFTP, optional for WebDAV)."),
+                "directory" to prop("string", "Remote directory (WebDAV or SFTP)."),
+                "port" to prop("integer", "SFTP port (1-65535, default 22)."),
+                "authMethod" to prop("string", "SFTP authentication: \"password\" or \"key\"."),
+                "keyId" to prop("string", "SSH key id when SFTP authMethod is \"key\", or null to clear."),
+                "autoSync" to prop("boolean", "Enable or disable automatic sync."),
+                "webdavPassword" to prop("string", "New WebDAV password to seal, or \"\" / null to clear."),
+                "workersToken" to prop("string", "New Workers API token to seal, or \"\" / null to clear."),
+                "passphrase" to prop("string", "New key-sync passphrase (at least 8 characters), or \"\" / null to disable key sync."),
+                "currentPassphrase" to prop("string", "Existing key-sync passphrase when re-sealing remote keys to a new passphrase."),
+            ),
+            annotations = ann(idempotent = true),
+            call = { ctx ->
+                val patch = parseSyncConfigurePatch(ctx.args)
+                    ?: return@McpTool invalid("a sync setting has the wrong type")
+                if (patch.isEmpty) {
+                    return@McpTool invalid("nothing to change: pass at least one sync setting")
+                }
+                ctx.backend.sync.configure(patch).toResult(
+                    text = { settings ->
+                        if (settings.configured) "Sync settings updated (${settings.method})" else "Sync settings updated"
+                    },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
 
         // -- runtime profiles -------------------------------------------------------------
         McpTool(
@@ -1620,5 +1673,55 @@ internal object McpToolCatalog {
             null
         }
         return OptionalAiConnection(patch)
+    }
+
+    private fun parseSyncConfigurePatch(args: JSONObject): dev.zerotermux.mcp.McpSyncConfigurePatch? {
+        fun optStr(key: String): String? = if (!args.has(key) || args.isNull(key)) null else args.str(key)
+        fun badStr(key: String): Boolean = args.has(key) && !args.isNull(key) && args.str(key) == null
+
+        if (badStr("method") || badStr("address") || badStr("username") || badStr("directory") ||
+            badStr("authMethod") || badStr("keyId") || badStr("webdavPassword") ||
+            badStr("workersToken") || badStr("passphrase") || badStr("currentPassphrase")
+        ) {
+            return null
+        }
+
+        val port = if (args.has("port") && !args.isNull("port")) {
+            val number = args.opt("port") as? Number ?: return null
+            val asDouble = number.toDouble()
+            if (asDouble != asDouble.toInt().toDouble()) return null
+            asDouble.toInt()
+        } else {
+            null
+        }
+        val autoSync = if (args.has("autoSync") && !args.isNull("autoSync")) {
+            args.bool("autoSync") ?: return null
+        } else {
+            null
+        }
+
+        val keyIdSet = args.has("keyId")
+        val webdavPasswordSet = args.has("webdavPassword")
+        val workersTokenSet = args.has("workersToken")
+        val passphraseSet = args.has("passphrase")
+
+        return dev.zerotermux.mcp.McpSyncConfigurePatch(
+            method = optStr("method"),
+            address = optStr("address"),
+            username = optStr("username"),
+            directory = optStr("directory"),
+            port = port,
+            authMethod = optStr("authMethod"),
+            keyId = if (keyIdSet) optStr("keyId").orEmpty() else null,
+            keyIdSet = keyIdSet,
+            autoSync = autoSync,
+            webdavPassword = if (webdavPasswordSet) optStr("webdavPassword").orEmpty() else null,
+            webdavPasswordSet = webdavPasswordSet,
+            workersToken = if (workersTokenSet) optStr("workersToken").orEmpty() else null,
+            workersTokenSet = workersTokenSet,
+            passphrase = if (passphraseSet) optStr("passphrase").orEmpty() else null,
+            passphraseSet = passphraseSet,
+            currentPassphrase = optStr("currentPassphrase"),
+        )
     }
 }

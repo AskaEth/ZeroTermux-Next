@@ -44,6 +44,7 @@ import dev.zerotermux.mcp.McpSshHost
 import dev.zerotermux.mcp.McpSshKey
 import dev.zerotermux.mcp.McpSshSession
 import dev.zerotermux.mcp.McpSyncConfiguration
+import dev.zerotermux.mcp.McpSyncSettings
 import dev.zerotermux.mcp.McpSyncStatus
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.McpToolResult
@@ -294,6 +295,22 @@ internal fun McpSyncStatus.toJson(): JSONObject = JSONObject()
     .put("at", at)
     .put("keysSkippedForPassphrase", keysSkippedForPassphrase)
     .put("configuration", configuration?.toJson())
+
+internal fun McpSyncSettings.toJson(): JSONObject = JSONObject()
+    .put("configured", configured)
+    .put("method", method ?: JSONObject.NULL)
+    .put("address", address ?: JSONObject.NULL)
+    .put("username", username ?: JSONObject.NULL)
+    .put("directory", directory ?: JSONObject.NULL)
+    .put("port", port ?: JSONObject.NULL)
+    .put("authMethod", authMethod ?: JSONObject.NULL)
+    .put("keyId", keyId ?: JSONObject.NULL)
+    .put("autoSync", autoSync)
+    .put("keySyncEnabled", keySyncEnabled)
+    .put("webdavPasswordSet", webdavPasswordSet)
+    .put("webdavPasswordUnreadable", webdavPasswordUnreadable)
+    .put("workersTokenSet", workersTokenSet)
+    .put("workersTokenUnreadable", workersTokenUnreadable)
 
 internal fun McpDirectoryBind.toJson(): JSONObject = JSONObject()
     .put("host", host)

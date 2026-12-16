@@ -52,6 +52,8 @@ import dev.zerotermux.mcp.McpSshHostDraft
 import dev.zerotermux.mcp.McpSshKey
 import dev.zerotermux.mcp.McpSshKeyDraft
 import dev.zerotermux.mcp.McpSshSession
+import dev.zerotermux.mcp.McpSyncConfigurePatch
+import dev.zerotermux.mcp.McpSyncSettings
 import dev.zerotermux.mcp.McpSyncStatus
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.McpToolResult
@@ -554,8 +556,23 @@ internal class FakeSyncOps(
         configured = false, running = false, outcome = null, at = null,
         keysSkippedForPassphrase = false,
     ),
+    initialSettings: McpSyncSettings = McpSyncSettings(
+        configured = false,
+        method = null,
+        address = null,
+        username = null,
+        directory = null,
+        port = null,
+        authMethod = null,
+        keyId = null,
+        autoSync = false,
+        keySyncEnabled = false,
+        webdavPasswordSet = false,
+        workersTokenSet = false,
+    ),
 ) : McpSyncOps {
     val calls = mutableListOf<String>()
+    private var currentSettings = initialSettings
 
     override suspend fun status(): McpOpResult<McpSyncStatus> {
         calls += "sync.status"
@@ -565,6 +582,30 @@ internal class FakeSyncOps(
     override suspend fun syncNow(): McpOpResult<McpSyncStatus> {
         calls += "sync.run"
         return McpOpResult.Ok(status.copy(running = false, outcome = "synced"))
+    }
+
+    override suspend fun settings(): McpOpResult<McpSyncSettings> {
+        calls += "sync.settings"
+        return McpOpResult.Ok(currentSettings)
+    }
+
+    override suspend fun configure(patch: McpSyncConfigurePatch): McpOpResult<McpSyncSettings> {
+        calls += "sync.configure"
+        currentSettings = currentSettings.copy(
+            configured = true,
+            method = patch.method ?: currentSettings.method ?: "webdav",
+            address = patch.address ?: currentSettings.address,
+            username = patch.username ?: currentSettings.username,
+            directory = patch.directory ?: currentSettings.directory,
+            port = patch.port ?: currentSettings.port,
+            authMethod = patch.authMethod ?: currentSettings.authMethod,
+            keyId = if (patch.keyIdSet) patch.keyId?.ifEmpty { null } else currentSettings.keyId,
+            autoSync = patch.autoSync ?: currentSettings.autoSync,
+            keySyncEnabled = if (patch.passphraseSet) !patch.passphrase.isNullOrEmpty() else currentSettings.keySyncEnabled,
+            webdavPasswordSet = if (patch.webdavPasswordSet) !patch.webdavPassword.isNullOrEmpty() else currentSettings.webdavPasswordSet,
+            workersTokenSet = if (patch.workersTokenSet) !patch.workersToken.isNullOrEmpty() else currentSettings.workersTokenSet,
+        )
+        return McpOpResult.Ok(currentSettings)
     }
 }
 

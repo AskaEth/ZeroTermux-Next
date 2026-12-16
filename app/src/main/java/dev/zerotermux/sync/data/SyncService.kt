@@ -55,6 +55,8 @@ import kotlinx.coroutines.withContext
 internal class SyncService(
     /** The saved destination and run bookkeeping; status readers outside the engine see it too. */
     val settings: LocalSyncSettings,
+    /** The sealed sync secrets; exposed for MCP credential-status flags and writes. */
+    val secrets: SyncSecrets,
     private val secrets: SyncSecrets,
     private val keyStore: SshKeyStore,
     private val scope: CoroutineScope,
