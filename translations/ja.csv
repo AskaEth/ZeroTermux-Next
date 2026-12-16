@@ -1007,7 +1007,6 @@ access_templates_unreadable_title,,Permission templates could not be read,权限
 access_templates_unreadable_body,,The saved templates could not be read. Nothing has been changed or deleted.,无法读取已保存的模板，数据未做任何更改。,保存されたテンプレートを読み込めませんでした。データは変更も削除もされていません。,
 access_templates_clear,,Clear and start over,清除并重新设置,消去してやり直す,
 access_templates_clear_confirm,,"Clear the unreadable templates? This cannot be undone, and services that used them lose their permission until you choose another.",清除无法读取的模板？此操作不能撤销，使用它们的服务会失去权限，直到你另选一个。,読み取れないテンプレートを消去しますか？元に戻せません。これを使っていたサービスは、別の権限を選ぶまで権限を失います。,
-access_template_builtin_note,,Built-in templates cannot be changed. Copy one to edit it.,内置模板不能修改，复制后可以编辑。,組み込みテンプレートは変更できません。コピーすると編集できます。,
 access_template_mine_note,,Services that use this template change with it.,使用这个模板的服务，权限会随之改变。,このテンプレートを使うサービスの権限も一緒に変わります。,
 access_template_duplicate,,Copy as new template,复制为新模板,新しいテンプレートとしてコピー,
 access_template_copy_name,,%1$s copy,%1$s 副本,%1$s のコピー,

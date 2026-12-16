@@ -1070,7 +1070,6 @@
     <string name="access_templates_unreadable_body">无法读取已保存的模板，数据未做任何更改。</string>
     <string name="access_templates_clear">清除并重新设置</string>
     <string name="access_templates_clear_confirm">清除无法读取的模板？此操作不能撤销，使用它们的服务会失去权限，直到你另选一个。</string>
-    <string name="access_template_builtin_note">内置模板不能修改，复制后可以编辑。</string>
     <string name="access_template_mine_note">使用这个模板的服务，权限会随之改变。</string>
     <string name="access_template_duplicate">复制为新模板</string>
     <string name="access_template_copy_name">%1$s 副本</string>

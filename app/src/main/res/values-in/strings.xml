@@ -975,7 +975,6 @@
     <string name="access_templates_unreadable_body">Templat yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
     <string name="access_templates_clear">Hapus dan atur ulang</string>
     <string name="access_templates_clear_confirm">Hapus templat yang tidak dapat dibaca? Tindakan ini tidak dapat dibatalkan, dan layanan yang memakainya kehilangan izin sampai Anda memilih yang lain.</string>
-    <string name="access_template_builtin_note">Templat bawaan tidak dapat diubah. Salin untuk mengeditnya.</string>
     <string name="access_template_mine_note">Layanan yang memakai templat ini ikut berubah.</string>
     <string name="access_template_duplicate">Salin sebagai templat baru</string>
     <string name="access_template_copy_name">Salinan %1$s</string>
