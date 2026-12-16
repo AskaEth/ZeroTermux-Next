@@ -570,6 +570,7 @@
     <string name="ssh_key_generated">生成：%1$s</string>
     <string name="ssh_key_imported">インポート：%1$s</string>
     <string name="ssh_key_has_passphrase">パスフレーズで保護</string>
+    <string name="ssh_key_add">鍵を追加</string>
     <string name="ssh_key_generate">新しい鍵を生成</string>
     <string name="ssh_key_import">ファイルからインポート</string>
     <string name="ssh_key_name">名前</string>

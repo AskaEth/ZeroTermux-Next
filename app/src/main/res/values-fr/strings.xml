@@ -570,6 +570,7 @@
     <string name="ssh_key_generated">Générée %1$s</string>
     <string name="ssh_key_imported">Importée %1$s</string>
     <string name="ssh_key_has_passphrase">Protégée par une phrase secrète</string>
+    <string name="ssh_key_add">Ajouter une clé</string>
     <string name="ssh_key_generate">Générer une nouvelle clé</string>
     <string name="ssh_key_import">Importer depuis un fichier</string>
     <string name="ssh_key_name">Nom</string>

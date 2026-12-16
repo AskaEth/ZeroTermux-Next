@@ -638,6 +638,7 @@
     <string name="ssh_key_generated">%1$s生成</string>
     <string name="ssh_key_imported">%1$s导入</string>
     <string name="ssh_key_has_passphrase">有口令保护</string>
+    <string name="ssh_key_add">添加密钥</string>
     <string name="ssh_key_generate">生成新密钥</string>
     <string name="ssh_key_import">从文件导入</string>
     <string name="ssh_key_name">名称</string>

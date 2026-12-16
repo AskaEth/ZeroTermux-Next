@@ -686,6 +686,7 @@
     <string name="ssh_key_generated">Generated %1$s</string>
     <string name="ssh_key_imported">Imported %1$s</string>
     <string name="ssh_key_has_passphrase">Passphrase protected</string>
+    <string name="ssh_key_add">Add key</string>
     <string name="ssh_key_generate">Generate new key</string>
     <string name="ssh_key_import">Import from file</string>
     <string name="ssh_key_name">Name</string>

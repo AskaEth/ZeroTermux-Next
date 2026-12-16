@@ -29,8 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -71,6 +69,7 @@ import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.common.rememberNow
+import dev.zerotermux.common.rowBleed
 import dev.zerotermux.ssh.KeyImportResult
 import dev.zerotermux.ssh.KeyRequest
 import dev.zerotermux.ssh.SshHost
@@ -102,25 +101,34 @@ internal fun SshKeyIcon(key: SshKey, size: androidx.compose.ui.unit.Dp = 40.dp) 
     }
 }
 
-/** The "Add" menu of the keys page: generate a key or import a key file. */
+/** The "Add" dialog of the keys page: generate a key or import a key file. */
 @Composable
 internal fun SshKeyAddButton(keyActions: SshKeyActions, onCreated: (SshKey) -> Unit) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf<KeyRequest?>(null) }
-    Box {
-        AddButton(onClick = { expanded = true })
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            KeyRequest.entries.forEach { choice ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(choice.label)) },
-                    leadingIcon = { AppIcon(choice.icon) },
-                    onClick = {
-                        expanded = false
-                        request = choice
-                    },
-                )
-            }
-        }
+    AddButton(onClick = { choosing = true })
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text(stringResource(R.string.ssh_key_add)) },
+            text = {
+                Column(Modifier.rowBleed()) {
+                    KeyRequest.entries.forEach { choice ->
+                        AppActionRow(
+                            label = stringResource(choice.label),
+                            onClick = {
+                                choosing = false
+                                request = choice
+                            },
+                            icon = choice.icon,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                ActionTextButton(onClick = { choosing = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
     SshKeyCreation(request, keyActions) { key ->
         request = null

@@ -570,6 +570,7 @@
     <string name="ssh_key_generated">Dibuat %1$s</string>
     <string name="ssh_key_imported">Diimpor %1$s</string>
     <string name="ssh_key_has_passphrase">Dilindungi frasa sandi</string>
+    <string name="ssh_key_add">Tambah kunci</string>
     <string name="ssh_key_generate">Buat kunci baru</string>
     <string name="ssh_key_import">Impor dari file</string>
     <string name="ssh_key_name">Nama</string>
