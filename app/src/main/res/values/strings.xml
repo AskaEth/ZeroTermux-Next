@@ -425,7 +425,7 @@
     <string name="hide_keyboard">Hide keyboard</string>
     <string name="reset_terminal">Reset terminal</string>
     <string name="keep_screen_on">Keep screen on</string>
-    <string name="ime_composition">IME composition</string>
+    <string name="ime_composition">Show text being composed</string>
     <string name="first_run_title">Install your first Linux environment</string>
     <string name="first_run_body">%1$s suits most development work. Download size about %2$s.</string>
     <string name="install_distro">Install %1$s</string>
