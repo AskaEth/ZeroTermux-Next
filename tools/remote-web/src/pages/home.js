@@ -385,11 +385,12 @@ function firstRunCard(catalog) {
     }));
   }
   if (can(backend(), "ssh")) {
+    // As on the phone: the row opens the add-host dialog, and its name says all it needs to.
     rows.append(actionRow({
       label: t("add_ssh_host"),
-      supporting: t("ssh_host_name"),
       iconName: "ic_add",
-      onClick: () => navigate("/settings/ssh-keys"),
+      inPlace: true,
+      onClick: () => sshHostDialog(null),
     }));
   }
   children.push(rows);
