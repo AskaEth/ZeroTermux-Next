@@ -802,6 +802,9 @@ class McpToolsPermissionTest {
         )
         assertFalse(submitAllowed.getBoolean("isError"))
         assertTrue(pluginOps.calls.contains("plugins.uiSubmit:dev.example.p:main:1:save"))
+    }
+
+    @Test
     fun aiSettingsToolsGateReadOnlyAndOperate() {
         val aiOps = FakeAiOps()
         val handler = fakeHandler(fakeBackend(ai = aiOps))

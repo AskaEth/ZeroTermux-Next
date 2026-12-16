@@ -604,7 +604,6 @@ class AppMcpPluginOpsTest {
     fun `uiOpen serializes page state and closes persistent connection`() = runBlocking {
         val env = LinuxEnvironment(
             id = 7L,
-            name = "Debian",
             distribution = Distribution.Debian,
             runtime = RuntimeKind.PRoot,
             status = EnvironmentStatus.Stopped,
@@ -671,7 +670,6 @@ class AppMcpPluginOpsTest {
     fun `uiSubmit forwards values and rowId and maps updates`() = runBlocking {
         val env = LinuxEnvironment(
             id = 7L,
-            name = "Debian",
             distribution = Distribution.Debian,
             runtime = RuntimeKind.PRoot,
             status = EnvironmentStatus.Stopped,
