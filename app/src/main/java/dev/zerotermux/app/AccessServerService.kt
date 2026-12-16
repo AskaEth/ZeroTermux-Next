@@ -135,7 +135,5 @@ internal class AccessServerService : Service() {
         const val CHANNEL_ID = "access_servers"
         const val NOTIFICATION_ID = 2
         const val ACTION_STOP = "dev.zerotermux.app.action.STOP_ACCESS_SERVERS"
-
-        // Provisional copy pending the settings pages' strings (see class KDoc).
     }
 }
