@@ -20,6 +20,8 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The process-wide [SyncService]: the settings page's view model and the MCP sync
@@ -35,9 +37,13 @@ import kotlinx.coroutines.SupervisorJob
  */
 internal object SyncServices {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val localWriteLock = Mutex()
 
     @Volatile
     private var service: SyncService? = null
+
+    /** Serializes local store writes against sync/restore application across process stores. */
+    suspend fun <T> withLocalWriteLock(block: suspend () -> T): T = localWriteLock.withLock { block() }
 
     fun service(context: Context): SyncService {
         val app = context.applicationContext
@@ -51,6 +57,7 @@ internal object SyncServices {
                 importConfig = { applySyncConfig(app, it) },
                 baselineStore = SyncBaselineStore(File(app.filesDir, "sync-baselines")),
                 snapshotStore = SyncSnapshotStore(File(app.filesDir, "sync-snapshots")),
+                withLocalWriteLock = { block -> withLocalWriteLock { block() } },
             ).also { service = it }
         }
     }

@@ -20,13 +20,16 @@ import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.SyncOutcome
 import dev.zerotermux.terminal.TerminalSize
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -112,6 +115,65 @@ class SyncServiceTest {
         assertEquals(listOf(0L, 15_000L), timeouts)
     }
 
+    @Test(timeout = 30_000)
+    fun `withLocalWriteLock serializes sync application against concurrent local writes`() = runSyncTest {
+        val key = keys.generateKey("sync test", SshKeyType.EcdsaP384, passphrase = null)
+        settings.save(
+            config.copy(
+                authentication = SshAuthentication(SshAuthMethod.Key, key.id),
+                hostKey = HostKey("ecdsa-sha2-nistp384", "test-pinned-host-key"),
+            ),
+        )
+        val remoteStore = FakeSshFileStore().apply {
+            files["/home/sync/config.json"] = SyncFileCodec.encodeConfig(
+                SyncAppConfig(sshHostsJson = """[{"id":"remote-host"}]"""),
+            )
+        }
+        val writeLock = Mutex()
+        val importEntered = CompletableDeferred<Unit>()
+        val releaseImport = CompletableDeferred<Unit>()
+        val events = mutableListOf<String>()
+        val root = directory.root
+        val service = SyncService(
+            settings = settings,
+            secrets = AndroidSyncSecrets(FakePreferences(emptyMap())),
+            keyStore = keys,
+            scope = this,
+            exportConfig = { SyncAppConfig() },
+            importConfig = {
+                events.add("import-start")
+                importEntered.complete(Unit)
+                releaseImport.await()
+                events.add("import-end")
+            },
+            baselineStore = SyncBaselineStore(File(root, "baseline")),
+            snapshotStore = SyncSnapshotStore(File(root, "snapshots")),
+            connectSsh = { _, _, _ -> WorkingSession(remoteStore) },
+            withLocalWriteLock = { block -> writeLock.withLock { block() } },
+        )
+
+        service.syncNow()
+        service.plan.filterNotNull().first()
+        service.confirmPlan()
+        importEntered.await()
+
+        val concurrentWriteDone = CompletableDeferred<Unit>()
+        launch {
+            writeLock.withLock {
+                events.add("concurrent-write")
+            }
+            concurrentWriteDone.complete(Unit)
+        }
+        // Let the concurrent writer attempt to acquire writeLock while importConfig is suspended.
+        kotlinx.coroutines.yield()
+        assertEquals(listOf("import-start"), events)
+
+        releaseImport.complete(Unit)
+        concurrentWriteDone.await()
+        service.status.first { !it.running && it.outcome == SyncOutcome.Synced }
+        assertEquals(listOf("import-start", "import-end", "concurrent-write"), events)
+    }
+
     private fun service(
         scope: CoroutineScope,
         connect: suspend (SshConnectCallbacks, Long) -> SshClientSession,
@@ -128,6 +190,43 @@ class SyncServiceTest {
             snapshotStore = SyncSnapshotStore(File(root, "snapshots")),
             connectSsh = { _, callbacks, timeout -> connect(callbacks, timeout) },
         )
+    }
+
+    private class WorkingSession(
+        private val fileStore: SshFileStore,
+    ) : SshClientSession {
+        override val disconnected = emptyFlow<Throwable?>()
+        override suspend fun openTerminal(size: TerminalSize) = error("unexpected shell")
+        override suspend fun readOsRelease() = error("unexpected os-release")
+        override suspend fun openSftp(): SshFileStore = fileStore
+        override suspend fun disconnect() = Unit
+    }
+
+    private class FakeSshFileStore : SshFileStore {
+        val files = linkedMapOf<String, ByteArray>()
+        override val renameReplacesExisting: Boolean = true
+
+        override suspend fun stat(path: String): Long? = files[path]?.size?.toLong()
+
+        override suspend fun read(path: String, maxBytes: Long): ByteArray? = files[path]?.copyOf()
+
+        override suspend fun write(path: String, data: ByteArray) {
+            files[path] = data.copyOf()
+        }
+
+        override suspend fun makeDirectories(path: String) = Unit
+
+        override suspend fun rename(path: String, target: String) {
+            val data = files.remove(path) ?: return
+            files[target] = data
+        }
+
+        override suspend fun remove(path: String) {
+            files.remove(path)
+        }
+
+        override suspend fun realpath(path: String): String =
+            if (path == ".") "/home" else path
     }
 
     private class FailingSession : SshClientSession {
