@@ -3,6 +3,8 @@ package dev.zerotermux.mcp.data
 import dev.zerotermux.access.AccessPermission
 import dev.zerotermux.access.McpService
 import dev.zerotermux.access.ServicePermission
+import dev.zerotermux.mcp.McpAccessInfo
+import dev.zerotermux.mcp.McpAccessTemplate
 import dev.zerotermux.mcp.McpAppSettings
 import dev.zerotermux.mcp.McpCaller
 import dev.zerotermux.mcp.McpCatalogEntry
@@ -30,6 +32,8 @@ import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpProtocol
 import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpRuntimeProfile
+import dev.zerotermux.mcp.McpServiceInfo
+import dev.zerotermux.mcp.McpServicePermission
 import dev.zerotermux.mcp.McpSession
 import dev.zerotermux.mcp.McpSessionKind
 import dev.zerotermux.mcp.McpSessionRef
@@ -148,9 +152,10 @@ internal fun fakeBackend(
     sync: FakeSyncOps = FakeSyncOps(),
     profiles: FakeProfileOps = FakeProfileOps(),
     settings: FakeSettingsOps = FakeSettingsOps(),
+    access: FakeAccessOps = FakeAccessOps(),
     pluginTools: FakePluginToolProvider = FakePluginToolProvider(),
     gate: McpConfirmationGate = McpConfirmationGate(),
-): McpBackend = McpBackend(environments, sessions, files, ssh, plugins, sync, profiles, settings, pluginTools, gate)
+): McpBackend = McpBackend(environments, sessions, files, ssh, plugins, sync, profiles, settings, access, pluginTools, gate)
 
 internal fun fakeHandler(
     backend: McpBackend,
@@ -470,6 +475,61 @@ internal class FakeSettingsOps(
             bellVibrate = patch.bellVibrate ?: settings.bellVibrate,
         )
         return McpOpResult.Ok(settings)
+    }
+}
+
+internal class FakeAccessOps(
+    templates: List<McpAccessTemplate> = emptyList(),
+    services: List<McpServiceInfo> = emptyList(),
+    private val info: McpAccessInfo = McpAccessInfo(
+        enabled = false,
+        port = 8443,
+        certificateSource = "generated",
+        certificate = null,
+        pairedBrowsers = emptyList(),
+    ),
+) : McpAccessOps {
+    val calls = mutableListOf<String>()
+    private val templateList = templates.toMutableList()
+    private val serviceList = services.toMutableList()
+
+    override suspend fun listTemplates(): McpOpResult<List<McpAccessTemplate>> {
+        calls += "access.templates"
+        return McpOpResult.Ok(templateList.toList())
+    }
+
+    override suspend fun saveTemplate(template: McpAccessTemplate): McpOpResult<McpAccessTemplate> {
+        calls += "access.templates.save:${template.id}"
+        if (template.permission.fullAccess) return McpOpResult.Failed(McpToolError.PermissionDenied)
+        return McpOpResult.Ok(template)
+    }
+
+    override suspend fun deleteTemplate(templateId: String): McpOpResult<Unit> {
+        calls += "access.templates.delete:$templateId"
+        return McpOpResult.Ok(Unit)
+    }
+
+    override suspend fun listServices(): McpOpResult<List<McpServiceInfo>> {
+        calls += "access.services"
+        return McpOpResult.Ok(serviceList.toList())
+    }
+
+    override suspend fun updateServicePermission(
+        serviceId: String,
+        permission: McpServicePermission,
+    ): McpOpResult<Unit> {
+        calls += "access.services.permission:$serviceId"
+        val isFull = when (permission) {
+            is McpServicePermission.TemplateRef -> permission.templateId == "builtin-full-access"
+            is McpServicePermission.Custom -> permission.permission.fullAccess
+        }
+        if (isFull) return McpOpResult.Failed(McpToolError.PermissionDenied)
+        return McpOpResult.Ok(Unit)
+    }
+
+    override suspend fun accessInfo(): McpOpResult<McpAccessInfo> {
+        calls += "access.info"
+        return McpOpResult.Ok(info)
     }
 }
 

@@ -1105,6 +1105,116 @@ internal object McpToolCatalog {
                 )
             },
         ),
+
+        // -- access -----------------------------------------------------------------------
+        McpTool(
+            name = "access/templates",
+            title = "List access templates",
+            description = "Lists built-in and user permission templates.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(emptyList()),
+            annotations = READ,
+            call = { ctx ->
+                ctx.backend.access.listTemplates().toResult(
+                    text = { list -> "${list.size} templates" },
+                    structured = { list ->
+                        JSONObject().put("templates", JSONArray().also { a -> list.forEach { a.put(it.toJson()) } })
+                    },
+                )
+            },
+        ),
+        McpTool(
+            name = "access/templates/save",
+            title = "Save access template",
+            description = "Creates or updates a user permission template. Built-in templates cannot be modified.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.Operate,
+            inputSchema = schema(
+                listOf("template"),
+                "template" to prop("object", "The template object: id, name and permission."),
+            ),
+            annotations = ann(idempotent = true),
+            call = { ctx ->
+                val templateJson = ctx.args.obj("template") ?: return@McpTool invalid("template is required")
+                val template = parseAccessTemplate(templateJson) ?: return@McpTool invalid("template is malformed")
+                ctx.backend.access.saveTemplate(template).toResult(
+                    text = { saved -> "Saved template ${saved.id}" },
+                    structured = { saved -> JSONObject().put("template", saved.toJson()) },
+                )
+            },
+        ),
+        McpTool(
+            name = "access/templates/delete",
+            title = "Delete access template",
+            description = "Deletes a user permission template. Built-in templates cannot be deleted.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.Manage,
+            inputSchema = schema(
+                listOf("templateId"),
+                "templateId" to prop("string", "Template id, as reported by access/templates."),
+            ),
+            annotations = ann(destructive = true),
+            call = { ctx ->
+                val templateId = ctx.args.str("templateId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("templateId is required")
+                ctx.backend.access.deleteTemplate(templateId).done("Deleted template $templateId")
+            },
+        ),
+        McpTool(
+            name = "access/services",
+            title = "List MCP services",
+            description = "Lists configured MCP services without exposing access tokens.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(emptyList()),
+            annotations = READ,
+            call = { ctx ->
+                ctx.backend.access.listServices().toResult(
+                    text = { list -> "${list.size} services" },
+                    structured = { list ->
+                        JSONObject().put("services", JSONArray().also { a -> list.forEach { a.put(it.toJson()) } })
+                    },
+                )
+            },
+        ),
+        McpTool(
+            name = "access/services/permission",
+            title = "Update MCP service permission",
+            description = "Changes an MCP service's permission template or custom policy. Granting full access is forbidden.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.Operate,
+            inputSchema = schema(
+                listOf("serviceId", "permission"),
+                "serviceId" to prop("string", "Service id, as reported by access/services."),
+                "permission" to prop("object", "Template reference ({templateId}) or custom permission object."),
+            ),
+            annotations = ann(idempotent = true),
+            call = { ctx ->
+                val serviceId = ctx.args.str("serviceId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("serviceId is required")
+                val permJson = ctx.args.obj("permission") ?: return@McpTool invalid("permission is required")
+                val permission = parseServicePermission(permJson)
+                    ?: return@McpTool invalid("permission is malformed")
+                ctx.backend.access.updateServicePermission(serviceId, permission)
+                    .done("Updated permission for service $serviceId")
+            },
+        ),
+        McpTool(
+            name = "access/info",
+            title = "Read remote access info",
+            description = "Reports remote access status, port, TLS certificate metadata and paired browsers.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(emptyList()),
+            annotations = READ,
+            call = { ctx ->
+                ctx.backend.access.accessInfo().toResult(
+                    text = { info -> if (info.enabled) "Remote access enabled on port ${info.port}" else "Remote access disabled" },
+                    structured = { info -> info.toJson() },
+                )
+            },
+        ),
     )
 
     private const val DEFAULT_READ_MAX_BYTES = 1_048_576
