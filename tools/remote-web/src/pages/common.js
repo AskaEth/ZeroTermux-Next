@@ -424,9 +424,10 @@ export function errorView(error, onRetry) {
     emptyPanel({
       iconName: "ic_info",
       title: t("web_error_title"),
-      // Transport failures carry a sentence written for people (api.js); a thrown
-      // JavaScript error is a bug whose text means nothing to them.
-      message: error instanceof Error ? t("err_generic") : (error?.message || t("err_generic")),
+      // Transport failures and the pages' own refusals (a plugin that is not there) carry a
+      // kind and a sentence written for people; any other thrown error is a bug whose text
+      // means nothing to them.
+      message: (error?.kind || !(error instanceof Error)) && error?.message ? error.message : t("err_generic"),
       action: onRetry ? textButton(t("retry"), onRetry, { tone: "primary" }) : null,
     }),
   ], "zt-page");
