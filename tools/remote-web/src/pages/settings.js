@@ -596,8 +596,15 @@ async function deleteKey(key, hostNames) {
 export const sshKeysRoute = { title: () => t("ssh_keys"), parent: "/settings", render: sshKeysPage };
 export const sshKeyDetailRoute = { title: () => t("ssh_key_details"), parent: "/settings/ssh-keys", render: sshKeyDetailPage };
 
-// --- Sync: status and "sync now" from the web; the connection and its password or token
-// are set on the phone, where the secrets are sealed.
+// --- Sync: destination configuration, status, manual sync, auto-upload and key passphrase ---
+
+const SYNC_METHODS = [
+  ["webdav", "sync_webdav"],
+  ["workers", "sync_workers"],
+  ["sftp", "sync_sftp"],
+];
+
+const SYNC_PASSPHRASE_MIN_LENGTH = 8;
 
 const SYNC_OUTCOMES = {
   synced: "sync_result_synced",
@@ -613,42 +620,654 @@ const SYNC_OUTCOMES = {
   remote: "sync_fail_remote",
   missing: "sync_fail_missing",
   local: "sync_fail_local",
+  secret_unreadable: "sync_secret_unreadable",
+  worker_no_storage: "sync_fail_worker_no_storage",
+  worker_no_token: "sync_fail_worker_no_token",
+  worker_bad_token: "sync_fail_worker_bad_token",
+  needs_input: "sync_fail_needs_input",
+  remote_changed: "sync_fail_remote_changed",
+  unsupported: "sync_fail_unsupported",
+  write_denied: "sync_fail_write_denied",
 };
+
+const SYNC_NON_ERROR_OUTCOMES = new Set([
+  "synced", "restored", "up_to_date", "canceled", "remote_newer", "conflicts",
+]);
+
+function syncOutcomeLabel(sync) {
+  if (sync.keysSkippedForPassphrase) return t("sync_keys_skipped");
+  const key = SYNC_OUTCOMES[String(sync.outcome ?? "").toLowerCase()] ?? "sync_fail_local";
+  return t(key);
+}
 
 function syncOutcomeText(sync) {
   if (sync.running) return t("sync_running");
-  if (!sync.at) return t("sync_last_never");
-  const key = SYNC_OUTCOMES[String(sync.outcome ?? "").toLowerCase()] ?? "sync_fail_local";
-  return facts(relativeTime(sync.at), t(key));
+  if (!sync.at && !sync.outcome) return t("sync_last_never");
+  const label = syncOutcomeLabel(sync);
+  return sync.at ? facts(relativeTime(sync.at), label) : label;
+}
+
+function syncStatusDetailText(sync) {
+  if (sync.running) return t("sync_running");
+  if (!sync.outcome) return t("sync_last_never");
+  const label = syncOutcomeLabel(sync);
+  return sync.at ? facts(t("sync_last_sync"), relativeTime(sync.at), label) : label;
+}
+
+function syncOutcomeIsError(sync) {
+  if (!sync || sync.running || !sync.outcome) return false;
+  return !SYNC_NON_ERROR_OUTCOMES.has(String(sync.outcome).toLowerCase());
+}
+
+function syncAddressProblem(method, address) {
+  const host = address.trim();
+  if (!host) return null;
+  if (method === "sftp") {
+    return /[\s/@]/.test(host) ? "sync_host_invalid" : null;
+  }
+  let url;
+  try {
+    url = new URL(host);
+  } catch {
+    return "sync_url_invalid";
+  }
+  if (url.protocol.toLowerCase() !== "https:") return "sync_url_https_only";
+  if (url.username || url.password) return "sync_url_credentials";
+  if (!url.hostname) return "sync_url_invalid";
+  return null;
+}
+
+function syncPortProblem(port) {
+  const trimmed = port.trim();
+  if (!trimmed) return null;
+  if (!/^\d+$/.test(trimmed)) return "sync_port_invalid";
+  const num = Number(trimmed);
+  return num >= 1 && num <= 65535 ? null : "sync_port_invalid";
+}
+
+function syncUsernameProblem(username) {
+  const trimmed = username.trim();
+  if (!trimmed) return null;
+  return /[\s@]/.test(trimmed) ? "sync_user_invalid" : null;
+}
+
+function syncDraftFromSettings(settings, method) {
+  const prior = settings && settings.configured && settings.method === method ? settings : null;
+  return {
+    address: prior?.address ?? "",
+    username: prior?.username ?? "",
+    directory: prior?.directory ?? "",
+    port: prior?.port != null ? String(prior.port) : "22",
+    authMethod: prior?.authMethod ?? "password",
+    keyId: prior?.keyId ?? null,
+    webdavPassword: "",
+    workersToken: "",
+  };
+}
+
+function syncConfigEqual(method, draft, settings) {
+  if (!settings || !settings.configured || settings.method !== method) return false;
+  if (draft.address.trim() !== (settings.address ?? "")) return false;
+  if (method === "workers") return true;
+  if (draft.username.trim() !== (settings.username ?? "")) return false;
+  if (draft.directory.trim() !== (settings.directory ?? "")) return false;
+  if (method === "webdav") return true;
+  const port = Number(draft.port.trim());
+  if (port !== (settings.port ?? 22)) return false;
+  if (draft.authMethod !== (settings.authMethod ?? "password")) return false;
+  if (draft.authMethod === "key" && draft.keyId !== (settings.keyId ?? null)) return false;
+  return true;
+}
+
+function syncConfigReady(method, draft, settings) {
+  const host = draft.address.trim();
+  if (!host || syncAddressProblem(method, host)) return false;
+  if (method === "workers") {
+    return draft.workersToken.trim().length > 0 || Boolean(settings?.workersTokenSet);
+  }
+  if (method === "sftp") {
+    if (!draft.port.trim() || syncPortProblem(draft.port)) return false;
+    if (!draft.username.trim() || syncUsernameProblem(draft.username)) return false;
+    if (draft.authMethod === "key" && !draft.keyId) return false;
+    return true;
+  }
+  return true;
+}
+
+function syncSecretField({ label, value, placeholder, unreadable, editable, showClear, onInput, onClear }) {
+  const input = textInput({
+    value,
+    placeholder,
+    type: "password",
+    onInput,
+    attrs: { autocomplete: "new-password" },
+  });
+  input.disabled = !editable;
+  const errEl = unreadable
+    ? h("div", { class: "field-help is-error", text: t("sync_secret_unreadable") })
+    : null;
+  const clearBtn = showClear
+    ? h("div", { class: "zt-sync-inline-action" },
+        textButton(t("sync_secret_clear"), onClear, { disabled: !editable }))
+    : null;
+  return { wrap: h("div", { class: "zt-sync-secret-wrap" }, field({ label }, input, errEl), clearBtn), input };
+}
+
+function openSyncPassphraseDialog({ changing, onSaved }) {
+  let current = "";
+  let passphrase = "";
+  let confirm = "";
+  let working = false;
+  let errorText = null;
+
+  const currentInput = changing
+    ? textInput({
+        value: "",
+        type: "password",
+        onInput: (val) => { current = val; errorText = null; sync(); },
+        attrs: { autocomplete: "current-password" },
+      })
+    : null;
+
+  const newInput = textInput({
+    value: "",
+    type: "password",
+    onInput: (val) => { passphrase = val; errorText = null; sync(); },
+    attrs: { autocomplete: "new-password" },
+  });
+  const minLengthEl = h("div", {
+    class: "field-help",
+    text: tp("sync_passphrase_min_length", SYNC_PASSPHRASE_MIN_LENGTH, SYNC_PASSPHRASE_MIN_LENGTH),
+  });
+
+  const confirmInput = textInput({
+    value: "",
+    type: "password",
+    onInput: (val) => { confirm = val; errorText = null; sync(); },
+    attrs: { autocomplete: "new-password" },
+  });
+  const mismatchEl = h("div", { class: "field-help is-error", hidden: true, text: t("sync_passphrase_mismatch") });
+  const statusEl = h("div", { class: "field-help", hidden: true });
+
+  const body = h("div", { class: "zt-dialog-body" },
+    h("p", { class: "zt-dialog-text", text: t(changing ? "sync_passphrase_change_hint" : "sync_passphrase_hint") }),
+    currentInput ? field({ label: t("sync_passphrase_current_label") }, currentInput) : null,
+    field({ label: t(changing ? "sync_passphrase_new_label" : "sync_passphrase_label") }, newInput, minLengthEl),
+    field({ label: t("sync_passphrase_confirm_label") }, confirmInput, mismatchEl),
+    statusEl);
+
+  let closeDialog = null;
+  let saveBtn = null;
+  let cancelBtn = null;
+
+  function sync() {
+    const len = Array.from(passphrase).length;
+    const longEnough = len >= SYNC_PASSPHRASE_MIN_LENGTH;
+    const tooShort = len > 0 && !longEnough;
+    const mismatch = confirm.length > 0 && passphrase !== confirm;
+    const ready = longEnough && passphrase === confirm && (!changing || current.length > 0);
+
+    newInput.classList.toggle("is-error", tooShort);
+    minLengthEl.classList.toggle("is-error", tooShort);
+    confirmInput.classList.toggle("is-error", mismatch);
+    mismatchEl.hidden = !mismatch;
+
+    if (currentInput) currentInput.disabled = working;
+    newInput.disabled = working;
+    confirmInput.disabled = working;
+    if (cancelBtn) cancelBtn.disabled = working;
+    if (saveBtn) saveBtn.disabled = !ready || working;
+
+    if (working) {
+      statusEl.hidden = false;
+      statusEl.className = "field-help";
+      statusEl.textContent = t("sync_passphrase_checking");
+    } else if (errorText) {
+      statusEl.hidden = false;
+      statusEl.className = "field-help is-error";
+      statusEl.textContent = errorText;
+    } else {
+      statusEl.hidden = true;
+      statusEl.textContent = "";
+    }
+  }
+
+  dialog({
+    title: t(changing ? "sync_passphrase_change_title" : "sync_passphrase_title"),
+    wide: true,
+    body: (close) => {
+      closeDialog = close;
+      return body;
+    },
+    actions: [
+      { label: t("cancel") },
+      {
+        label: t("save"),
+        primary: true,
+        disabled: true,
+        onClick: () => {
+          if (working) return false;
+          working = true;
+          errorText = null;
+          sync();
+          (async () => {
+            try {
+              const patch = { passphrase };
+              if (changing) patch.currentPassphrase = current;
+              const updated = await backend().configureSync(patch);
+              closeDialog?.();
+              onSaved(updated);
+            } catch (error) {
+              errorText = error?.message || t("sync_fail_passphrase");
+              working = false;
+              sync();
+            }
+          })();
+          return false;
+        },
+      },
+    ],
+  });
+
+  const buttons = document.querySelectorAll("#dialogRegion .dialog-actions button");
+  cancelBtn = buttons[0] ?? null;
+  saveBtn = buttons[1] ?? null;
+  sync();
 }
 
 function syncPage() {
   return mountPage(async () => {
-    const sync = await backend().syncStatus();
+    const b = backend();
+    const canReadStatus = can(b, "sync") && supports(b, "sync/status");
+    const canReadSettings = can(b, "settings") && supports(b, "sync/settings");
+    const canConfigure = can(b, "settings", "operate") && supports(b, "sync/configure");
+    const canRunSync = can(b, "sync", "operate") && supports(b, "sync/run");
+    const canReadKeys = can(b, "ssh") && supports(b, "ssh/keys");
+
+    const [initialSync, initialSettings, sshKeys] = await Promise.all([
+      canReadStatus ? b.syncStatus() : null,
+      canReadSettings ? b.syncSettings() : null,
+      canReadKeys ? b.listSshKeys() : [],
+    ]);
+
     frameTop();
-    const failed = sync.at && !String(sync.outcome ?? "").match(/^(synced|restored|up_to_date|canceled|remote_newer|conflicts)$/i);
-    const children = [groupHeading(t("sync_group_status"))];
-    if (!sync.configured) {
-      children.push(h("p", { class: "zt-dialog-text zt-settings-block", text: t("sync_not_configured") }));
-    } else {
-      const status = actionRow({ label: t("sync_last_sync"), value: syncOutcomeText(sync), trailing: h("span") });
-      if (failed) status.querySelector(".zt-row-value")?.classList.add("is-error");
-      children.push(h("div", { class: "zt-row-group" }, status));
-      if (can(backend(), "sync", "operate") && supports(backend(), "sync/run")) {
-        const run = h("button", { class: "zt-tonal-button", type: "button", disabled: sync.running }, t("sync_now"));
-        run.addEventListener("click", async () => {
-          run.disabled = true;
+    const container = h("div", { class: "zt-page zt-settings" });
+    let sync = initialSync;
+    let settings = initialSettings;
+    let method = settings?.method ?? sync?.configuration?.method ?? "webdav";
+    let draft = syncDraftFromSettings(settings, method);
+    let saving = false;
+    let runningSync = false;
+    let animateFields = false;
+
+    const refresh = async () => {
+      const [nextSync, nextSettings] = await Promise.all([
+        canReadStatus ? b.syncStatus() : sync,
+        canReadSettings ? b.syncSettings() : settings,
+      ]);
+      sync = nextSync;
+      settings = nextSettings;
+    };
+
+    const draw = () => {
+      const children = [];
+
+      if (settings) {
+        children.push(
+          groupHeading(t("sync_group_method")),
+          h("div", { class: "zt-row-group", role: "radiogroup", attrs: { "aria-label": t("sync_group_method") } },
+            SYNC_METHODS.map(([id, labelKey]) => choiceRow({
+              label: t(labelKey),
+              selected: method === id,
+              disabled: !canConfigure || saving,
+              onClick: () => {
+                if (method === id) return;
+                method = id;
+                draft = syncDraftFromSettings(settings, method);
+                animateFields = true;
+                draw();
+              },
+            }))),
+        );
+
+        children.push(groupHeading(t("sync_group_connection")));
+
+        const addressLabel = method === "webdav"
+          ? "sync_webdav_url"
+          : method === "workers"
+            ? "sync_worker_url"
+            : "ssh_address";
+        const addressInput = textInput({
+          value: draft.address,
+          onInput: (val) => { draft.address = val; updateValidation(); },
+          attrs: { autocomplete: "off", spellcheck: "false" },
+        });
+        addressInput.disabled = !canConfigure || saving;
+        const addressErrEl = h("div", { class: "field-help is-error", hidden: true });
+
+        let portInput = null;
+        let portErrEl = null;
+        let userInput = null;
+        let userErrEl = null;
+        let dirInput = null;
+        let authNode = null;
+        let secretNode = null;
+
+        if (method === "sftp") {
+          portInput = textInput({
+            value: draft.port,
+            onInput: (val) => { draft.port = val; updateValidation(); },
+            attrs: { inputmode: "numeric" },
+          });
+          portInput.disabled = !canConfigure || saving;
+          portErrEl = h("div", { class: "field-help is-error", hidden: true });
+        }
+
+        if (method !== "workers") {
+          userInput = textInput({
+            value: draft.username,
+            onInput: (val) => { draft.username = val; updateValidation(); },
+            attrs: { autocomplete: "off", spellcheck: "false" },
+          });
+          userInput.disabled = !canConfigure || saving;
+          userErrEl = h("div", { class: "field-help is-error", hidden: true });
+
+          dirInput = textInput({
+            value: draft.directory,
+            onInput: (val) => { draft.directory = val; updateValidation(); },
+            attrs: { autocomplete: "off", spellcheck: "false" },
+          });
+          dirInput.disabled = !canConfigure || saving;
+        }
+
+        if (method === "workers") {
+          secretNode = syncSecretField({
+            label: t("sync_api_token"),
+            value: draft.workersToken,
+            placeholder: settings.workersTokenSet ? "••••••••••••" : "",
+            unreadable: settings.workersTokenUnreadable,
+            editable: canConfigure && !saving,
+            showClear: settings.workersTokenSet || settings.workersTokenUnreadable,
+            onInput: (val) => { draft.workersToken = val.trim(); updateValidation(); },
+            onClear: async () => {
+              try {
+                settings = await b.configureSync({ workersToken: "" });
+                draft.workersToken = "";
+                animateFields = false;
+                draw();
+              } catch (error) {
+                toast(error?.message || t("err_generic"), { error: true });
+              }
+            },
+          }).wrap;
+        } else if (method === "webdav") {
+          secretNode = syncSecretField({
+            label: t("sync_webdav_password"),
+            value: draft.webdavPassword,
+            placeholder: settings.webdavPasswordSet ? "••••••••••••" : "",
+            unreadable: settings.webdavPasswordUnreadable,
+            editable: canConfigure && !saving,
+            showClear: settings.webdavPasswordSet || settings.webdavPasswordUnreadable,
+            onInput: (val) => { draft.webdavPassword = val; updateValidation(); },
+            onClear: async () => {
+              try {
+                settings = await b.configureSync({ webdavPassword: "" });
+                draft.webdavPassword = "";
+                animateFields = false;
+                draw();
+              } catch (error) {
+                toast(error?.message || t("err_generic"), { error: true });
+              }
+            },
+          }).wrap;
+        } else if (method === "sftp") {
+          const authChoices = h("div", { class: "zt-row-group zt-sync-auth-choices" },
+            choiceRow({
+              label: t("ssh_auth_password"),
+              selected: draft.authMethod === "password",
+              disabled: !canConfigure || saving,
+              onClick: () => {
+                draft.authMethod = "password";
+                animateFields = false;
+                draw();
+              },
+            }),
+            choiceRow({
+              label: t("ssh_auth_key"),
+              selected: draft.authMethod === "key",
+              disabled: !canConfigure || saving,
+              onClick: () => {
+                draft.authMethod = "key";
+                if (!draft.keyId && sshKeys.length > 0) draft.keyId = sshKeys[0].id;
+                animateFields = false;
+                draw();
+              },
+            }));
+
+          const keyList = draft.authMethod === "key"
+            ? (sshKeys.length
+              ? h("div", { class: "zt-row-group zt-sync-key-choices" },
+                  sshKeys.map((key) => choiceRow({
+                    label: key.name,
+                    supporting: keyFacts(key),
+                    selected: draft.keyId === key.id,
+                    disabled: !canConfigure || saving,
+                    onClick: () => {
+                      draft.keyId = key.id;
+                      animateFields = false;
+                      draw();
+                    },
+                  })))
+              : h("div", { class: "field-help", text: t("ssh_keys_none") }))
+            : null;
+
+          authNode = h("div", { class: "field" },
+            h("div", { class: "field-label-text", text: t("ssh_authentication") }),
+            authChoices,
+            keyList);
+        }
+
+        const saveBtn = filledButton(t("save_sync_config"), async () => {
+          if (saving) return;
+          saving = true;
+          updateValidation();
           try {
-            await backend().runSync();
+            const patch = {
+              method,
+              address: draft.address.trim(),
+            };
+            if (method === "workers") {
+              if (draft.workersToken.trim()) patch.workersToken = draft.workersToken.trim();
+            } else {
+              patch.username = draft.username.trim();
+              patch.directory = draft.directory.trim();
+              if (method === "webdav") {
+                if (draft.webdavPassword) patch.webdavPassword = draft.webdavPassword;
+              } else {
+                patch.port = Number(draft.port.trim());
+                patch.authMethod = draft.authMethod;
+                patch.keyId = draft.authMethod === "key" ? draft.keyId : null;
+              }
+            }
+            settings = await b.configureSync(patch);
+            draft.webdavPassword = "";
+            draft.workersToken = "";
+            if (canReadStatus) sync = await b.syncStatus();
+            toast(t("sync_config_saved"));
           } catch (error) {
             toast(error?.message || t("err_generic"), { error: true });
+          } finally {
+            saving = false;
+            animateFields = false;
+            draw();
           }
-          syncPage();
         });
-        children.push(h("div", { class: "zt-settings-block" }, h("div", {}, run)));
+
+        function updateValidation() {
+          const addrErr = syncAddressProblem(method, draft.address);
+          addressInput.classList.toggle("is-error", Boolean(addrErr));
+          addressErrEl.hidden = !addrErr;
+          addressErrEl.textContent = addrErr ? t(addrErr) : "";
+
+          if (portInput && portErrEl) {
+            const portErr = syncPortProblem(draft.port);
+            portInput.classList.toggle("is-error", Boolean(portErr));
+            portErrEl.hidden = !portErr;
+            portErrEl.textContent = portErr ? t(portErr) : "";
+          }
+
+          if (userInput && userErrEl) {
+            const userErr = syncUsernameProblem(draft.username);
+            userInput.classList.toggle("is-error", Boolean(userErr));
+            userErrEl.hidden = !userErr;
+            userErrEl.textContent = userErr ? t(userErr) : "";
+          }
+
+          const ready = syncConfigReady(method, draft, settings);
+          const secretTyped = (method === "workers" && draft.workersToken.trim().length > 0)
+            || (method === "webdav" && draft.webdavPassword.length > 0);
+          const sameAsSaved = syncConfigEqual(method, draft, settings) && !secretTyped;
+
+          saveBtn.textContent = t(ready && sameAsSaved ? "sync_config_saved" : "save_sync_config");
+          saveBtn.disabled = !canConfigure || !ready || sameAsSaved || saving;
+        }
+
+        const fieldsWrap = h("div", { class: `zt-sync-fields ${animateFields ? "is-animating" : ""}`.trim() },
+          field({ label: t(addressLabel) }, addressInput, addressErrEl),
+          portInput ? field({ label: t("ssh_port") }, portInput, portErrEl) : null,
+          userInput ? field({ label: t(method === "webdav" ? "sync_optional_user" : "ssh_username") }, userInput, userErrEl) : null,
+          dirInput ? field({ label: t("sync_optional_directory") }, dirInput) : null,
+          secretNode,
+          authNode);
+
+        updateValidation();
+
+        children.push(
+          h("div", { class: "zt-row-group zt-sync-form" },
+            fieldsWrap,
+            h("div", { class: "zt-ai-form-actions" }, saveBtn)),
+        );
       }
-    }
-    return h("div", { class: "zt-page zt-settings" }, centeredList(children));
+
+      const isConfigured = Boolean(settings?.configured || sync?.configured);
+      if (isConfigured && sync) {
+        const isRunning = Boolean(sync.running || runningSync);
+        const isFailed = syncOutcomeIsError(sync);
+        const statusContent = isRunning
+          ? h("div", { class: "zt-sync-status-running" },
+              h("div", { class: "zt-sync-progress" }),
+              h("div", { class: "zt-sync-status-text", text: t("sync_running") }))
+          : h("div", {
+              class: `zt-sync-status-text ${isFailed ? "is-error" : ""}`.trim(),
+              text: syncStatusDetailText(sync),
+            });
+
+        const statusChildren = [statusContent];
+        if (canRunSync) {
+          statusChildren.push(
+            h("div", { class: "zt-sync-status-actions" },
+              filledButton(t("sync_now"), async () => {
+                if (runningSync) return;
+                runningSync = true;
+                animateFields = false;
+                draw();
+                try {
+                  sync = await b.runSync();
+                } catch (error) {
+                  toast(error?.message || t("err_generic"), { error: true });
+                } finally {
+                  runningSync = false;
+                  await refresh();
+                  animateFields = false;
+                  draw();
+                }
+              }, { disabled: isRunning })),
+          );
+        }
+
+        children.push(
+          groupHeading(t("sync_group_status")),
+          h("div", { class: "zt-row-group" },
+            h("div", { class: "zt-sync-status-block" }, statusChildren),
+            settings
+              ? switchRow({
+                  label: t("sync_auto"),
+                  supporting: t("sync_auto_hint"),
+                  checked: settings.autoSync,
+                  disabled: !canConfigure,
+                  onChange: async (on) => {
+                    try {
+                      settings = await b.configureSync({ autoSync: on });
+                    } catch (error) {
+                      toast(error?.message || t("err_generic"), { error: true });
+                    }
+                    animateFields = false;
+                    draw();
+                  },
+                })
+              : null),
+        );
+      } else if (!settings && sync && !sync.configured) {
+        children.push(
+          groupHeading(t("sync_group_status")),
+          h("p", { class: "zt-dialog-text zt-settings-block", text: t("sync_not_configured") }),
+        );
+      }
+
+      if (settings) {
+        children.push(
+          groupHeading(t("sync_key_sync")),
+          h("div", { class: "zt-row-group zt-sync-key-block" },
+            h("p", { class: "zt-sync-key-hint", text: t("sync_key_sync_hint") }),
+            settings.keySyncEnabled
+              ? h("div", { class: "zt-sync-key-row" },
+                  h("span", { class: "zt-sync-key-state", text: t("sync_key_sync_set") }),
+                  textButton(t("sync_key_sync_change"), () => {
+                    openSyncPassphraseDialog({
+                      changing: true,
+                      onSaved: (updated) => {
+                        settings = updated;
+                        animateFields = false;
+                        draw();
+                      },
+                    });
+                  }, { disabled: !canConfigure }),
+                  textButton(t("sync_key_sync_remove"), async () => {
+                    const ok = await confirmDialog({
+                      title: t("sync_key_sync_remove"),
+                      body: t("sync_key_sync_hint"),
+                      confirmLabel: t("sync_key_sync_remove"),
+                      danger: true,
+                    });
+                    if (!ok) return;
+                    try {
+                      settings = await b.configureSync({ passphrase: "" });
+                      animateFields = false;
+                      draw();
+                    } catch (error) {
+                      toast(error?.message || t("err_generic"), { error: true });
+                    }
+                  }, { disabled: !canConfigure }))
+              : h("div", { class: "zt-sync-key-row" },
+                  textButton(t("sync_key_sync_enable"), () => {
+                    openSyncPassphraseDialog({
+                      changing: false,
+                      onSaved: (updated) => {
+                        settings = updated;
+                        animateFields = false;
+                        draw();
+                      },
+                    });
+                  }, { disabled: !canConfigure }))),
+        );
+      }
+
+      animateFields = false;
+      container.replaceChildren(centeredList(children));
+    };
+
+    draw();
+    return container;
   });
 }
 
