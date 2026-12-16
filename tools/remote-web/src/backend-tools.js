@@ -57,10 +57,17 @@ const TOOL_LEVELS = {
   "profiles/save": ["profiles", "operate"],
   "settings/read": ["settings", "readonly"],
   "settings/modify": ["settings", "manage"],
+  "ai/read": ["settings", "readonly"],
+  "ai/modify": ["settings", "operate"],
+  "ai/check": ["settings", "readonly"],
+  "ai/models": ["settings", "readonly"],
+  "ai/chat-history": ["sessions", "readonly"],
+  "ai/chat-send": ["sessions", "operate"],
+  "ai/chat-answer": ["sessions", "operate"],
 };
 
-// Zones the tools catalog can express; access/* and ai/* have no tools yet and
-// report "unavailable" so their settings entries stay hidden.
+// Zones the tools catalog can express; access/* has no tools yet and
+// reports "unavailable" so its settings entries stay hidden.
 const ZONE_NAMES = [
   "environments", "sessions", "files", "ssh", "plugins",
   "sync", "profiles", "settings",
@@ -70,7 +77,10 @@ const RANK = { unavailable: 0, readonly: 1, operate: 2, manage: 3 };
 
 // Page-level op names that differ from the catalog tool serving them; every other
 // op is named exactly like its tool, so supports() can ask the tools/list set directly.
-const OP_TO_TOOL = { "sessions/open": "sessions/new" };
+const OP_TO_TOOL = {
+  "sessions/open": "sessions/new",
+  "ai/chat": "ai/chat-history",
+};
 
 async function tool(name, args) {
   const { result } = await callTool(name, args);
@@ -138,7 +148,7 @@ export function createToolsBackend() {
       // have no catalog tool yet — the r5-web-backend ticket adds them.
       if (op === "terminal" || op === "pairing") return true;
       if (
-        op === "plugins/ui" || op === "ai/read" || op === "ai/modify" ||
+        op === "plugins/ui" ||
         op === "access/services" || op === "access/templates" ||
         op === "access/templates/save" || op === "access/templates/delete" ||
         op === "access/services/permission" || op === "access/info" ||
@@ -410,9 +420,44 @@ export function createToolsBackend() {
       return tool("settings/modify", patch);
     },
 
-    // --- ai / access: no catalog tools yet -----------------------------------------
-    aiRead: unsupportedOp("ai/read"),
-    aiModify: unsupportedOp("ai/modify"),
+    // --- ai -------------------------------------------------------------------------
+    async aiRead() {
+      requireTool("ai/read");
+      return tool("ai/read");
+    },
+
+    async aiModify(patch) {
+      requireTool("ai/modify");
+      return tool("ai/modify", patch);
+    },
+
+    async aiCheck(connection) {
+      requireTool("ai/check");
+      return tool("ai/check", connection ? { connection } : {});
+    },
+
+    async aiModels(connection) {
+      requireTool("ai/models");
+      const result = await tool("ai/models", connection ? { connection } : {});
+      return result?.models ?? [];
+    },
+
+    async aiChatHistory(sessionKey) {
+      requireTool("ai/chat-history");
+      return tool("ai/chat-history", { sessionId: String(sessionKey) });
+    },
+
+    async aiChatSend(sessionKey, text) {
+      requireTool("ai/chat-send");
+      return tool("ai/chat-send", { sessionId: String(sessionKey), text });
+    },
+
+    async aiChatAnswer(sessionKey, approved) {
+      requireTool("ai/chat-answer");
+      return tool("ai/chat-answer", { sessionId: String(sessionKey), approved: Boolean(approved) });
+    },
+
+    // --- access: no catalog tools yet -----------------------------------------------
     listServices: unsupportedOp("access/services"),
     listTemplates: unsupportedOp("access/templates"),
     saveTemplate: unsupportedOp("access/templates/save"),
@@ -423,11 +468,6 @@ export function createToolsBackend() {
     // --- web-only ops: no catalog tools yet ---------------------------------------
     exportDownloadUrl: (id) => Promise.resolve(`/api/environments/${encodeURIComponent(id)}/export`),
     importEnvironmentFile: unsupportedOp("environments/import-upload"),
-    aiCheck: unsupportedOp("ai/check"),
-    aiModels: unsupportedOp("ai/models"),
-    aiChatHistory: unsupportedOp("ai/chat"),
-    aiChatSend: unsupportedOp("ai/chat"),
-    aiChatAnswer: unsupportedOp("ai/chat"),
     pluginContributions: unsupportedOp("plugins/ui"),
     pluginUiOpen: unsupportedOp("plugins/ui"),
     pluginUiSubmit: unsupportedOp("plugins/ui"),
