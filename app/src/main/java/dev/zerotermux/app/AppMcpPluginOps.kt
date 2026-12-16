@@ -841,7 +841,7 @@ private fun PluginUiTarget.titleAndInfo(localeTag: String): Pair<String, String?
 private fun PluginPageOpen.Failed.toToolError(): McpToolError {
     val reason = when {
         failure == "page_file" -> McpFailReason.Io
-        kind == ScriptFailureKind.TimedOut -> McpFailReason.TimedOut
+        kind == ScriptFailureKind.Timeout -> McpFailReason.Timeout
         kind != null -> McpFailReason.Unavailable
         else -> McpFailReason.Unavailable
     }
@@ -850,7 +850,7 @@ private fun PluginPageOpen.Failed.toToolError(): McpToolError {
 
 private fun PluginCallResult.Failed.toToolError(): McpToolError {
     val reason = when (kind) {
-        ScriptFailureKind.TimedOut -> McpFailReason.TimedOut
+        ScriptFailureKind.Timeout -> McpFailReason.Timeout
         null -> McpFailReason.Unavailable
         else -> McpFailReason.Unavailable
     }

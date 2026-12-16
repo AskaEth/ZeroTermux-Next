@@ -20,7 +20,8 @@ import dev.zerotermux.plugins.PluginRunProgress
 import dev.zerotermux.plugins.PluginRunResult
 import dev.zerotermux.plugins.PluginRunStart
 import dev.zerotermux.plugins.PluginScriptEvent
-import dev.zerotermux.plugins.PluginScriptProtocol
+import dev.zerotermux.plugins.data.PluginScriptProtocol
+import dev.zerotermux.plugins.toPluginResponse
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.components

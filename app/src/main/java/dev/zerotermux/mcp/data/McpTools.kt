@@ -1602,4 +1602,23 @@ internal object McpToolCatalog {
     )
 
     private const val DEFAULT_READ_MAX_BYTES = 1_048_576
+
+    private class OptionalAiConnection(val value: dev.zerotermux.mcp.McpAiConnectionPatch?)
+
+    private fun parseOptionalAiConnection(args: JSONObject): OptionalAiConnection? {
+        val topApiKey = if (args.has("apiKey") && !args.isNull("apiKey")) {
+            args.str("apiKey") ?: return null
+        } else {
+            null
+        }
+        val patch = if (args.has("connection") && !args.isNull("connection")) {
+            val obj = args.obj("connection") ?: return null
+            parseAiConnectionPatch(obj, topApiKey) ?: return null
+        } else if (topApiKey != null) {
+            dev.zerotermux.mcp.McpAiConnectionPatch(apiKey = topApiKey)
+        } else {
+            null
+        }
+        return OptionalAiConnection(patch)
+    }
 }
