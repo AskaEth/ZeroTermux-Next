@@ -11,7 +11,7 @@ export default {
   "access_follow_template": "Permission used",
   "access_full_access": "Full access",
   "access_full_access_accept": "I understand",
-  "access_full_access_risk_body": "A client with full access can do everything you can in ZeroTermux: run any command, read and delete files in every environment, use your SSH keys and change settings. Commands that read keys or the environment, or contain invisible characters, still ask first. Give it only to clients you trust.",
+  "access_full_access_risk_body": "Full access lets an MCP client or browser that uses this permission do everything in ZeroTermux, including running any command, reading and deleting files in every environment, using SSH keys and changing settings. Before an MCP client runs a command that reads keys or environment variables, or contains invisible characters, you are still asked to confirm. Grant this permission only to clients and browsers you trust.",
   "access_full_access_risk_title": "Allow full access?",
   "access_full_access_summary": "Everything, including deletes and settings",
   "access_level_manage": "Manage",

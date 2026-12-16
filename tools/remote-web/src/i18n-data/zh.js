@@ -11,7 +11,7 @@ export default {
   "access_follow_template": "使用的权限",
   "access_full_access": "完全访问",
   "access_full_access_accept": "我已知晓",
-  "access_full_access_risk_body": "获得完全访问的客户端可以做你在 ZeroTermux 里能做的一切：运行任何命令，读取和删除所有环境中的文件，使用你的 SSH 密钥，修改设置。读取密钥或环境变量、含有不可见字符的命令仍会先询问。只交给你信任的客户端。",
+  "access_full_access_risk_body": "完全访问允许使用此权限的 MCP 客户端或浏览器执行 ZeroTermux 中的全部操作，包括运行任意命令、读取和删除所有环境中的文件、使用 SSH 密钥以及修改设置。MCP 客户端运行读取密钥、环境变量或含有不可见字符的命令前，仍须经你确认。请仅对可信的客户端和浏览器授予此权限。",
   "access_full_access_risk_title": "允许完全访问？",
   "access_full_access_summary": "全部功能，包括删除和修改设置",
   "access_level_manage": "可管理",
