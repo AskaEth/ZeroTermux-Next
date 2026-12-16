@@ -326,20 +326,37 @@ internal fun facts(vararg parts: String?): String =
  * Languages that separate words with spaces never break inside a word; there a short fact such as
  * "12.4 GB" is bound with no-break spaces, while a longer one keeps its spaces so it can wrap
  * between words instead of being forced apart mid-word when it is wider than the line.
- * A fact that already binds its own parts (a list of names, each kept whole) is left as it is,
- * so it can still wrap at the separators between them.
+ * A list inside one fact ("Debian 13, Ubuntu 26.04") may still wrap right after each list
+ * separator, so its names stay whole while the list can span lines.
+ *
+ * Parts that arrive already bound, such as a plural resource's "1 min", are bound again
+ * with the rest: treating any bound part as a finished fact once left "Up" free to break from
+ * "1 min" and skipped Chinese joining entirely.
  */
-internal fun keepTogether(fact: String): String = when {
-    fact.any { it == NO_BREAK_SPACE || it == WORD_JOINER } -> fact
-    fact.any(::breaksBetweenCharacters) -> buildString {
-        fact.forEachIndexed { index, char ->
-            if (index > 0) append(WORD_JOINER)
-            append(if (char == ' ') NO_BREAK_SPACE else char)
+internal fun keepTogether(fact: String): String {
+    val plain = fact.replace(WORD_JOINER.toString(), "")
+    // A space right after a list separator is where the list may wrap.
+    val breakable = { index: Int -> index > 0 && plain[index - 1] in LIST_SEPARATORS }
+    if (plain.any(::breaksBetweenCharacters)) {
+        val breakBefore = { index: Int ->
+            breakable(index) || (plain[index - 1] == ' ' && breakable(index - 1))
+        }
+        return buildString {
+            plain.forEachIndexed { index, char ->
+                if (index > 0 && !breakBefore(index)) append(WORD_JOINER)
+                append(if (char == ' ' && !breakable(index)) NO_BREAK_SPACE else char)
+            }
         }
     }
-    fact.count { it == ' ' } <= SHORT_FACT_SPACES -> fact.replace(' ', NO_BREAK_SPACE)
-    else -> fact
+    // Count every gap between words, bound or not, so "Last used 3 days ago" stays long enough to wrap.
+    val gaps = plain.indices.count { (plain[it] == ' ' || plain[it] == NO_BREAK_SPACE) && !breakable(it) }
+    if (gaps > SHORT_FACT_SPACES) return plain
+    return plain.mapIndexed { index, char -> if (char == ' ' && !breakable(index)) NO_BREAK_SPACE else char }
+        .joinToString("")
 }
+
+/** After these a list inside a fact may wrap: the comma of ", " and the Chinese and Japanese "、". */
+private val LIST_SEPARATORS = setOf(',', '，', '、', ';', '；')
 
 private fun breaksBetweenCharacters(char: Char): Boolean =
     when (Character.UnicodeScript.of(char.code)) {
