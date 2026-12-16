@@ -1,5 +1,6 @@
 package dev.zerotermux.common
 
+import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
@@ -64,6 +65,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
@@ -82,8 +84,9 @@ internal fun AppTopBar(
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val scale = LocalDensity.current.fontScale
-    val height = if (scale >= 1.4f) (80 + (scale - 1.4f) * 80).dp else 64.dp
+    val height = if (!landscape && scale >= 1.4f) (80 + (scale - 1.4f) * 80).dp else 64.dp
     TopAppBar(
         title = {
             // The branded title and plain titles share one transition, so every page change fades the title.
