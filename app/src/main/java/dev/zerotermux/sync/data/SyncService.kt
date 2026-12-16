@@ -57,7 +57,6 @@ internal class SyncService(
     val settings: LocalSyncSettings,
     /** The sealed sync secrets; exposed for MCP credential-status flags and writes. */
     val secrets: SyncSecrets,
-    private val secrets: SyncSecrets,
     private val keyStore: SshKeyStore,
     private val scope: CoroutineScope,
     private val exportConfig: () -> SyncAppConfig,

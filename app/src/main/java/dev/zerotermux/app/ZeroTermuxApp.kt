@@ -1632,7 +1632,6 @@ internal fun ZeroTermuxApp(
                         )
                     } } }
                         }
-                    }
                 }
             }
         }
