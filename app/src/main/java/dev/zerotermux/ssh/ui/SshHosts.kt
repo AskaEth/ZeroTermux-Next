@@ -199,8 +199,8 @@ internal fun SshHostDialog(
                 ActionTextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) }
             },
             confirmButton = {
-                ActionTextButton(onClick = onDelete) {
-                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                ActionTextButton(onClick = onDelete, contentColor = MaterialTheme.colorScheme.error) {
+                    Text(stringResource(R.string.delete))
                 }
             },
         )
