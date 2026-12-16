@@ -519,7 +519,8 @@ export function createToolsBackend() {
 
     async saveTemplate(template) {
       requireTool("access/templates/save");
-      await tool("access/templates/save", { template });
+      const result = await tool("access/templates/save", { template });
+      return result?.template ? normTemplate(result.template) : null;
     },
 
     async deleteTemplate(templateId) {
@@ -615,13 +616,9 @@ export function createToolsBackend() {
       return tool("ai/chat-answer", { sessionId: String(sessionKey), approved: Boolean(approved) });
     },
 
-    // --- access: no catalog tools yet -----------------------------------------------
-    listServices: unsupportedOp("access/services"),
-    listTemplates: unsupportedOp("access/templates"),
-    saveTemplate: unsupportedOp("access/templates/save"),
-    deleteTemplate: unsupportedOp("access/templates/delete"),
-    updateServicePermission: unsupportedOp("access/services/permission"),
-    accessInfo: unsupportedOp("access/info"),
+    // --- access: service lifecycle ops not in catalog yet -------------------------
+    setServiceDisabled: unsupportedOp("access/services/set-disabled"),
+    deleteService: unsupportedOp("access/services/delete"),
 
     // --- web-only ops: no catalog tools yet ---------------------------------------
     exportDownloadUrl: (id) => Promise.resolve(`/api/environments/${encodeURIComponent(id)}/export`),

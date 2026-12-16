@@ -71,22 +71,28 @@ let sshKeysSummary = null;
 let syncSummary = null;
 let profilesSummary = null;
 let aiSummary = null;
+let mcpSummary = null;
+let templatesSummary = null;
 
 function settingsIndex() {
   return mountPage(async () => {
     // Row values come from the phone; a zone the transport cannot read shows no value.
-    sshKeysSummary = syncSummary = profilesSummary = aiSummary = null;
+    sshKeysSummary = syncSummary = profilesSummary = aiSummary = mcpSummary = templatesSummary = null;
     const b = backend();
-    const [keys, sync, profiles, ai] = await Promise.all([
+    const [keys, sync, profiles, ai, services, templates] = await Promise.all([
       can(b, "ssh") && supports(b, "ssh/keys") ? b.listSshKeys() : null,
       can(b, "sync") && supports(b, "sync/status") ? b.syncStatus() : null,
       can(b, "profiles") && supports(b, "profiles/list") ? b.listProfiles() : null,
       supports(b, "ai/read") ? b.aiRead() : null,
+      can(b, "settings") && supports(b, "access/services") ? b.listServices() : null,
+      can(b, "settings") && supports(b, "access/templates") ? b.listTemplates() : null,
     ]);
     if (keys) sshKeysSummary = keys.length ? tp("ssh_keys_count", keys.length, keys.length) : t("ssh_keys_none");
     if (sync) syncSummary = sync.configured ? syncOutcomeText(sync) : t("sync_not_configured");
     if (profiles) profilesSummary = tp("runtime_profiles_count", profiles.length, profiles.length);
     if (ai) aiSummary = ai.enabled ? (ai.connection?.model ?? t("ai_no_connection")) : t("ai_off");
+    if (services) mcpSummary = tp("mcp_services_count", services.length, services.length);
+    if (templates) templatesSummary = tp("access_templates_count", templates.length, templates.length);
     return settingsIndexView();
   });
 }
@@ -103,6 +109,8 @@ function settingsIndexView() {
       profilesSummary != null ? actionRow({ label: t("runtime_profiles"), value: profilesSummary, onClick: () => navigate("/settings/profiles") }) : null,
       sshKeysSummary != null ? actionRow({ label: t("ssh_keys"), value: sshKeysSummary, onClick: () => navigate("/settings/ssh-keys") }) : null,
       aiSummary != null ? actionRow({ label: t("ai_assistant"), value: aiSummary, onClick: () => navigate("/settings/ai") }) : null,
+      mcpSummary != null ? actionRow({ label: t("mcp"), value: mcpSummary, onClick: () => navigate("/settings/mcp") }) : null,
+      templatesSummary != null ? actionRow({ label: t("access_templates"), value: templatesSummary, onClick: () => navigate("/settings/templates") }) : null,
       actionRow({ label: t("about"), onClick: () => navigate("/settings/about") })),
   ]);
 }

@@ -941,3 +941,19 @@ html[data-vt="list"]::view-transition-new(*):only-child { animation: zt-fade 160
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { animation: none !important; transition: none !important; }
+
+/* MCP services & permission templates */
+.zt-access-identity { padding: 8px 16px 4px; }
+.zt-access-detail-head { display: flex; align-items: flex-start; gap: 12px; }
+.zt-access-detail-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.zt-access-name { display: inline-flex; align-items: center; gap: 6px; }
+.zt-access-perm-line { display: inline-flex; align-items: center; gap: 6px; }
+.zt-access-perm-line.is-full-access { color: var(--bad); }
+.zt-access-warn { color: var(--bad); flex: none; }
+.zt-access-warn.is-small { width: 16px; height: 16px; }
+.zt-access-warn-icon { color: var(--bad); }
+.zt-access-zone.is-locked, .zt-row-group.is-locked, .zt-settings-block.is-locked { opacity: .52; pointer-events: none; }
+.zt-scope-group { margin-top: 8px; }
+.zt-scope-item { padding-left: 44px; }
+.zt-dialog-stack { display: flex; flex-direction: column; gap: 10px; }
+.zt-dialog-choices { margin-top: 4px; }
