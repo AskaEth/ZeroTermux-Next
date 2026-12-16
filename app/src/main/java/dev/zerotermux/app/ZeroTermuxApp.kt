@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -171,6 +172,7 @@ internal fun ZeroTermuxApp(
     // Returning from the background restores the exact page through saved state; a fresh launch
     // opens the start page, where the home offers a one-line way back to the last session.
     val nav = rememberAppNavigation(navigation.startPage)
+    val pageStates = rememberSaveableStateHolder()
     // Automatic sync gets one check per return to the foreground; the engine applies its own gates.
     LifecycleResumeEffect(Unit) {
         model.syncService.onForegrounded()
@@ -370,12 +372,27 @@ internal fun ZeroTermuxApp(
         pendingPluginScope = null
         pluginInspection = null
     }
+    // One builder for the shown page and the one back would reveal, so the predictive back
+    // preview seeks toward exactly the key the navigation then lands on.
+    fun keyFor(page: Page?) = ScreenKey(
+        page = page,
+        environmentId = nav.environmentId.takeIf { page == Page.Terminal || page == Page.Details },
+        itemId = nav.pluginId.takeIf { page == Page.PluginDetail || page == Page.PluginHome }
+            ?: nav.sshKeyId.takeIf { page == Page.SshKeyDetail }
+            ?: nav.accessTemplateId.takeIf { page == Page.AccessTemplateDetail }
+            ?: nav.mcpServiceId.takeIf { page == Page.McpService || page == Page.McpServicePermission }
+            ?: nav.licenseId.takeIf { page == Page.LicenseDetail },
+        sshHostId = sshHost?.id.takeIf { page == Page.SshTerminal },
+        depth = nav.depthOf(page),
+    )
+    val screenKey = keyFor(nav.page)
     fun closePage() {
         // Leaving the import confirm any way but a finished install drops the pending package.
         if (nav.page == Page.PluginImport) clearPendingPluginImport()
         // Repair context ends with the page however it was left — the exit button or the
         // back gesture — so plugins and the work repair deferred come back together.
         if (nav.page == Page.Repair) model.exitRepairMode()
+        if (nav.page != null) pageStates.removeState(screenKey.toString())
         nav.back(environmentExists = environment != null)
     }
     fun confirmPluginImport() {
@@ -558,21 +575,6 @@ internal fun ZeroTermuxApp(
         // Only one sign-in can run at a time; a stale attempt for something else is abandoned.
         model.beginSshReauth(host, request.sessionId)
     }
-
-    // One builder for the shown page and the one back would reveal, so the predictive back
-    // preview seeks toward exactly the key the navigation then lands on.
-    fun keyFor(page: Page?) = ScreenKey(
-        page = page,
-        environmentId = nav.environmentId.takeIf { page == Page.Terminal || page == Page.Details },
-        itemId = nav.pluginId.takeIf { page == Page.PluginDetail || page == Page.PluginHome }
-            ?: nav.sshKeyId.takeIf { page == Page.SshKeyDetail }
-            ?: nav.accessTemplateId.takeIf { page == Page.AccessTemplateDetail }
-            ?: nav.mcpServiceId.takeIf { page == Page.McpService || page == Page.McpServicePermission }
-            ?: nav.licenseId.takeIf { page == Page.LicenseDetail },
-        sshHostId = sshHost?.id.takeIf { page == Page.SshTerminal },
-        depth = nav.depthOf(page),
-    )
-    val screenKey = keyFor(nav.page)
 
     var repairedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var pluginsDisabled by rememberSaveable { mutableStateOf(false) }
@@ -932,10 +934,11 @@ internal fun ZeroTermuxApp(
         },
         label = "page",
     ) { key ->
-        Box(
-            Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-        ) {
+        pageStates.SaveableStateProvider(key.toString()) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
             // The leaving page keeps drawing what it showed, even after its state was cleared.
             val environment = latestNonNull(snapshot.environments.find { it.id == key.environmentId })
             val terminalSession = latestNonNull(
@@ -1526,7 +1529,9 @@ internal fun ZeroTermuxApp(
                         targetState = nav.destination,
                         transitionSpec = { fadeThrough() },
                         label = "destination",
-                    ) { shown -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { when (shown) {
+                    ) { shown ->
+                        pageStates.SaveableStateProvider(shown.name) {
+                            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { when (shown) {
                         Destination.Environments -> EnvironmentHome(
                             snapshot = snapshot,
                             sshHosts = ssh.hosts,
@@ -1626,8 +1631,11 @@ internal fun ZeroTermuxApp(
                             modifier = modifier,
                         )
                     } } }
+                        }
+                    }
                 }
             }
+        }
         }
     }
 
