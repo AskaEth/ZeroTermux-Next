@@ -11,7 +11,13 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The minimal HTTP/1.1 surface the access servers need: request-head parsing with
@@ -154,6 +160,9 @@ internal class HttpConnection(
     private val socket: Socket,
     private val route: suspend (HttpRequestHead, HttpBodyReader) -> HttpReply,
     private val requestTimeoutMs: Long,
+    private val sseKeepaliveMs: Long = DEFAULT_SSE_KEEPALIVE_MS,
+    private val wsPingIntervalMs: Long = DEFAULT_WS_PING_INTERVAL_MS,
+    private val wsPongTimeoutMs: Long = DEFAULT_WS_PONG_TIMEOUT_MS,
 ) {
     /** End of the in-flight request's head+body budget, in System.nanoTime() units. */
     private var requestDeadlineNanos = 0L
@@ -214,7 +223,7 @@ internal class HttpConnection(
                         socket.soTimeout = 0
                         val ws = WebSocketSession(input, output)
                         try {
-                            reply.session(ws)
+                            runWebSocketSession(ws, reply.session)
                         } catch (e: WsException) {
                             // A protocol violation still owes the peer its close code;
                             // a dead socket makes that best-effort.
@@ -232,7 +241,7 @@ internal class HttpConnection(
                             if (head.method == "HEAD") {
                                 writeChunkEnd(output)
                             } else {
-                                reply.chunks.collect { chunk -> writeChunk(output, chunk) }
+                                streamBody(output, reply)
                                 writeChunkEnd(output)
                             }
                         } catch (e: CancellationException) {
@@ -274,6 +283,79 @@ internal class HttpConnection(
         if (remaining <= 0) throw SocketTimeoutException("request deadline exceeded")
         val remainingMs = TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1)
         socket.soTimeout = minOf(remainingMs, HTTP_READ_TIMEOUT_MS).toInt()
+    }
+
+    private suspend fun runWebSocketSession(
+        ws: WebSocketSession,
+        session: suspend (WebSocketSession) -> Unit,
+    ) {
+        if (wsPingIntervalMs <= 0L) {
+            session(ws)
+            return
+        }
+        coroutineScope {
+            val sessionJob = launch { session(ws) }
+            val heartbeatJob = launch {
+                while (isActive && !ws.isClosed) {
+                    delay(wsPingIntervalMs)
+                    if (ws.isClosed) break
+                    val pingSentAt = System.nanoTime()
+                    try {
+                        ws.sendPing()
+                    } catch (_: IOException) {
+                        closeSocketQuietly()
+                        sessionJob.cancel()
+                        return@launch
+                    }
+                    delay(wsPongTimeoutMs)
+                    if (!ws.isClosed && !ws.hasInboundSince(pingSentAt)) {
+                        closeSocketQuietly()
+                        sessionJob.cancel()
+                        return@launch
+                    }
+                }
+            }
+            sessionJob.join()
+            heartbeatJob.cancel()
+        }
+    }
+
+    private suspend fun streamBody(output: OutputStream, reply: HttpReply.Stream) {
+        val isEventStream = reply.headers.any { (name, value) ->
+            name.equals("Content-Type", ignoreCase = true) &&
+                value.contains("text/event-stream", ignoreCase = true)
+        }
+        if (!isEventStream || sseKeepaliveMs <= 0L) {
+            reply.chunks.collect { chunk -> writeChunk(output, chunk) }
+            return
+        }
+        val writeMutex = Mutex()
+        coroutineScope {
+            val keepaliveJob = launch {
+                while (isActive) {
+                    delay(sseKeepaliveMs)
+                    writeMutex.withLock {
+                        writeChunk(output, SSE_KEEPALIVE_BYTES)
+                    }
+                }
+            }
+            try {
+                reply.chunks.collect { chunk ->
+                    writeMutex.withLock {
+                        writeChunk(output, chunk)
+                    }
+                }
+            } finally {
+                keepaliveJob.cancel()
+            }
+        }
+    }
+
+    private fun closeSocketQuietly() {
+        try {
+            socket.close()
+        } catch (_: IOException) {
+        }
     }
 
     private fun writeInterim100(output: OutputStream) {
@@ -411,6 +493,10 @@ internal class HttpConnection(
         val DATE_FORMAT = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("GMT") }
         const val INPUT_BUFFER_BYTES = 16 * 1024
+        const val DEFAULT_SSE_KEEPALIVE_MS = 15_000L
+        const val DEFAULT_WS_PING_INTERVAL_MS = 15_000L
+        const val DEFAULT_WS_PONG_TIMEOUT_MS = 15_000L
+        val SSE_KEEPALIVE_BYTES = ": keepalive\n\n".toByteArray(Charsets.UTF_8)
     }
 
     private fun httpDate(): String = synchronized(DATE_FORMAT) { DATE_FORMAT.format(Date()) }
