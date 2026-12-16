@@ -71,6 +71,7 @@ import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.relativeTime
+import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
@@ -1105,7 +1106,7 @@ private fun ChangeGroup(title: String, items: List<Int>) {
 @Composable
 private fun taskStatusText(task: PluginTaskInfo): String {
     val now = rememberNow()
-    val schedule = stringResource(R.string.plugin_task_schedule, task.everyMinutes)
+    val schedule = pluralStringResource(R.plurals.plugin_task_schedule, task.everyMinutes, task.everyMinutes)
     val status = when {
         task.stopped -> stringResource(R.string.plugin_task_stopped)
         task.lastRunAt == null -> stringResource(R.string.plugin_task_never_run)

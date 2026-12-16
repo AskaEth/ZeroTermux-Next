@@ -36,7 +36,7 @@
     <string name="runtime_root_failed">La demande d\'autorisation root a échoué</string>
     <string name="runtime_checking">Vérification</string>
     <string name="runtime_profile">Configuration</string>
-    <string name="runtime_profiles">Configurations d\'exécution</string>
+    <string name="runtime_profiles">Configurations</string>
     <string name="runtime_profile_default">Par défaut</string>
     <string name="runtime_profile_new">Nouvelle configuration</string>
     <string name="runtime_profile_edit">Modifier la configuration</string>
@@ -172,8 +172,8 @@
     <string name="sync_worker_url">URL du Worker</string>
     <string name="sync_optional_user">Nom d\'utilisateur (facultatif)</string>
     <string name="sync_optional_directory">Dossier distant (facultatif)</string>
-    <string name="save_sync_config">Enregistrer la configuration</string>
-    <string name="sync_config_saved">Configuration enregistrée</string>
+    <string name="save_sync_config">Enregistrer les réglages de synchronisation</string>
+    <string name="sync_config_saved">Réglages de synchronisation enregistrés</string>
     <string name="sync_now">Synchroniser</string>
     <string name="sync_restore">Restaurer depuis le distant</string>
     <string name="sync_running">Synchronisation…</string>
@@ -200,7 +200,7 @@
     <string name="sync_fail_unsupported">Cette destination de synchronisation ne prend pas en charge l\'écriture sûre.</string>
     <string name="sync_fail_write_denied">Le serveur de synchronisation a refusé l\'écriture</string>
     <string name="sync_key_sync">Synchronisation des clés privées</string>
-    <string name="sync_key_sync_hint">Les clés privées SSH sont chiffrées avec la phrase de passe de synchronisation et synchronisées avec la configuration.</string>
+    <string name="sync_key_sync_hint">Les clés privées SSH sont chiffrées avec la phrase de passe de synchronisation et synchronisées avec les réglages de synchronisation.</string>
     <string name="sync_key_sync_set">Définie</string>
     <string name="sync_key_sync_enable">Définir la phrase de synchronisation</string>
     <string name="sync_key_sync_change">Modifier</string>
@@ -241,7 +241,7 @@
     <string name="sync_item_navigation">Navigation</string>
     <string name="sync_item_language">Langue</string>
     <string name="sync_section_hosts">Hôtes SSH</string>
-    <string name="sync_section_profiles">Profils d\'exécution</string>
+    <string name="sync_section_profiles">Configurations</string>
     <string name="sync_section_plugins">Plugins</string>
     <string name="sync_section_settings">Apparence et langue</string>
     <string name="sync_section_keys">Clés SSH privées</string>
@@ -256,8 +256,8 @@
     <string name="sync_secret_unreadable">Le mot de passe ou le jeton enregistré est illisible. Saisissez-le à nouveau.</string>
     <string name="sync_workers_deploy">Déployer sur Cloudflare</string>
     <string name="sync_workers_deploy_hint">Le déploiement demande de définir un jeton. Une fois le déploiement terminé, saisissez le même jeton dans le champ %1$s ci-dessous.</string>
-    <string name="sync_auto">Envoyer la configuration automatiquement</string>
-    <string name="sync_auto_hint">Vérifié à chaque retour dans l\'application : tant que le distant n\'a pas changé, les modifications de configuration sont envoyées au plus une fois toutes les 24 heures ; les modifications distantes sont seulement signalées, jamais téléchargées. Les clés privées ne sont pas incluses.</string>
+    <string name="sync_auto">Envoyer automatiquement les réglages de synchronisation</string>
+    <string name="sync_auto_hint">Vérifié à chaque retour dans l’application : tant que le distant n’a pas changé, les modifications des réglages de synchronisation sont envoyées au plus une fois toutes les 24 heures ; les modifications distantes sont seulement signalées, jamais téléchargées. Les clés privées ne sont pas incluses.</string>
     <string name="sync_snapshots">Versions avant synchronisation</string>
     <string name="sync_snapshots_empty">Aucune pour l\'instant</string>
     <string name="sync_snapshot_origin_local">Cet appareil</string>
@@ -328,7 +328,6 @@
     <string name="clear_selection">Tout désélectionner</string>
     <string name="action_export">Exporter</string>
     <string name="action_delete">Supprimer</string>
-    <string name="batch_export_result">Environnements exportés : %1$d sur %2$d.</string>
     <string name="batch_delete_configs_only">Les fichiers des environnements sélectionnés sont supprimés avec eux et ne peuvent pas être récupérés.</string>
     <string name="batch_delete_ssh_hosts">Les sessions des hôtes SSH sélectionnés se terminent et leurs clés d\'hôte approuvées sont supprimées. Les clés qu\'ils utilisent pour se connecter restent dans Clés SSH.</string>
     <string name="add_environment">Ajouter un environnement</string>
@@ -411,7 +410,7 @@
     <string name="uninstall_body">Ses paramètres et données seront supprimés. Pour ne plus l\'utiliser pour l\'instant, désactivez « Activé ».</string>
     <string name="plugin_no_results">Aucun plugin correspondant</string>
     <string name="all_environments">Tous les environnements</string>
-    <string name="plugin_installs">%1$s installations</string>
+    <string name="plugin_installs">%1$s installations</string>
     <string name="plugin_download_stalled">Le téléchargement s\'est arrêté. Vérifiez la connexion et réessayez.</string>
     <string name="list_separator">", "</string>
     <string name="just_now">à l\'instant</string>
@@ -448,7 +447,6 @@
     <string name="plugin_secret_show">Afficher le secret</string>
     <string name="plugin_secret_hide">Masquer le secret</string>
     <string name="plugin_secret_clear">Effacer</string>
-    <string name="plugin_task_schedule">Toutes les %1$d minutes</string>
     <string name="plugin_task_stopped">Arrêtée</string>
     <string name="plugin_task_never_run">Jamais exécutée</string>
     <string name="plugin_task_last_run">Dernière exécution %1$s</string>
@@ -849,8 +847,8 @@
     <string name="ssh_hosts_unreadable_body">Les hôtes SSH enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.</string>
     <string name="ssh_keys_unreadable_title">Impossible de lire les clés SSH</string>
     <string name="ssh_keys_unreadable_body">Les clés SSH enregistrées n’ont pas pu être lues. Rien n’a été modifié ni supprimé.</string>
-    <string name="runtime_profiles_unreadable_title">Impossible de lire les configurations d\'exécution</string>
-    <string name="runtime_profiles_unreadable_body">Les configurations d\'exécution enregistrées n’ont pas pu être lues. Rien n’a été modifié ni supprimé.</string>
+    <string name="runtime_profiles_unreadable_title">Impossible de lire les configurations</string>
+    <string name="runtime_profiles_unreadable_body">Les configurations enregistrées n’ont pas pu être lues. Rien n’a été modifié ni supprimé.</string>
     <string name="stored_data_unreadable">Illisible</string>
     <string name="ai_sessions">Sessions IA</string>
     <string name="ai_session_working">L’IA travaille</string>
@@ -879,7 +877,7 @@
     <string name="plugin_kind_hook">Scripts exécutés à la création, au démarrage ou à l\'arrêt des environnements, ou à l\'ouverture des sessions</string>
     <string name="plugin_kind_terminal_status">Ligne d’état du terminal</string>
     <string name="plugin_kind_secret">Secrets que vous saisissez</string>
-    <string name="plugin_exec_modify_environment">Modifier le nom, la configuration d’exécution et le shell de connexion de l’environnement</string>
+    <string name="plugin_exec_modify_environment">Modifier le nom, la configuration et le shell de connexion de l’environnement</string>
     <string name="plugin_page_info">À propos de cette page</string>
     <string name="ai_address_hint_openai">https://service.example/v1</string>
     <string name="ai_address_hint_anthropic">https://service.example</string>
@@ -952,7 +950,7 @@
     <string name="access_zone_ssh">SSH</string>
     <string name="access_zone_plugins">Plugins</string>
     <string name="access_zone_sync">Synchronisation</string>
-    <string name="access_zone_profiles">Configurations d’exécution</string>
+    <string name="access_zone_profiles">Configurations</string>
     <string name="access_zone_settings">Réglages</string>
     <string name="access_level_none">Aucun</string>
     <string name="access_level_read">Lecture</string>
@@ -1073,6 +1071,11 @@
         <item quantity="many">Importera %1$d clés privées</item>
         <item quantity="other">Importera %1$d clés privées</item>
     </plurals>
+    <plurals name="batch_export_result">
+        <item quantity="one">%1$d sur %2$d environnement exporté.</item>
+        <item quantity="many">%1$d sur %2$d environnements exportés.</item>
+        <item quantity="other">%1$d sur %2$d environnements exportés.</item>
+    </plurals>
     <plurals name="close_sessions_confirm">
         <item quantity="one">Fermer %d session ?</item>
         <item quantity="many">Fermer %d de sessions ?</item>
@@ -1147,6 +1150,11 @@
         <item quantity="one">il y a %d jour</item>
         <item quantity="many">il y a %d de jours</item>
         <item quantity="other">il y a %d jours</item>
+    </plurals>
+    <plurals name="plugin_task_schedule">
+        <item quantity="one">Toutes les %1$d minute</item>
+        <item quantity="many">Toutes les %1$d minutes</item>
+        <item quantity="other">Toutes les %1$d minutes</item>
     </plurals>
     <plurals name="switch_session">
         <item quantity="one">Changer de session, %d ouverte</item>

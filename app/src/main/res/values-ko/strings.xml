@@ -36,7 +36,7 @@
     <string name="runtime_root_failed">root 인증 요청에 실패했습니다</string>
     <string name="runtime_checking">확인 중</string>
     <string name="runtime_profile">구성</string>
-    <string name="runtime_profiles">런타임 구성</string>
+    <string name="runtime_profiles">구성</string>
     <string name="runtime_profile_default">기본</string>
     <string name="runtime_profile_new">새 구성 만들기</string>
     <string name="runtime_profile_edit">구성 수정</string>
@@ -172,8 +172,8 @@
     <string name="sync_worker_url">Worker URL</string>
     <string name="sync_optional_user">사용자 이름(선택 사항)</string>
     <string name="sync_optional_directory">원격 폴더(선택 사항)</string>
-    <string name="save_sync_config">설정 저장</string>
-    <string name="sync_config_saved">설정이 저장되었습니다.</string>
+    <string name="save_sync_config">동기화 설정 저장</string>
+    <string name="sync_config_saved">동기화 설정을 저장했습니다</string>
     <string name="sync_now">지금 동기화</string>
     <string name="sync_restore">원격에서 복원</string>
     <string name="sync_running">동기화 중…</string>
@@ -200,7 +200,7 @@
     <string name="sync_fail_unsupported">이 동기화 대상은 안전한 쓰기를 지원하지 않습니다.</string>
     <string name="sync_fail_write_denied">동기화 서버가 쓰기를 거부함</string>
     <string name="sync_key_sync">개인 키 동기화</string>
-    <string name="sync_key_sync_hint">SSH 개인 키는 동기화 암호 문구로 암호화되어 구성과 함께 동기화됩니다.</string>
+    <string name="sync_key_sync_hint">SSH 개인 키는 동기화 암호로 암호화되어 동기화 설정과 함께 동기화됩니다.</string>
     <string name="sync_key_sync_set">설정됨</string>
     <string name="sync_key_sync_enable">동기화 암호문 설정</string>
     <string name="sync_key_sync_change">변경</string>
@@ -241,7 +241,7 @@
     <string name="sync_item_navigation">탐색</string>
     <string name="sync_item_language">언어</string>
     <string name="sync_section_hosts">SSH 호스트</string>
-    <string name="sync_section_profiles">런타임 프로필</string>
+    <string name="sync_section_profiles">구성</string>
     <string name="sync_section_plugins">플러그인</string>
     <string name="sync_section_settings">모양과 언어</string>
     <string name="sync_section_keys">SSH 개인 키</string>
@@ -256,8 +256,8 @@
     <string name="sync_secret_unreadable">저장된 비밀번호 또는 토큰을 읽을 수 없습니다. 다시 입력하세요.</string>
     <string name="sync_workers_deploy">Cloudflare에 배포</string>
     <string name="sync_workers_deploy_hint">배포할 때 토큰을 설정합니다. 배포가 끝나면 같은 토큰을 아래 %1$s 칸에 입력하세요.</string>
-    <string name="sync_auto">구성 자동 업로드</string>
-    <string name="sync_auto_hint">앱으로 돌아올 때마다 확인합니다. 원격이 바뀌지 않은 동안 구성 변경 사항을 24시간에 최대 한 번 업로드합니다. 원격 변경 사항은 알리기만 하고 다운로드하지 않습니다. 개인 키는 포함되지 않습니다.</string>
+    <string name="sync_auto">동기화 설정 자동 업로드</string>
+    <string name="sync_auto_hint">앱으로 돌아올 때마다 확인합니다. 원격이 변경되지 않은 동안에는 동기화 설정 변경을 24시간에 최대 한 번 업로드합니다. 원격의 변경은 알려 주기만 하고 내려받지 않습니다. 개인 키는 포함되지 않습니다.</string>
     <string name="sync_snapshots">동기화 전 버전</string>
     <string name="sync_snapshots_empty">아직 없음</string>
     <string name="sync_snapshot_origin_local">이 기기</string>
@@ -328,7 +328,6 @@
     <string name="clear_selection">선택 해제</string>
     <string name="action_export">내보내기</string>
     <string name="action_delete">삭제</string>
-    <string name="batch_export_result">%2$d개 환경 중 %1$d개를 내보냈습니다.</string>
     <string name="batch_delete_configs_only">선택한 환경의 파일도 함께 삭제되며 복구할 수 없습니다.</string>
     <string name="batch_delete_ssh_hosts">선택한 SSH 호스트의 세션이 종료되고 신뢰한 호스트 키가 삭제됩니다. 로그인에 쓰는 키는 SSH 키에 남습니다.</string>
     <string name="add_environment">환경 추가</string>
@@ -448,7 +447,6 @@
     <string name="plugin_secret_show">비밀 값 표시</string>
     <string name="plugin_secret_hide">비밀 값 숨기기</string>
     <string name="plugin_secret_clear">지우기</string>
-    <string name="plugin_task_schedule">%1$d분마다</string>
     <string name="plugin_task_stopped">중지됨</string>
     <string name="plugin_task_never_run">실행된 적 없음</string>
     <string name="plugin_task_last_run">마지막 실행 %1$s</string>
@@ -849,8 +847,8 @@
     <string name="ssh_hosts_unreadable_body">저장된 SSH 호스트를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
     <string name="ssh_keys_unreadable_title">SSH 키를 읽을 수 없습니다</string>
     <string name="ssh_keys_unreadable_body">저장된 SSH 키를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
-    <string name="runtime_profiles_unreadable_title">런타임 구성을 읽을 수 없습니다</string>
-    <string name="runtime_profiles_unreadable_body">저장된 런타임 구성을 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
+    <string name="runtime_profiles_unreadable_title">구성을 읽을 수 없습니다</string>
+    <string name="runtime_profiles_unreadable_body">저장된 구성을 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>
     <string name="stored_data_unreadable">읽을 수 없음</string>
     <string name="ai_sessions">AI 세션</string>
     <string name="ai_session_working">AI가 작업 중</string>
@@ -879,7 +877,7 @@
     <string name="plugin_kind_hook">환경 생성·시작·중지 및 세션 열기 시 실행되는 스크립트</string>
     <string name="plugin_kind_terminal_status">터미널 상태 줄</string>
     <string name="plugin_kind_secret">입력하는 비밀 값</string>
-    <string name="plugin_exec_modify_environment">환경의 이름, 실행 구성, 로그인 셸 변경</string>
+    <string name="plugin_exec_modify_environment">환경의 이름, 구성, 로그인 셸 변경</string>
     <string name="plugin_page_info">이 페이지 정보</string>
     <string name="ai_address_hint_openai">https://service.example/v1</string>
     <string name="ai_address_hint_anthropic">https://service.example</string>
@@ -952,7 +950,7 @@
     <string name="access_zone_ssh">SSH</string>
     <string name="access_zone_plugins">플러그인</string>
     <string name="access_zone_sync">동기화</string>
-    <string name="access_zone_profiles">실행 구성</string>
+    <string name="access_zone_profiles">구성</string>
     <string name="access_zone_settings">설정</string>
     <string name="access_level_none">없음</string>
     <string name="access_level_read">보기</string>
@@ -1065,6 +1063,9 @@
     <plurals name="sync_keys_import">
         <item quantity="other">개인 키 %1$d개를 가져옵니다</item>
     </plurals>
+    <plurals name="batch_export_result">
+        <item quantity="other">환경 %2$d개 중 %1$d개를 내보냈습니다.</item>
+    </plurals>
     <plurals name="close_sessions_confirm">
         <item quantity="other">세션 %d개를 닫을까요?</item>
     </plurals>
@@ -1109,6 +1110,9 @@
     </plurals>
     <plurals name="days_ago">
         <item quantity="other">%d일 전</item>
+    </plurals>
+    <plurals name="plugin_task_schedule">
+        <item quantity="other">%1$d분마다</item>
     </plurals>
     <plurals name="switch_session">
         <item quantity="other">세션 전환, 열려 있는 세션 %d개</item>

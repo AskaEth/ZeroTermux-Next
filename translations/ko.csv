@@ -33,8 +33,8 @@ runtime_root_checking,,Requesting root authorization,正在请求 root 授权,ro
 runtime_root_refused,,Root authorization was not granted,没有获得 root 授权,root 권한이 허용되지 않았습니다,
 runtime_root_failed,,The root request failed,root 授权请求失败,root 인증 요청에 실패했습니다,
 runtime_checking,,Checking,正在检查,확인 중,
-runtime_profile,,Configuration,配置方案,구성,
-runtime_profiles,,Configurations,配置方案,런타임 구성,check
+runtime_profile,,Configuration,方案,구성,
+runtime_profiles,,Configurations,配置方案,구성,done
 runtime_profile_default,,Default,默认,기본,
 runtime_profile_new,,New configuration,新建方案,새 구성 만들기,
 runtime_profile_edit,,Edit configuration,编辑方案,구성 수정,
@@ -171,8 +171,8 @@ sync_webdav_url,,WebDAV server URL,WebDAV 服务器地址,WebDAV 서버 URL,
 sync_worker_url,,Worker URL,Worker 地址,Worker URL,
 sync_optional_user,,Username (optional),用户名（可选）,사용자 이름(선택 사항),
 sync_optional_directory,,Remote folder (optional),远程目录（可选）,원격 폴더(선택 사항),
-save_sync_config,,Save sync settings,保存同步设置,설정 저장,check
-sync_config_saved,,Sync settings saved,已保存同步设置,설정이 저장되었습니다.,check
+save_sync_config,,Save sync settings,保存同步设置,동기화 설정 저장,done
+sync_config_saved,,Sync settings saved,已保存同步设置,동기화 설정을 저장했습니다,done
 sync_now,,Sync now,立即同步,지금 동기화,
 sync_restore,,Restore from remote,从远端恢复,원격에서 복원,
 sync_running,,Syncing…,正在同步…,동기화 중…,
@@ -199,7 +199,7 @@ sync_fail_remote_changed,,The remote changed during sync; try again later.,远�
 sync_fail_unsupported,,This sync destination does not support safe writes.,该同步位置不支持安全写入,이 동기화 대상은 안전한 쓰기를 지원하지 않습니다.,
 sync_fail_write_denied,,The sync server refused the write,同步服务器拒绝写入,동기화 서버가 쓰기를 거부함,
 sync_key_sync,,Private key sync,私钥同步,개인 키 동기화,
-sync_key_sync_hint,,SSH private keys are encrypted with the sync passphrase and synced with the sync settings.,SSH 私钥使用同步口令加密后随同步设置一同同步,SSH 개인 키는 동기화 암호 문구로 암호화되어 구성과 함께 동기화됩니다.,check
+sync_key_sync_hint,,SSH private keys are encrypted with the sync passphrase and synced with the sync settings.,SSH 私钥使用同步口令加密后随同步设置一同同步,SSH 개인 키는 동기화 암호로 암호화되어 동기화 설정과 함께 동기화됩니다.,done
 sync_key_sync_set,,Set,已设置,설정됨,
 sync_key_sync_enable,,Set sync passphrase,设置同步口令,동기화 암호문 설정,
 sync_key_sync_change,,Change,修改,변경,
@@ -241,7 +241,7 @@ sync_item_appearance,,Appearance,外观,화면,
 sync_item_navigation,,Navigation,导航,탐색,
 sync_item_language,,Language,语言,언어,
 sync_section_hosts,,SSH hosts,SSH 主机,SSH 호스트,
-sync_section_profiles,,Configurations,配置方案,런타임 프로필,check
+sync_section_profiles,,Configurations,配置方案,구성,done
 sync_section_plugins,,Plugins,插件,플러그인,
 sync_section_settings,,Appearance and language,外观与语言,모양과 언어,
 sync_section_keys,,SSH private keys,SSH 私钥,SSH 개인 키,
@@ -256,8 +256,8 @@ sync_user_invalid,,The user name cannot contain spaces or @.,用户名不能包�
 sync_secret_unreadable,,A saved password or token cannot be read. Enter it again.,保存的密码或令牌无法读取，请重新填写,저장된 비밀번호 또는 토큰을 읽을 수 없습니다. 다시 입력하세요.,
 sync_workers_deploy,,Deploy to Cloudflare,部署到 Cloudflare,Cloudflare에 배포,
 sync_workers_deploy_hint,,"Deployment asks you to set a token. Once deployed, enter the same token in the %1$s field below.",部署时需设置令牌，部署完成后请将同一令牌填入下方的 %1$s。,배포할 때 토큰을 설정합니다. 배포가 끝나면 같은 토큰을 아래 %1$s 칸에 입력하세요.,
-sync_auto,,Upload sync settings automatically,自动上传同步设置,구성 자동 업로드,check
-sync_auto_hint,,"Checked each time you return to the app: while the remote is unchanged, sync settings changes are uploaded at most once every 24 hours; remote changes are only reported, never downloaded. Private keys are left out.",每次回到应用时检查一次：远端没有变化时，上传本机的同步设置改动，每 24 小时最多一次；远端有变化时只提示，不会自动下载。私钥不参与自动上传。,앱으로 돌아올 때마다 확인합니다. 원격이 바뀌지 않은 동안 구성 변경 사항을 24시간에 최대 한 번 업로드합니다. 원격 변경 사항은 알리기만 하고 다운로드하지 않습니다. 개인 키는 포함되지 않습니다.,check
+sync_auto,,Upload sync settings automatically,自动上传同步设置,동기화 설정 자동 업로드,done
+sync_auto_hint,,"Checked each time you return to the app: while the remote is unchanged, sync settings changes are uploaded at most once every 24 hours; remote changes are only reported, never downloaded. Private keys are left out.",每次回到应用时检查一次：远端没有变化时，上传本机的同步设置改动，每 24 小时最多一次；远端有变化时只提示，不会自动下载。私钥不参与自动上传。,앱으로 돌아올 때마다 확인합니다. 원격이 변경되지 않은 동안에는 동기화 설정 변경을 24시간에 최대 한 번 업로드합니다. 원격의 변경은 알려 주기만 하고 내려받지 않습니다. 개인 키는 포함되지 않습니다.,done
 sync_snapshots,,Versions before sync,同步前的版本,동기화 전 버전,
 sync_snapshots_empty,,None yet,暂无记录,아직 없음,
 sync_snapshot_origin_local,,This device,本机,이 기기,
@@ -330,7 +330,7 @@ select_all,,Select all,全选,모두 선택,
 clear_selection,,Clear selection,清除全选,선택 해제,
 action_export,,Export,导出,내보내기,
 action_delete,,Delete,删除,삭제,
-batch_export_result,other,Exported %1$d of %2$d environments.,共 %2$d 个环境，已导出 %1$d 个。,,
+batch_export_result,other,Exported %1$d of %2$d environments.,共 %2$d 个环境，已导出 %1$d 个。,환경 %2$d개 중 %1$d개를 내보냈습니다.,done
 batch_delete_configs_only,,The files in the selected environments are deleted with them and cannot be recovered.,所选环境中的文件将一并删除，无法恢复。,선택한 환경의 파일도 함께 삭제되며 복구할 수 없습니다.,
 close_sessions_confirm,other,Close %d sessions?,关闭 %d 个会话？,세션 %d개를 닫을까요?,
 close_sessions_busy,other,%d of them still have a program running or the AI operating them. Closing ends them.,其中 %d 个会话仍有程序运行或 AI 正在操作，关闭后会一并终止。,그중 %d개 세션에서 프로그램이 실행 중이거나 AI가 작업 중입니다. 닫으면 종료됩니다.,
@@ -422,8 +422,7 @@ uninstall_confirm,,Uninstall %1$s?,卸载 %1$s？,%1$s을(를) 제거할까요?,
 uninstall_body,,"Its settings and data will be removed. To stop using it for now, turn off Enabled instead.",插件的设置和数据会一并删除。若仅需暂时停用，可关闭“启用”。,플러그인의 설정과 데이터가 삭제됩니다. 당분간 사용하지 않으려면 “사용”을 끄세요.,
 plugin_no_results,,No matching plugins,没有符合条件的插件,일치하는 플러그인이 없습니다,
 all_environments,,All environments,所有环境,모든 환경,
-plugin_installs,,%1$s installs,%1$s 次安装,%1$s회 설치,
-plugin_installs,other,%1$s installs,%1$s 次安装,,
+plugin_installs,,%1$s installs,%1$s 次安装,%1$s회 설치,done
 plugin_download_stalled,,The download stopped making progress. Check the connection and try again.,下载停滞。请检查网络后重试。,다운로드가 중단되었습니다. 연결을 확인하고 다시 시도하세요.,
 session_count,other,%d sessions,%d 个会话,세션 %d개,
 duration_minutes,other,%d min,%d 分钟,%d분,
@@ -466,8 +465,7 @@ plugin_secret_unreadable,,The saved secret cannot be read. Enter it again.,保�
 plugin_secret_show,,Show secret,显示密钥,비밀 값 표시,
 plugin_secret_hide,,Hide secret,隐藏密钥,비밀 값 숨기기,
 plugin_secret_clear,,Clear,清除,지우기,
-plugin_task_schedule,,Every %1$d minutes,每 %1$d 分钟,%1$d분마다,
-plugin_task_schedule,other,Every %1$d minutes,每 %1$d 分钟,,
+plugin_task_schedule,other,Every %1$d minutes,每 %1$d 分钟,%1$d분마다,done
 plugin_task_stopped,,Stopped,已停止,중지됨,
 plugin_task_never_run,,Never run,尚未运行,실행된 적 없음,
 plugin_task_last_run,,Last run %1$s,上次运行 %1$s,마지막 실행 %1$s,
@@ -878,8 +876,8 @@ ssh_hosts_unreadable_title,,SSH host list could not be read,SSH 主机列表无�
 ssh_hosts_unreadable_body,,The saved SSH hosts could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 主机，数据未做任何更改。,저장된 SSH 호스트를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.,
 ssh_keys_unreadable_title,,SSH keys could not be read,SSH 密钥无法读取,SSH 키를 읽을 수 없습니다,
 ssh_keys_unreadable_body,,The saved SSH keys could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 密钥，数据未做任何更改。,저장된 SSH 키를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.,
-runtime_profiles_unreadable_title,,Configurations could not be read,配置方案无法读取,런타임 구성을 읽을 수 없습니다,check
-runtime_profiles_unreadable_body,,The saved configurations could not be read. Nothing has been changed or deleted.,无法读取已保存的配置方案，数据未做任何更改。,저장된 런타임 구성을 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.,check
+runtime_profiles_unreadable_title,,Configurations could not be read,配置方案无法读取,구성을 읽을 수 없습니다,done
+runtime_profiles_unreadable_body,,The saved configurations could not be read. Nothing has been changed or deleted.,无法读取已保存的配置方案，数据未做任何更改。,저장된 구성을 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.,done
 stored_data_unreadable,,Cannot be read,无法读取,읽을 수 없음,
 ai_sessions,,AI sessions,AI 会话,AI 세션,
 ai_session_working,,AI is working,AI 正在工作,AI가 작업 중,
@@ -908,7 +906,7 @@ plugin_kind_on_boot,,Scripts that run on boot,开机运行的脚本,부팅 시 �
 plugin_kind_hook,,"Scripts run when environments are created, start or stop, or sessions open",环境创建、启动、停止和会话打开时运行的脚本,환경 생성·시작·중지 및 세션 열기 시 실행되는 스크립트,
 plugin_kind_terminal_status,,Terminal status line,终端状态行,터미널 상태 줄,
 plugin_kind_secret,,Secrets you enter,由你填写的密钥,입력하는 비밀 값,
-plugin_exec_modify_environment,,"Change the environment's name, configuration and login shell",修改环境的名称、配置方案和登录 Shell,"환경의 이름, 실행 구성, 로그인 셸 변경",check
+plugin_exec_modify_environment,,"Change the environment's name, configuration and login shell",修改环境的名称、配置方案和登录 Shell,"환경의 이름, 구성, 로그인 셸 변경",done
 plugin_page_info,,About this page,关于本页,이 페이지 정보,
 ai_address_hint_openai,,https://service.example/v1,https://服务地址/v1,https://service.example/v1,
 ai_address_hint_anthropic,,https://service.example,https://服务地址,https://service.example,
@@ -982,7 +980,7 @@ access_zone_files,,Files,文件,파일,
 access_zone_ssh,,SSH,SSH,SSH,
 access_zone_plugins,,Plugins,插件,플러그인,
 access_zone_sync,,Sync,同步,동기화,
-access_zone_profiles,,Configurations,配置方案,실행 구성,check
+access_zone_profiles,,Configurations,配置方案,구성,done
 access_zone_settings,,Settings,设置,설정,
 access_level_none,,None,不可用,없음,
 access_level_read,,View,只读,보기,

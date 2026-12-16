@@ -485,10 +485,6 @@
     <string name="plugin_no_results">No matching plugins</string>
     <string name="all_environments">All environments</string>
     <string name="plugin_installs">%1$s installs</string>
-    <plurals name="plugin_installs">
-        <item quantity="one">%1$s install</item>
-        <item quantity="other">%1$s installs</item>
-    </plurals>
     <string name="plugin_download_stalled">The download stopped making progress. Check the connection and try again.</string>
     <plurals name="session_count">
         <item quantity="one">%d session</item>
@@ -549,7 +545,6 @@
     <string name="plugin_secret_show">Show secret</string>
     <string name="plugin_secret_hide">Hide secret</string>
     <string name="plugin_secret_clear">Clear</string>
-    <string name="plugin_task_schedule">Every %1$d minutes</string>
     <plurals name="plugin_task_schedule">
         <item quantity="one">Every %1$d minute</item>
         <item quantity="other">Every %1$d minutes</item>

@@ -36,7 +36,7 @@
     <string name="runtime_root_failed">root の許可リクエストに失敗しました</string>
     <string name="runtime_checking">確認中</string>
     <string name="runtime_profile">構成</string>
-    <string name="runtime_profiles">実行方式の構成</string>
+    <string name="runtime_profiles">構成</string>
     <string name="runtime_profile_default">デフォルト</string>
     <string name="runtime_profile_new">新しい構成</string>
     <string name="runtime_profile_edit">構成を編集</string>
@@ -172,8 +172,8 @@
     <string name="sync_worker_url">Worker の URL</string>
     <string name="sync_optional_user">ユーザー名（任意）</string>
     <string name="sync_optional_directory">リモートフォルダ（任意）</string>
-    <string name="save_sync_config">設定を保存</string>
-    <string name="sync_config_saved">設定を保存しました</string>
+    <string name="save_sync_config">同期設定を保存</string>
+    <string name="sync_config_saved">同期設定を保存しました</string>
     <string name="sync_now">今すぐ同期</string>
     <string name="sync_restore">リモートから復元</string>
     <string name="sync_running">同期中…</string>
@@ -200,7 +200,7 @@
     <string name="sync_fail_unsupported">この同期先は安全な書き込みに対応していません。</string>
     <string name="sync_fail_write_denied">同期サーバーが書き込みを拒否しました</string>
     <string name="sync_key_sync">秘密鍵の同期</string>
-    <string name="sync_key_sync_hint">SSH 秘密鍵は同期パスフレーズで暗号化され、設定と一緒に同期されます。</string>
+    <string name="sync_key_sync_hint">SSH 秘密鍵は同期パスフレーズで暗号化され、同期設定と一緒に同期されます。</string>
     <string name="sync_key_sync_set">設定済み</string>
     <string name="sync_key_sync_enable">同期パスフレーズを設定</string>
     <string name="sync_key_sync_change">変更</string>
@@ -241,7 +241,7 @@
     <string name="sync_item_navigation">ナビゲーション</string>
     <string name="sync_item_language">言語</string>
     <string name="sync_section_hosts">SSH ホスト</string>
-    <string name="sync_section_profiles">ランタイムプロファイル</string>
+    <string name="sync_section_profiles">構成</string>
     <string name="sync_section_plugins">プラグイン</string>
     <string name="sync_section_settings">外観と言語</string>
     <string name="sync_section_keys">SSH 秘密鍵</string>
@@ -256,8 +256,8 @@
     <string name="sync_secret_unreadable">保存したパスワードまたはトークンを読み取れません。もう一度入力してください。</string>
     <string name="sync_workers_deploy">Cloudflare にデプロイ</string>
     <string name="sync_workers_deploy_hint">デプロイ時にトークンを設定します。完了後、同じトークンを下の%1$s欄に入力してください。</string>
-    <string name="sync_auto">設定を自動でアップロード</string>
-    <string name="sync_auto_hint">アプリに戻るたびに確認します。リモートが変わっていない間は、設定の変更を 24 時間に最大 1 回アップロードします。リモートの変更は通知のみで、ダウンロードはしません。秘密鍵は含まれません。</string>
+    <string name="sync_auto">同期設定を自動でアップロード</string>
+    <string name="sync_auto_hint">アプリに戻るたびに確認します。リモートが変わっていない間は、同期設定の変更を 24 時間に最大 1 回アップロードします。リモートの変更は通知のみで、ダウンロードはしません。秘密鍵は含まれません。</string>
     <string name="sync_snapshots">同期前のバージョン</string>
     <string name="sync_snapshots_empty">まだありません</string>
     <string name="sync_snapshot_origin_local">このデバイス</string>
@@ -328,7 +328,6 @@
     <string name="clear_selection">選択をすべて解除</string>
     <string name="action_export">エクスポート</string>
     <string name="action_delete">削除</string>
-    <string name="batch_export_result">%2$d 個の環境のうち %1$d 個をエクスポートしました。</string>
     <string name="batch_delete_configs_only">選択した環境内のファイルは一緒に削除され、復元できません。</string>
     <string name="batch_delete_ssh_hosts">選択した SSH ホストのセッションは終了し、信頼済みのホスト鍵は削除されます。ログインに使う鍵は「SSH 鍵」に残ります。</string>
     <string name="add_environment">環境を追加</string>
@@ -448,7 +447,6 @@
     <string name="plugin_secret_show">シークレットを表示</string>
     <string name="plugin_secret_hide">シークレットを非表示</string>
     <string name="plugin_secret_clear">消去</string>
-    <string name="plugin_task_schedule">%1$d 分ごと</string>
     <string name="plugin_task_stopped">停止中</string>
     <string name="plugin_task_never_run">未実行</string>
     <string name="plugin_task_last_run">前回の実行 %1$s</string>
@@ -849,8 +847,8 @@
     <string name="ssh_hosts_unreadable_body">保存された SSH ホストを読み込めませんでした。データは変更も削除もされていません。</string>
     <string name="ssh_keys_unreadable_title">SSH 鍵を読み込めませんでした</string>
     <string name="ssh_keys_unreadable_body">保存された SSH 鍵を読み込めませんでした。データは変更も削除もされていません。</string>
-    <string name="runtime_profiles_unreadable_title">実行方式の構成を読み込めませんでした</string>
-    <string name="runtime_profiles_unreadable_body">保存された実行方式の構成を読み込めませんでした。データは変更も削除もされていません。</string>
+    <string name="runtime_profiles_unreadable_title">構成を読み込めません</string>
+    <string name="runtime_profiles_unreadable_body">保存された構成を読み込めませんでした。データは変更も削除もされていません。</string>
     <string name="stored_data_unreadable">読み込めません</string>
     <string name="ai_sessions">AI セッション</string>
     <string name="ai_session_working">AI が作業中</string>
@@ -879,7 +877,7 @@
     <string name="plugin_kind_hook">環境の作成・起動・停止時とセッションを開いたときに実行するスクリプト</string>
     <string name="plugin_kind_terminal_status">ターミナルのステータス行</string>
     <string name="plugin_kind_secret">入力するシークレット</string>
-    <string name="plugin_exec_modify_environment">環境の名前、実行設定、ログインシェルを変更</string>
+    <string name="plugin_exec_modify_environment">環境の名前、構成、ログインシェルを変更</string>
     <string name="plugin_page_info">このページについて</string>
     <string name="ai_address_hint_openai">https://service.example/v1</string>
     <string name="ai_address_hint_anthropic">https://service.example</string>
@@ -952,7 +950,7 @@
     <string name="access_zone_ssh">SSH</string>
     <string name="access_zone_plugins">プラグイン</string>
     <string name="access_zone_sync">同期</string>
-    <string name="access_zone_profiles">実行構成</string>
+    <string name="access_zone_profiles">構成</string>
     <string name="access_zone_settings">設定</string>
     <string name="access_level_none">なし</string>
     <string name="access_level_read">閲覧</string>
@@ -1065,6 +1063,9 @@
     <plurals name="sync_keys_import">
         <item quantity="other">%1$d 個の秘密鍵をインポートします</item>
     </plurals>
+    <plurals name="batch_export_result">
+        <item quantity="other">%2$d 件の環境のうち %1$d 件を書き出しました。</item>
+    </plurals>
     <plurals name="close_sessions_confirm">
         <item quantity="other">%d 個のセッションを閉じますか？</item>
     </plurals>
@@ -1109,6 +1110,9 @@
     </plurals>
     <plurals name="days_ago">
         <item quantity="other">%d 日前</item>
+    </plurals>
+    <plurals name="plugin_task_schedule">
+        <item quantity="other">%1$d 分ごと</item>
     </plurals>
     <plurals name="switch_session">
         <item quantity="other">セッションを切り替え、%d 個が開いています</item>
