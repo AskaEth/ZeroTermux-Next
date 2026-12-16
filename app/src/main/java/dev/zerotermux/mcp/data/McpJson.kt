@@ -1,5 +1,8 @@
 package dev.zerotermux.mcp.data
 
+import dev.zerotermux.mcp.McpAccessInfo
+import dev.zerotermux.mcp.McpAccessPermission
+import dev.zerotermux.mcp.McpAccessTemplate
 import dev.zerotermux.mcp.McpAppSettings
 import dev.zerotermux.mcp.McpCatalogEntry
 import dev.zerotermux.mcp.McpCommandResult
@@ -13,14 +16,18 @@ import dev.zerotermux.mcp.McpFileContent
 import dev.zerotermux.mcp.McpFileEntry
 import dev.zerotermux.mcp.McpFileWrite
 import dev.zerotermux.mcp.McpKeyStroke
+import dev.zerotermux.mcp.McpPairedBrowserInfo
 import dev.zerotermux.mcp.McpPlugin
 import dev.zerotermux.mcp.McpPluginCatalogEntry
 import dev.zerotermux.mcp.McpPluginCatalogState
 import dev.zerotermux.mcp.McpPluginInstallResult
 import dev.zerotermux.mcp.McpPluginRunOutcome
+import dev.zerotermux.mcp.McpRemoteCertificateInfo
 import dev.zerotermux.mcp.McpRuntime
 import dev.zerotermux.mcp.McpRuntimeOption
 import dev.zerotermux.mcp.McpRuntimeProfile
+import dev.zerotermux.mcp.McpServiceInfo
+import dev.zerotermux.mcp.McpServicePermission
 import dev.zerotermux.mcp.McpSession
 import dev.zerotermux.mcp.McpSessionRef
 import dev.zerotermux.mcp.McpSettingsPatch
@@ -434,4 +441,148 @@ internal fun parseSettingsPatch(args: JSONObject): McpSettingsPatch? = try {
     )
 } catch (e: ParseFailed) {
     null
+}
+
+internal fun McpAccessPermission.toJson(): JSONObject = JSONObject()
+    .put("fullAccess", fullAccess)
+    .put("zones", JSONObject().also { obj -> zones.forEach { (k, v) -> obj.put(k, v) } })
+    .put("environments", environments?.let { JSONArray(it) } ?: "all")
+    .put("sshHosts", sshHosts?.let { JSONArray(it) } ?: "all")
+    .put("approval", approval)
+
+internal fun McpAccessTemplate.toJson(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("builtin", builtin)
+    .put("name", name ?: JSONObject.NULL)
+    .put("permission", permission.toJson())
+
+internal fun McpServicePermission.toJson(): JSONObject = when (this) {
+    is McpServicePermission.TemplateRef -> JSONObject()
+        .put("templateId", templateId)
+        .apply { if (basedOnName != null) put("basedOnName", basedOnName) }
+    is McpServicePermission.Custom -> permission.toJson()
+        .apply {
+            if (basedOnTemplateId != null) put("basedOnTemplateId", basedOnTemplateId)
+            if (basedOnName != null) put("basedOnName", basedOnName)
+        }
+}
+
+internal fun McpServiceInfo.toJson(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("name", name)
+    .put("pathSegment", pathSegment)
+    .put("disabled", disabled)
+    .put("tokenStatus", tokenStatus)
+    .put("permission", permission.toJson())
+
+internal fun McpRemoteCertificateInfo.toJson(): JSONObject = JSONObject()
+    .put("fingerprint", fingerprint)
+    .put("subject", subject)
+    .put("issuer", issuer)
+    .put("notBefore", notBefore)
+    .put("notAfter", notAfter)
+
+internal fun McpPairedBrowserInfo.toJson(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("name", name)
+    .put("pairedAt", pairedAt)
+    .put("lastAccessAt", lastAccessAt ?: JSONObject.NULL)
+
+internal fun McpAccessInfo.toJson(): JSONObject = JSONObject()
+    .put("enabled", enabled)
+    .put("port", port)
+    .put("certificateSource", certificateSource)
+    .put("certificate", certificate?.toJson() ?: JSONObject.NULL)
+    .put("pairedBrowsers", JSONArray().also { arr -> pairedBrowsers.forEach { arr.put(it.toJson()) } })
+
+/** `access/templates/save` and `access/services/permission` permission object. */
+internal fun parseAccessPermission(value: JSONObject): McpAccessPermission? {
+    val fullAccess = if (!value.has("fullAccess") || value.isNull("fullAccess")) {
+        false
+    } else {
+        value.bool("fullAccess") ?: return null
+    }
+    val zones = LinkedHashMap<String, String>()
+    if (value.has("zones") && !value.isNull("zones")) {
+        val zonesObj = value.obj("zones") ?: return null
+        val keys = zonesObj.keys()
+        while (keys.hasNext()) {
+            val zone = keys.next()
+            val level = zonesObj.str(zone) ?: return null
+            zones[zone] = level
+        }
+    }
+    val environments: List<Long>? = if (!value.has("environments") || value.isNull("environments")) {
+        null
+    } else {
+        when (val raw = value.opt("environments")) {
+            "all" -> null
+            is JSONArray -> value.longs("environments") ?: return null
+            else -> return null
+        }
+    }
+    val sshHosts: List<String>? = if (!value.has("sshHosts") || value.isNull("sshHosts")) {
+        null
+    } else {
+        when (val raw = value.opt("sshHosts")) {
+            "all" -> null
+            is JSONArray -> value.strings("sshHosts") ?: return null
+            else -> return null
+        }
+    }
+    val approval = if (!value.has("approval") || value.isNull("approval")) {
+        "read-only"
+    } else {
+        value.str("approval") ?: return null
+    }
+    return McpAccessPermission(
+        fullAccess = fullAccess,
+        zones = zones,
+        environments = environments,
+        sshHosts = sshHosts,
+        approval = approval,
+    )
+}
+
+/** `access/templates/save` template object. */
+internal fun parseAccessTemplate(value: JSONObject): McpAccessTemplate? {
+    val id = if (!value.has("id") || value.isNull("id")) "" else value.str("id") ?: return null
+    val builtin = if (!value.has("builtin") || value.isNull("builtin")) false else value.bool("builtin") ?: return null
+    val name = if (!value.has("name") || value.isNull("name")) null else value.str("name") ?: return null
+    val permObj = value.obj("permission") ?: return null
+    val permission = parseAccessPermission(permObj) ?: return null
+    return McpAccessTemplate(
+        id = id,
+        builtin = builtin,
+        name = name,
+        permission = permission,
+    )
+}
+
+/** `access/services/permission` permission payload: either a template ref or a custom set. */
+internal fun parseServicePermission(value: JSONObject): McpServicePermission? {
+    val templateId = if (!value.has("templateId") || value.isNull("templateId")) {
+        null
+    } else {
+        value.str("templateId") ?: return null
+    }
+    val basedOnName = if (!value.has("basedOnName") || value.isNull("basedOnName")) {
+        null
+    } else {
+        value.str("basedOnName") ?: return null
+    }
+    if (!templateId.isNullOrBlank()) {
+        return McpServicePermission.TemplateRef(templateId = templateId, basedOnName = basedOnName)
+    }
+    val basedOnTemplateId = if (!value.has("basedOnTemplateId") || value.isNull("basedOnTemplateId")) {
+        null
+    } else {
+        value.str("basedOnTemplateId") ?: return null
+    }
+    val permission = parseAccessPermission(value) ?: return null
+    return McpServicePermission.Custom(
+        permission = permission,
+        basedOnTemplateId = basedOnTemplateId,
+        basedOnName = basedOnName,
+    )
 }

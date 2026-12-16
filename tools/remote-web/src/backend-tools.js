@@ -64,10 +64,16 @@ const TOOL_LEVELS = {
   "profiles/save": ["profiles", "operate"],
   "settings/read": ["settings", "readonly"],
   "settings/modify": ["settings", "manage"],
+  "access/templates": ["settings", "readonly"],
+  "access/templates/save": ["settings", "operate"],
+  "access/templates/delete": ["settings", "manage"],
+  "access/services": ["settings", "readonly"],
+  "access/services/permission": ["settings", "operate"],
+  "access/info": ["settings", "readonly"],
 };
 
-// Zones the tools catalog can express; access/* and ai/* have no tools yet and
-// report "unavailable" so their settings entries stay hidden.
+// Zones the tools catalog can express; ai/* has no tools yet and
+// reports "unavailable" so its settings entries stay hidden.
 const ZONE_NAMES = [
   "environments", "sessions", "files", "ssh", "plugins",
   "sync", "profiles", "settings",
@@ -144,14 +150,11 @@ export function createToolsBackend() {
 
     supports(op) {
       // The terminal rides its own WebSocket, not a tool; plugin pages/panels,
-      // AI ops, access management, SSH key/host editing and the file browser
+      // AI ops, SSH key/host editing and the file browser
       // have no catalog tool yet — the r5-web-backend ticket adds them.
       if (op === "terminal" || op === "pairing") return true;
       if (
         op === "plugins/ui" || op === "ai/read" || op === "ai/modify" ||
-        op === "access/services" || op === "access/templates" ||
-        op === "access/templates/save" || op === "access/templates/delete" ||
-        op === "access/services/permission" || op === "access/info" ||
         op === "files/browse"
       ) {
         return false;
@@ -441,15 +444,42 @@ export function createToolsBackend() {
       return tool("settings/modify", patch);
     },
 
-    // --- ai / access: no catalog tools yet -----------------------------------------
+    // --- access --------------------------------------------------------------------
+    async listServices() {
+      requireTool("access/services");
+      const result = await tool("access/services");
+      return (result?.services ?? []).map((s) => ({ ...s, permission: normPermission(s.permission) }));
+    },
+
+    async listTemplates() {
+      requireTool("access/templates");
+      const result = await tool("access/templates");
+      return (result?.templates ?? []).map(normTemplate);
+    },
+
+    async saveTemplate(template) {
+      requireTool("access/templates/save");
+      await tool("access/templates/save", { template });
+    },
+
+    async deleteTemplate(templateId) {
+      requireTool("access/templates/delete");
+      await tool("access/templates/delete", { templateId });
+    },
+
+    async updateServicePermission(serviceId, permission) {
+      requireTool("access/services/permission");
+      await tool("access/services/permission", { serviceId, permission });
+    },
+
+    async accessInfo() {
+      requireTool("access/info");
+      return tool("access/info");
+    },
+
+    // --- ai: no catalog tools yet --------------------------------------------------
     aiRead: unsupportedOp("ai/read"),
     aiModify: unsupportedOp("ai/modify"),
-    listServices: unsupportedOp("access/services"),
-    listTemplates: unsupportedOp("access/templates"),
-    saveTemplate: unsupportedOp("access/templates/save"),
-    deleteTemplate: unsupportedOp("access/templates/delete"),
-    updateServicePermission: unsupportedOp("access/services/permission"),
-    accessInfo: unsupportedOp("access/info"),
 
     // --- web-only ops: no catalog tools yet ---------------------------------------
     exportDownloadUrl: (id) => Promise.resolve(`/api/environments/${encodeURIComponent(id)}/export`),
