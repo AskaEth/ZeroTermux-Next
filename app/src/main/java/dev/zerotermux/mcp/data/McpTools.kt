@@ -99,6 +99,23 @@ private fun <T> McpOpResult<T>.toResult(
     is McpOpResult.Failed -> McpToolResult.Err(error)
 }
 
+private fun <T> McpOpResult<List<T>>.toScopedListResult(
+    ctx: McpToolContext,
+    noun: String,
+    key: String,
+    target: (T) -> AccessTarget,
+    toJson: (T) -> JSONObject,
+): McpToolResult = when (this) {
+    is McpOpResult.Ok -> {
+        val visible = value.filter { ctx.caller.effectivePermission.allowsTarget(target(it)) }
+        McpToolResult.Ok(
+            text = "${visible.size} $noun",
+            structured = JSONObject().put(key, JSONArray().also { a -> visible.forEach { a.put(toJson(it)) } }),
+        )
+    }
+    is McpOpResult.Failed -> McpToolResult.Err(error)
+}
+
 private fun McpOpResult<Unit>.done(text: String): McpToolResult = when (this) {
     is McpOpResult.Ok -> McpToolResult.Ok(text)
     is McpOpResult.Failed -> McpToolResult.Err(error)
@@ -198,11 +215,12 @@ internal object McpToolCatalog {
             inputSchema = schema(emptyList()),
             annotations = READ,
             call = { ctx ->
-                ctx.backend.environments.list().toResult(
-                    text = { list -> "${list.size} environments" },
-                    structured = { list ->
-                        JSONObject().put("environments", JSONArray().also { a -> list.forEach { a.put(it.toJson()) } })
-                    },
+                ctx.backend.environments.list().toScopedListResult(
+                    ctx = ctx,
+                    noun = "environments",
+                    key = "environments",
+                    target = { AccessTarget.Environment(it.id) },
+                    toJson = { it.toJson() },
                 )
             },
         ),
@@ -479,12 +497,12 @@ internal object McpToolCatalog {
             inputSchema = schema(emptyList()),
             annotations = READ,
             call = { ctx ->
-                ctx.backend.sessions.list().toResult(
-                    text = { list -> "${list.size} sessions" },
-                    structured = { list ->
-                        val visible = list.filter { ctx.caller.effectivePermission.allowsTarget(it.target) }
-                        JSONObject().put("sessions", JSONArray().also { a -> visible.forEach { a.put(it.toJson()) } })
-                    },
+                ctx.backend.sessions.list().toScopedListResult(
+                    ctx = ctx,
+                    noun = "sessions",
+                    key = "sessions",
+                    target = { it.target },
+                    toJson = { it.toJson() },
                 )
             },
         ),
@@ -728,14 +746,12 @@ internal object McpToolCatalog {
             inputSchema = schema(emptyList()),
             annotations = READ,
             call = { ctx ->
-                ctx.backend.ssh.listHosts().toResult(
-                    text = { list -> "${list.size} hosts" },
-                    structured = { list ->
-                        val visible = list.filter {
-                            ctx.caller.effectivePermission.allowsTarget(AccessTarget.SshHost(it.id))
-                        }
-                        JSONObject().put("hosts", JSONArray().also { a -> visible.forEach { a.put(it.toJson()) } })
-                    },
+                ctx.backend.ssh.listHosts().toScopedListResult(
+                    ctx = ctx,
+                    noun = "hosts",
+                    key = "hosts",
+                    target = { AccessTarget.SshHost(it.id) },
+                    toJson = { it.toJson() },
                 )
             },
         ),

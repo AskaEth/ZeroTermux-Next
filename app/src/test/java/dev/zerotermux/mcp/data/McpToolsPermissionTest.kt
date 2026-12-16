@@ -146,6 +146,7 @@ class McpToolsPermissionTest {
         val visible = list.getJSONObject("structuredContent").getJSONArray("sessions")
         val ids = (0 until visible.length()).map { visible.getJSONObject(it).getString("id") }
         assertEquals(listOf("7", "ssh-home"), ids)
+        assertEquals("2 sessions", list.getJSONArray("content").getJSONObject(0).getString("text"))
 
         for (denied in listOf("8", "ssh-work")) {
             val result = callTool(handler, scoped, "sessions/screen", JSONObject().put("sessionId", denied))
@@ -157,6 +158,50 @@ class McpToolsPermissionTest {
         val allowed = callTool(handler, scoped, "sessions/screen", JSONObject().put("sessionId", "7"))
         assertFalse(allowed.getBoolean("isError"))
         assertTrue(sessions.calls.contains("sessions.screen:7"))
+    }
+
+    @Test
+    fun environmentListFiltersByScopeAndReportsVisibleCount() {
+        val envOps = FakeEnvironmentOps(
+            environments = listOf(
+                FakeData.environment(1),
+                FakeData.environment(2),
+                FakeData.environment(3),
+            ),
+        )
+        val handler = fakeHandler(fakeBackend(environments = envOps))
+        val scoped = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Environments to AccessLevel.ReadOnly),
+                environments = AccessScope.Selected(setOf(1L, 3L)),
+            ),
+        )
+
+        val list = callTool(handler, scoped, "environments/list")
+        assertFalse(list.getBoolean("isError"))
+        val visible = list.getJSONObject("structuredContent").getJSONArray("environments")
+        val ids = (0 until visible.length()).map { visible.getJSONObject(it).getLong("id") }
+        assertEquals(listOf(1L, 3L), ids)
+        assertEquals("2 environments", list.getJSONArray("content").getJSONObject(0).getString("text"))
+    }
+
+    @Test
+    fun sshListFiltersByScopeAndReportsVisibleCount() {
+        val ssh = FakeSshOps(hosts = listOf(FakeData.host("home"), FakeData.host("work")))
+        val handler = fakeHandler(fakeBackend(ssh = ssh))
+        val scoped = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Ssh to AccessLevel.ReadOnly),
+                sshHosts = AccessScope.Selected(setOf("home")),
+            ),
+        )
+
+        val list = callTool(handler, scoped, "ssh/list")
+        assertFalse(list.getBoolean("isError"))
+        val visible = list.getJSONObject("structuredContent").getJSONArray("hosts")
+        val ids = (0 until visible.length()).map { visible.getJSONObject(it).getString("id") }
+        assertEquals(listOf("home"), ids)
+        assertEquals("1 hosts", list.getJSONArray("content").getJSONObject(0).getString("text"))
     }
 
     @Test
