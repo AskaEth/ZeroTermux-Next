@@ -10,7 +10,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,8 +31,8 @@ import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
+import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.actionCheckbox
-import dev.zerotermux.common.actionSwitch
 import dev.zerotermux.common.inactiveWhile
 import dev.zerotermux.common.stringResource
 
@@ -111,18 +110,16 @@ internal fun LazyListScope.accessPermissionItems(
 @Composable
 private fun FullAccessRow(checked: Boolean, enabled: Boolean, onChecked: (Boolean) -> Unit) {
     var confirming by rememberSaveable { mutableStateOf(false) }
-    ListItem(
-        leadingContent = {
+    SwitchRow(
+        label = stringResource(R.string.access_full_access),
+        checked = checked,
+        supporting = stringResource(R.string.access_full_access_summary),
+        enabled = enabled,
+        leading = {
             Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.error)
         },
-        headlineContent = { Text(stringResource(R.string.access_full_access)) },
-        supportingContent = { Text(stringResource(R.string.access_full_access_summary)) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         // Turning it on asks first; turning it off narrows access and needs no warning.
-        modifier = Modifier.actionSwitch(checked = checked, enabled = enabled) { on ->
-            if (on) confirming = true else onChecked(false)
-        },
+        onChecked = { on -> if (on) confirming = true else onChecked(false) },
     )
     if (confirming) FullAccessRiskDialog(onConfirm = { confirming = false; onChecked(true) }, onDismiss = { confirming = false })
 }

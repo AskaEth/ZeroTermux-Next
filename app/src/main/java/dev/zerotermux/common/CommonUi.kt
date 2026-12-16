@@ -625,11 +625,13 @@ internal fun SwitchRow(
     modifier: Modifier = Modifier,
     supporting: String? = null,
     enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
     onChecked: (Boolean) -> Unit,
 ) {
     ListItem(
         headlineContent = { Text(label) },
         supportingContent = supporting?.let { { InPlaceText(it) } },
+        leadingContent = leading,
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = modifier.actionSwitch(checked = checked, enabled = enabled, onValueChange = onChecked),

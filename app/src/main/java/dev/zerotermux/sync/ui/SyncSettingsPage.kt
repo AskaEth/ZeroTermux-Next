@@ -19,11 +19,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,7 +71,7 @@ import dev.zerotermux.sync.SyncStatus
 import java.net.URI
 import java.net.URISyntaxException
 import androidx.compose.foundation.layout.PaddingValues
-import dev.zerotermux.common.actionSwitch
+import dev.zerotermux.common.SwitchRow
 
 /**
  * The sync settings page: the destination's connection fields on top, then the actions — sync
@@ -351,12 +348,11 @@ internal fun SyncSettingsPage(
                     }
                     // ListItem's own padding lines the row up with the fields above; nesting it in
                     // the padded column would inset the text twice.
-                    ListItem(
-                        modifier = Modifier.actionSwitch(checked = autoSyncEnabled, onValueChange = onAutoSyncChanged),
-                        headlineContent = { Text(stringResource(R.string.sync_auto)) },
-                        supportingContent = { Text(stringResource(R.string.sync_auto_hint)) },
-                        trailingContent = { Switch(checked = autoSyncEnabled, onCheckedChange = null) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    SwitchRow(
+                        label = stringResource(R.string.sync_auto),
+                        checked = autoSyncEnabled,
+                        supporting = stringResource(R.string.sync_auto_hint),
+                        onChecked = onAutoSyncChanged,
                     )
                 }
             }
