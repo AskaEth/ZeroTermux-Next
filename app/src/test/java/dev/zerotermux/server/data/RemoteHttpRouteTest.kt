@@ -570,9 +570,12 @@ class RemoteHttpRouteTest {
     @Test
     fun backupDownloadAndUploadWorkForPairedBrowserWithManagePermission() = runBlocking {
         val rootDir = java.nio.file.Files.createTempDirectory("remote-backup-route").toFile()
+        // Staging launches 30-minute expiration jobs; the upload ticket is never consumed, so in
+        // runBlocking's own scope that job would keep the test running.
+        val stagingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val exportStaging = McpBackupStaging(java.io.File(rootDir, "exports"), this)
-            val uploadStaging = McpBackupStaging(java.io.File(rootDir, "uploads"), this)
+            val exportStaging = McpBackupStaging(java.io.File(rootDir, "exports"), stagingScope)
+            val uploadStaging = McpBackupStaging(java.io.File(rootDir, "uploads"), stagingScope)
             val store = newStore()
             store.addPairedBrowser("Browser", "pair-cred")
             store.setPermission(
@@ -633,6 +636,7 @@ class RemoteHttpRouteTest {
             assertEquals(201, upReply.status)
             assertTrue(JSONObject(upReply.body!!.toString(Charsets.UTF_8)).getString("path").startsWith(McpBackupUploadRoute.PATH_PREFIX))
         } finally {
+            stagingScope.cancel()
             rootDir.deleteRecursively()
         }
     }
