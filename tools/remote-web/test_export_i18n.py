@@ -112,5 +112,22 @@ class RenderTests(unittest.TestCase):
         self.assertIn('"q": "say \\"hi\\" \\\\ {2}"', tricky)
 
 
+class GlossaryTests(unittest.TestCase):
+    def test_reads_the_phone_glossary_in_order(self):
+        source = 'x\nprivate val Glossary = listOf(\n    "发行版", "插件",\n    "配对码",\n)\nprivate val y = 1\n'
+        self.assertEqual(export_i18n.parse_glossary(source), ["发行版", "插件", "配对码"])
+
+    def test_missing_glossary_fails(self):
+        with self.assertRaises(ValueError):
+            export_i18n.parse_glossary("private val Other = listOf()\n")
+
+    def test_real_glossary_exports(self):
+        terms = export_i18n.parse_glossary(export_i18n.TEXT_WRAPPING.read_text(encoding="utf-8"))
+        self.assertIn("插件", terms)
+        rendered = export_i18n.render_glossary(terms)
+        self.assertTrue(rendered.startswith("// Generated"))
+        self.assertIn('"插件"', rendered)
+
+
 if __name__ == "__main__":
     unittest.main()
