@@ -114,6 +114,7 @@ import dev.zerotermux.plugins.deps.RuntimeDependencyReason
 import dev.zerotermux.plugins.deps.UnmetDependencyReason
 import dev.zerotermux.plugins.PluginDependencyFailure
 import dev.zerotermux.plugins.PluginDependencyProgress
+import androidx.compose.foundation.layout.fillMaxSize
 
 /** Which card the market's top bar asked for; the market shows none until one is chosen. */
 internal enum class PluginMarketCard { Install, Upload }
@@ -391,10 +392,7 @@ internal fun PluginDetail(
     environments: List<LinuxEnvironment>,
     onInstall: (Set<Long>?) -> Unit,
     onCancelDownload: () -> Unit,
-    onEnabled: (Boolean) -> Unit,
     onUninstall: () -> Unit,
-    /** Changes which environments a real plugin applies to; null means every supported one. */
-    onScope: (Set<Long>?) -> Unit,
     /** Restores the plugin's previous version; only offered when one exists on disk. */
     onRollback: () -> Unit,
     /** The plugin's background tasks with their run state; empty when it declares none. */
@@ -420,12 +418,9 @@ internal fun PluginDetail(
     pluginNames: Map<String, LocalizedText> = emptyMap(),
     /** Installed plugins that would stop working if this one were uninstalled, by name. */
     uninstallAffects: List<String> = emptyList(),
-    /** Installed plugins that would stop working if this one were turned off, by name. */
-    disableAffects: List<String> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val name = entry.name.resolve()
-    var confirmDisable by rememberSaveable { mutableStateOf(false) }
     val dependencyBlocked = entry.installed?.dependencyBlocked == true
     var confirmUninstall by rememberSaveable { mutableStateOf(false) }
     var editingSecret by rememberSaveable { mutableStateOf<String?>(null) }
@@ -557,35 +552,6 @@ internal fun PluginDetail(
                                     ) {
                                         Text(stringResource(R.string.update_to, entry.version))
                                     }
-                                }
-                                // An installed plugin can always be narrowed; a catalog listing only once it declares a scope.
-                                if (scopeMatters && (isInstalled || shown.environments != null)) {
-                                    val chosen = shown.environments
-                                    val names = if (chosen == null) {
-                                        stringResource(R.string.all_environments)
-                                    } else {
-                                        environments.filter { it.id in chosen }.map { it.displayName() }
-                                            .joinToString(stringResource(R.string.list_separator))
-                                    }
-                                    AppActionRow(
-                                        label = stringResource(R.string.plugin_installed_in),
-                                        value = names,
-                                        onClick = { choosingTargets = true },
-                                        modifier = Modifier.rowBleed(),
-                                    )
-                                }
-                                // A tampered plugin cannot be switched back on; reinstalling is the way out.
-                                // A tampered plugin cannot be switched back on, nor one whose
-                                // dependencies are unmet: the dependency section says what to fix.
-                                if (!tampered && !dependencyBlocked) {
-                                    SwitchRow(
-                                        label = stringResource(R.string.plugin_enabled),
-                                        modifier = Modifier.rowBleed(),
-                                        checked = shown.enabled,
-                                        onChecked = { on ->
-                                            if (!on && disableAffects.isNotEmpty()) confirmDisable = true else onEnabled(on)
-                                        },
-                                    )
                                 }
                             }
                         }
@@ -738,48 +704,15 @@ internal fun PluginDetail(
         }
     }
     if (choosingTargets) {
-        var chosen by rememberSaveable {
-            mutableStateOf((install?.environments ?: targets.map { it.id }.toSet()).toList())
-        }
-        val targetIds = targets.mapTo(HashSet()) { it.id }
-        // Saved or restored choices can name environments that no longer exist; only live
-        // targets count toward "all" and the submitted scope.
-        val chosenIds = chosen.filterTo(LinkedHashSet()) { it in targetIds }
-        AlertDialog(
-            onDismissRequest = { choosingTargets = false },
-            title = { Text(stringResource(R.string.plugin_install_to)) },
-            text = {
-                Column {
-                    Text(stringResource(R.string.plugin_install_to_body), color = colors.onSurfaceVariant)
-                    Column(Modifier.rowBleed()) {
-                        targets.forEach { environment ->
-                            val checked = environment.id in chosen
-                            ListItem(
-                                modifier = Modifier.actionCheckbox(checked) {
-                                    chosen = if (checked) chosen - environment.id else chosen + environment.id
-                                },
-                                leadingContent = { DistributionIcon(environment.distribution, size = 32.dp) },
-                                headlineContent = { Text(environment.displayName()) },
-                                trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            )
-                        }
-                    }
-                }
+        PluginTargetsDialog(
+            targets = targets,
+            initial = targets.map { it.id }.toSet(),
+            confirmLabel = R.string.install,
+            onConfirm = { chosen ->
+                choosingTargets = false
+                onInstall(chosen)
             },
-            dismissButton = {
-                ActionTextButton(onClick = { choosingTargets = false }) { Text(stringResource(R.string.cancel)) }
-            },
-            confirmButton = {
-                ActionTextButton(
-                    enabled = chosenIds.isNotEmpty(),
-                    onClick = {
-                        choosingTargets = false
-                        val scope = if (chosenIds.size == targetIds.size) null else chosenIds
-                        if (isInstalled) onScope(scope) else onInstall(chosenIds)
-                    },
-                ) { Text(stringResource(if (install == null) R.string.install else R.string.save)) }
-            },
+            onDismiss = { choosingTargets = false },
         )
     }
     secrets.firstOrNull { it.name == editingSecret }?.let { secret ->
@@ -794,31 +727,6 @@ internal fun PluginDetail(
                 onClearSecret(secret.name)
             },
             onDismiss = { editingSecret = null },
-        )
-    }
-    if (confirmDisable) {
-        AlertDialog(
-            onDismissRequest = { confirmDisable = false },
-            title = { Text(stringResource(R.string.plugin_disable_confirm, name)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.plugin_disable_affects,
-                        disableAffects.joinToString(stringResource(R.string.list_separator)) { keepTogether(it) },
-                    ),
-                )
-            },
-            dismissButton = {
-                ActionTextButton(onClick = { confirmDisable = false }) { Text(stringResource(R.string.cancel)) }
-            },
-            confirmButton = {
-                ActionTextButton(
-                    onClick = {
-                        confirmDisable = false
-                        onEnabled(false)
-                    },
-                ) { Text(stringResource(R.string.plugin_disable)) }
-            },
         )
     }
     if (confirmUninstall) {
@@ -1418,5 +1326,158 @@ private fun DependencyProgressLine(progress: PluginDependencyProgress, names: Ma
             )
         }
     }
+    }
+}
+
+/**
+ * Chooses the environments a plugin goes into: every applicable one starts checked when
+ * installing, the current scope when changing it. Confirming with all of them checked means
+ * "all environments", so one added later is covered too.
+ */
+@Composable
+internal fun PluginTargetsDialog(
+    targets: List<LinuxEnvironment>,
+    initial: Set<Long>,
+    confirmLabel: Int,
+    /** The chosen ids, or null when every applicable environment is checked. */
+    onConfirm: (Set<Long>?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var chosen by rememberSaveable { mutableStateOf(initial.toList()) }
+    val targetIds = targets.mapTo(HashSet()) { it.id }
+    // Saved or restored choices can name environments that no longer exist; only live
+    // targets count toward "all" and the submitted scope.
+    val chosenIds = chosen.filterTo(LinkedHashSet()) { it in targetIds }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.plugin_install_to)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.plugin_install_to_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The rows' own inset is taken back so their names line up with the text above.
+                Column(Modifier.rowBleed()) {
+                    targets.forEach { environment ->
+                        val checked = environment.id in chosen
+                        ListItem(
+                            modifier = Modifier.actionCheckbox(checked) {
+                                chosen = if (checked) chosen - environment.id else chosen + environment.id
+                            },
+                            leadingContent = { DistributionIcon(environment.distribution, size = 32.dp) },
+                            headlineContent = { Text(environment.displayName()) },
+                            trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        )
+                    }
+                }
+            }
+        },
+        dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = {
+            ActionTextButton(
+                enabled = chosenIds.isNotEmpty(),
+                onClick = { onConfirm(if (chosenIds.size == targetIds.size) null else chosenIds) },
+            ) { Text(stringResource(confirmLabel)) }
+        },
+    )
+}
+
+/**
+ * An installed plugin's own page (doc/design.md, "插件"): where it is installed and whether it
+ * is on, then the settings interface its author declared, drawn in place. The page's top bar
+ * carries the info button to [PluginDetail]; a plugin that declares no settings shows only the
+ * two rows.
+ */
+@Composable
+internal fun PluginHome(
+    entry: PluginEntry,
+    install: PluginInstall,
+    environments: List<LinuxEnvironment>,
+    onEnabled: (Boolean) -> Unit,
+    /** Changes which environments the plugin applies to; null means every supported one. */
+    onScope: (Set<Long>?) -> Unit,
+    /** Installed plugins that would stop working if this one were turned off, by name. */
+    disableAffects: List<String>,
+    /** The author's settings interface, in place; null when there is none to show. */
+    settings: (@Composable (Modifier) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val name = entry.name.resolve()
+    var choosingTargets by rememberSaveable { mutableStateOf(false) }
+    var confirmDisable by rememberSaveable { mutableStateOf(false) }
+    val targets = environments.filter { entry.appliesTo(it) }
+    val tampered = entry.installed?.tampered == true
+    val dependencyBlocked = entry.installed?.dependencyBlocked == true
+    Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f)) {
+            // A plugin that only contributes data files ignores environment scope, so offering
+            // "installed in" would promise a choice that changes nothing.
+            if (!entry.dataOnly) {
+                val chosen = install.environments
+                AppActionRow(
+                    label = stringResource(R.string.plugin_installed_in),
+                    value = if (chosen == null) {
+                        stringResource(R.string.all_environments)
+                    } else {
+                        environments.filter { it.id in chosen }.map { it.displayName() }
+                            .joinToString(stringResource(R.string.list_separator))
+                    },
+                    onClick = { choosingTargets = true },
+                )
+            }
+            // A tampered plugin cannot be switched back on, nor one whose dependencies are
+            // unmet: the details say what to fix.
+            if (!tampered && !dependencyBlocked) {
+                SwitchRow(
+                    label = stringResource(R.string.plugin_enabled),
+                    checked = install.enabled,
+                    onChecked = { on ->
+                        if (!on && disableAffects.isNotEmpty()) confirmDisable = true else onEnabled(on)
+                    },
+                )
+            }
+            AnimatedVisibility(
+                visible = install.enabled && settings != null,
+                modifier = Modifier.weight(1f),
+                enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)),
+                exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+            ) {
+                settings?.invoke(Modifier.fillMaxSize().padding(top = 8.dp))
+            }
+        }
+    }
+    if (choosingTargets) {
+        PluginTargetsDialog(
+            targets = targets,
+            initial = install.environments ?: targets.map { it.id }.toSet(),
+            confirmLabel = R.string.save,
+            onConfirm = { scope ->
+                choosingTargets = false
+                onScope(scope)
+            },
+            onDismiss = { choosingTargets = false },
+        )
+    }
+    if (confirmDisable) {
+        AlertDialog(
+            onDismissRequest = { confirmDisable = false },
+            title = { Text(stringResource(R.string.plugin_disable_confirm, name)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.plugin_disable_affects,
+                        disableAffects.joinToString(stringResource(R.string.list_separator)) { keepTogether(it) },
+                    ),
+                )
+            },
+            dismissButton = {
+                ActionTextButton(onClick = { confirmDisable = false }) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                ActionTextButton(onClick = {
+                    confirmDisable = false
+                    onEnabled(false)
+                }) { Text(stringResource(R.string.plugin_disable)) }
+            },
+        )
     }
 }
