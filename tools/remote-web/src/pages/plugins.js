@@ -7,7 +7,7 @@ import {
   h, appIcon, centeredList, sectionHeading, actionRow, textButton,
   choiceRow, switchRow, confirmDialog, dialog, toast, field, textInput, infoRow,
 } from "../ui.js";
-import { t, facts } from "../i18n.js";
+import { t, facts, currentLanguage } from "../i18n.js";
 import { store } from "../store.js";
 import { can, supports } from "../backend.js";
 import { navigate } from "../router.js";
