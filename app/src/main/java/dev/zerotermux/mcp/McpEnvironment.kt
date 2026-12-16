@@ -126,4 +126,4 @@ internal data class McpEnvironmentEdit(
  * implementation probes the archive the same way the SAF import flow does and
  * picks the distro or Termux restore path from the result.
  */
-internal data class McpImportSource(val path: String)
+internal data class McpImportSource(val path: String, val name: String? = null)
