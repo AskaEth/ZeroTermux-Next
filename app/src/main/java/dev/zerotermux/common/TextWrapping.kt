@@ -104,8 +104,12 @@ private fun segmentWords(text: String): String {
     return buildString(text.length * 2) {
         var start = words.first()
         var end = words.next()
+        var previous = ""
         while (end != BreakIterator.DONE) {
             val word = text.substring(start, end)
+            // A one-character word ("用", "在") never ends a line alone: it stays with the Chinese
+            // word after it, so "用插件" is not split into "用" and "插件".
+            if (previous.length == 1 && isHan(previous[0]) && isHan(word[0])) append(WORD_JOINER_CHAR)
             if (word.length > 1 && word.any(::isHan)) {
                 word.forEachIndexed { index, char ->
                     if (index > 0) append(WORD_JOINER_CHAR)
@@ -114,6 +118,7 @@ private fun segmentWords(text: String): String {
             } else {
                 append(word)
             }
+            previous = word
             start = end
             end = words.next()
         }
