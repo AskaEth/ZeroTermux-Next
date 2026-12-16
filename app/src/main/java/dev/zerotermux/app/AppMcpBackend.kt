@@ -1,8 +1,8 @@
 package dev.zerotermux.app
 
 import android.content.Context
-import dev.zerotermux.mcp.McpPendingConfirmation
 import dev.zerotermux.mcp.data.McpBackend
+import dev.zerotermux.mcp.data.McpConfirmationEntry
 import dev.zerotermux.mcp.data.McpConfirmationGate
 import kotlinx.coroutines.flow.StateFlow
 
@@ -15,14 +15,15 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * [confirmations] is the person-facing rendezvous `sessions/run-command` waits on;
  * its [pendingConfirmations] flow is what the notification and terminal-page wiring
- * observes.
+ * observes, carrying each request's service name, session, command, expiration time,
+ * and `answer(approved)` callback.
  */
 internal object AppMcpBackend {
     private val confirmations = McpConfirmationGate()
 
     /** Command confirmations currently waiting for the person on the device, oldest first. */
-    val pendingConfirmations: StateFlow<List<McpPendingConfirmation>>
-        get() = confirmations.pending
+    val pendingConfirmations: StateFlow<List<McpConfirmationEntry>>
+        get() = confirmations.entries
 
     fun create(context: Context): McpBackend {
         val app = context.applicationContext
