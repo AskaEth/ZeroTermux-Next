@@ -417,7 +417,11 @@ internal fun SyncSettingsPage(
                                 Text(stringResource(R.string.sync_key_sync_remove))
                             }
                         } else {
-                            ActionTextButton(onClick = { setupPassphrase = true }) {
+                            // No side padding: the label lines up with the sentence above it.
+                            ActionTextButton(
+                                onClick = { setupPassphrase = true },
+                                contentPadding = PaddingValues(vertical = 12.dp),
+                            ) {
                                 Text(stringResource(R.string.sync_key_sync_enable))
                             }
                         }
