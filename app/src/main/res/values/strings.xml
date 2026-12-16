@@ -125,7 +125,7 @@
         <item quantity="one">This environment has %1$d open terminal session. Stopping it also ends the session.</item>
         <item quantity="other">This environment has %1$d open terminal sessions. Stopping it also ends them.</item>
     </plurals>
-    <string name="stop_confirmation_idle">You will need to start this environment the next time you use it.</string>
+    <string name="stop_confirmation_idle">You will need to start it again next time.</string>
     <string name="cancel">Cancel</string>
     <string name="environment_details">Environment details</string>
     <string name="back">Back</string>
