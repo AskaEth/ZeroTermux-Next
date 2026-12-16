@@ -51,6 +51,8 @@ import dev.zerotermux.ai.AiConnection
 import dev.zerotermux.ai.AiFormat
 import dev.zerotermux.ai.AiSettings
 import dev.zerotermux.ai.isValidAiAddress
+import dev.zerotermux.common.FullAccessRiskDialog
+import dev.zerotermux.common.FullAccessMark
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.FormActions
 import dev.zerotermux.common.ActionTextButton
@@ -136,10 +138,27 @@ internal fun AiSettingsPage(
         item(key = "terminal") {
             Reveal(visible = settings.enabled) {
                 Column {
+                    var confirmingFullAccess by rememberSaveable { mutableStateOf(false) }
                     RowGroup(stringResource(R.string.ai_approval), modifier = Modifier.selectableGroup()) {
                         AiApproval.entries.forEach { choice ->
-                            ChoiceRow(stringResource(choice.label), selected = settings.approval == choice, onClick = { onApproval(choice) })
+                            // Running everything unasked is full access for the AI, marked and
+                            // confirmed the way full access is everywhere else.
+                            val full = choice == AiApproval.None
+                            ChoiceRow(
+                                label = stringResource(if (full) R.string.access_full_access else choice.label),
+                                selected = settings.approval == choice,
+                                onClick = {
+                                    if (full && settings.approval != choice) confirmingFullAccess = true else onApproval(choice)
+                                },
+                                trailingContent = if (full) { { FullAccessMark() } } else null,
+                            )
                         }
+                    }
+                    if (confirmingFullAccess) {
+                        FullAccessRiskDialog(
+                            onConfirm = { confirmingFullAccess = false; onApproval(AiApproval.None) },
+                            onDismiss = { confirmingFullAccess = false },
+                        )
                     }
                     RowGroup(stringResource(R.string.ai_in_terminal)) {
                         SwitchRow(

@@ -2274,12 +2274,29 @@ function aiPage() {
         }
 
         children.push(groupHeading(t("ai_approval")), h("div", { class: "zt-row-group" },
-          APPROVALS.map(([id, label]) => choiceRow({
-            label: t(label),
-            selected: ai.approval === id,
-            disabled: !editable,
-            onClick: () => update({ approval: id }),
-          }))));
+          APPROVALS.map(([id, label]) => {
+            // Running everything unasked is full access for the AI, marked and confirmed the
+            // way full access is on the phone.
+            const full = id === "none";
+            const row = choiceRow({
+              label: t(full ? "access_full_access" : label),
+              selected: ai.approval === id,
+              disabled: !editable,
+              onClick: async () => {
+                if (full && ai.approval !== id) {
+                  const accepted = await confirmDialog({
+                    title: t("access_full_access_risk_title"),
+                    body: t("access_full_access_risk_body"),
+                    confirmLabel: t("access_full_access_accept"),
+                  });
+                  if (!accepted) return;
+                }
+                update({ approval: id });
+              },
+            });
+            if (full) row.append(h("span", { class: "zt-row-trail zt-access-warn-icon" }, appIcon("ic_warning", "zt-access-warn")));
+            return row;
+          })));
 
         children.push(groupHeading(t("ai_in_terminal")), h("div", { class: "zt-row-group" },
           switchRow({
