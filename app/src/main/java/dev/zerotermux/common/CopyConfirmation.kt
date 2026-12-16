@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -20,17 +21,20 @@ internal class CopyConfirmation(private val context: Context) {
     /** The item copied last, until [COPY_CONFIRMATION_MS] has passed; null otherwise. */
     var copied by mutableStateOf<String?>(null)
         internal set
+    internal var copyToken by mutableIntStateOf(0)
+        private set
 
     fun copy(label: String, text: String, item: String = text) {
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
         copied = item
+        copyToken++
     }
 }
 
 @Composable
 internal fun rememberCopyConfirmation(context: Context): CopyConfirmation {
     val confirmation = remember(context) { CopyConfirmation(context) }
-    LaunchedEffect(confirmation.copied) {
+    LaunchedEffect(confirmation.copied, confirmation.copyToken) {
         if (confirmation.copied != null) {
             delay(COPY_CONFIRMATION_MS)
             confirmation.copied = null
