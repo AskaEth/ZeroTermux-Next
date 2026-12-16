@@ -240,7 +240,9 @@ export function facts(...parts) {
     .filter((p) => p !== null && p !== undefined && p !== "")
     .flatMap((p) => String(p).split(FACT_SEPARATOR))
     .map(keepTogether)
-    .join(FACT_SEPARATOR);
+    // As on the phone: a full-width closing bracket carries its own space, so no second one.
+    .reduce((joined, fact, index, all) =>
+      index === 0 ? fact : joined + (all[index - 1].endsWith("）") ? "· " : FACT_SEPARATOR) + fact, "");
 }
 
 /** Bytes → "1.8 GB" style, matching the app's storage formatting. */

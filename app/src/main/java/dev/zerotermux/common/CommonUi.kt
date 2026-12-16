@@ -324,10 +324,21 @@ internal fun rememberNow(): Long {
  * Joins short facts with " · ". Each fact keeps its words together, so a line breaks only between
  * facts, never inside one ("Up 42 min" stays whole).
  */
-internal fun facts(vararg parts: String?): String =
-    parts.filter { !it.isNullOrEmpty() }
+internal fun facts(vararg parts: String?): String {
+    val bound = parts.filter { !it.isNullOrEmpty() }
         .flatMap { it!!.split(FACT_SEPARATOR) }
-        .joinToString(FACT_SEPARATOR) { fact -> keepTogether(fact) }
+        .map(::keepTogether)
+    // A full-width closing bracket already carries its own space on the right, so a fact
+    // such as "PRoot 环境（User）" is followed by the dot without one more: "）· 417 MB".
+    return buildString {
+        bound.forEachIndexed { index, fact ->
+            if (index > 0) append(if (bound[index - 1].endsWith('）')) AFTER_FULL_WIDTH_SEPARATOR else FACT_SEPARATOR)
+            append(fact)
+        }
+    }
+}
+
+private const val AFTER_FULL_WIDTH_SEPARATOR = "· "
 
 /**
  * Keeps one fact on one line when it fits. Chinese and Japanese may break between any two
