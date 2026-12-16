@@ -122,6 +122,7 @@ import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.TerminalPluginAction
+import dev.zerotermux.plugins.ui.PluginSourceLine
 import dev.zerotermux.plugins.ui.resolve
 import org.connectbot.terminal.ImeShortcutInputMode
 import kotlinx.coroutines.launch
@@ -681,7 +682,12 @@ internal fun TerminalScreen(
                         pluginActions.forEach { pluginAction ->
                             val running = pluginActionRunning(pluginAction)
                             DropdownMenuItem(
-                                text = { Text(pluginAction.action.title.resolve()) },
+                                text = {
+                                    Column {
+                                        Text(pluginAction.action.title.resolve())
+                                        PluginSourceLine(pluginAction.plugin.manifest.name)
+                                    }
+                                },
                                 enabled = !running,
                                 trailingIcon = if (running) {
                                     {

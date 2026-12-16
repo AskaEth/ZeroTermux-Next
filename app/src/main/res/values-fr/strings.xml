@@ -6,6 +6,7 @@
     <string name="sessions">Sessions</string>
     <string name="sessions_compact">Shells</string>
     <string name="plugins">Plugins</string>
+    <string name="plugin_entry_source">Provient du plugin %1$s</string>
     <string name="settings">Paramètres</string>
     <string name="runtime_avf">Virtualisation AVF (VM)</string>
     <string name="runtime_proot">Environnement PRoot (User)</string>

@@ -6,6 +6,7 @@
     <string name="sessions">セッション</string>
     <string name="sessions_compact">シェル</string>
     <string name="plugins">プラグイン</string>
+    <string name="plugin_entry_source">プラグイン %1$s から</string>
     <string name="settings">設定</string>
     <string name="runtime_avf">AVF 仮想化（VM）</string>
     <string name="runtime_proot">PRoot 環境（User）</string>

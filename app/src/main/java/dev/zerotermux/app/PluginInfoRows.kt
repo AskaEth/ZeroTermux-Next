@@ -51,6 +51,7 @@ internal fun rememberPluginInfoRows(
     return specs.map { spec ->
         PluginInfoRow(
             pluginId = spec.plugin.id,
+            pluginName = spec.plugin.manifest.name,
             rowId = spec.row.id,
             label = spec.row.label,
             result = results[spec.plugin.id + "/" + spec.row.id],

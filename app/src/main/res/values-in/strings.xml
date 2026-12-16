@@ -6,6 +6,7 @@
     <string name="sessions">Sesi</string>
     <string name="sessions_compact">Shell</string>
     <string name="plugins">Plugin</string>
+    <string name="plugin_entry_source">Dari plugin %1$s</string>
     <string name="settings">Setelan</string>
     <string name="runtime_avf">Virtualisasi AVF (VM)</string>
     <string name="runtime_proot">Lingkungan PRoot (User)</string>
