@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.FormActions
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
@@ -279,22 +280,24 @@ internal fun SyncSettingsPage(
                             keyId = selection.keyId
                         }
                     }
-                    Button(
-                        enabled = config != null && (config != savedFields || secretTyped),
-                        onClick = {
-                            if (config != null) {
-                                onSave(config)
-                                if (apiToken.isNotBlank()) onSaveWorkersToken(apiToken)
-                                if (webdavPassword.isNotEmpty()) onSaveWebdavPassword(webdavPassword)
-                                // Saved secrets show as dots; emptied fields make the button read "Saved".
-                                apiToken = ""
-                                webdavPassword = ""
-                            }
-                        },
-                        elevation = null,
-                    ) {
-                        Text(stringResource(if (config != null && config == savedFields && !secretTyped) R.string.sync_config_saved
-                        else R.string.save_sync_config))
+                    FormActions {
+                        Button(
+                            enabled = config != null && (config != savedFields || secretTyped),
+                            onClick = {
+                                if (config != null) {
+                                    onSave(config)
+                                    if (apiToken.isNotBlank()) onSaveWorkersToken(apiToken)
+                                    if (webdavPassword.isNotEmpty()) onSaveWebdavPassword(webdavPassword)
+                                    // Saved secrets show as dots; emptied fields make the button read "Saved".
+                                    apiToken = ""
+                                    webdavPassword = ""
+                                }
+                            },
+                            elevation = null,
+                        ) {
+                            Text(stringResource(if (config != null && config == savedFields && !secretTyped) R.string.sync_config_saved
+                            else R.string.save_sync_config))
+                        }
                     }
                 }
             }

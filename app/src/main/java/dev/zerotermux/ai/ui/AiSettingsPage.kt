@@ -52,6 +52,7 @@ import dev.zerotermux.ai.AiFormat
 import dev.zerotermux.ai.AiSettings
 import dev.zerotermux.ai.isValidAiAddress
 import dev.zerotermux.common.ActionIconButton
+import dev.zerotermux.common.FormActions
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.CenteredList
@@ -417,7 +418,7 @@ private fun ConnectionForm(
             },
         )
         CheckResult(result)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        FormActions {
             if (onCancel != null) {
                 ActionTextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
             }
@@ -436,7 +437,6 @@ private fun ConnectionForm(
                     if (connection != null) onSave(connection, apiKey.takeIf { it.isNotEmpty() })
                 },
                 elevation = null,
-                modifier = Modifier.padding(start = 8.dp),
             ) { Text(stringResource(R.string.ai_save)) }
         }
     }

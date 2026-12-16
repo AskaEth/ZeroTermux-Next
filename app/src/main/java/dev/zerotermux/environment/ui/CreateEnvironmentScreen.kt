@@ -1,6 +1,7 @@
 package dev.zerotermux.environment.ui
 
 import dev.zerotermux.common.pageBackward
+import dev.zerotermux.common.FormActions
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.pageForward
 import androidx.compose.foundation.background
@@ -516,17 +517,14 @@ internal fun CreateEnvironmentScreen(
                                 Text(stringResource(problem.message), color = MaterialTheme.colorScheme.error)
                             }
                         }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !reading, elevation = null) {
-                                Text(stringResource(if (reading) R.string.reading_manifest else R.string.choose_file))
-                            }
+                        FormActions {
                             if (reading) {
                                 ActionTextButton(onClick = { probeJob?.cancel() }) {
                                     Text(stringResource(R.string.cancel))
                                 }
+                            }
+                            Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !reading, elevation = null) {
+                                Text(stringResource(if (reading) R.string.reading_manifest else R.string.choose_file))
                             }
                         }
                     }

@@ -234,6 +234,20 @@ internal fun AppActionRow(
     }
 }
 
+/**
+ * The buttons that finish a form or a step on a page: one row at the form's end, the main action
+ * last, as in a dialog. design.md puts a form's main button on the right.
+ */
+@Composable
+internal fun FormActions(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
 @Composable
 internal fun AddButton(onClick: () -> Unit) {
     // No fill, so it sits in the top bar the same way as the icon buttons beside it.
