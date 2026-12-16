@@ -514,12 +514,14 @@ internal object McpToolCatalog {
             inputSchema = schema(
                 listOf("path"),
                 "path" to prop("string", "Path inside app storage or an opaque mcp-upload:<ticket> returned by the backup upload endpoint."),
+                "name" to prop("string", "Display name for the imported environment; defaults to the archive's own name."),
             ),
             annotations = ann(openWorld = false),
             call = { ctx ->
                 val path = ctx.args.str("path")?.takeIf { it.isNotBlank() }
                     ?: return@McpTool invalid("path is required")
-                ctx.backend.environments.import(McpImportSource(path), ctx.progress).toResult(
+                val name = ctx.args.str("name")?.takeIf { it.isNotBlank() }
+                ctx.backend.environments.import(McpImportSource(path, name), ctx.progress).toResult(
                     text = { "Imported environment $it" },
                     structured = { JSONObject().put("environmentId", it) },
                 )

@@ -430,8 +430,9 @@ internal class AppMcpEnvironmentOps(
     }
 
     override suspend fun import(source: McpImportSource, progress: McpProgressSink?): McpOpResult<Long> {
+        val customName = source.name?.takeIf { it.isNotBlank() }
         if (source.path.startsWith(McpBackupUploadRoute.PATH_PREFIX)) {
-            return importUpload(source.path.removePrefix(McpBackupUploadRoute.PATH_PREFIX), progress)
+            return importUpload(source.path.removePrefix(McpBackupUploadRoute.PATH_PREFIX), customName, progress)
         }
         val requested = File(source.path)
         val file = try {
@@ -450,17 +451,21 @@ internal class AppMcpEnvironmentOps(
         }
         if (!file.isFile) return invalid("the backup file does not exist")
         if (file.length() == 0L) return invalid("the backup file is empty")
-        return inspectAndImport(file, progress) { file }
+        return inspectAndImport(file, customName, progress) { file }
     }
 
-    private suspend fun importUpload(token: String, progress: McpProgressSink?): McpOpResult<Long> =
+    private suspend fun importUpload(
+        token: String,
+        customName: String?,
+        progress: McpProgressSink?,
+    ): McpOpResult<Long> =
         withContext(Dispatchers.IO) {
             val entry = uploads.reserve(token)
                 ?: return@withContext invalid("the upload ticket is invalid, expired or in use")
             var handedOff = false
             var handedOffFile: File? = null
             try {
-                inspectAndImport(entry.file, progress) {
+                inspectAndImport(entry.file, customName, progress) {
                     // The installer owns the archive after handoff. Register the handoff
                     // under PickedBackups' sweep lock before moving so a concurrent sweep
                     // cannot delete the file before the environment record or claim lands.
@@ -483,6 +488,7 @@ internal class AppMcpEnvironmentOps(
 
     private suspend fun inspectAndImport(
         file: File,
+        customName: String?,
         progress: McpProgressSink?,
         handOff: () -> File,
     ): McpOpResult<Long> {
@@ -525,9 +531,9 @@ internal class AppMcpEnvironmentOps(
                 McpFailReason.Unsupported,
                 "the bootstrap archive is not the release this app accepts",
             )
-            is BackupInspection.Distro -> importDistro(inspection, handOff)
-            is BackupInspection.TermuxEnv -> importTermuxEnv(inspection.name, handOff(), compression)
-            is BackupInspection.Bootstrap -> importBootstrap(handOff())
+            is BackupInspection.Distro -> importDistro(inspection, customName, handOff)
+            is BackupInspection.TermuxEnv -> importTermuxEnv(customName ?: inspection.name, handOff(), compression)
+            is BackupInspection.Bootstrap -> importBootstrap(customName, handOff())
         }
     }
 
@@ -537,13 +543,14 @@ internal class AppMcpEnvironmentOps(
      */
     private suspend fun importDistro(
         inspection: BackupInspection.Distro,
+        customName: String?,
         handOff: () -> File,
     ): McpOpResult<Long> {
         val runtime = inspection.runtime ?: defaultRuntime(runtimeChecks(), null)
         val file = handOff()
         val id = backend.createEnvironment(
             distribution = inspection.distribution,
-            name = uniqueImportName(inspection.name ?: distributionName(inspection.distribution)),
+            name = uniqueImportName(customName ?: inspection.name ?: distributionName(inspection.distribution)),
             runtime = runtime,
             declaredRuntimes = null,
             profileId = null,
@@ -575,10 +582,10 @@ internal class AppMcpEnvironmentOps(
     }
 
     /** A verified bootstrap archive installs a fresh Termux environment from the file. */
-    private fun importBootstrap(file: File): McpOpResult<Long> {
+    private fun importBootstrap(customName: String?, file: File): McpOpResult<Long> {
         val id = backend.createEnvironment(
             distribution = Distribution.Termux,
-            name = uniqueImportName(distributionName(Distribution.Termux)),
+            name = uniqueImportName(customName ?: distributionName(Distribution.Termux)),
             runtime = RuntimeKind.Termux,
             declaredRuntimes = null,
             profileId = null,
