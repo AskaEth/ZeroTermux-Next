@@ -68,7 +68,7 @@ class BackupImportsTest {
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             release = { null },
-            bootstrapPackage = { null },
+            bootstrapPackages = { null },
             fetch = { _, _, _ -> DownloadResult.IoError("unused") },
             networkState = null,
             secondStage = { true },

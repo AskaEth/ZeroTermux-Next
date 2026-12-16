@@ -92,12 +92,14 @@ class TermuxInstallTest {
     private fun fixture(
         zip: File = bootstrapZip(),
         rel: TermuxBootstrap.Release? = releaseFor(zip),
-        packageSource: BootstrapSource? = BootstrapSource(
-            url = "bootstrap/bootstrap-aarch64.zip",
-            sha256 = rel?.archive?.sha256 ?: "0".repeat(64),
-            size = zip.length(),
-            chunkSize = null,
-            chunkSha256 = emptyList(),
+        packageSources: List<BootstrapSource>? = listOf(
+            BootstrapSource(
+                url = "bootstrap/bootstrap-aarch64.zip",
+                sha256 = rel?.archive?.sha256 ?: "0".repeat(64),
+                size = zip.length(),
+                chunkSize = null,
+                chunkSha256 = emptyList(),
+            ),
         ),
         fetchResult: (suspend (BootstrapSource, File, (Long, Long) -> Unit) -> DownloadResult)? = null,
         secondStageResult: (Long) -> Boolean = { true },
@@ -111,7 +113,7 @@ class TermuxInstallTest {
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             release = { rel },
-            bootstrapPackage = { packageSource },
+            bootstrapPackages = { packageSources },
             fetch = { source, target, onProgress ->
                 fetchCalls += source
                 fetchResult?.invoke(source, target, onProgress) ?: run {
@@ -175,7 +177,7 @@ class TermuxInstallTest {
 
     @Test
     fun missingCatalogPackageFailsAsFilesWithoutTouchingDisk() {
-        val fixture = fixture(packageSource = null)
+        val fixture = fixture(packageSources = null)
         fixture.installer.install(7)
         val state = fixture.installer.stateOf(7)
         assertTrue(state is TermuxInstaller.State.Failed)
@@ -184,6 +186,57 @@ class TermuxInstallTest {
         assertEquals(TermuxInstaller.Phase.Download, failed.phase)
         assertEquals(
             "Files:Download",
+            File(termuxEnvDir(filesDir, 7), "termux/.install-failed").readText(),
+        )
+        assertFalse(File(termuxEnvDir(filesDir, 7), "usr").exists())
+        assertTrue(fixture.fetchCalls.isEmpty())
+    }
+
+    @Test
+    fun selectsMatchingBootstrapPackageFromMultipleCatalogEntries() {
+        assumePosix()
+        val zip = bootstrapZip()
+        val rel = releaseFor(zip)
+        val newer = BootstrapSource(
+            url = "bootstrap/newer-aarch64.zip",
+            sha256 = "b".repeat(64),
+            size = 1234L,
+            chunkSize = null,
+            chunkSha256 = emptyList(),
+        )
+        val matching = BootstrapSource(
+            url = "bootstrap/pinned-aarch64.zip",
+            sha256 = rel.archive.sha256,
+            size = zip.length(),
+            chunkSize = null,
+            chunkSha256 = emptyList(),
+        )
+        val fixture = fixture(zip = zip, rel = rel, packageSources = listOf(newer, matching))
+        fixture.installer.install(7)
+
+        assertEquals(TermuxInstaller.State.Installed, fixture.installer.stateOf(7))
+        assertEquals(listOf(matching), fixture.fetchCalls)
+    }
+
+    @Test
+    fun mismatchedBootstrapPackagesFailAsAppUpdateRequired() {
+        val zip = bootstrapZip()
+        val rel = releaseFor(zip)
+        val newerOnly = BootstrapSource(
+            url = "bootstrap/newer-aarch64.zip",
+            sha256 = "b".repeat(64),
+            size = 1234L,
+            chunkSize = null,
+            chunkSha256 = emptyList(),
+        )
+        val fixture = fixture(zip = zip, rel = rel, packageSources = listOf(newerOnly))
+        fixture.installer.install(7)
+
+        val failed = fixture.installer.stateOf(7) as TermuxInstaller.State.Failed
+        assertEquals(EnvironmentFailure.Install.AppUpdateRequired, failed.reason)
+        assertEquals(TermuxInstaller.Phase.Download, failed.phase)
+        assertEquals(
+            "AppUpdateRequired:Download",
             File(termuxEnvDir(filesDir, 7), "termux/.install-failed").readText(),
         )
         assertFalse(File(termuxEnvDir(filesDir, 7), "usr").exists())
@@ -204,7 +257,7 @@ class TermuxInstallTest {
     @Test
     fun offlineNetworkWithoutCatalogPackageFailsAsNoNetwork() {
         val network = MutableStateFlow(NetworkState(available = false, networkId = "none"))
-        val fixture = fixture(packageSource = null, networkState = network)
+        val fixture = fixture(packageSources = null, networkState = network)
         fixture.installer.install(7)
         val failed = fixture.installer.stateOf(7) as TermuxInstaller.State.Failed
         assertEquals(EnvironmentFailure.Install.NoNetwork, failed.reason)
@@ -505,13 +558,15 @@ class TermuxInstallTest {
             filesDir = filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             release = { releaseFor(zip) },
-            bootstrapPackage = {
-                BootstrapSource(
-                    url = "bootstrap/bootstrap-aarch64.zip",
-                    sha256 = TermuxBootstrap.sha256Hex(zip),
-                    size = zip.length(),
-                    chunkSize = null,
-                    chunkSha256 = emptyList(),
+            bootstrapPackages = {
+                listOf(
+                    BootstrapSource(
+                        url = "bootstrap/bootstrap-aarch64.zip",
+                        sha256 = TermuxBootstrap.sha256Hex(zip),
+                        size = zip.length(),
+                        chunkSize = null,
+                        chunkSha256 = emptyList(),
+                    ),
                 )
             },
             fetch = { _, target, _ ->

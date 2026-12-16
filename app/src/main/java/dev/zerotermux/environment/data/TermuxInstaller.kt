@@ -72,11 +72,11 @@ internal class TermuxInstaller(
     private val scope: CoroutineScope,
     private val release: () -> TermuxBootstrap.Release?,
     /**
-     * The catalog's bootstrap package to download; null when no verified catalog offers
-     * one (no cache yet, the item is gone, or the build has no download sites). Production
-     * reads the catalog cache; tests inject a fixed source or null.
+     * The catalog's bootstrap packages; null when no verified catalog is available (no
+     * cache yet or the build has no download sites), empty when the catalog lists none.
+     * Production reads the catalog cache; tests inject fixed sources or null.
      */
-    private val bootstrapPackage: () -> BootstrapSource?,
+    private val bootstrapPackages: () -> List<BootstrapSource>?,
     /** Fetches [source] into [target] with (downloaded, total) progress; the shared downloader. */
     private val fetch: suspend (BootstrapSource, File, (Long, Long) -> Unit) -> DownloadResult,
     private val networkState: StateFlow<NetworkState>?,
@@ -350,10 +350,13 @@ internal class TermuxInstaller(
                     if (networkState?.value?.available == false) {
                         return fail(id, EnvironmentFailure.Install.NoNetwork, Phase.Download)
                     }
-                    val source = bootstrapPackage()
-                    if (source == null) {
+                    val packages = bootstrapPackages()
+                    if (packages.isNullOrEmpty()) {
                         return fail(id, EnvironmentFailure.Install.Files, Phase.Download)
                     }
+                    val source = packages.firstOrNull {
+                        it.sha256.equals(archive.sha256, ignoreCase = true)
+                    } ?: return fail(id, EnvironmentFailure.Install.AppUpdateRequired, Phase.Download)
                     setState(id, State.Installing(Phase.Download, 0, source.size))
                     val result = fetch(source, zip) { downloaded, total ->
                         checkActive()
@@ -711,25 +714,25 @@ internal suspend fun fetchBootstrapArchive(
 }
 
 /**
- * The catalog's bootstrap package as an install source, or null when this build cannot
- * offer one: no configured download sites, no verified catalog cache, or a catalog without
- * a bootstrap item. The cache is the last verified catalog — the same trust the creation
- * page's lists read.
+ * The catalog's bootstrap packages as install sources, or null when this build cannot
+ * offer a catalog: no configured download sites or no verified catalog cache. The cache
+ * is the last verified catalog — the same trust the creation page's lists read.
  */
-private fun bootstrapPackage(app: Context): BootstrapSource? {
+private fun bootstrapPackages(app: Context): List<BootstrapSource>? {
     if (DownloadSite.all(app).isEmpty()) return null
     val cached = CatalogStore.readCache(
         CatalogRepository.cacheDir(app),
         BuildConfig.CATALOG_PUBLIC_KEY,
     ) ?: return null
-    val item = cached.catalog.items.filterIsInstance<BootstrapItem>().firstOrNull() ?: return null
-    return BootstrapSource(
-        url = item.url,
-        sha256 = item.sha256,
-        size = item.size,
-        chunkSize = item.chunks?.chunkSize,
-        chunkSha256 = item.chunks?.sha256.orEmpty(),
-    )
+    return cached.catalog.items.filterIsInstance<BootstrapItem>().map { item ->
+        BootstrapSource(
+            url = item.url,
+            sha256 = item.sha256,
+            size = item.size,
+            chunkSize = item.chunks?.chunkSize,
+            chunkSha256 = item.chunks?.sha256.orEmpty(),
+        )
+    }
 }
 
 /**
@@ -752,7 +755,7 @@ internal object TermuxInstalls {
             filesDir = app.filesDir,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             release = { TermuxBootstrap.load(app.assets) },
-            bootstrapPackage = { bootstrapPackage(app) },
+            bootstrapPackages = { bootstrapPackages(app) },
             fetch = { source, target, onProgress ->
                 fetchBootstrapArchive(
                     source, target, DownloadSite.all(app), monitor.state, onProgress,

@@ -188,7 +188,7 @@ internal fun suOutputHead(text: String?, maxLines: Int = 5, maxChars: Int = 2048
  */
 internal sealed interface EnvironmentFailure {
     data class RuntimeCheck(val support: RuntimeSupport, val su: SuDiagnostics? = null) : EnvironmentFailure
-    enum class Install : EnvironmentFailure { NoNetwork, Download, Verify, Space, Files }
+    enum class Install : EnvironmentFailure { NoNetwork, Download, Verify, Space, Files, AppUpdateRequired }
 
     /** The plugin providing this environment's runtime is disabled or uninstalled. */
     data object PluginUnavailable : EnvironmentFailure
