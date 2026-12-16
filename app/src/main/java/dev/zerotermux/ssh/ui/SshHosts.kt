@@ -166,7 +166,6 @@ internal fun SshHostDialog(
                         onClick = { confirmDelete = true },
                         icon = R.drawable.ic_delete,
                         destructive = true,
-                        containerColor = Color.Transparent,
                         alignToContainer = true,
                     )
                 }

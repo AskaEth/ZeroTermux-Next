@@ -126,7 +126,12 @@ internal fun AppActionRow(
     value: String? = null,
     icon: Int? = null,
     destructive: Boolean = false,
-    containerColor: Color = Color.Unspecified,
+    /**
+     * Transparent by default, so the row takes the color of whatever holds it: a page, a card
+     * or a dialog. Material's own default is the page surface, which showed as a pale strip
+     * inside cards and dialogs.
+     */
+    containerColor: Color = Color.Transparent,
     supporting: String? = null,
     /** Replaces [supporting] when the detail needs more than one styled line. */
     supportingContent: (@Composable () -> Unit)? = null,

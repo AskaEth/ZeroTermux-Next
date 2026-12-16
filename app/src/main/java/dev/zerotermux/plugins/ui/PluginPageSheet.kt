@@ -622,7 +622,6 @@ private fun PageComponent(
                         null
                     },
                     onClick = { if (usable(component.action)) onAction(component.action, component.id, null) },
-                    containerColor = Color.Transparent,
                 )
             }
         }
@@ -714,7 +713,6 @@ private fun PageComponent(
                             value = current,
                             valueColor = MaterialTheme.colorScheme.primary,
                             onClick = { if (usable(action)) onAction(action, component.id, item) },
-                            containerColor = Color.Transparent,
                         )
                     } else {
                         ListItem(

@@ -255,7 +255,6 @@ internal fun EnvironmentHome(
                     AppActionRow(
                         label = stringResource(R.string.add_environment),
                         icon = R.drawable.ic_layers,
-                        containerColor = Color.Transparent,
                         onClick = {
                             onShowAdd(false)
                             onCreate()
@@ -264,7 +263,6 @@ internal fun EnvironmentHome(
                     AppActionRow(
                         label = stringResource(R.string.add_ssh_host),
                         icon = R.drawable.ic_terminal,
-                        containerColor = Color.Transparent,
                         onClick = {
                             onShowAdd(false)
                             onAddSsh()
@@ -445,7 +443,6 @@ private fun LazyListScope.pluginEntryItems(entries: List<HomeEntryRow>, onOpen: 
                         modifier = Modifier.inactiveWhile(entry.unavailable != null),
                         supporting = entry.unavailable ?: entry.environment,
                         leading = { AppIcon(R.drawable.ic_plugins) },
-                        containerColor = Color.Transparent,
                     )
                 }
             }

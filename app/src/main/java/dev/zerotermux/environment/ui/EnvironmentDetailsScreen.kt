@@ -334,7 +334,6 @@ internal fun EnvironmentDetails(
                             stringResource(R.string.new_session),
                             onNewSession,
                             icon = R.drawable.ic_add,
-                            containerColor = Color.Transparent,
                         )
                     }
                 }
