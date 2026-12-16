@@ -71,6 +71,8 @@ import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.stringResource
+import dev.zerotermux.common.TRAILING_ICON_SIZE
+import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PanelItem
 import dev.zerotermux.plugins.PanelOption
@@ -633,7 +635,7 @@ private fun PageComponent(
                                 painterResource(R.drawable.ic_chevron),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(TRAILING_ICON_SIZE),
                             )
                         }
                     } else {
@@ -752,7 +754,7 @@ private fun PageComponent(
                 val label = button.label?.resolve() ?: stringResource(R.string.plugin_panel_submit)
                 val content: @Composable () -> Unit = {
                     button.icon?.let {
-                        Icon(painterResource(it.drawableRes), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(painterResource(it.drawableRes), contentDescription = null, modifier = Modifier.size(INLINE_ICON_SIZE))
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(label)
