@@ -749,6 +749,30 @@ class McpToolsPermissionTest {
     }
 
     @Test
+    fun profilesSaveAcceptsOmittedIdAndReturnsGeneratedProfile() = runBlocking {
+        val profileOps = FakeProfileOps()
+        val handler = fakeHandler(fakeBackend(profiles = profileOps))
+        val operateCaller = FakeData.caller(
+            AccessPermission(zones = mapOf(AccessZone.RuntimeProfiles to AccessLevel.Operate)),
+        )
+        val profileJson = JSONObject()
+            .put("runtime", "proot")
+            .put("name", "Fresh profile")
+            .put("sharedStorage", true)
+            .put("binds", JSONArray())
+            .put("dns", JSONArray())
+            .put("fakeRoot", true)
+            .put("isolate", false)
+            .put("readOnlyRoot", false)
+
+        val result = callTool(handler, operateCaller, "profiles/save", JSONObject().put("profile", profileJson))
+        assertFalse(result.getBoolean("isError"))
+        val saved = result.getJSONObject("structuredContent").getJSONObject("profile")
+        assertTrue(saved.getString("id").isNotBlank())
+        assertEquals("Fresh profile", saved.getString("name"))
+    }
+
+    @Test
     fun fullAccessStillConfirmsSensitiveCommands() = runBlocking {
         val gate = McpConfirmationGate()
         val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("7", 1)))

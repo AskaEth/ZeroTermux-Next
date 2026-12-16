@@ -38,7 +38,7 @@ internal class AppMcpProfileOps(
     override suspend fun list(): McpOpResult<List<McpRuntimeProfile>> =
         McpOpResult.Ok(store.profiles.value.map { it.toMcp() })
 
-    override suspend fun save(profile: McpRuntimeProfile): McpOpResult<Unit> {
+    override suspend fun save(profile: McpRuntimeProfile): McpOpResult<McpRuntimeProfile> {
         if (store.storedProfilesUnreadable.value) {
             return McpOpResult.Failed(
                 McpToolError.Failed(McpFailReason.Io, "stored runtime profiles are unreadable"),
@@ -94,23 +94,22 @@ internal class AppMcpProfileOps(
             return invalid("cpuLimitPercent must be between 1 and 100")
         }
 
-        store.save(
-            RuntimeProfile(
-                id = resolvedId,
-                runtime = runtime,
-                name = resolvedName,
-                sharedStorage = profile.sharedStorage,
-                binds = binds,
-                dns = dns,
-                fakeRoot = profile.fakeRoot,
-                isolate = profile.isolate,
-                memoryLimitMb = memoryLimitMb,
-                cpuLimitPercent = cpuLimitPercent,
-                hostname = profile.hostname?.trim()?.takeIf { it.isNotEmpty() && profile.isolate },
-                readOnlyRoot = profile.readOnlyRoot,
-            ),
+        val saved = RuntimeProfile(
+            id = resolvedId,
+            runtime = runtime,
+            name = resolvedName,
+            sharedStorage = profile.sharedStorage,
+            binds = binds,
+            dns = dns,
+            fakeRoot = profile.fakeRoot,
+            isolate = profile.isolate,
+            memoryLimitMb = memoryLimitMb,
+            cpuLimitPercent = cpuLimitPercent,
+            hostname = profile.hostname?.trim()?.takeIf { it.isNotEmpty() && profile.isolate },
+            readOnlyRoot = profile.readOnlyRoot,
         )
-        return McpOpResult.Ok(Unit)
+        store.save(saved)
+        return McpOpResult.Ok(saved.toMcp())
     }
 
     override suspend fun delete(profileId: String): McpOpResult<Unit> {
@@ -133,7 +132,7 @@ internal class AppMcpProfileOps(
         return McpOpResult.Ok(Unit)
     }
 
-    private fun invalid(detail: String): McpOpResult<Unit> =
+    private fun <T> invalid(detail: String): McpOpResult<T> =
         McpOpResult.Failed(McpToolError.Failed(McpFailReason.InvalidArgument, detail))
 
     private fun RuntimeProfile.toMcp() = McpRuntimeProfile(

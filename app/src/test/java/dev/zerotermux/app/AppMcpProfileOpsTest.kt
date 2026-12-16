@@ -74,7 +74,7 @@ class AppMcpProfileOpsTest {
 
     @Test
     fun `save creates custom profile with fresh id when blank`() = runBlocking {
-        ok(
+        val returned = ok(
             ops.save(
                 sampleProfile(
                     id = "",
@@ -91,6 +91,7 @@ class AppMcpProfileOpsTest {
         )
 
         val saved = ok(ops.list()).first { !it.builtIn }
+        assertEquals(saved, returned)
         assertTrue(saved.id.isNotBlank())
         assertEquals("Sandboxed", saved.name)
         assertEquals(1, saved.binds.size)
