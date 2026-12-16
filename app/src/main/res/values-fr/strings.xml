@@ -123,7 +123,6 @@
     <string name="my_ssh_sessions">Sessions SSH distantes</string>
     <string name="no_sessions_body">Ouvrez un terminal depuis un environnement pour voir sa session ici.</string>
     <string name="back_to_environments">Retour aux environnements</string>
-    <string name="plugin_market">Marché de plugins</string>
     <string name="appearance">Mode d\'apparence</string>
     <string name="system_theme">Par défaut (système)</string>
     <string name="system_theme_compact">Système</string>

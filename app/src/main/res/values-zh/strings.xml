@@ -125,7 +125,6 @@
     <string name="my_ssh_sessions">远程 SSH 会话</string>
     <string name="no_sessions_body">从任一环境打开终端，会话就会出现在这里。</string>
     <string name="back_to_environments">返回环境</string>
-    <string name="plugin_market">插件市场</string>
     <string name="appearance">外观模式</string>
     <string name="system_theme">跟随系统</string>
     <string name="system_theme_compact">随系统</string>

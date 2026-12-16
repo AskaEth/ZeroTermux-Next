@@ -123,7 +123,6 @@
     <string name="my_ssh_sessions">원격 SSH 세션</string>
     <string name="no_sessions_body">환경에서 터미널을 열면 세션이 여기에 표시됩니다.</string>
     <string name="back_to_environments">환경으로 돌아가기</string>
-    <string name="plugin_market">플러그인 마켓</string>
     <string name="appearance">화면 모드</string>
     <string name="system_theme">시스템 기본값</string>
     <string name="system_theme_compact">시스템</string>

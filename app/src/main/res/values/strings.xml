@@ -132,7 +132,6 @@
     <string name="my_ssh_sessions">Remote SSH sessions</string>
     <string name="no_sessions_body">Open a terminal from an environment to see its session here.</string>
     <string name="back_to_environments">Back to environments</string>
-    <string name="plugin_market">Plugin marketplace</string>
     <string name="appearance">Appearance mode</string>
     <string name="system_theme">System default</string>
     <string name="system_theme_compact">System</string>

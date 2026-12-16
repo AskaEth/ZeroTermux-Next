@@ -397,7 +397,7 @@ internal fun ZeroTermuxApp(
     val parentTitle = when (nav.destination) {
         Destination.Environments -> R.string.app_name
         Destination.Sessions -> R.string.sessions
-        Destination.Plugins -> R.string.plugin_market
+        Destination.Plugins -> R.string.plugins
     }
 
     /** A failure surface's report draft becomes the preview page; back returns to this page. */
