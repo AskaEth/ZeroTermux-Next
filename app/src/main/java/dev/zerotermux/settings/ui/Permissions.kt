@@ -47,6 +47,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppActionRow
+import dev.zerotermux.common.AppInfoRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.CHECK_BADGE_ICON_SIZE
@@ -135,31 +137,18 @@ internal fun PermissionsPage(
         item(key = group.name) {
             RowGroup(stringResource(group.title)) {
                 AppPermission.entries.filter { it.group == group }.forEach { permission ->
-                        val granted = permission.checkable && states[permission] == true
-                        // Own row rather than ListItem: the state and the button stay vertically centred
-                        // however many lines the purpose takes, and both end 16 dp from the card edge.
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 72.dp)
-                                .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(stringResource(permission.title), style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    stringResource(permission.purpose),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            AnimatedContent(
-                                targetState = granted,
-                                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-                                contentAlignment = Alignment.CenterEnd,
-                                label = "permission state",
-                            ) { shownGranted ->
-                                if (shownGranted) {
+                    val granted = permission.checkable && states[permission] == true
+                    AnimatedContent(
+                        targetState = granted,
+                        transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                        label = "permission row",
+                    ) { shownGranted ->
+                        if (shownGranted) {
+                            AppInfoRow(
+                                label = stringResource(permission.title),
+                                supporting = stringResource(permission.purpose),
+                                trailing = {
                                     Row(
-                                        Modifier.padding(end = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
@@ -176,14 +165,24 @@ internal fun PermissionsPage(
                                         }
                                         Text(stringResource(R.string.permission_granted), style = MaterialTheme.typography.labelLarge)
                                     }
-                                } else {
-                                    ActionTextButton(onClick = { onGrant(permission) }) {
-                                        Text(stringResource(R.string.go_to_settings))
-                                    }
-                                }
-                            }
+                                },
+                            )
+                        } else {
+                            AppActionRow(
+                                label = stringResource(permission.title),
+                                supporting = stringResource(permission.purpose),
+                                onClick = { onGrant(permission) },
+                                trailing = {
+                                    Text(
+                                        stringResource(R.string.go_to_settings),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
+                            )
                         }
                     }
+                }
             }
         }
         }

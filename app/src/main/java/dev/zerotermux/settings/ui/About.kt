@@ -32,12 +32,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.BuildConfig
 import dev.zerotermux.R
+import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SectionHeading
-import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.settings.LicenseComponent
@@ -150,30 +150,19 @@ internal fun CommunityPage(modifier: Modifier = Modifier) {
 /** A card row; the trailing icon says whether it leaves the app (open in new) or opens a page (chevron). */
 @Composable
 private fun LinkRow(title: String, detail: String?, trailing: Int, onClickLabel: String? = null, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).actionRow(onClickLabel = onClickLabel, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (detail != null) {
-                AnimatedContent(
-                    targetState = detail,
-                    transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-                    label = "link row detail",
-                ) { shown ->
-                    Text(shown, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        AnimatedContent(
-            targetState = trailing,
-            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
-            label = "link row icon",
-        ) { icon -> AppIcon(icon, modifier = Modifier.size(TRAILING_ICON_SIZE)) }
-    }
+    AppActionRow(
+        label = title,
+        onClick = onClick,
+        supporting = detail,
+        onClickLabel = onClickLabel,
+        trailing = {
+            AnimatedContent(
+                targetState = trailing,
+                transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                label = "link row icon",
+            ) { icon -> AppIcon(icon, modifier = Modifier.size(TRAILING_ICON_SIZE)) }
+        },
+    )
 }
 
 @Composable

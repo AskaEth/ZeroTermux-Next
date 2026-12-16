@@ -146,6 +146,9 @@ internal fun AppActionRow(
     trailing: (@Composable () -> Unit)? = null,
     /** A short qualifier set beside the label, such as "Community". */
     tag: String? = null,
+    onClickLabel: String? = null,
+    /** Replaces the animated [label] + [tag] headline when custom inline content is needed. */
+    headlineContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val labelColor = if (destructive) colors.error else colors.onSurface
@@ -225,9 +228,9 @@ internal fun AppActionRow(
             }
         }
         ListItem(
-            modifier = Modifier.actionRow(onClick = onClick),
+            modifier = Modifier.actionRow(onClickLabel = onClickLabel, onClick = onClick),
             // A label that changes in place (Export to Exporting, Generate to Regenerate) cross-fades.
-            headlineContent = {
+            headlineContent = headlineContent ?: {
                 AnimatedContent(
                     targetState = label to tag,
                     transitionSpec = { inPlaceFade() },
@@ -253,6 +256,7 @@ internal fun AppInfoRow(
     supporting: String? = null,
     containerColor: Color = Color.Transparent,
     leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -291,12 +295,28 @@ internal fun AppInfoRow(
             }
             else -> detailContent
         }
+        val trailingContent: (@Composable () -> Unit)? = if (stackValue) {
+            trailing
+        } else {
+            val slots = listOfNotNull(valueContent, trailing)
+            when (slots.size) {
+                0 -> null
+                1 -> slots[0]
+                else -> {
+                    {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            slots.forEach { it() }
+                        }
+                    }
+                }
+            }
+        }
         ListItem(
             headlineContent = { Text(label, color = colors.onSurface) },
             colors = ListItemDefaults.colors(containerColor = containerColor),
             leadingContent = leading,
             supportingContent = supportingSlot,
-            trailingContent = if (stackValue) null else valueContent,
+            trailingContent = trailingContent,
         )
     }
 }

@@ -11,8 +11,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -40,6 +38,7 @@ import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
+import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.common.TRAILING_ICON_SIZE
@@ -50,7 +49,6 @@ import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.StoredDataUnreadableNotice
-import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
@@ -170,12 +168,12 @@ internal fun AccessTemplatesPage(
 
 @Composable
 private fun TemplateRow(template: AccessTemplate, onClick: () -> Unit) {
-    ListItem(
-        modifier = Modifier.actionRow(onClick = onClick),
+    AppActionRow(
+        label = template.displayName(),
+        onClick = onClick,
+        supporting = accessSummary(template.permission),
+        trailing = { AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE)) },
         headlineContent = { AccessName(template.displayName(), template.permission.fullAccess) },
-        supportingContent = { Text(accessSummary(template.permission)) },
-        trailingContent = { AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE)) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }
 

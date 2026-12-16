@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
+import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.ActionIconButton
@@ -60,7 +61,6 @@ import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
-import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.pluralStringResource
@@ -319,26 +319,16 @@ internal fun SshKeysPage(
             RowGroup(stringResource(R.string.ssh_key_files), modifier = Modifier.animateItem()) {
                 keys.forEach { key ->
                     val used = hosts.count { it.authentication.keyId == key.id }
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 72.dp).actionRow(onClick = { onOpen(key.id) })
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        SshKeyIcon(key)
-                        Column(Modifier.weight(1f)) {
-                            Text(key.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                facts(
-                                    key.summary(),
-                                    if (used > 0) pluralStringResource(R.plurals.ssh_key_used_by, used, used) else null,
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE))
-                    }
+                    AppActionRow(
+                        label = key.name,
+                        onClick = { onOpen(key.id) },
+                        leading = { SshKeyIcon(key) },
+                        supporting = facts(
+                            key.summary(),
+                            if (used > 0) pluralStringResource(R.plurals.ssh_key_used_by, used, used) else null,
+                        ),
+                        trailing = { AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE)) },
+                    )
                 }
             }
         }
