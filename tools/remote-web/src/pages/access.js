@@ -472,8 +472,8 @@ function mcpServicePermissionPage(params) {
       const openButton = h("button", {
         class: "icon-button",
         type: "button",
-        attrs: { "aria-label": tpl.builtin ? t("access_template_view_for", name) : t("access_template_edit_for", name) },
-        title: tpl.builtin ? t("access_template_view_for", name) : t("access_template_edit_for", name),
+        attrs: { "aria-label": tpl.builtin ? t("access_template_view_named", name) : t("access_template_edit_named", name) },
+        title: tpl.builtin ? t("access_template_view_named", name) : t("access_template_edit_named", name),
         onClick: (event) => {
           event.stopPropagation();
           navigate(`/settings/templates/${encodeURIComponent(tpl.id)}`);

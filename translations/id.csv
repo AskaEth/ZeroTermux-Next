@@ -1002,8 +1002,6 @@ access_template_builtin_note,,Built-in templates cannot be changed. Copy one to 
 access_template_mine_note,,Services that use this template change with it.,使用这个模板的服务，权限会随之改变。,Layanan yang memakai templat ini ikut berubah.,
 access_template_duplicate,,Copy as new template,复制为新模板,Salin sebagai templat baru,
 access_template_copy_name,,%1$s copy,%1$s 副本,Salinan %1$s,
-access_template_edit_for,,Edit %1$s,编辑 %1$s,,
-access_template_view_for,,View %1$s,查看 %1$s,,
 access_template_create,,Add,添加,Tambah,
 access_template_delete,,Delete template,删除模板,Hapus templat,
 access_template_delete_confirm,,Delete %1$s? This cannot be undone.,删除“%1$s”？此操作不能撤销。,Hapus %1$s? Tindakan ini tidak dapat dibatalkan.,
