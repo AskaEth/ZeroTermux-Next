@@ -72,6 +72,8 @@ internal data class InfoRowSpec(
  */
 internal data class PluginInfoRow(
     val pluginId: String,
+    /** The contributing plugin's name, for the source line the app adds under every plugin row. */
+    val pluginName: LocalizedText,
     val rowId: String,
     val label: LocalizedText,
     val result: PluginCallResult?,

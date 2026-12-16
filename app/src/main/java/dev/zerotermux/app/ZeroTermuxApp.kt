@@ -129,7 +129,6 @@ import dev.zerotermux.report.aiReportDraft
 import dev.zerotermux.report.environmentRecordsReportDraft
 import dev.zerotermux.report.environmentReportDraft
 import dev.zerotermux.report.exportReportDraft
-import dev.zerotermux.report.loginShellReportDraft
 import dev.zerotermux.report.sshHostsReportDraft
 import dev.zerotermux.report.sshReportDraft
 import dev.zerotermux.report.ui.ProblemReportScreen
@@ -148,13 +147,8 @@ import dev.zerotermux.ssh.ui.SshHostIcon
 import dev.zerotermux.ssh.ui.SshKeyAddButton
 import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.terminal.ExtraKeyRows
-import dev.zerotermux.terminal.LoginShellOptions
 import dev.zerotermux.terminal.TerminalScreen
 import dev.zerotermux.terminal.TerminalTab
-import dev.zerotermux.terminal.TermuxConfigReport
-import dev.zerotermux.terminal.data.TERMUX_COLORS
-import dev.zerotermux.terminal.data.TERMUX_PROPERTIES
-import dev.zerotermux.terminal.data.TermuxConfigResult
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -397,7 +391,7 @@ internal fun ZeroTermuxApp(
     val parentTitle = when (nav.destination) {
         Destination.Environments -> R.string.app_name
         Destination.Sessions -> R.string.sessions
-        Destination.Plugins -> R.string.plugin_market
+        Destination.Plugins -> R.string.plugins
     }
 
     /** A failure surface's report draft becomes the preview page; back returns to this page. */
@@ -1022,43 +1016,6 @@ internal fun ZeroTermuxApp(
                         pluginActions = pluginActions,
                         onPluginAction = { pluginHost.start(it.request(terminalEnvironment), model, profiles) },
                         pluginActionRunning = { it.request(terminalEnvironment).key == pluginHost.running },
-                        loadLoginShells = if (terminalEnvironment.runtime.choosesLoginShell) {
-                            {
-                                LoginShellOptions(
-                                    model.backend.availableShells(terminalEnvironment.id).orEmpty(),
-                                    model.backend.loginShell(terminalEnvironment.id),
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        onSetLoginShell = { shell -> model.backend.setLoginShell(terminalEnvironment.id, shell) },
-                        onReportLoginShell = if (reportConfigured) {
-                            { openReport(loginShellReportDraft(terminalEnvironment)) }
-                        } else {
-                            null
-                        },
-                        hasTermuxConfig = { model.hasTermuxConfig(terminalEnvironment) },
-                        loadTermuxConfig = {
-                            // The files sit in the environment, where its own processes can
-                            // change their permissions or remove them between check and read.
-                            val result = try {
-                                model.loadTermuxConfig(terminalEnvironment)
-                            } catch (e: IOException) {
-                                Log.w("TermuxConfig", "reading the terminal config failed", e)
-                                null
-                            }
-                            when (result) {
-                                is TermuxConfigResult.Loaded -> TermuxConfigReport(
-                                    keysFrom = TERMUX_PROPERTIES.takeIf { result.config.keyRows != null },
-                                    colorsFrom = TERMUX_COLORS.takeIf { result.config.colors != null },
-                                    skipped = result.config.unsupported.map { it.file to it.name },
-                                    errors = result.config.errors.map { it.file to it.line },
-                                )
-                                TermuxConfigResult.NoConfig, null ->
-                                    TermuxConfigReport(null, null, emptyList(), emptyList(), unreadable = true)
-                            }
-                        },
                         onBack = ::closePage,
                         onSelect = { key ->
                             model.backend.touchSession(key.toLong())

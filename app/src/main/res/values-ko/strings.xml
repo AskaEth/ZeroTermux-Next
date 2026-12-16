@@ -6,6 +6,7 @@
     <string name="sessions">세션</string>
     <string name="sessions_compact">세션</string>
     <string name="plugins">플러그인</string>
+    <string name="plugin_entry_source">플러그인 %1$s 제공</string>
     <string name="settings">설정</string>
     <string name="runtime_avf">AVF 가상화(VM)</string>
     <string name="runtime_proot">PRoot 환경(User)</string>
@@ -123,7 +124,6 @@
     <string name="my_ssh_sessions">원격 SSH 세션</string>
     <string name="no_sessions_body">환경에서 터미널을 열면 세션이 여기에 표시됩니다.</string>
     <string name="back_to_environments">환경으로 돌아가기</string>
-    <string name="plugin_market">플러그인 마켓</string>
     <string name="appearance">화면 모드</string>
     <string name="system_theme">시스템 기본값</string>
     <string name="system_theme_compact">시스템</string>
@@ -347,20 +347,6 @@
     <string name="hide_keyboard">키보드 숨기기</string>
     <string name="reset_terminal">터미널 초기화</string>
     <string name="keep_screen_on">화면 켜짐 유지</string>
-    <string name="default_shell">기본 셸</string>
-    <string name="default_shell_hint">새 세션은 선택한 셸로 시작합니다. 열려 있는 세션은 그대로입니다.</string>
-    <string name="default_shell_none">이 환경에서 사용할 수 있는 셸을 찾지 못했습니다.</string>
-    <string name="default_shell_failed">저장하지 못했습니다. 환경 설정은 바뀌지 않았습니다.</string>
-    <string name="load_termux_config">터미널 설정 파일 불러오기</string>
-    <string name="termux_config_loaded">터미널 설정을 불러왔습니다</string>
-    <string name="termux_config_not_loaded">터미널 설정을 불러오지 못했습니다</string>
-    <string name="termux_config_keys_applied">추가 키가 이제 %1$s의 배열을 사용합니다.</string>
-    <string name="termux_config_colors_applied">터미널 색이 이제 %1$s의 색을 사용합니다.</string>
-    <string name="termux_config_skipped">앱에 해당 설정이 없어 건너뛴 항목</string>
-    <string name="termux_config_errors">형식 오류로 해당 파일을 불러오지 않았습니다</string>
-    <string name="termux_config_error_line">%1$s %2$d번째 줄</string>
-    <string name="termux_config_unreadable">설정 파일을 읽을 수 없습니다.</string>
-    <string name="termux_config_nothing">파일에 불러올 extra-keys 배열이나 색이 없습니다.</string>
     <string name="ime_composition">입력기 조합 입력</string>
     <string name="first_run_title">첫 Linux 환경 설치</string>
     <string name="first_run_body">%1$s는 대부분의 개발 작업에 적합합니다. 다운로드 크기는 약 %2$s입니다.</string>
@@ -916,7 +902,6 @@
     <string name="ai_step_ran">실행됨</string>
     <string name="ai_step_skipped">건너뜀</string>
     <string name="choose_rootfs_file">rootfs 파일 선택</string>
-    <string name="default_shell_saved">기본 셸을 저장했습니다</string>
     <string name="err_generic">요청을 완료하지 못했습니다. 다시 시도하세요.</string>
     <string name="err_network">휴대전화의 ZeroTermux에 연결할 수 없습니다. 휴대전화와 이 컴퓨터가 같은 네트워크에 있는지 확인하세요.</string>
     <string name="err_not_found">더 이상 존재하지 않습니다. 휴대전화에서 삭제되었을 수 있습니다.</string>

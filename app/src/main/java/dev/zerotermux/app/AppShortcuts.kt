@@ -162,8 +162,8 @@ internal fun publishAppShortcuts(context: Context, content: AppShortcutContent) 
         }
         add(shortcut(
             ShortcutAction.Plugins,
-            context.getString(R.string.plugin_market),
-            context.getString(R.string.plugin_market),
+            context.getString(R.string.plugins),
+            context.getString(R.string.plugins),
             R.drawable.shortcut_plugins,
         ))
     }

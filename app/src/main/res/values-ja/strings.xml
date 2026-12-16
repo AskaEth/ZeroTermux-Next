@@ -6,6 +6,7 @@
     <string name="sessions">セッション</string>
     <string name="sessions_compact">シェル</string>
     <string name="plugins">プラグイン</string>
+    <string name="plugin_entry_source">プラグイン %1$s から</string>
     <string name="settings">設定</string>
     <string name="runtime_avf">AVF 仮想化（VM）</string>
     <string name="runtime_proot">PRoot 環境（User）</string>
@@ -123,7 +124,6 @@
     <string name="my_ssh_sessions">リモート SSH セッション</string>
     <string name="no_sessions_body">環境からターミナルを開くと、セッションがここに表示されます。</string>
     <string name="back_to_environments">環境に戻る</string>
-    <string name="plugin_market">プラグインマーケット</string>
     <string name="appearance">外観モード</string>
     <string name="system_theme">システムに従う</string>
     <string name="system_theme_compact">システム</string>
@@ -347,20 +347,6 @@
     <string name="hide_keyboard">キーボードを閉じる</string>
     <string name="reset_terminal">ターミナルをリセット</string>
     <string name="keep_screen_on">画面を常時オンにする</string>
-    <string name="default_shell">既定のシェル</string>
-    <string name="default_shell_hint">新しいセッションは選んだシェルで始まります。開いているセッションはそのままです。</string>
-    <string name="default_shell_none">この環境に使えるシェルが見つかりません。</string>
-    <string name="default_shell_failed">保存できませんでした。環境の設定は変わっていません。</string>
-    <string name="load_termux_config">端末設定ファイルを読み込む</string>
-    <string name="termux_config_loaded">端末設定を読み込みました</string>
-    <string name="termux_config_not_loaded">端末設定を読み込めませんでした</string>
-    <string name="termux_config_keys_applied">追加キーを %1$s の配置に切り替えました。</string>
-    <string name="termux_config_colors_applied">端末の配色を %1$s の色に切り替えました。</string>
-    <string name="termux_config_skipped">アプリに対応する設定がないため、次の項目は読み飛ばしました</string>
-    <string name="termux_config_errors">次の箇所の形式に誤りがあり、そのファイルは読み込んでいません</string>
-    <string name="termux_config_error_line">%1$s の %2$d 行目</string>
-    <string name="termux_config_unreadable">設定ファイルを読み取れませんでした。</string>
-    <string name="termux_config_nothing">ファイルに読み込める extra-keys の配置や配色がありません。</string>
     <string name="ime_composition">IME の変換入力</string>
     <string name="first_run_title">最初の Linux 環境をインストール</string>
     <string name="first_run_body">%1$s はほとんどの開発作業に適しています。ダウンロードサイズは約 %2$s です。</string>
@@ -916,7 +902,6 @@
     <string name="ai_step_ran">実行済み</string>
     <string name="ai_step_skipped">スキップ</string>
     <string name="choose_rootfs_file">rootfs ファイルを選択</string>
-    <string name="default_shell_saved">既定のシェルを保存しました</string>
     <string name="err_generic">リクエストを完了できませんでした。もう一度お試しください。</string>
     <string name="err_network">スマートフォンの ZeroTermux に接続できません。スマートフォンとこのコンピューターが同じネットワークにあるか確認してください。</string>
     <string name="err_not_found">この項目はもうありません。スマートフォンで削除された可能性があります。</string>

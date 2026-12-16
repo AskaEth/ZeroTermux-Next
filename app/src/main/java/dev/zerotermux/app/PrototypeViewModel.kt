@@ -151,10 +151,6 @@ import dev.zerotermux.sync.data.LocalSyncSettings
 import dev.zerotermux.terminal.BuiltInSchemes
 import dev.zerotermux.terminal.TerminalWorkspace
 import dev.zerotermux.terminal.data.RealSessions
-import dev.zerotermux.terminal.data.TermuxConfigResult
-import dev.zerotermux.terminal.data.hasTermuxConfig
-import dev.zerotermux.terminal.data.readTermuxConfig
-import dev.zerotermux.terminal.data.termuxConfigDir
 import dev.zerotermux.terminal.workspaceSessionKeys
 import java.io.File
 import java.io.IOException
@@ -1582,35 +1578,6 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         } else {
             workspace.attach(sessionId, RealSessions.endedTransport())
         }
-    }
-
-    /** The environment's `.termux` directory on the host; null when the runtime keeps no files here (AVF). */
-    fun termuxConfigDir(environment: LinuxEnvironment): File? =
-        termuxConfigDir(getApplication<Application>().filesDir, environment, profiles.profiles.value)
-
-    /** Whether the environment's `.termux` holds a terminal config file; cheap enough for the terminal menu. */
-    suspend fun hasTermuxConfig(environment: LinuxEnvironment): Boolean = withContext(Dispatchers.IO) {
-        termuxConfigDir(environment)?.let { hasTermuxConfig(it) } == true
-    }
-
-    /**
-     * Reads the environment's `.termux` terminal config and applies what the app supports:
-     * the extra-keys layout becomes the selected key layout and the colors the custom scheme.
-     * Returns what was read so the caller can show unsupported items and format errors; null
-     * when the environment has no config directory, [TermuxConfigResult.NoConfig] when it
-     * holds neither file.
-     */
-    suspend fun loadTermuxConfig(environment: LinuxEnvironment): TermuxConfigResult? {
-        val dir = termuxConfigDir(environment) ?: return null
-        val result = withContext(Dispatchers.IO) { readTermuxConfig(dir, terminalColors()) }
-        if (result is TermuxConfigResult.Loaded) {
-            result.config.keyRows?.let(plugins::applyFileKeyLayout)
-            result.config.colors?.let { colors ->
-                plugins.setCustomColors(colors)
-                plugins.selectColorScheme(BuiltInSchemes.CUSTOM_KEY)
-            }
-        }
-        return result
     }
 
     /**

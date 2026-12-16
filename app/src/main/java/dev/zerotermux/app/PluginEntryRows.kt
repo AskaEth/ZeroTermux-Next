@@ -15,6 +15,7 @@ import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.entry.PluginHomeEntry
 import dev.zerotermux.plugins.ui.PluginBootRow
 import dev.zerotermux.plugins.ui.PluginEntryRow
+import dev.zerotermux.plugins.ui.pluginSourceText
 import dev.zerotermux.plugins.ui.resolve
 
 /** The text that says why a stored plugin entry cannot run any more. */
@@ -96,15 +97,21 @@ internal fun homeEntryRows(
             key = home.target.key,
             title = (shortcutFor(home.target, plugins)?.title ?: resolution.launch.title).resolve(),
             environment = resolution.launch.environment.displayName(),
+            source = sourceOf(home, plugins),
         )
         is PluginEntryResolution.Invalid -> HomeEntryRow(
             key = home.target.key,
             title = staleEntryTitle(home, plugins),
             environment = staleEntryEnvironment(home, environments),
+            source = sourceOf(home, plugins),
             unavailable = stringResource(entryInvalidReasonRes(resolution.reason)),
         )
     }
 }
+
+@Composable
+private fun sourceOf(home: PluginHomeEntry, plugins: List<InstalledPlugin>): String? =
+    plugins.firstOrNull { it.id == home.target.pluginId }?.let { pluginSourceText(it.manifest.name) }
 
 /** The contribution id a target names inside its plugin's manifest. */
 private val PluginEntryTarget.contributionId: String

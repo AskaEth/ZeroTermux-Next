@@ -86,6 +86,7 @@ import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginInfoRow
 import dev.zerotermux.plugins.PluginInstall
 import dev.zerotermux.plugins.ui.PluginIcon
+import dev.zerotermux.plugins.ui.PluginSourceLine
 import dev.zerotermux.plugins.ui.pluginCallError
 import dev.zerotermux.plugins.ui.pluginResponseText
 import dev.zerotermux.plugins.ui.resolve
@@ -379,26 +380,29 @@ internal fun EnvironmentDetails(
                             ListItem(
                                 headlineContent = { Text(row.label.resolve()) },
                                 supportingContent = {
-                                    Text(
-                                        when {
-                                            result == null -> stringResource(R.string.plugin_panel_loading)
-                                            result is PluginCallResult.Responded && result.response.ok ->
-                                                pluginResponseText(result.response)
-                                            result is PluginCallResult.Responded ->
-                                                result.response.error ?: stringResource(R.string.plugin_script_failed)
-                                            result is PluginCallResult.Failed -> pluginCallError(result)
-                                            else -> stringResource(R.string.plugin_script_unsupported)
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = if (result is PluginCallResult.Failed ||
-                                            (result is PluginCallResult.Responded && !result.response.ok)
-                                        ) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
+                                    Column {
+                                        Text(
+                                            when {
+                                                result == null -> stringResource(R.string.plugin_panel_loading)
+                                                result is PluginCallResult.Responded && result.response.ok ->
+                                                    pluginResponseText(result.response)
+                                                result is PluginCallResult.Responded ->
+                                                    result.response.error ?: stringResource(R.string.plugin_script_failed)
+                                                result is PluginCallResult.Failed -> pluginCallError(result)
+                                                else -> stringResource(R.string.plugin_script_unsupported)
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = if (result is PluginCallResult.Failed ||
+                                                (result is PluginCallResult.Responded && !result.response.ok)
+                                            ) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                        PluginSourceLine(row.pluginName)
+                                    }
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             )
@@ -410,6 +414,7 @@ internal fun EnvironmentDetails(
                             ListItem(
                                 modifier = Modifier.actionRow { if (!running) onPluginAction(action) },
                                 headlineContent = { Text(action.action.title.resolve()) },
+                                supportingContent = { PluginSourceLine(action.plugin.manifest.name) },
                                 trailingContent = {
                                     Crossfade(running, animationSpec = tween(SHORT_UI_TRANSITION_MS), label = "plugin action") { busy ->
                                         if (busy) {

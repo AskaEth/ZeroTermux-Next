@@ -424,6 +424,8 @@ internal data class HomeEntryRow(
     val key: String,
     val title: String,
     val environment: String,
+    /** "From the plugin …"; null only when the plugin is no longer installed to name. */
+    val source: String?,
     val unavailable: String? = null,
 )
 
@@ -443,7 +445,7 @@ private fun LazyListScope.pluginEntryItems(entries: List<HomeEntryRow>, onOpen: 
                         label = entry.title,
                         onClick = { onOpen(entry.key) },
                         modifier = Modifier.inactiveWhile(entry.unavailable != null),
-                        supporting = entry.unavailable ?: entry.environment,
+                        supporting = entry.unavailable ?: facts(entry.environment, entry.source),
                         leading = { AppIcon(R.drawable.ic_plugins) },
                         containerColor = Color.Transparent,
                     )

@@ -1,5 +1,7 @@
 package dev.zerotermux.plugins.ui
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import dev.zerotermux.R
@@ -16,6 +18,24 @@ import dev.zerotermux.plugins.pluginScopeFacts
  * Plugin text in the app's language: the text object's own BCP 47 resolution against the
  * interface locale — full tag, then language part, then `en`.
  */
+/**
+ * The line every plugin-contributed entry carries under its title. The app writes it, not the
+ * plugin, so an entry can never pass for one of the app's own.
+ */
+@Composable
+internal fun pluginSourceText(pluginName: LocalizedText): String =
+    stringResource(R.string.plugin_entry_source, keepTogether(pluginName.resolve()))
+
+/** [pluginSourceText] as a row's quiet second line. */
+@Composable
+internal fun PluginSourceLine(pluginName: LocalizedText) {
+    Text(
+        pluginSourceText(pluginName),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 @Composable
 internal fun LocalizedText.resolve(): String = resolve(
     LocalConfiguration.current.locales[0]?.toLanguageTag().orEmpty(),

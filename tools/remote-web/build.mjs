@@ -54,7 +54,8 @@ if (!appPath || !cssPath) {
 }
 
 await cp(resolve(root, "licenses"), resolve(outputRoot, "licenses"), { recursive: true });
-await cp(resolve(root, "favicon.svg"), resolve(outputRoot, "favicon.svg"));
+// The page icon is the app's own icon, taken from its one source.
+await cp(resolve(repoRoot, "doc/icon/zerotermux-next-icon.svg"), resolve(outputRoot, "favicon.svg"));
 
 let index = await readFile(resolve(root, "index.html"), "utf8");
 index = index

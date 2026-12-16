@@ -864,37 +864,6 @@ export function createMockBackend(scenario = "normal") {
       return created.id;
     },
 
-    async termuxConfigPresent(environmentId) {
-      const found = findEnv(environmentId);
-      return found?.runtime === "termux";
-    },
-
-    async loadTermuxConfig(environmentId) {
-      const found = findEnv(environmentId);
-      if (found?.runtime !== "termux") return null;
-      return {
-        keysFrom: "/data/data/com.termux/files/home/.termux/termux.properties",
-        colorsFrom: null,
-        skipped: [],
-        errors: [],
-        unreadable: false,
-      };
-    },
-
-    async loginShells(environmentId) {
-      const found = findEnv(environmentId);
-      if (!found || !["proot", "chroot-ng", "chroot", "avf"].includes(found.runtime)) return null;
-      return { options: ["/bin/bash", "/bin/sh", "/bin/zsh"], current: found.loginShell ?? "/bin/bash" };
-    },
-
-    async setLoginShell(environmentId, shell) {
-      const found = findEnv(environmentId);
-      if (found) {
-        found.loginShell = shell;
-        emit("environments");
-      }
-    },
-
     // --- ai ---------------------------------------------------------------------
     async aiCheck(connection) {
       const conn = connection ?? state.ai.connection;
