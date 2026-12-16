@@ -506,17 +506,24 @@ internal fun ServicePermissionPage(
                 )
             }
         }
-        if (custom != null) {
-            accessPermissionItems(custom.permission, environments, sshHosts, enabled = true) { edited ->
-                onChange(custom.copy(permission = edited))
-            }
-            item(key = "save-as") {
-                RowGroup(title = null) {
-                    AppActionRow(
-                        stringResource(R.string.access_save_as_template),
-                        onClick = { savingAs = true },
-                        icon = R.drawable.ic_copy,
-                    )
+        item(key = "custom") {
+            var lastCustom by remember { mutableStateOf(custom) }
+            if (custom != null) lastCustom = custom
+            Reveal(visible = custom != null) {
+                val shown = custom ?: lastCustom
+                if (shown != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AccessPermissionSections(shown.permission, environments, sshHosts, enabled = true) { edited ->
+                            onChange(shown.copy(permission = edited))
+                        }
+                        RowGroup(title = null) {
+                            AppActionRow(
+                                stringResource(R.string.access_save_as_template),
+                                onClick = { savingAs = true },
+                                icon = R.drawable.ic_copy,
+                            )
+                        }
+                    }
                 }
             }
         }

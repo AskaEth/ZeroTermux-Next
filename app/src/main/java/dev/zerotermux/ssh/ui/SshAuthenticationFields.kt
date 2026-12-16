@@ -91,55 +91,57 @@ internal fun SshAuthenticationFields(
             },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         )
-        if (selection.method == SshAuthMethod.Password) {
-            Text(
-                stringResource(R.string.ssh_password_preview),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            // An unreadable key store takes no new keys, so creating one is not offered.
-            val creations = if (keysUnreadable) emptyList() else listOf(KeyRequest.Generate, KeyRequest.Import)
-            val chosen = keys.find { it.id == selection.keyId }
-            Box {
-                // Text starts at the same left edge as the fields above it.
-                ActionTextButton(
-                    onClick = { showKeys = true },
-                    contentPadding = PaddingValues(start = 0.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                ) {
-                    Text(chosen?.name ?: stringResource(R.string.ssh_choose_key))
-                    AppIcon(R.drawable.ic_expand_more, modifier = Modifier.padding(start = 4.dp))
-                }
-                DropdownMenu(expanded = showKeys, onDismissRequest = { showKeys = false }) {
-                    keys.forEach { key ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(key.name)
-                                    Text(
-                                        key.summary(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            },
-                            leadingIcon = { SshKeyIcon(key, size = 32.dp) },
-                            onClick = {
-                                showKeys = false
-                                onSelection(selection.copy(keyId = key.id))
-                            },
-                        )
+        StateSwap(targetState = selection.method == SshAuthMethod.Password, label = "ssh auth method") { password ->
+            if (password) {
+                Text(
+                    stringResource(R.string.ssh_password_preview),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                // An unreadable key store takes no new keys, so creating one is not offered.
+                val creations = if (keysUnreadable) emptyList() else listOf(KeyRequest.Generate, KeyRequest.Import)
+                val chosen = keys.find { it.id == selection.keyId }
+                Box {
+                    // Text starts at the same left edge as the fields above it.
+                    ActionTextButton(
+                        onClick = { showKeys = true },
+                        contentPadding = PaddingValues(start = 0.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    ) {
+                        Text(chosen?.name ?: stringResource(R.string.ssh_choose_key))
+                        AppIcon(R.drawable.ic_expand_more, modifier = Modifier.padding(start = 4.dp))
                     }
-                    if (creations.isNotEmpty()) HorizontalDivider()
-                    creations.forEach { creation ->
-                        DropdownMenuItem(
-                            text = { Text(stringResource(creation.label)) },
-                            leadingIcon = { AppIcon(creation.icon) },
-                            onClick = {
-                                showKeys = false
-                                request = creation
-                            },
-                        )
+                    DropdownMenu(expanded = showKeys, onDismissRequest = { showKeys = false }) {
+                        keys.forEach { key ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(key.name)
+                                        Text(
+                                            key.summary(),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                leadingIcon = { SshKeyIcon(key, size = 32.dp) },
+                                onClick = {
+                                    showKeys = false
+                                    onSelection(selection.copy(keyId = key.id))
+                                },
+                            )
+                        }
+                        if (creations.isNotEmpty()) HorizontalDivider()
+                        creations.forEach { creation ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(creation.label)) },
+                                leadingIcon = { AppIcon(creation.icon) },
+                                onClick = {
+                                    showKeys = false
+                                    request = creation
+                                },
+                            )
+                        }
                     }
                 }
             }

@@ -29,6 +29,7 @@ import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
 import dev.zerotermux.common.CheckRow
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.SwitchRow
 import dev.zerotermux.common.inactiveWhile
 import dev.zerotermux.common.stringResource
@@ -51,55 +52,104 @@ internal fun LazyListScope.accessPermissionItems(
     onChange: (AccessPermission) -> Unit,
 ) {
     item(key = "full-access") {
-        RowGroup(title = null) {
-            FullAccessRow(permission.fullAccess, enabled) { onChange(permission.copy(fullAccess = it)) }
-        }
+        FullAccessGroup(permission, enabled, onChange)
     }
     val locked = permission.fullAccess || !enabled
     AccessZone.entries.forEach { zone ->
         item(key = "zone-${zone.name}") {
-            RowGroup(stringResource(zone.label), modifier = Modifier.inactiveWhile(locked)) {
-                val level = if (permission.fullAccess) AccessLevel.Manage else permission.level(zone)
-                SegmentedChoice(
-                    options = AccessLevel.entries.map { SegmentOption(stringResource(it.label)) },
-                    selected = level.ordinal,
-                    onSelect = { index ->
-                        if (!locked) onChange(permission.copy(zones = permission.zones + (zone to AccessLevel.entries[index])))
-                    },
-                    modifier = Modifier.padding(16.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                )
-                if (level != AccessLevel.Unavailable) {
-                    when (zone) {
-                        // Full access reaches every object, whatever scope was set before it.
-                        AccessZone.Environments -> ScopeChoice(
-                            scope = if (permission.fullAccess) AccessScope.All else permission.environments,
-                            objects = environments,
-                            allLabel = stringResource(R.string.access_scope_all_environments),
-                            locked = locked,
-                        ) { onChange(permission.copy(environments = it)) }
-                        AccessZone.Ssh -> ScopeChoice(
-                            scope = if (permission.fullAccess) AccessScope.All else permission.sshHosts,
-                            objects = sshHosts,
-                            allLabel = stringResource(R.string.access_scope_all_hosts),
-                            locked = locked,
-                        ) { onChange(permission.copy(sshHosts = it)) }
-                        else -> Unit
-                    }
-                }
-            }
+            ZonePermissionGroup(zone, permission, environments, sshHosts, locked, onChange)
         }
     }
     item(key = "approval") {
-        RowGroup(stringResource(R.string.access_approval), modifier = Modifier.inactiveWhile(locked)) {
-            val approval = permission.effectiveApproval
-            AiApproval.entries.forEach { mode ->
-                ChoiceRow(
-                    label = stringResource(mode.label),
-                    selected = approval == mode,
-                    onClick = { if (!locked) onChange(permission.copy(approval = mode)) },
-                )
+        ApprovalPermissionGroup(permission, locked, onChange)
+    }
+}
+
+/** All permission sections in one column, for blocks that reveal and collapse as a whole. */
+@Composable
+internal fun AccessPermissionSections(
+    permission: AccessPermission,
+    environments: List<AccessObject<Long>>,
+    sshHosts: List<AccessObject<String>>,
+    enabled: Boolean,
+    onChange: (AccessPermission) -> Unit,
+) {
+    val locked = permission.fullAccess || !enabled
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FullAccessGroup(permission, enabled, onChange)
+        AccessZone.entries.forEach { zone ->
+            ZonePermissionGroup(zone, permission, environments, sshHosts, locked, onChange)
+        }
+        ApprovalPermissionGroup(permission, locked, onChange)
+    }
+}
+
+@Composable
+private fun FullAccessGroup(
+    permission: AccessPermission,
+    enabled: Boolean,
+    onChange: (AccessPermission) -> Unit,
+) {
+    RowGroup(title = null) {
+        FullAccessRow(permission.fullAccess, enabled) { onChange(permission.copy(fullAccess = it)) }
+    }
+}
+
+@Composable
+private fun ZonePermissionGroup(
+    zone: AccessZone,
+    permission: AccessPermission,
+    environments: List<AccessObject<Long>>,
+    sshHosts: List<AccessObject<String>>,
+    locked: Boolean,
+    onChange: (AccessPermission) -> Unit,
+) {
+    RowGroup(stringResource(zone.label), modifier = Modifier.inactiveWhile(locked)) {
+        val level = if (permission.fullAccess) AccessLevel.Manage else permission.level(zone)
+        SegmentedChoice(
+            options = AccessLevel.entries.map { SegmentOption(stringResource(it.label)) },
+            selected = level.ordinal,
+            onSelect = { index ->
+                if (!locked) onChange(permission.copy(zones = permission.zones + (zone to AccessLevel.entries[index])))
+            },
+            modifier = Modifier.padding(16.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
+        Reveal(visible = level != AccessLevel.Unavailable) {
+            when (zone) {
+                // Full access reaches every object, whatever scope was set before it.
+                AccessZone.Environments -> ScopeChoice(
+                    scope = if (permission.fullAccess) AccessScope.All else permission.environments,
+                    objects = environments,
+                    allLabel = stringResource(R.string.access_scope_all_environments),
+                    locked = locked,
+                ) { onChange(permission.copy(environments = it)) }
+                AccessZone.Ssh -> ScopeChoice(
+                    scope = if (permission.fullAccess) AccessScope.All else permission.sshHosts,
+                    objects = sshHosts,
+                    allLabel = stringResource(R.string.access_scope_all_hosts),
+                    locked = locked,
+                ) { onChange(permission.copy(sshHosts = it)) }
+                else -> Unit
             }
+        }
+    }
+}
+
+@Composable
+private fun ApprovalPermissionGroup(
+    permission: AccessPermission,
+    locked: Boolean,
+    onChange: (AccessPermission) -> Unit,
+) {
+    RowGroup(stringResource(R.string.access_approval), modifier = Modifier.inactiveWhile(locked)) {
+        val approval = permission.effectiveApproval
+        AiApproval.entries.forEach { mode ->
+            ChoiceRow(
+                label = stringResource(mode.label),
+                selected = approval == mode,
+                onClick = { if (!locked) onChange(permission.copy(approval = mode)) },
+            )
         }
     }
 }
@@ -154,18 +204,21 @@ private fun <Id : Any> ScopeChoice(
             selected = scope is AccessScope.Selected,
             onClick = { if (!locked && scope !is AccessScope.Selected) onChange(AccessScope.Selected(emptySet())) },
         )
-        if (scope is AccessScope.Selected) {
-            objects.forEach { item ->
-                val checked = item.id in scope.ids
-                CheckRow(
-                    label = item.name,
-                    checked = checked,
-                    enabled = !locked,
-                    modifier = Modifier.padding(start = 40.dp),
-                    onChecked = { on ->
-                        onChange(AccessScope.Selected(if (on) scope.ids + item.id else scope.ids - item.id))
-                    },
-                )
+        val selectedIds = (scope as? AccessScope.Selected)?.ids.orEmpty()
+        Reveal(visible = scope is AccessScope.Selected) {
+            Column {
+                objects.forEach { item ->
+                    val checked = item.id in selectedIds
+                    CheckRow(
+                        label = item.name,
+                        checked = checked,
+                        enabled = !locked,
+                        modifier = Modifier.padding(start = 40.dp),
+                        onChecked = { on ->
+                            onChange(AccessScope.Selected(if (on) selectedIds + item.id else selectedIds - item.id))
+                        },
+                    )
+                }
             }
         }
     }

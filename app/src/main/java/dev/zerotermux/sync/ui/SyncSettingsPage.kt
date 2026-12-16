@@ -194,30 +194,32 @@ internal fun SyncSettingsPage(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                     )
-                    if (method == SyncMethod.Workers) {
-                        // Masked; once saved, the field shows dots as its placeholder and typing replaces the token.
-                        OutlinedTextField(
-                            value = apiToken,
-                            onValueChange = { apiToken = it.trim() },
-                            modifier = input,
-                            label = { Text(stringResource(R.string.sync_api_token)) },
-                            placeholder = if (workersTokenSet) { { Text("••••••••••••") } } else null,
-                            supportingText = {
-                                FieldSupportingText(
-                                    if (workersTokenUnreadable) stringResource(R.string.sync_secret_unreadable) else null,
-                                )
-                            },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                        )
-                        if (workersTokenSet || workersTokenUnreadable) {
-                            ActionTextButton(onClick = onClearWorkersToken) {
-                                Text(stringResource(R.string.sync_secret_clear))
+                    Reveal(visible = method == SyncMethod.Workers) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Masked; once saved, the field shows dots as its placeholder and typing replaces the token.
+                            OutlinedTextField(
+                                value = apiToken,
+                                onValueChange = { apiToken = it.trim() },
+                                modifier = input,
+                                label = { Text(stringResource(R.string.sync_api_token)) },
+                                placeholder = if (workersTokenSet) { { Text("••••••••••••") } } else null,
+                                supportingText = {
+                                    FieldSupportingText(
+                                        if (workersTokenUnreadable) stringResource(R.string.sync_secret_unreadable) else null,
+                                    )
+                                },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                            )
+                            Reveal(visible = workersTokenSet || workersTokenUnreadable) {
+                                ActionTextButton(onClick = onClearWorkersToken) {
+                                    Text(stringResource(R.string.sync_secret_clear))
+                                }
                             }
                         }
                     }
-                    if (method == SyncMethod.Sftp) {
+                    Reveal(visible = method == SyncMethod.Sftp) {
                         OutlinedTextField(
                             value = port,
                             onValueChange = { port = it },
@@ -231,57 +233,61 @@ internal fun SyncSettingsPage(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
                     }
-                    if (method != SyncMethod.Workers) {
-                        OutlinedTextField(
-                            value = username,
-                            onValueChange = { username = it },
-                            modifier = input,
-                            label = {
-                                Text(stringResource(
-                                    if (method == SyncMethod.WebDav) R.string.sync_optional_user else R.string.ssh_username,
-                                ))
-                            },
-                            isError = method == SyncMethod.Sftp && usernameProblem(username) != null,
-                            supportingText = {
-                                FieldSupportingText(
-                                    usernameProblem(username)?.takeIf { method == SyncMethod.Sftp }
-                                        ?.let { stringResource(it) },
-                                )
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                        )
-                        OutlinedTextField(
-                            value = directory,
-                            onValueChange = { directory = it },
-                            modifier = input,
-                            label = { Text(stringResource(R.string.sync_optional_directory)) },
-                            singleLine = true,
-                        )
+                    Reveal(visible = method != SyncMethod.Workers) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = username,
+                                onValueChange = { username = it },
+                                modifier = input,
+                                label = {
+                                    Text(stringResource(
+                                        if (method == SyncMethod.WebDav) R.string.sync_optional_user else R.string.ssh_username,
+                                    ))
+                                },
+                                isError = method == SyncMethod.Sftp && usernameProblem(username) != null,
+                                supportingText = {
+                                    FieldSupportingText(
+                                        usernameProblem(username)?.takeIf { method == SyncMethod.Sftp }
+                                            ?.let { stringResource(it) },
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                            )
+                            OutlinedTextField(
+                                value = directory,
+                                onValueChange = { directory = it },
+                                modifier = input,
+                                label = { Text(stringResource(R.string.sync_optional_directory)) },
+                                singleLine = true,
+                            )
+                        }
                     }
-                    if (method == SyncMethod.WebDav) {
-                        OutlinedTextField(
-                            value = webdavPassword,
-                            onValueChange = { webdavPassword = it },
-                            modifier = input,
-                            label = { Text(stringResource(R.string.sync_webdav_password)) },
-                            placeholder = if (webdavPasswordSet) { { Text("••••••••••••") } } else null,
-                            supportingText = {
-                                FieldSupportingText(
-                                    if (webdavPasswordUnreadable) stringResource(R.string.sync_secret_unreadable) else null,
-                                )
-                            },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                        )
-                        if (webdavPasswordSet || webdavPasswordUnreadable) {
-                            ActionTextButton(onClick = onClearWebdavPassword) {
-                                Text(stringResource(R.string.sync_secret_clear))
+                    Reveal(visible = method == SyncMethod.WebDav) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = webdavPassword,
+                                onValueChange = { webdavPassword = it },
+                                modifier = input,
+                                label = { Text(stringResource(R.string.sync_webdav_password)) },
+                                placeholder = if (webdavPasswordSet) { { Text("••••••••••••") } } else null,
+                                supportingText = {
+                                    FieldSupportingText(
+                                        if (webdavPasswordUnreadable) stringResource(R.string.sync_secret_unreadable) else null,
+                                    )
+                                },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                            )
+                            Reveal(visible = webdavPasswordSet || webdavPasswordUnreadable) {
+                                ActionTextButton(onClick = onClearWebdavPassword) {
+                                    Text(stringResource(R.string.sync_secret_clear))
+                                }
                             }
                         }
                     }
-                    if (method == SyncMethod.Sftp) {
+                    Reveal(visible = method == SyncMethod.Sftp) {
                         SshAuthenticationFields(authentication, keys, keyActions) { selection ->
                             authMethod = selection.method
                             keyId = selection.keyId
