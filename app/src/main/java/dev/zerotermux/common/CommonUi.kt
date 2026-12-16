@@ -783,7 +783,7 @@ internal fun Reveal(
 @Composable
 internal fun FieldSupportingText(text: String?) {
     StateSwap(targetState = text, label = "field supporting") { shown ->
-        if (shown != null) Text(shown)
+        Text(shown ?: " ")
     }
 }
 
