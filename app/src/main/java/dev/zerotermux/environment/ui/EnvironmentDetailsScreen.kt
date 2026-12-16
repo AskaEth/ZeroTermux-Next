@@ -375,29 +375,34 @@ internal fun EnvironmentDetails(
                     Column {
                         infoRows.forEach { row ->
                             val result = row.result
+                            val reading = when {
+                                result == null -> stringResource(R.string.plugin_panel_loading)
+                                result is PluginCallResult.Responded && result.response.ok ->
+                                    pluginResponseText(result.response)
+                                result is PluginCallResult.Responded ->
+                                    result.response.error ?: stringResource(R.string.plugin_script_failed)
+                                result is PluginCallResult.Failed -> pluginCallError(result)
+                                else -> stringResource(R.string.plugin_script_unsupported)
+                            }
                             ListItem(
                                 headlineContent = { Text(row.label.resolve()) },
-                                supportingContent = {
-                                    Text(
-                                        when {
-                                            result == null -> stringResource(R.string.plugin_panel_loading)
-                                            result is PluginCallResult.Responded && result.response.ok ->
-                                                pluginResponseText(result.response)
-                                            result is PluginCallResult.Responded ->
-                                                result.response.error ?: stringResource(R.string.plugin_script_failed)
-                                            result is PluginCallResult.Failed -> pluginCallError(result)
-                                            else -> stringResource(R.string.plugin_script_unsupported)
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = if (result is PluginCallResult.Failed ||
-                                            (result is PluginCallResult.Responded && !result.response.ok)
-                                        ) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
+                                // A script that answers with no text has nothing to show under the
+                                // row's name; an empty line there only opened a gap in the card.
+                                supportingContent = reading.takeIf { it.isNotEmpty() }?.let { shown ->
+                                    {
+                                        Text(
+                                            shown,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = if (result is PluginCallResult.Failed ||
+                                                (result is PluginCallResult.Responded && !result.response.ok)
+                                            ) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    }
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             )
