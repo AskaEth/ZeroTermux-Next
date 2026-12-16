@@ -597,7 +597,7 @@ internal fun RemoteAccessPage(
                 AppActionRow(
                     stringResource(R.string.remote_access_certificate_regenerate),
                     onClick = { regenerating = true },
-                    icon = R.drawable.ic_security_key,
+                    icon = R.drawable.ic_shield,
                 )
             }
         }
