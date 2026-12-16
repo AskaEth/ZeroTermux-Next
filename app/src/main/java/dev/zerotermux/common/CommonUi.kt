@@ -89,9 +89,7 @@ internal fun AppTopBar(
             // The branded title and plain titles share one transition, so every page change fades the title.
             AnimatedContent(
                 targetState = title to brandMark,
-                transitionSpec = {
-                    fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS))
-                },
+                transitionSpec = { inPlaceFade() },
                 label = "top bar title",
             ) { (shown, branded) ->
                 Row(
@@ -173,9 +171,7 @@ internal fun AppActionRow(
                 // A value that changes in place (Not set to Saved, a new choice) cross-fades.
                 AnimatedContent(
                     targetState = status,
-                    transitionSpec = {
-                        fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS))
-                    },
+                    transitionSpec = { inPlaceFade() },
                     label = "row value",
                 ) { shown ->
                     Text(
@@ -225,7 +221,14 @@ internal fun AppActionRow(
         }
         ListItem(
             modifier = Modifier.actionRow(onClick = onClick),
-            headlineContent = { TaggedText(label, tag, color = labelColor) },
+            // A label that changes in place (Export to Exporting, Generate to Regenerate) cross-fades.
+            headlineContent = {
+                AnimatedContent(
+                    targetState = label to tag,
+                    transitionSpec = { inPlaceFade() },
+                    label = "row label",
+                ) { (shownLabel, shownTag) -> TaggedText(shownLabel, shownTag, color = labelColor) }
+            },
             colors = ListItemDefaults.colors(containerColor = containerColor),
             leadingContent = leadingContent,
             supportingContent = supportingSlot,
@@ -524,7 +527,7 @@ internal fun ChoiceRow(
         headlineContent = {
             TaggedText(label, tag, tagAlpha = if (enabled) 1f else DISABLED_CONTENT_ALPHA)
         },
-        supportingContent = supporting?.let { { Text(it) } },
+        supportingContent = supporting?.let { { InPlaceText(it) } },
         leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
         trailingContent = trailingContent,
         colors = if (enabled) {
@@ -552,11 +555,26 @@ internal fun SwitchRow(
 ) {
     ListItem(
         headlineContent = { Text(label) },
-        supportingContent = supporting?.let { { Text(it) } },
+        supportingContent = supporting?.let { { InPlaceText(it) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = modifier.actionSwitch(checked = checked, enabled = enabled, onValueChange = onChecked),
     )
+}
+
+/** The cross-fade for content replaced in place: a label, a value, a state word. */
+internal fun inPlaceFade() =
+    fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS))
+
+/**
+ * A row's supporting line that may change while shown, such as a root check going from
+ * "Checking" to its result: the new text fades in over the old one.
+ */
+@Composable
+private fun InPlaceText(text: String) {
+    AnimatedContent(targetState = text, transitionSpec = { inPlaceFade() }, label = "row supporting") { shown ->
+        Text(shown)
+    }
 }
 
 @Composable

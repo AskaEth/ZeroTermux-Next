@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.LineMark
+import dev.zerotermux.common.inPlaceFade
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.pluralStringResource
@@ -681,32 +682,41 @@ internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null,
         }
         announced = true
     }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        if (label == null) {
-            // Without a state word the line is plain information, set like the runtime line above
-            // it; the medium weight belongs to states that need attention.
-            if (detail != null) Text(facts(detail), color = color, style = MaterialTheme.typography.bodySmall)
-            return@Row
-        }
-        LineMark(MaterialTheme.typography.labelMedium) {
-            if (busy && ValueAnimator.areAnimatorsEnabled()) {
-                CircularProgressIndicator(
-                    Modifier.size(12.dp).clearAndSetSemantics {},
-                    color = dot,
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                Box(Modifier.size(8.dp).background(dotColor, CircleShape))
+    // A new state (Starting to Running, Running to Failed) fades in over the old one; the
+    // detail beside it ("Up 4 min") changes every few seconds and updates without a fade.
+    AnimatedContent(
+        targetState = label to busy,
+        transitionSpec = { inPlaceFade() },
+        contentAlignment = Alignment.TopStart,
+        label = "environment state",
+    ) { (shownLabel, shownBusy) ->
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (shownLabel == null) {
+                // Without a state word the line is plain information, set like the runtime line above
+                // it; the medium weight belongs to states that need attention.
+                if (detail != null) Text(facts(detail), color = color, style = MaterialTheme.typography.bodySmall)
+                return@Row
             }
+            LineMark(MaterialTheme.typography.labelMedium) {
+                if (shownBusy && ValueAnimator.areAnimatorsEnabled()) {
+                    CircularProgressIndicator(
+                        Modifier.size(12.dp).clearAndSetSemantics {},
+                        color = dot,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Box(Modifier.size(8.dp).background(dotColor, CircleShape))
+                }
+            }
+            Text(
+                facts(stringResource(shownLabel), detail),
+                color = color,
+                style = MaterialTheme.typography.labelMedium,
+            )
         }
-        Text(
-            facts(stringResource(label), detail),
-            color = color,
-            style = MaterialTheme.typography.labelMedium,
-        )
     }
 }
 
