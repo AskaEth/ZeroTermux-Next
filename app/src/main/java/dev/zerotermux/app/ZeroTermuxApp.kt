@@ -149,6 +149,10 @@ import dev.zerotermux.sync.SyncConfiguration
 import dev.zerotermux.terminal.ExtraKeyRows
 import dev.zerotermux.terminal.TerminalScreen
 import dev.zerotermux.terminal.TerminalTab
+import dev.zerotermux.plugins.ui.PluginHome
+import dev.zerotermux.plugins.settings
+import dev.zerotermux.plugins.PluginTerminalApply
+import androidx.compose.runtime.key
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -558,7 +562,7 @@ internal fun ZeroTermuxApp(
     fun keyFor(page: Page?) = ScreenKey(
         page = page,
         environmentId = nav.environmentId.takeIf { page == Page.Terminal || page == Page.Details },
-        itemId = nav.pluginId.takeIf { page == Page.PluginDetail }
+        itemId = nav.pluginId.takeIf { page == Page.PluginDetail || page == Page.PluginHome }
             ?: nav.sshKeyId.takeIf { page == Page.SshKeyDetail }
             ?: nav.accessTemplateId.takeIf { page == Page.AccessTemplateDetail }
             ?: nav.mcpServiceId.takeIf { page == Page.McpService || page == Page.McpServicePermission }
@@ -793,7 +797,7 @@ internal fun ZeroTermuxApp(
             is PluginImportResult.Installed -> {
                 nav.pluginId = result.pluginId
                 nav.pluginFromDetails = false
-                nav.page = Page.PluginDetail
+                nav.page = Page.PluginHome
             }
             else -> {
                 closePage()
@@ -876,11 +880,19 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(nav.page, environment) {
         if (nav.page == Page.Details && environment == null) closePage()
     }
+    // An installed plugin opens on its own page; one that is only offered opens on its details.
+    fun pluginPageFor(id: String) = if (realPlugins.any { it.id == id }) Page.PluginHome else Page.PluginDetail
     LaunchedEffect(nav.page, nav.pluginId, realPlugins, catalogPluginItems) {
         if (nav.page == Page.PluginDetail &&
             catalogPluginItems.none { it.id == nav.pluginId } && realPlugins.none { it.id == nav.pluginId }
         ) {
             closePage()
+        }
+        // An uninstalled plugin has no page of its own: its details stay for reinstalling,
+        // and back from them goes where the plugin was opened from.
+        if (nav.page == Page.PluginHome && realPlugins.none { it.id == nav.pluginId }) closePage()
+        if (nav.page == Page.PluginDetail && nav.pluginDetailFromHome && realPlugins.none { it.id == nav.pluginId }) {
+            nav.pluginDetailFromHome = false
         }
     }
     LaunchedEffect(nav.page, nav.sshKeyId, sshKeys) {
@@ -938,6 +950,7 @@ internal fun ZeroTermuxApp(
                 Page.Creation -> stringResource(R.string.create_environment_title)
                 Page.Details -> stringResource(R.string.environment_details)
                 Page.PluginDetail -> stringResource(R.string.plugin_details)
+                Page.PluginHome -> realPlugins.find { it.id == key.itemId }?.manifest?.name?.resolve().orEmpty()
                 Page.PluginImport -> stringResource(R.string.plugin_import_title)
                 Page.ProblemReport -> stringResource(R.string.problem_report)
                 Page.Terminal -> environment?.displayName()
@@ -1187,6 +1200,13 @@ internal fun ZeroTermuxApp(
                                 }) {
                                     Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
                                 }
+                            } else if (key.page == Page.PluginHome) {
+                                ActionIconButton(onClick = {
+                                    nav.pluginDetailFromHome = true
+                                    nav.page = Page.PluginDetail
+                                }) {
+                                    AppIcon(R.drawable.ic_info, description = stringResource(R.string.plugin_details))
+                                }
                             } else if (key.page == Page.AccessTemplates) {
                                 AddButton { showNewTemplate = true }
                             } else if (key.page == Page.Mcp) {
@@ -1345,7 +1365,7 @@ internal fun ZeroTermuxApp(
                             onOpenPlugin = {
                                 nav.pluginId = it
                                 nav.pluginFromDetails = true
-                                nav.page = Page.PluginDetail
+                                nav.page = pluginPageFor(it)
                             },
                             onStop = { then -> stopThen = then; stopTarget = environment.id },
                             onEdit = { editTarget = environment.id },
@@ -1403,6 +1423,59 @@ internal fun ZeroTermuxApp(
                             modifier = modifier,
                         )
                     }
+                    Page.PluginHome -> pluginEntries.find { it.id == key.itemId }?.let { entry ->
+                        val plugin = realPlugins.find { it.id == entry.id } ?: return@let
+                        val install = installedPlugins[entry.id] ?: return@let
+                        val settings = remember(plugin, snapshot.environments, profiles) {
+                            plugin.settings(snapshot.environments, profiles::profileFor, model.pluginRuntime::supportsScripts)
+                        }
+                        var pendingApply by remember(entry.id) { mutableStateOf<PluginTerminalApply?>(null) }
+                        // Closing the interface's first entry reopens it: the page has nothing else to show.
+                        var opened by remember(entry.id) { mutableStateOf(0) }
+                        PluginHome(
+                            entry = entry,
+                            install = install,
+                            environments = snapshot.environments,
+                            onEnabled = { model.plugins.setEnabled(entry.id, it) },
+                            onScope = { model.plugins.setScope(entry.id, it) },
+                            disableAffects = remember(realPlugins, entry.id) {
+                                model.plugins.affectedByDisable(entry.id).map { it.pluginId }
+                            }.map { pluginNames[it]?.resolve() ?: it },
+                            settings = settings?.let { found ->
+                                { slot ->
+                                    val profile = profiles.profileFor(found.environment)
+                                    key(found, opened) {
+                                        PluginPageSheet(
+                                            start = found.target,
+                                            resolve = plugin.manifest::uiTarget,
+                                            open = { target, onEvent ->
+                                                model.openPluginTarget(plugin, target, found.environment, profile, onEvent)
+                                            },
+                                            send = { target, component, values, row, onEvent ->
+                                                model.sendPluginTarget(plugin, target, found.environment, profile, component, values, row, onEvent)
+                                            },
+                                            onApply = { pendingApply = it },
+                                            onDismiss = { opened++ },
+                                            embedded = true,
+                                            modifier = slot,
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = modifier,
+                        )
+                        pendingApply?.let { change ->
+                            PluginApplyDialog(
+                                pluginName = plugin.manifest.name.resolve(),
+                                change = change,
+                                onConfirm = {
+                                    pendingApply = null
+                                    model.applyTerminalChange(change)
+                                },
+                                onDismiss = { pendingApply = null },
+                            )
+                        }
+                    }
                     Page.PluginDetail -> pluginEntries.find { it.id == key.itemId }?.let { entry ->
                         val secretsRevision by model.pluginSecretsRevision.collectAsStateWithLifecycle()
                         val secretRows = remember(entry.installed, secretsRevision) {
@@ -1416,9 +1489,7 @@ internal fun ZeroTermuxApp(
                             environments = snapshot.environments,
                             onInstall = { envs -> model.installPlugin(entry, envs) },
                             onCancelDownload = { model.pluginDownloads.cancel(entry.id) },
-                            onEnabled = { model.plugins.setEnabled(entry.id, it) },
                             onUninstall = { model.plugins.uninstall(entry.id) },
-                            onScope = { model.plugins.setScope(entry.id, it) },
                             onRollback = { model.rollbackPlugin(entry.id) },
                             tasks = pluginTaskStates[entry.id].orEmpty(),
                             onTaskStop = { taskId, stopped ->
@@ -1445,9 +1516,6 @@ internal fun ZeroTermuxApp(
                             pluginNames = pluginNames,
                             uninstallAffects = remember(realPlugins, entry.id) {
                                 model.plugins.affectedByUninstall(entry.id).map { it.pluginId }
-                            }.map { pluginNames[it]?.resolve() ?: it },
-                            disableAffects = remember(realPlugins, entry.id) {
-                                model.plugins.affectedByDisable(entry.id).map { it.pluginId }
                             }.map { pluginNames[it]?.resolve() ?: it },
                             modifier = modifier,
                         )
@@ -1548,7 +1616,7 @@ internal fun ZeroTermuxApp(
                             onOpen = {
                                 nav.pluginId = it
                                 nav.pluginFromDetails = false
-                                nav.page = Page.PluginDetail
+                                nav.page = pluginPageFor(it)
                             },
                             onImportFile = model::importPlugin,
                             onRefreshCatalog = model.catalogRepository::refresh,

@@ -142,6 +142,14 @@ internal fun PluginPageSheet(
     onDismiss: () -> Unit,
     /** Opens a problem report for a runtime-side failure id; null hides the entry. */
     onReport: ((String) -> Unit)? = null,
+    /**
+     * Draws the interface in place, filling the space it is given, instead of in a sheet: the
+     * plugin's own page shows its interface this way. Back then only steps within the stack,
+     * and [onDismiss] means the first entry asked to close, which the caller answers by
+     * opening it again.
+     */
+    embedded: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val stack = remember { mutableStateListOf(PageEntry(start)) }
@@ -249,15 +257,8 @@ internal fun PluginPageSheet(
         }
     }
 
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = state,
-        // Back steps through the stack like any page stack; leaving the last entry closes the sheet.
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
-    ) {
-        BackHandler { back() }
-        val top = stack.lastOrNull() ?: return@ModalBottomSheet
+    val content: @Composable () -> Unit = content@{
+        val top = stack.lastOrNull() ?: return@content
         AnimatedContent(
             targetState = top,
             transitionSpec = {
@@ -294,6 +295,23 @@ internal fun PluginPageSheet(
                     ActionTextButton(onClick = { top.confirm = null }) { Text(stringResource(R.string.cancel)) }
                 },
             )
+        }
+    }
+    if (embedded) {
+        // In place the page's own back arrow leaves the page; system back steps within the
+        // interface only while there is an entry to go back to.
+        BackHandler(enabled = stack.size > 1) { back() }
+        Column(modifier.fillMaxWidth()) { content() }
+    } else {
+        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = state,
+            // Back steps through the stack like any page stack; leaving the last entry closes the sheet.
+            properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+        ) {
+            BackHandler { back() }
+            content()
         }
     }
 }

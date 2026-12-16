@@ -15,7 +15,7 @@ import dev.zerotermux.settings.Destination
 /** Every screen above the three top-level destinations. */
 internal enum class Page {
     Settings, Debug, HomeDisplay, StartPage, Language, Permissions, Repair, Sync, SshKeys, SshKeyDetail,
-    About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginDetail, PluginImport,
+    About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginHome, PluginDetail, PluginImport,
     RuntimeProfiles, TerminalSettings, ProblemReport, Community, Appearance, TerminalColors,
     AccessTemplates, AccessTemplateDetail, Mcp, McpService, McpServicePermission, RemoteAccess, RemoteAccessPermission,
 }
@@ -55,6 +55,8 @@ internal class AppNavigation(startPage: Destination) {
     var terminalOpenAi by mutableStateOf(false)
     /** A plugin opened from environment details goes back to the details. */
     var pluginFromDetails by mutableStateOf(false)
+    /** The plugin details were opened from the plugin's own page, which back returns to. */
+    var pluginDetailFromHome by mutableStateOf(false)
     /** The page a problem report was opened from; back returns there. */
     var reportOrigin by mutableStateOf<Page?>(null)
     /** Community groups opened from a problem report go back to the report; from About, back to About. */
@@ -74,7 +76,8 @@ internal class AppNavigation(startPage: Destination) {
         Page.TerminalColors, Page.StartPage, Page.HomeDisplay -> Page.Appearance
         Page.Permissions -> Page.Settings.takeIf { permissionsFromSettings }
         Page.Terminal -> Page.Details.takeIf { terminalFromDetails }
-        Page.PluginDetail -> Page.Details.takeIf { pluginFromDetails }
+        Page.PluginDetail -> if (pluginDetailFromHome) Page.PluginHome else Page.Details.takeIf { pluginFromDetails }
+        Page.PluginHome -> Page.Details.takeIf { pluginFromDetails }
         Page.ProblemReport -> reportOrigin?.takeIf { it != Page.ProblemReport }
         else -> null
     }
@@ -102,7 +105,10 @@ internal class AppNavigation(startPage: Destination) {
         val parent = backPage(environmentExists)
         if (parent != null) {
             if (current == Page.Terminal) terminalFromDetails = false
-            if (current == Page.PluginDetail) pluginFromDetails = false
+            if (current == Page.PluginDetail) {
+                if (pluginDetailFromHome) pluginDetailFromHome = false else pluginFromDetails = false
+            }
+            if (current == Page.PluginHome) pluginFromDetails = false
             if (current == Page.ProblemReport) reportOrigin = null
             if (current == Page.Community) communityFromReport = false
             page = parent
@@ -110,9 +116,10 @@ internal class AppNavigation(startPage: Destination) {
         }
         page = null
         when (current) {
-            Page.PluginDetail -> {
+            Page.PluginDetail, Page.PluginHome -> {
                 pluginId = null
                 pluginFromDetails = false
+                pluginDetailFromHome = false
             }
             else -> {
                 environmentId = null
@@ -152,6 +159,7 @@ internal class AppNavigation(startPage: Destination) {
         permissionsFromSettings = false
         terminalFromDetails = false
         pluginFromDetails = false
+        pluginDetailFromHome = false
         reportOrigin = null
         communityFromReport = false
     }
@@ -163,7 +171,7 @@ internal class AppNavigation(startPage: Destination) {
                     it.destination.name, it.page?.name, it.environmentId, it.terminalSessionId, it.sshSessionId,
                     it.pluginId, it.sshKeyId, it.licenseId, it.createFor?.name, it.permissionsFromSettings, it.terminalFromDetails,
                     it.pluginFromDetails, it.reportOrigin?.name, it.communityFromReport, it.accessTemplateId,
-                    it.mcpServiceId,
+                    it.mcpServiceId, it.pluginDetailFromHome,
                 )
             },
             restore = { saved ->
@@ -183,6 +191,7 @@ internal class AppNavigation(startPage: Destination) {
                     communityFromReport = saved[13] as Boolean
                     accessTemplateId = saved[14] as String?
                     mcpServiceId = saved[15] as String?
+                    pluginDetailFromHome = saved[16] as Boolean
                 }
             },
         )
