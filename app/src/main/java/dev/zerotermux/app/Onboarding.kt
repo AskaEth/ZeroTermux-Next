@@ -314,12 +314,7 @@ private fun DisclaimerBlockView(block: DisclaimerBlock) {
 private fun Personalize(appearance: AppearanceSettings, dark: Boolean, onAppearance: (AppearanceSettings) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
         StepTitle(stringResource(R.string.onboarding_personalize))
-        Text(
-            stringResource(R.string.onboarding_personalize_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.heightIn(min = 24.dp))
+        Spacer(Modifier.height(12.dp))
         SectionHeading(stringResource(R.string.appearance), style = MaterialTheme.typography.titleSmall)
         AppearanceModes(appearance.mode) { onAppearance(appearance.copy(mode = it)) }
         Spacer(Modifier.heightIn(min = 24.dp))
@@ -333,11 +328,6 @@ private fun Permissions() {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp)) {
             StepTitle(stringResource(R.string.permissions))
-            Text(
-                stringResource(R.string.onboarding_permissions_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
         PermissionsPage(
             states = rememberPermissionStates(),

@@ -837,8 +837,6 @@
     <string name="onboarding_exit">退出</string>
     <string name="onboarding_accept">我已知悉，继续使用</string>
     <string name="onboarding_personalize">个性化</string>
-    <string name="onboarding_personalize_body">选择应用的外观，之后可以在设置中更改。</string>
-    <string name="onboarding_permissions_body">有了这些权限，环境才能在后台持续运行并读写你的文件。之后也可以在设置中授予。</string>
     <string name="onboarding_skip">跳过</string>
     <string name="onboarding_done">完成</string>
     <string name="onboarding_step">第 %1$d 步，共 %2$d 步</string>
