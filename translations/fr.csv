@@ -1,15 +1,15 @@
 ﻿key,quantity,en,zh,translation,status
 environments,,Environments,环境,Environnements,
-environments_compact,,Environments,环境,Linux,check
+environments_compact,,Environments,环境,Environnements,
 sessions,,Sessions,会话,Sessions,
-sessions_compact,,Sessions,会话,Shells,check
+sessions_compact,,Sessions,会话,Sessions,
 plugins,,Plugins,插件,Plugins,
 plugin_entry_source,,From the plugin %1$s,来源于插件 %1$s,Provient du plugin %1$s,
 settings,,Settings,设置,Paramètres,
 runtime_avf,,AVF (VM),AVF 虚拟化（VM）,Virtualisation AVF (VM),
 runtime_proot,,PRoot (User),PRoot 环境（User）,Environnement PRoot (User),
 runtime_proot_choice,,PRoot,PRoot 环境,Environnement PRoot,
-runtime_termux,,Runs on this device,本机运行,Exécution locale,check
+runtime_termux,,Runs on this device,本机运行,S'exécute sur cet appareil,
 edit_environment,,Edit environment,编辑环境,Modifier l'environnement,
 edit_environment_for,,Edit %1$s,编辑 %1$s,Modifier %1$s,
 runtime_method,,Runtime,运行方式,Mode d'exécution,
@@ -25,13 +25,13 @@ runtime_plugin,,Plugin runtime,插件提供的运行方式,Environnement de plug
 runtime_plugin_provided,,Provided by %1$s,由 %1$s 提供,Fourni par %1$s,
 runtime_root,,Root required,需要 root,Root requis,
 runtime_root_missing,,"Root required, but this device is not rooted",需要 root，但你的设备没有 root,"Root requis, mais cet appareil n'est pas rooté",
-runtime_root_grant_in_manager,,"Root required. Allow ZeroTermux in the superuser list of %1$s, then close ZeroTermux fully and open it again.",需要 root：请在 %1$s 的超级用户列表中授权 ZeroTermux，然后完全退出 ZeroTermux 再打开。,"Root requis. Autorisez ZeroTermux dans la liste des superutilisateurs de %1$s, puis fermez complètement ZeroTermux et rouvrez-le",check
+runtime_root_grant_in_manager,,"Root required. Allow ZeroTermux in the superuser list of %1$s, then close ZeroTermux fully and open it again.",需要 root：请在 %1$s 的超级用户列表中授权 ZeroTermux，然后完全退出 ZeroTermux 再打开。,"Root requis. Autorisez ZeroTermux dans la liste des superutilisateurs de %1$s, puis fermez complètement ZeroTermux et rouvrez-le.",
 runtime_root_device_unsupported,,"Root required, but your Android device is not supported",需要 root，但你的 Android 不受支持,"Root requis, mais votre appareil Android n'est pas pris en charge",
 runtime_root_environment_unsupported,,"Root required, but the selected environment is not supported",需要 root，但你选择的环境不受支持,"Root requis, mais l'environnement sélectionné n'est pas pris en charge",
 runtime_root_request,,"Root required, tap to request authorization",需要 root，点按申请授权,"Root requis, touchez pour demander l'autorisation",
 runtime_root_checking,,Requesting root authorization,正在请求 root 授权,Demande d'autorisation root en cours,
 runtime_root_refused,,Root authorization was not granted,没有获得 root 授权,L'autorisation root n'a pas été accordée,
-runtime_root_failed,,The root request failed.,root 授权请求失败。,La demande d'autorisation root a échoué,check
+runtime_root_failed,,The root request failed.,root 授权请求失败。,La demande d'autorisation root a échoué.,
 runtime_checking,,Checking whether this device supports it,正在检查本机是否支持,Vérification de la prise en charge par cet appareil,done
 runtime_profile,,Configuration,方案,Configuration,
 runtime_profiles,,Configurations,配置方案,Configurations,done
@@ -122,7 +122,7 @@ cancel,,Cancel,取消,Annuler,
 environment_details,,Environment details,环境详情,Détails de l'environnement,
 back,,Back,返回,Retour,
 no_sessions,,No sessions yet,还没有会话,Aucune session pour l'instant,
-local_sessions,,Sessions on this device,本机会话,Sessions locales,check
+local_sessions,,Sessions on this device,本机会话,Sessions sur cet appareil,
 my_ssh_sessions,,Remote SSH sessions,远程 SSH 会话,Sessions SSH distantes,
 no_sessions_body,,Open a terminal from an environment to see its session here.,从任一环境打开终端，会话就会出现在这里。,Ouvrez un terminal depuis un environnement pour voir sa session ici.,
 back_to_environments,,Back to environments,返回环境,Retour aux environnements,
@@ -187,20 +187,20 @@ sync_result_up_to_date,,Up to date,已是最新,À jour,
 sync_result_canceled,,Canceled,已取消,Annulé,
 sync_result_remote_newer,,Remote has updates,远端有更新,Le distant contient des mises à jour,
 sync_result_conflicts,,Conflicts need a choice,有冲突待处理,Des conflits attendent un choix,
-sync_fail_network,,Cannot reach the sync server.,无法连接同步服务器。,Impossible de joindre le service de synchronisation,check
-sync_fail_auth,,Authentication failed.,认证失败。,Échec de l'authentification,check
-sync_fail_passphrase,,Wrong sync passphrase or changed data.,同步口令不正确或数据已被改动。,Phrase de synchronisation incorrecte ou données modifiées,check
-sync_fail_format,,Remote data format not supported.,远端数据格式不受支持。,Format des données distantes non pris en charge,check
-sync_fail_remote,,Sync server error.,同步服务器出错。,Erreur du service de synchronisation,check
-sync_fail_missing,,No sync data on remote.,远端没有同步数据。,Aucune donnée de synchronisation sur le distant,check
+sync_fail_network,,Cannot reach the sync server.,无法连接同步服务器。,Impossible de joindre le serveur de synchronisation.,
+sync_fail_auth,,Authentication failed.,认证失败。,Échec de l'authentification.,
+sync_fail_passphrase,,Wrong sync passphrase or changed data.,同步口令不正确或数据已被改动。,Phrase de synchronisation incorrecte ou données modifiées.,
+sync_fail_format,,Remote data format not supported.,远端数据格式不受支持。,Format des données distantes non pris en charge.,
+sync_fail_remote,,Sync server error.,同步服务器出错。,Erreur du serveur de synchronisation.,
+sync_fail_missing,,No sync data on remote.,远端没有同步数据。,Aucune donnée de synchronisation sur le distant.,
 sync_fail_local,,Sync failed,同步失败,Échec de la synchronisation,
 sync_fail_worker_no_storage,,The Worker has no storage bound. Bind storage to it in Cloudflare.,Worker 没有绑定存储。请在 Cloudflare 中为它绑定存储。,Le Worker n'a aucun stockage lié. Liez un stockage au Worker dans Cloudflare.,done
-sync_fail_worker_no_token,,The Worker has no token set.,Worker 没有设置令牌。,Le Worker n'a aucun jeton configuré,check
-sync_fail_worker_bad_token,,The Worker rejected the token.,令牌不正确。,Jeton incorrect,check
+sync_fail_worker_no_token,,The Worker has no token set.,Worker 没有设置令牌。,Le Worker n'a aucun jeton configuré.,
+sync_fail_worker_bad_token,,The Worker rejected the token.,令牌不正确。,Le Worker a rejeté le jeton.,
 sync_fail_needs_input,,Automatic upload needs your input; sync manually once.,自动上传无法在无人操作时完成，请手动同步一次。,L'envoi automatique demande une action de votre part ; synchronisez une fois manuellement.,
 sync_fail_remote_changed,,The remote changed during sync; try again later.,远端内容在同步过程中发生变化，请稍后重试。,Le distant a changé pendant la synchronisation ; réessayez plus tard.,
 sync_fail_unsupported,,This sync destination does not support safe writes.,该同步位置不支持安全写入。,Cette destination de synchronisation ne prend pas en charge l'écriture sûre.,
-sync_fail_write_denied,,The sync server refused the write.,同步服务器拒绝写入。,Le serveur de synchronisation a refusé l'écriture,check
+sync_fail_write_denied,,The sync server refused the write.,同步服务器拒绝写入。,Le serveur de synchronisation a refusé l'écriture.,
 sync_key_sync,,Private key sync,私钥同步,Synchronisation des clés privées,
 sync_key_sync_hint,,SSH private keys are encrypted with the sync passphrase and synced with the configuration.,SSH 私钥使用同步口令加密后随配置一同同步。,Les clés privées SSH sont chiffrées avec la phrase de passe de synchronisation et synchronisées avec la configuration.,
 sync_key_sync_set,,Set,已设置,Définie,
@@ -215,8 +215,8 @@ sync_passphrase_min_length,one,At least %d character,至少 %d 个字符,Au moin
 sync_passphrase_min_length,many,At least %d characters,至少 %d 个字符,Au moins %d de caractères,
 sync_passphrase_min_length,other,At least %d characters,至少 %d 个字符,Au moins %d caractères,
 sync_passphrase_hint,,Use the same passphrase on every device.,所有设备须使用同一口令。,Utilisez la même phrase secrète sur chaque appareil.,
-sync_passphrase_encrypt_body,,Enter the sync passphrase to encrypt and upload private keys.,输入同步口令以加密并上传私钥。,Saisissez la phrase de synchronisation pour chiffrer et envoyer les clés privées,check
-sync_passphrase_decrypt_body,,Enter the sync passphrase to decrypt and import private keys.,输入同步口令以解密并导入私钥。,Saisissez la phrase de synchronisation pour déchiffrer et importer les clés privées,check
+sync_passphrase_encrypt_body,,Enter the sync passphrase to encrypt and upload private keys.,输入同步口令以加密并上传私钥。,Saisissez la phrase de synchronisation pour chiffrer et envoyer les clés privées.,
+sync_passphrase_decrypt_body,,Enter the sync passphrase to decrypt and import private keys.,输入同步口令以解密并导入私钥。,Saisissez la phrase de synchronisation pour déchiffrer et importer les clés privées.,
 sync_passphrase_submit,,Continue,继续,Continuer,
 sync_passphrase_change_title,,Change sync passphrase,修改同步口令,Modifier la phrase secrète de synchronisation,
 sync_passphrase_current_label,,Current passphrase,当前口令,Phrase secrète actuelle,
@@ -232,7 +232,7 @@ sync_confirm_incoming,,This device will receive: %1$s,本机将更新：%1$s,Cet
 sync_confirm_outgoing,,The remote will receive: %1$s,远端将更新：%1$s,Le distant recevra : %1$s,
 sync_confirm_keys_clear,,Will clear the remote private keys,将清除远端的私钥,Effacera les clés privées distantes,
 sync_confirm_keys_clear_local,,Will clear this device's private keys,将清空本机的私钥,Effacera les clés privées de cet appareil,
-sync_confirm_keys_removed,,Will delete SSH keys on this device: %1$s,将删除本机 SSH 密钥：%1$s,Supprimera les clés locales : %1$s,check
+sync_confirm_keys_removed,,Will delete SSH keys on this device: %1$s,将删除本机 SSH 密钥：%1$s,Supprimera les clés SSH sur cet appareil : %1$s,
 sync_confirm_action,,Sync,同步,Synchroniser,
 sync_confirm_restore_action,,Overwrite device,覆盖本机,Écraser l'appareil,
 sync_conflicts_title,,Sync conflicts,同步冲突,Conflits de synchronisation,
@@ -288,7 +288,7 @@ ssh_host_delete_title,,Delete %1$s?,删除 %1$s？,Supprimer %1$s ?,
 ssh_host_delete_body,,Its sessions end and its trusted host key is removed. The SSH keys it signs in with are kept.,这台主机的会话会结束，已信任的主机密钥会删除。登录用的 SSH 密钥会保留。,Ses sessions se terminent et sa clé d'hôte approuvée est supprimée. Les clés SSH utilisées pour la connexion sont conservées.,
 edit_ssh_host_for,,Edit SSH host %1$s,编辑 SSH 主机 %1$s,Modifier l'hôte SSH %1$s,
 ssh_passphrase_prompt,,SSH key passphrase,SSH 密钥口令,Phrase secrète de la clé SSH,
-ssh_passphrase_body,,The SSH key “%1$s” is protected by a passphrase. Enter it to continue.,SSH 密钥“%1$s”有口令保护，输入口令后继续。,La clé « %1$s » est protégée par une phrase secrète. Saisissez-la pour continuer.,check
+ssh_passphrase_body,,The SSH key “%1$s” is protected by a passphrase. Enter it to continue.,SSH 密钥“%1$s”有口令保护，输入口令后继续。,La clé SSH « %1$s » est protégée par une phrase secrète. Saisissez-la pour continuer.,
 ssh_change_method,,Change authentication method,更换认证方式,Changer de méthode d'authentification,
 environment_name,,Environment name,环境名称,Nom de l'environnement,
 delete_environment,,Delete environment,删除环境,Supprimer l'environnement,
@@ -365,9 +365,9 @@ batch_delete_items_confirmation,one,Delete %d item?,删除 %d 项？,Supprimer %
 batch_delete_items_confirmation,many,Delete %d items?,删除 %d 项？,Supprimer %d d'éléments ?,
 batch_delete_items_confirmation,other,Delete %d items?,删除 %d 项？,Supprimer %d éléments ?,
 batch_delete_ssh_hosts,,Sessions on the selected SSH hosts end and their trusted host keys are removed. The SSH keys they sign in with are kept.,所选 SSH 主机的会话会结束，已信任的主机密钥会删除。登录用的 SSH 密钥会保留。,Les sessions des hôtes SSH sélectionnés se terminent et leurs clés d'hôte approuvées sont supprimées. Les clés SSH utilisées pour la connexion sont conservées.,
-batch_delete_sessions,one,This also ends %d terminal session on this device.,这也会结束 %d 个本机终端会话。,Cela termine aussi %d session de terminal locale.,check
-batch_delete_sessions,many,This also ends %d terminal sessions on this device.,这也会结束 %d 个本机终端会话。,Cela termine aussi %d de sessions de terminal locales.,check
-batch_delete_sessions,other,This also ends %d terminal sessions on this device.,这也会结束 %d 个本机终端会话。,Cela termine aussi %d sessions de terminal locales.,check
+batch_delete_sessions,one,This also ends %d terminal session on this device.,这也会结束 %d 个本机终端会话。,Cela termine aussi %d session de terminal sur cet appareil.,
+batch_delete_sessions,many,This also ends %d terminal sessions on this device.,这也会结束 %d 个本机终端会话。,Cela termine aussi %d de sessions de terminal sur cet appareil.,
+batch_delete_sessions,other,This also ends %d terminal sessions on this device.,这也会结束 %d 个本机终端会话。,Cela termine aussi %d sessions de terminal sur cet appareil.,
 batch_export_success,one,Exported %d environment.,已导出 %d 个环境。,%d environnement exporté.,
 batch_export_success,many,Exported %d environments.,已导出 %d 个环境。,%d d'environnements exportés.,
 batch_export_success,other,Exported %d environments.,已导出 %d 个环境。,%d environnements exportés.,
@@ -391,13 +391,13 @@ show_keyboard,,Show keyboard,显示键盘,Afficher le clavier,
 hide_keyboard,,Hide keyboard,收起键盘,Masquer le clavier,
 reset_terminal,,Reset terminal,重置终端,Réinitialiser le terminal,
 keep_screen_on,,Keep screen on,保持屏幕常亮,Garder l'écran allumé,
-ime_composition,,Show text being composed,显示输入法正在输入的文字,Composition de la méthode de saisie,check
+ime_composition,,Show text being composed,显示输入法正在输入的文字,Afficher le texte en cours de saisie,
 first_run_title,,Install your first Linux environment,安装第一个 Linux 环境,Installez votre premier environnement Linux,
 first_run_body,,%1$s suits most development work. Download size about %2$s.,%1$s 适合大多数开发工作，下载量约 %2$s。,%1$s convient à la plupart des travaux de développement. Taille du téléchargement : environ %2$s.,
 install_distro,,Install %1$s,安装 %1$s,Installer %1$s,
 other_ways,,Other options,其他方式,Autres options,
 home_empty_title,,Nothing to show,没有可显示的内容,Aucun élément à afficher,
-home_empty_body,,"Environments on this device and SSH hosts are hidden in display settings, or there are none yet.",本机环境和 SSH 主机在显示设置中被隐藏，或者还没有添加。,"Les environnements locaux et les hôtes SSH sont masqués dans les paramètres d'affichage, ou il n'y en a pas encore.",check
+home_empty_body,,"Environments on this device and SSH hosts are hidden in display settings, or there are none yet.",本机环境和 SSH 主机在显示设置中被隐藏，或者还没有添加。,"Les environnements sur cet appareil et les hôtes SSH sont masqués dans les paramètres d'affichage, ou il n'y en a pas encore.",
 add_termux,,Add Native Termux,添加 Termux 原生环境,Ajouter Termux natif,
 other_distributions,,Download another distribution,下载其他发行版,Télécharger une autre distribution,
 from_cloud_body,,"Download Ubuntu, Debian, or another distribution. Requires internet.",下载 Ubuntu、Debian 等发行版。需要联网。,"Téléchargez Ubuntu, Debian ou une autre distribution. Connexion Internet requise.",
@@ -500,14 +500,14 @@ plugin_script_early_exit,,The plugin script ended before it was ready.,插件脚
 plugin_script_kill,,The plugin's processes could not be stopped.,无法结束插件的进程。,Les processus du plugin n'ont pas pu être arrêtés.,
 plugin_script_unsupported,,This plugin cannot run here.,此插件无法在当前环境运行。,Ce plugin ne peut pas s'exécuter ici.,
 plugin_tasks,,Background tasks,后台任务,Tâches en arrière-plan,
-plugin_secrets,,Credentials,凭据,Secrets,check
+plugin_secrets,,Credentials,凭据,Identifiants,
 plugin_secret_saved,,Saved,已保存,Enregistré,
 plugin_secret_not_set,,Not set,未设置,Non défini,
 plugin_secret_enter_again,,Enter again,需要重新填写,À saisir de nouveau,
-plugin_secret_value,,Credential,凭据,Secret,check
-plugin_secret_unreadable,,The saved credential cannot be read. Enter it again.,保存的凭据无法读取，请重新填写。,Le secret enregistré ne peut pas être lu. Saisissez-le de nouveau.,check
-plugin_secret_show,,Show credential,显示凭据,Afficher le secret,check
-plugin_secret_hide,,Hide credential,隐藏凭据,Masquer le secret,check
+plugin_secret_value,,Credential,凭据,Identifiant,
+plugin_secret_unreadable,,The saved credential cannot be read. Enter it again.,保存的凭据无法读取，请重新填写。,L'identifiant enregistré ne peut pas être lu. Saisissez-le de nouveau.,
+plugin_secret_show,,Show credential,显示凭据,Afficher l'identifiant,
+plugin_secret_hide,,Hide credential,隐藏凭据,Masquer l'identifiant,
 plugin_secret_clear,,Clear,清除,Effacer,
 plugin_task_schedule,one,Every %1$d minute,每 %1$d 分钟,Toutes les %1$d minute,done
 plugin_task_schedule,many,Every %1$d minutes,每 %1$d 分钟,Toutes les %1$d minutes,done
@@ -522,7 +522,7 @@ plugin_install_from_file_body,,Choose a .ztplugin package from your files.,从�
 plugin_add,,Add plugin,添加插件,Ajouter un plugin,
 plugin_upload,,Upload plugin,上传插件,Publier un plugin,
 plugin_upload_body,,Share a plugin you made with other people.,把你制作的插件分享给其他人使用。,Partagez un plugin que vous avez créé avec d'autres personnes.,
-plugin_upload_steps,,"1. Make the plugin by following the plugin development guide, and try it here with “Install from file”.\n2. Submit it as a pull request to the ZeroTermux-Plugin repository on GitHub.\n3. After review, it appears in this market as a community plugin with your name.",1. 按插件开发文档制作插件，并在这里用“从文件安装”试用。\n2. 在 GitHub 上向 ZeroTermux-Plugin 仓库提交拉取请求。\n3. 审核通过后，插件以社区插件的身份出现在这个市场，并署上你的名字。,"1. Créez le plugin en suivant le guide de développement des plugins, puis essayez-le ici avec Installer depuis un fichier.\n2. Proposez-le dans une pull request au dépôt ZeroTermux-Plugin sur GitHub.\n3. Après relecture, il apparaît dans ce catalogue comme plugin communautaire, avec votre nom.",check
+plugin_upload_steps,,"1. Make the plugin by following the plugin development guide, and try it here with “Install from file”.\n2. Submit it as a pull request to the ZeroTermux-Plugin repository on GitHub.\n3. After review, it appears in this market as a community plugin with your name.",1. 按插件开发文档制作插件，并在这里用“从文件安装”试用。\n2. 在 GitHub 上向 ZeroTermux-Plugin 仓库提交拉取请求。\n3. 审核通过后，插件以社区插件的身份出现在这个市场，并署上你的名字。,"1. Créez le plugin en suivant le guide de développement des plugins, puis essayez-le ici avec « Installer depuis un fichier ».\n2. Proposez-le dans une pull request au dépôt ZeroTermux-Plugin sur GitHub.\n3. Après relecture, il apparaît dans ce marché comme plugin communautaire avec votre nom.",
 plugin_open_repository,,Open plugin repository,打开插件仓库,Ouvrir le dépôt des plugins,
 plugin_rollback,,Roll back,回退版本,Revenir en arrière,
 plugin_import_failed,,Could not install the plugin,无法安装插件,Impossible d'installer le plugin,
@@ -547,7 +547,7 @@ plugin_kind_extra_keys,,Extra keys layouts,扩展按键布局,Dispositions de to
 plugin_kind_terminal_action,,Terminal menu items,终端菜单项,Éléments du menu du terminal,
 plugin_kind_panel,,Panels,面板,Panneaux,
 plugin_kind_info_row,,Environment info rows,环境信息行,Lignes d'informations de l'environnement,
-plugin_kind_runtime,,New runtimes,新运行方式,Nouveaux types d'environnements,check
+plugin_kind_runtime,,New runtimes,新运行方式,Nouveaux modes d'exécution,
 plugin_kind_background_task,,Background tasks,后台任务,Tâches en arrière-plan,
 plugin_exec_network,,Access the network,访问网络,Accéder au réseau,
 plugin_exec_modify_files,,Modify files in the environment,修改环境中的文件,Modifier les fichiers de l'environnement,
@@ -637,37 +637,37 @@ repair_action_disable,,Turn all off,全部停用,Tout désactiver,
 ssh_key_generated,,Generated %1$s,%1$s生成,Générée %1$s,
 ssh_key_imported,,Imported %1$s,%1$s导入,Importée %1$s,
 ssh_key_has_passphrase,,Passphrase protected,有口令保护,Protégée par une phrase secrète,
-ssh_key_add,,Add SSH key,添加 SSH 密钥,Ajouter une clé,check
-ssh_key_generate,,Generate new SSH key,生成新 SSH 密钥,Générer une nouvelle clé,check
+ssh_key_add,,Add SSH key,添加 SSH 密钥,Ajouter une clé SSH,
+ssh_key_generate,,Generate new SSH key,生成新 SSH 密钥,Générer une nouvelle clé SSH,
 ssh_key_import,,Import from file,从文件导入,Importer depuis un fichier,
 ssh_key_name,,Name,名称,Nom,
 ssh_key_type,,Type,类型,Type,
 ssh_key_passphrase_optional,,Passphrase (optional),口令（可选）,Phrase secrète (facultative),
-ssh_key_passphrase_purpose,,"If set, the SSH key asks for it every time it is used.",设置后，每次使用这个 SSH 密钥都需要输入口令。,"Si définie, la clé la demande à chaque utilisation.",check
+ssh_key_passphrase_purpose,,"If set, the SSH key asks for it every time it is used.",设置后，每次使用这个 SSH 密钥都需要输入口令。,"Si définie, la clé SSH la demande à chaque utilisation.",
 ssh_key_generate_action,,Generate,生成,Générer,
 ssh_keys_empty,,No SSH keys yet. Generate or import one to sign in to SSH hosts and SFTP sync.,还没有 SSH 密钥。生成或导入后，可用于连接 SSH 主机和 SFTP 同步。,Aucune clé SSH pour l'instant. Générez-en une ou importez-en une pour vous connecter aux hôtes SSH et à la synchronisation SFTP.,
 ssh_keys_empty_title,,No SSH keys yet,还没有 SSH 密钥,Aucune clé SSH pour l’instant,
 ssh_keys_empty_body,,Generate or import one to sign in to SSH hosts and SFTP sync.,生成或导入后，可用于连接 SSH 主机和 SFTP 同步。,Générez-en une ou importez-en une pour vous connecter aux hôtes SSH et à la synchronisation SFTP.,
-ssh_key_files,,SSH keys,SSH 密钥,Clés,check
+ssh_key_files,,SSH keys,SSH 密钥,Clés SSH,
 ssh_public_key,,Public key,公钥,Clé publique,
-ssh_public_key_purpose,,Add the public key to ~/.ssh/authorized_keys on a host to sign in with this SSH key.,把公钥加入主机的 ~/.ssh/authorized_keys，即可用这个 SSH 密钥登录。,Ajoutez la clé publique à ~/.ssh/authorized_keys sur un serveur pour vous connecter avec cette clé.,check
+ssh_public_key_purpose,,Add the public key to ~/.ssh/authorized_keys on a host to sign in with this SSH key.,把公钥加入主机的 ~/.ssh/authorized_keys，即可用这个 SSH 密钥登录。,Ajoutez la clé publique à ~/.ssh/authorized_keys sur un hôte pour vous connecter avec cette clé SSH.,
 share,,Share,分享,Partager,
 ssh_copy_public_key,,Copy public key,复制公钥,Copier la clé publique,
 ssh_fingerprint,,Fingerprint,指纹,Empreinte,
-ssh_key_hosts,,Connections using this SSH key,使用此 SSH 密钥的连接,Connexions qui utilisent cette clé,check
+ssh_key_hosts,,Connections using this SSH key,使用此 SSH 密钥的连接,Connexions utilisant cette clé SSH,
 ssh_key_hosts_none,,Not used by any connection yet.,暂未用于任何连接。,Utilisée par aucune connexion pour l'instant.,
 ssh_key_used_by_sync,,SFTP sync,SFTP 同步,Synchronisation SFTP,
-ssh_key_delete,,Delete SSH key,删除 SSH 密钥,Supprimer la clé,check
+ssh_key_delete,,Delete SSH key,删除 SSH 密钥,Supprimer la clé SSH,
 ssh_key_delete_title,,Delete “%1$s”?,删除“%1$s”？,Supprimer « %1$s » ?,
-ssh_key_delete_body,,This cannot be undone. The public key stays on hosts.,删除后无法恢复，主机上的公钥会保留。,Action irréversible. La clé publique reste sur les serveurs.,check
+ssh_key_delete_body,,This cannot be undone. The public key stays on hosts.,删除后无法恢复，主机上的公钥会保留。,Action irréversible. La clé publique reste sur les hôtes.,
 ssh_key_delete_body_hosts,,This cannot be undone. %1$s will need a new sign-in method.,删除后无法恢复。%1$s 需要重新选择认证方式。,Action irréversible. Une nouvelle méthode d'authentification sera nécessaire pour %1$s.,
 rename,,Rename,重命名,Renommer,
-ssh_choose_key,,Choose SSH key,选择 SSH 密钥,Choisir une clé,check
+ssh_choose_key,,Choose SSH key,选择 SSH 密钥,Choisir une clé SSH,
 ssh_keys,,SSH keys,SSH 密钥,Clés SSH,
 ssh_keys_none,,None,未添加,Aucune,
 about,,About,关于,À propos,
 version_name,,Version %1$s,版本 %1$s,Version %1$s,
-ssh_key_details,,SSH key details,SSH 密钥详情,Détails de la clé,check
+ssh_key_details,,SSH key details,SSH 密钥详情,Détails de la clé SSH,
 about_summary,,"Manage Linux environments on Android: create and run distributions, connect to SSH hosts and extend it with plugins.",在 Android 上管理 Linux 环境：创建和运行发行版，连接 SSH 主机，用插件扩展功能。,"Gérez des environnements Linux sur Android : créez et exécutez des distributions, connectez-vous à des hôtes SSH et étendez l'application avec des plugins.",
 copied,,Copied,已复制,Copié,
 copied_to_clipboard,,Copied to the clipboard,已复制到剪贴板,Copié dans le presse-papiers,
@@ -686,9 +686,9 @@ license_corresponding_source,,Corresponding source,对应源码,Code source corr
 ssh_key_used_by,one,Used by %d host,用于 %d 台主机,Utilisée par %d hôte,
 ssh_key_used_by,many,Used by %d hosts,用于 %d 台主机,Utilisée par %d d'hôtes,
 ssh_key_used_by,other,Used by %d hosts,用于 %d 台主机,Utilisée par %d hôtes,
-ssh_keys_count,one,%d SSH key,%d 个,%d clé,check
-ssh_keys_count,many,%d SSH keys,%d 个,%d de clés,check
-ssh_keys_count,other,%d SSH keys,%d 个,%d clés,check
+ssh_keys_count,one,%d SSH key,%d 个,%d clé SSH,
+ssh_keys_count,many,%d SSH keys,%d 个,%d de clés SSH,
+ssh_keys_count,other,%d SSH keys,%d 个,%d clés SSH,
 ai_assistant,,AI assistant,AI 助手,Assistant IA,
 ai_enable,,Use AI assistant,启用 AI 助手,Utiliser l'assistant IA,
 ai_enable_body,,Let the AI carry out tasks in the terminal. You can stop it at any time.,允许 AI 在终端中协助执行任务，可随时中止。,Laissez l'IA effectuer des tâches dans le terminal. Vous pouvez l'arrêter à tout moment.,
@@ -714,8 +714,8 @@ ssh_auth_failed_auth,,The host rejected the sign-in. Check the credentials and t
 ssh_auth_failed_session,,The host refused to open a session.,主机拒绝打开会话。,L'hôte a refusé d'ouvrir une session.,
 ssh_password_body,,Enter the password for %1$s on this host.,输入 %1$s 在该主机上的密码。,Saisissez le mot de passe de %1$s sur cet hôte.,
 ssh_password_wrong,,Incorrect password.,密码不正确。,Mot de passe incorrect.,
-ssh_key_import_unsupported,,This SSH key type cannot be imported.,不支持导入此类型的 SSH 密钥。,Ce type de clé ne peut pas être importé.,check
-ssh_key_import_ecdsa_only,,Only ECDSA P-384 SSH keys can be imported.,只支持导入 ECDSA P-384 SSH 密钥。,Seules les clés ECDSA P-384 peuvent être importées.,check
+ssh_key_import_unsupported,,This SSH key type cannot be imported.,不支持导入此类型的 SSH 密钥。,Ce type de clé SSH ne peut pas être importé.,
+ssh_key_import_ecdsa_only,,Only ECDSA P-384 SSH keys can be imported.,只支持导入 ECDSA P-384 SSH 密钥。,Seules les clés SSH ECDSA P-384 peuvent être importées.,
 ssh_key_import_unreadable,,The file is not a readable private key.,该文件不是可读取的私钥。,Le fichier n'est pas une clé privée lisible.,
 ssh_key_error_title,,SSH key error,SSH 密钥错误,Erreur de clé SSH,
 ssh_connecting,,Connecting,正在连接,Connexion en cours,
@@ -724,14 +724,14 @@ ssh_host_key_new,,Confirm the host,确认主机,Confirmer l'hôte,
 ssh_host_key_new_body,,"This is the first connection to this host. Check the fingerprint below with the host's administrator, and connect only if it matches.",首次连接该主机。请向管理员核对下方的指纹，确认一致后再连接。,Première connexion à cet hôte. Vérifiez l'empreinte ci-dessous auprès de l'administrateur de l'hôte et ne vous connectez que si elle correspond.,
 ssh_host_key_trust,,Trust and connect,信任并连接,Faire confiance et se connecter,
 ssh_host_key_changed,,Host key changed,主机密钥已改变,Clé d'hôte modifiée,
-ssh_host_key_changed_body,,"This host presented a different host key from the last connection. The system may have been reinstalled, or another machine may be posing as this host. Do not connect until you know which.",这台主机出示的主机密钥与上次连接时不同。可能是系统重装过，也可能是另一台机器在冒充它。确认原因前请勿连接。,"Cet hôte a présenté une clé différente de la dernière connexion. Le système a pu être réinstallé, ou une autre machine se fait passer pour cet hôte. Ne vous connectez pas tant que vous n'en connaissez pas la raison.",check
+ssh_host_key_changed_body,,"This host presented a different host key from the last connection. The system may have been reinstalled, or another machine may be posing as this host. Do not connect until you know which.",这台主机出示的主机密钥与上次连接时不同。可能是系统重装过，也可能是另一台机器在冒充它。确认原因前请勿连接。,"Cet hôte a présenté une clé d'hôte différente de la dernière connexion. Le système a pu être réinstallé, ou une autre machine se fait passer pour cet hôte. Ne vous connectez pas tant que vous n'en connaissez pas la raison.",
 ssh_host_key_previous,,Last connection,上次连接,Dernière connexion,
 ssh_host_key_current,,This connection,这次连接,Cette connexion,
 ssh_host_key_dont_connect,,Don't connect,不连接,Ne pas se connecter,
-ssh_host_key_replace,,Trust new host key,信任新的主机密钥,Faire confiance à la nouvelle clé,check
+ssh_host_key_replace,,Trust new host key,信任新的主机密钥,Faire confiance à la nouvelle clé d'hôte,
 ssh_questions_title,,Sign-in questions,登录问题,Questions de connexion,
 ssh_answers_wrong,,The host did not accept these answers,主机没有接受这些回答,L'hôte n'a pas accepté ces réponses,
-ssh_reconnecting,,"Connection lost, reconnecting",连接中断，正在重新连接,Connexion perdue. Reconnexion en cours.,check
+ssh_reconnecting,,"Connection lost, reconnecting",连接中断，正在重新连接,"Connexion perdue, reconnexion en cours",
 ssh_reconnect_attempt,,Attempt %1$d,第 %1$d 次尝试,Tentative %1$d,
 ssh_stop_reconnecting,,Stop,停止,Arrêter,
 ssh_disconnected,,Disconnected,连接已断开,Déconnecté,
@@ -744,8 +744,8 @@ ai_format_openai_body,,"For services that use the OpenAI-compatible format, incl
 ai_format_anthropic_body,,For services that use the Anthropic-compatible format.,适用于采用 Anthropic 兼容格式的服务。,Pour les services qui utilisent le format compatible Anthropic.,
 ai_address_invalid,,"Use https://, or http:// only for localhost or an IP address on your local network.",请使用 https://；http:// 仅允许 localhost 或局域网内的 IP 地址。,"Utilisez https://, ou http:// uniquement pour localhost ou une adresse IP de votre réseau local.",
 ai_key_saved,,Saved,已保存,Enregistrée,
-ai_show_key,,Show API key,显示 API 密钥,Afficher la clé,check
-ai_hide_key,,Hide API key,隐藏 API 密钥,Masquer la clé,check
+ai_show_key,,Show API key,显示 API 密钥,Afficher la clé API,
+ai_hide_key,,Hide API key,隐藏 API 密钥,Masquer la clé API,
 ai_choose_model,,Choose model,选择模型,Choisir un modèle,
 ai_test,,Test connection,测试连接,Tester la connexion,
 ai_testing,,Testing connection,正在测试连接,Test de la connexion en cours,
@@ -829,7 +829,7 @@ problem_report_sending,,Sending,正在发送,Envoi,done
 problem_report_sent,,The report was sent.,问题报告已发送。,Le rapport a été envoyé.,
 problem_report_failed,,The report could not be sent. Check the network and try again.,问题报告发送失败。请检查网络后重试。,Le rapport n'a pas pu être envoyé. Vérifiez le réseau et réessayez.,
 problem_report_done,,Done,完成,Terminé,
-problem_report_privacy,,"The report never contains terminal content, commands, file names, host addresses, user names, SSH keys, API keys or anything you typed.",报告不包含终端内容、命令、文件名、主机地址、用户名、SSH 密钥、API 密钥和任何输入的内容。,"Le rapport ne contient jamais de contenu de terminal, de commandes, de noms de fichiers, d'adresses d'hôtes, de noms d'utilisateurs, de clés ni de quoi que ce soit que vous ayez saisi.",check
+problem_report_privacy,,"The report never contains terminal content, commands, file names, host addresses, user names, SSH keys, API keys or anything you typed.",报告不包含终端内容、命令、文件名、主机地址、用户名、SSH 密钥、API 密钥和任何输入的内容。,"Le rapport ne contient jamais de contenu de terminal, de commandes, de noms de fichiers, d'adresses d'hôtes, de noms d'utilisateurs, de clés SSH, de clés API ni de quoi que ce soit que vous ayez saisi.",
 problem_report_crash_title,,The app crashed last time,上次运行时应用发生崩溃,L'application a planté la dernière fois,
 problem_report_crash_body,,A report was saved. You can review what it contains and send it to help fix the problem.,已保存一份崩溃报告。可以查看报告内容并发送，帮助定位问题。,Un rapport a été enregistré. Vous pouvez vérifier son contenu et l'envoyer pour aider à résoudre le problème.,
 problem_report_crash_send,,Review and send,查看并发送,Vérifier et envoyer,
@@ -973,7 +973,7 @@ plugin_kind_shortcut,,Entry points for the home page and launcher,首页与桌�
 plugin_kind_on_boot,,Scripts that run on boot,开机运行的脚本,Scripts exécutés au démarrage,
 plugin_kind_hook,,"Scripts run when environments are created, start or stop, or sessions open",环境创建、启动、停止和会话打开时运行的脚本,"Scripts exécutés à la création, au démarrage ou à l'arrêt des environnements, ou à l'ouverture des sessions",
 plugin_kind_terminal_status,,Terminal status line,终端状态行,Ligne d’état du terminal,
-plugin_kind_secret,,Credentials you enter,由你填写的凭据,Secrets que vous saisissez,check
+plugin_kind_secret,,Credentials you enter,由你填写的凭据,Identifiants que vous saisissez,
 plugin_exec_modify_environment,,"Change the environment's name, configuration and login shell",修改环境的名称、配置方案和登录 Shell,"Modifier le nom, la configuration et le shell de connexion de l’environnement",done
 plugin_page_info,,About this page,关于本页,À propos de cette page,
 ai_address_hint_openai,,https://service.example/v1,https://服务地址/v1,https://service.example/v1,
@@ -990,7 +990,7 @@ plugin_entry_environments,one,%1$d environment,%1$d 个环境,%1$d environnement
 plugin_entry_environments,many,%1$d environments,%1$d 个环境,%1$d environnements,
 plugin_entry_environments,other,%1$d environments,%1$d 个环境,%1$d environnements,
 plugin_boot_run,,Run %1$s on boot,开机运行“%1$s”,Exécuter %1$s au démarrage,
-plugin_boot_run_note,,"After the phone starts, %1$s starts and runs it.",手机开机后启动 %1$s 并运行。,"Après le démarrage du téléphone, %1$s démarre et l’exécute",check
+plugin_boot_run_note,,"After the phone starts, %1$s starts and runs it.",手机开机后启动 %1$s 并运行。,"Après le démarrage du téléphone, %1$s démarre et l'exécute.",
 plugin_entries_home,,Plugin entries,插件入口,Entrées des extensions,
 plugin_entry_plugin_missing,,Plugin uninstalled,插件已卸载,Plugin désinstallé,
 plugin_entry_plugin_disabled,,Plugin turned off,插件已停用,Plugin désactivé,
@@ -1029,13 +1029,13 @@ web_confirm,,Confirm,确认,Confirmer,
 web_error_title,,This page could not be loaded,无法加载此页,Impossible de charger cette page,
 web_not_found_title,,Page not found,找不到此页,Page introuvable,
 web_pair_title,,Pair this browser,配对此浏览器,Associer ce navigateur,
-web_pair_lead,,Open “Remote access” on the phone and choose “Pair a new browser”. Enter the code it shows.,在手机上打开“远程访问”，选择“配对新浏览器”，输入显示的配对码。,"Sur le téléphone, ouvrez Accès à distance et choisissez Associer un navigateur. Saisissez le code affiché.",check
+web_pair_lead,,Open “Remote access” on the phone and choose “Pair a new browser”. Enter the code it shows.,在手机上打开“远程访问”，选择“配对新浏览器”，输入显示的配对码。,"Sur le téléphone, ouvrez « Accès à distance » et choisissez « Associer un nouveau navigateur ». Saisissez le code affiché.",
 web_pair_code,,Pairing code,配对码,Code d'association,
 web_pair_hint,,The code is valid for a few minutes and can be used once.,配对码在几分钟内有效，只能使用一次。,Le code est valable quelques minutes et ne sert qu'une fois.,
 web_pair_submit,,Pair,配对,Associer,
 web_pair_failed,,Pairing did not complete. Try again.,配对未完成，请重试。,L'association n'a pas abouti. Réessayez.,
 web_pair_expired,,The code has expired. Get a new one on the phone.,配对码已过期，请在手机上重新获取。,Le code a expiré. Obtenez-en un nouveau sur le téléphone.,
-web_pair_unavailable,,Pairing is not open on the phone. Choose “Pair a new browser” in “Remote access” first.,手机上没有开启配对。请先在“远程访问”中选择“配对新浏览器”。,L'association n'est pas ouverte sur le téléphone. Choisissez d'abord Associer un navigateur dans Accès à distance.,check
+web_pair_unavailable,,Pairing is not open on the phone. Choose “Pair a new browser” in “Remote access” first.,手机上没有开启配对。请先在“远程访问”中选择“配对新浏览器”。,L'association n'est pas ouverte sur le téléphone. Choisissez d'abord « Associer un nouveau navigateur » dans « Accès à distance ».,
 web_pair_already_paired,,This browser is already paired.,此浏览器已经配对。,Ce navigateur est déjà associé.,
 web_pair_wrong_code_locked,,Too many wrong codes. Get a new code on the phone.,错误次数过多，请在手机上重新获取配对码。,Trop de codes erronés. Obtenez un nouveau code sur le téléphone.,
 web_pair_wrong_code,one,Wrong code. %1$d attempt left.,配对码不正确，还可以尝试 %1$d 次。,Code erroné. %1$d essai restant.,
