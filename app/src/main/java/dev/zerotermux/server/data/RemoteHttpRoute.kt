@@ -77,7 +77,7 @@ internal class RemoteHttpRoute(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: NoSuchElementException) {
-                                // 观察流提前结束时同样视为不再持有有效授权。
+                                // An observation flow that ends early counts as access no longer held, too.
                             }
                             ws.close()
                             attach.observer.close()

@@ -645,7 +645,7 @@ class RemoteHttpRouteTest {
             serverIn,
             serverOut,
             onClose = {
-                // JDK PipedInputStream.read() 等待时不检查 closedByReader，需同时关闭写端才能唤醒读协程。
+                // A waiting JDK PipedInputStream.read() ignores closedByReader: the writing end must close too to wake the reader.
                 runCatching { clientOut.close() }
                 runCatching { serverIn.close() }
                 runCatching { serverOut.close() }

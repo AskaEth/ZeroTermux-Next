@@ -20,17 +20,17 @@ internal object PickedBackups {
     private val distroClaims = HashMap<Long, String>()
     /** environment id -> picked copy path a Termux restore is reading until its job ends. */
     private val termuxClaims = HashMap<Long, String>()
-    /** 正在从上传暂存转交到环境记录或安装认领的文件绝对路径，防止并发 sweep 误删。 */
+    /** Absolute paths being handed from upload staging to an environment record or install claim; a concurrent sweep leaves them alone. */
     private val pendingHandoffs = HashSet<String>()
 
     fun dir(filesDir: File): File = File(filesDir, DIR_NAME)
 
-    /** 在文件移入 [dir] 前登记转交保护，与 [sweep] 共享同一临界区。 */
+    /** Protects a handoff before the file moves into [dir], in the same critical section as [sweep]. */
     fun beginHandoff(file: File) {
         synchronized(lock) { pendingHandoffs += file.absolutePath }
     }
 
-    /** 结束转交保护；调用前应已完成环境记录写入或认领登记。 */
+    /** Ends a handoff's protection, once the environment record or the install claim exists. */
     fun endHandoff(file: File) {
         synchronized(lock) { pendingHandoffs.remove(file.absolutePath) }
     }

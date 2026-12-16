@@ -156,7 +156,7 @@ internal class WebSocketSession(
     suspend fun close() {
         peerClosed = true
         try {
-            // 若 writeMutex 正被阻塞在写操作上的协程持有，不等待锁，直接关闭底层传输以打断读写阻塞。
+            // A writer blocked in a write may hold writeMutex: do not wait for it, close the transport so the blocked read and write return.
             if (!closeSent && writeMutex.tryLock()) {
                 try {
                     if (!closeSent) {
@@ -317,7 +317,7 @@ internal class WebSocketSession(
 
     private fun readByte(): Int? = readByteOrNull()
 
-    /** 读满 [out]；若连接已主动关闭则返回 false，意外断开则按协议错误抛出。 */
+    /** Fills [out]; false when this side closed the connection, a protocol error when the peer dropped it. */
     private fun readFullyOrNull(out: ByteArray): Boolean {
         var offset = 0
         while (offset < out.size) {

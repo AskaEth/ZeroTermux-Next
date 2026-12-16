@@ -92,7 +92,7 @@ internal fun alwaysRequiresConfirmation(command: String): Boolean {
     // Checked before trimming, which would otherwise hide them at the edges; CR counts here
     // because it submits the line early, even though the shared rule lets it reach the bar.
     if (containsForbiddenCommandChars(command) || '\r' in command) return true
-    // 剥离引号与反斜杠后再按命令分隔符拆段，避免通过拼接或前缀包装绕过敏感判定。
+    // Quotes and backslashes go first, then the command splits at its separators, so neither splicing nor a wrapper prefix hides a sensitive command.
     val normalized = command.filter { it != '"' && it != '\'' && it != '\\' }
     for (segment in normalized.split(SEGMENT_SEPARATORS)) {
         val words = segment.trim().split(WHITESPACE).filter { it.isNotEmpty() }
@@ -104,7 +104,7 @@ internal fun alwaysRequiresConfirmation(command: String): Boolean {
     return false
 }
 
-/** 跳过环境变量赋值以及 sudo/command 等包装前缀，返回实际执行命令的文件名。 */
+/** The file name of the command a segment really runs, past variable assignments and wrappers such as sudo or command. */
 private fun extractCommandName(words: List<String>): String? {
     var index = 0
     while (index < words.size) {

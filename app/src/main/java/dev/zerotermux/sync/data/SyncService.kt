@@ -82,7 +82,7 @@ internal class SyncService(
         openStore = { config -> openStore(config) },
         openAutoStore = { config -> openAutoStore(config) },
         withLocalWriteLock = { block ->
-            // 外层锁由宿主（如 SyncServices）提供以跨配置存储互斥，内层锁保证本服务实例自身串行应用。
+            // The outer lock comes from the host (SyncServices) and spans the config stores; the inner one keeps this service's own applies in order.
             withLocalWriteLock {
                 localWriteMutex.withLock { block() }
             }

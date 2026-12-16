@@ -570,12 +570,12 @@ class SyncEngineTest {
             val firstPlan = engine.plan.filterNotNull().first()
             assertEquals(setOf("k1", "remote").size, firstPlan.keysIncoming)
 
-            // 等待确认期间本机新建了密钥。
+            // A key is created on the device while the confirmation waits.
             localKeys = listOf(key("k1"), key("created-while-waiting"))
             engine.confirmPlan()
             engine.plan.first { it == null }
 
-            // 应重新合并并要求重新确认，且新的计划包含新建的密钥。
+            // The sync merges again and asks again, and the new plan includes the new key.
             val secondPlan = engine.plan.filterNotNull().first()
             assertEquals(3, secondPlan.keysIncoming)
             assertEquals(3, secondPlan.keysOutgoing)
@@ -605,12 +605,12 @@ class SyncEngineTest {
             val job = async { engine.syncNow() }
             engine.plan.filterNotNull().first()
 
-            // 等待确认期间本机修改了配置。
+            // The device's config changes while the confirmation waits.
             localConfig = config(hostsJson(host("h1"), host("h3")))
             engine.confirmPlan()
             engine.plan.first { it == null }
 
-            // 应重新合并并要求重新确认。
+            // The sync merges again and asks again.
             engine.plan.filterNotNull().first()
             engine.confirmPlan()
             job.await()
@@ -636,7 +636,7 @@ class SyncEngineTest {
             val firstPlan = engine.plan.filterNotNull().first()
             assertEquals(listOf("k1"), firstPlan.keysRemoved)
 
-            // 等待确认期间本机新建了密钥并改了配置。
+            // A key is created and the config changed while the confirmation waits.
             localKeys = listOf(key("k1"), key("created-while-waiting"))
             localConfig = config(hostsJson(host("h1"), host("h2")))
             engine.confirmPlan()
@@ -668,7 +668,7 @@ class SyncEngineTest {
             val firstConflicts = engine.conflicts.filterNotNull().first()
             assertTrue(firstConflicts.conflicts.any { it.key == "hosts:h1" })
 
-            // 等待冲突解决期间本机新增了主机 h2。
+            // Host h2 is added on the device while the conflict waits.
             localConfig = config(hostsJson(host("h1", name = "local"), host("h2", name = "added")))
             engine.resolveConflicts(firstConflicts.conflicts.associate { it.key to SyncConflictChoice.Local })
             engine.conflicts.first { it == null }
@@ -698,7 +698,7 @@ class SyncEngineTest {
             lockMutex.withLock {
                 if (!injectedBeforeFirstApply) {
                     injectedBeforeFirstApply = true
-                    // 模拟确认后、进入本机写入互斥锁前，本机刚新建了一个密钥。
+                    // A key is created after the confirmation, just before the local write lock is taken.
                     localKeys = localKeys + key("created-before-lock")
                 }
                 block()

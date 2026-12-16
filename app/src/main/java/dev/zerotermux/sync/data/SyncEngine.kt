@@ -443,7 +443,7 @@ internal class SyncEngine(
                     }
                 }
 
-                // 确认或解决冲突期间本机可能被修改；写入任一侧前先重读，有变化则重新合并并重新确认。
+                // The device may change while the person confirms or resolves conflicts: re-read before writing either side, and merge and confirm again if it did.
                 if (!localStateMatches(localConfig, keysEnabled, localKeyFps)) {
                     continue
                 }
@@ -519,7 +519,7 @@ internal class SyncEngine(
                         expectFor(keysRead),
                     )
                 }
-                // 应用到本地这一步与本机存储的写入互斥：若网络写入期间本机又发生了改动，放弃应用并重新合并。
+                // Applying locally excludes the local stores' own writes: a change made during the network write abandons this apply for a new merge.
                 var applied = false
                 withLocalWriteLock {
                     if (!localStateMatches(localConfig, keysEnabled, localKeyFps)) {
@@ -619,7 +619,7 @@ internal class SyncEngine(
                     }
                 }
 
-                // 与本机存储的写入互斥：确认后先重读比对，若期间本机有改动则不写入并重新确认。
+                // Excludes the local stores' own writes: after confirming, re-read and compare, and on a local change write nothing and confirm again.
                 var applied = false
                 withLocalWriteLock {
                     if (!localStateMatches(localConfig, keysEnabled, localKeyFps)) {
