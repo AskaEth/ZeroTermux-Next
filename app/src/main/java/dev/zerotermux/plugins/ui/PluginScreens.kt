@@ -1409,31 +1409,35 @@ internal fun PluginHome(
     val dependencyBlocked = entry.installed?.dependencyBlocked == true
     Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f)) {
-            // A plugin that only contributes data files ignores environment scope, so offering
-            // "installed in" would promise a choice that changes nothing.
-            if (!entry.dataOnly) {
-                val chosen = install.environments
-                AppActionRow(
-                    label = stringResource(R.string.plugin_installed_in),
-                    value = if (chosen == null) {
-                        stringResource(R.string.all_environments)
-                    } else {
-                        environments.filter { it.id in chosen }.map { it.displayName() }
-                            .joinToString(stringResource(R.string.list_separator))
-                    },
-                    onClick = { choosingTargets = true },
-                )
-            }
-            // A tampered plugin cannot be switched back on, nor one whose dependencies are
-            // unmet: the details say what to fix.
-            if (!tampered && !dependencyBlocked) {
-                SwitchRow(
-                    label = stringResource(R.string.plugin_enabled),
-                    checked = install.enabled,
-                    onChecked = { on ->
-                        if (!on && disableAffects.isNotEmpty()) confirmDisable = true else onEnabled(on)
-                    },
-                )
+            // The two rows take the list's 16 dp inset like every other page, so their text
+            // lines up at the same edge; the plugin's own settings below keep their own.
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                // A plugin that only contributes data files ignores environment scope, so offering
+                // "installed in" would promise a choice that changes nothing.
+                if (!entry.dataOnly) {
+                    val chosen = install.environments
+                    AppActionRow(
+                        label = stringResource(R.string.plugin_installed_in),
+                        value = if (chosen == null) {
+                            stringResource(R.string.all_environments)
+                        } else {
+                            environments.filter { it.id in chosen }.map { it.displayName() }
+                                .joinToString(stringResource(R.string.list_separator))
+                        },
+                        onClick = { choosingTargets = true },
+                    )
+                }
+                // A tampered plugin cannot be switched back on, nor one whose dependencies are
+                // unmet: the details say what to fix.
+                if (!tampered && !dependencyBlocked) {
+                    SwitchRow(
+                        label = stringResource(R.string.plugin_enabled),
+                        checked = install.enabled,
+                        onChecked = { on ->
+                            if (!on && disableAffects.isNotEmpty()) confirmDisable = true else onEnabled(on)
+                        },
+                    )
+                }
             }
             AnimatedVisibility(
                 visible = install.enabled && settings != null,
