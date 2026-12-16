@@ -1273,7 +1273,7 @@ internal object McpToolCatalog {
         McpTool(
             name = "profiles/save",
             title = "Save runtime profile",
-            description = "Creates or updates a runtime profile. Pass the full profile object as reported by profiles/list.",
+            description = "Creates or updates a runtime profile. Built-in default profiles can be edited (their id and runtime stay fixed). Pass the full profile object as reported by profiles/list.",
             zone = AccessZone.RuntimeProfiles,
             level = AccessLevel.Operate,
             inputSchema = schema(

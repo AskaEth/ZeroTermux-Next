@@ -167,4 +167,47 @@ class AppMcpProfileOpsTest {
         assertTrue(invalidDetail(ops.save(sampleProfile(memoryLimitMb = 0))).isNotEmpty())
         assertTrue(invalidDetail(ops.save(sampleProfile(cpuLimitPercent = 101))).isNotEmpty())
     }
+
+    @Test
+    fun `save updates built-in default profile even when builtIn flag is false`() = runBlocking {
+        val defaultId = defaultProfileId(RuntimeKind.Chroot)
+        ok(
+            ops.save(
+                sampleProfile(
+                    id = defaultId,
+                    runtime = "chroot",
+                    name = "Custom Name",
+                    builtIn = false,
+                    isolate = true,
+                    hostname = "my-chroot",
+                ),
+            ),
+        )
+
+        val updated = ok(ops.list()).first { it.id == defaultId }
+        assertTrue(updated.builtIn)
+        assertNull(updated.name)
+        assertEquals("chroot", updated.runtime)
+        assertTrue(updated.isolate)
+        assertEquals("my-chroot", updated.hostname)
+    }
+
+    @Test
+    fun `save rejects changing runtime of an existing custom profile`() = runBlocking {
+        ok(ops.save(sampleProfile(id = "custom-keep-rt", runtime = "proot", name = "PRoot box")))
+
+        val result = ops.save(sampleProfile(id = "custom-keep-rt", runtime = "chroot", name = "PRoot box"))
+        assertTrue(invalidDetail(result).isNotEmpty())
+    }
+
+    @Test
+    fun `save reports io failure when stored profiles are unreadable`() = runBlocking {
+        val corruptedStore = RuntimeProfileStore(FakePreferences(mapOf("profiles" to "{not-json")))
+        val corruptedOps = AppMcpProfileOps(corruptedStore)
+
+        val result = corruptedOps.save(sampleProfile(id = "custom-1", runtime = "proot", name = "Test"))
+        val failed = (result as? McpOpResult.Failed)?.error as? McpToolError.Failed
+            ?: error("expected Failed, got $result")
+        assertEquals(McpFailReason.Io, failed.reason)
+    }
 }

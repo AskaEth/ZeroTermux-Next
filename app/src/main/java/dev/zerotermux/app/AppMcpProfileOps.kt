@@ -36,6 +36,11 @@ internal class AppMcpProfileOps(
         McpOpResult.Ok(store.profiles.value.map { it.toMcp() })
 
     override suspend fun save(profile: McpRuntimeProfile): McpOpResult<Unit> {
+        if (store.storedProfilesUnreadable.value) {
+            return McpOpResult.Failed(
+                McpToolError.Failed(McpFailReason.Io, "stored runtime profiles are unreadable"),
+            )
+        }
         val runtime = ROOTFS_RUNTIMES.firstOrNull { it.toMcpRuntime().wireName == profile.runtime }
             ?: return invalid("profiles are only supported for rootfs runtimes")
 
@@ -43,6 +48,10 @@ internal class AppMcpProfileOps(
         val isBuiltIn = resolvedId == defaultProfileId(runtime)
         if (!isBuiltIn && ROOTFS_RUNTIMES.any { defaultProfileId(it) == resolvedId }) {
             return invalid("default profile id does not match runtime ${profile.runtime}")
+        }
+        val existing = store.profiles.value.firstOrNull { it.id == resolvedId }
+        if (existing != null && existing.runtime != runtime) {
+            return invalid("profile runtime cannot be changed")
         }
 
         val resolvedName = if (isBuiltIn) {
