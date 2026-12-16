@@ -961,7 +961,12 @@ export function createMockBackend(scenario = "normal") {
         }
         for (const cap of plugin.capabilities ?? []) {
           if (cap === "terminal-action") {
-            out.terminalActions.push({ pluginId: plugin.id, contributionId: `term-action-${plugin.id}`, title: `${plugin.name}: run` });
+            out.terminalActions.push({
+              pluginId: plugin.id,
+              pluginName: plugin.name,
+              contributionId: `term-action-${plugin.id}`,
+              title: `${plugin.name}: run`,
+            });
           }
         }
       }

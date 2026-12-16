@@ -57,7 +57,7 @@ export function levelAtLeast(have, need) {
 //   status:"idle"|"thinking"|"awaiting"|"compacting", awaiting:{command}|null }
 // PluginContributions { pages:[{pluginId,id,title,components}], panels:[...],
 //   keyLayouts:[{pluginId,key,name,rows}], colorSchemes:[{pluginId,key,name,colors}],
-//   terminalActions:[{pluginId,id,title}] }
+//   terminalActions:[{pluginId,pluginName,id,title}] }
 // PluginUiOpen { components:[...], values:{id:value}, items:{id:[PanelItem]}, status, progress }
 // PluginUiResult { ok, message?, updates:{values?,options?,items?,page?,close?,progress?,apply?} }
 // SshConnectState { status:"connecting"|"hostkey"|"auth"|"questions"|"connected"|"failed"|
