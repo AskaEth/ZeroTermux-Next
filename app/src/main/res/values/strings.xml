@@ -208,11 +208,11 @@
     <string name="sync_result_canceled">Canceled</string>
     <string name="sync_result_remote_newer">Remote has updates</string>
     <string name="sync_result_conflicts">Conflicts need a choice</string>
-    <string name="sync_fail_network">Cannot reach the sync service</string>
+    <string name="sync_fail_network">Cannot reach the sync server</string>
     <string name="sync_fail_auth">Authentication failed</string>
     <string name="sync_fail_passphrase">Wrong sync passphrase or changed data</string>
     <string name="sync_fail_format">Remote data format not supported</string>
-    <string name="sync_fail_remote">Sync service error</string>
+    <string name="sync_fail_remote">Sync server error</string>
     <string name="sync_fail_missing">No sync data on remote</string>
     <string name="sync_fail_local">Sync failed</string>
     <string name="sync_fail_worker_no_storage">The Worker has no storage bound. Bind storage to it in Cloudflare.</string>
@@ -699,7 +699,7 @@
     <string name="ssh_keys_empty_body">Generate or import one to sign in to SSH hosts and SFTP sync.</string>
     <string name="ssh_key_files">SSH keys</string>
     <string name="ssh_public_key">Public key</string>
-    <string name="ssh_public_key_purpose">Add the public key to ~/.ssh/authorized_keys on a server to sign in with this SSH key.</string>
+    <string name="ssh_public_key_purpose">Add the public key to ~/.ssh/authorized_keys on a host to sign in with this SSH key.</string>
     <string name="share">Share</string>
     <string name="ssh_copy_public_key">Copy public key</string>
     <string name="ssh_fingerprint">Fingerprint</string>
@@ -708,7 +708,7 @@
     <string name="ssh_key_used_by_sync">SFTP sync</string>
     <string name="ssh_key_delete">Delete SSH key</string>
     <string name="ssh_key_delete_title">Delete “%1$s”?</string>
-    <string name="ssh_key_delete_body">This cannot be undone. The public key stays on servers.</string>
+    <string name="ssh_key_delete_body">This cannot be undone. The public key stays on hosts.</string>
     <string name="ssh_key_delete_body_hosts">This cannot be undone. %1$s will need a new sign-in method.</string>
     <string name="rename">Rename</string>
     <string name="ssh_choose_key">Choose SSH key</string>

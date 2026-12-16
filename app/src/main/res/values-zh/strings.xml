@@ -188,11 +188,11 @@
     <string name="sync_result_canceled">已取消</string>
     <string name="sync_result_remote_newer">远端有更新</string>
     <string name="sync_result_conflicts">有冲突待处理</string>
-    <string name="sync_fail_network">无法连接同步服务</string>
+    <string name="sync_fail_network">无法连接同步服务器</string>
     <string name="sync_fail_auth">认证失败</string>
     <string name="sync_fail_passphrase">同步口令不正确或数据已被改动</string>
     <string name="sync_fail_format">远端数据格式不受支持</string>
-    <string name="sync_fail_remote">同步服务出错</string>
+    <string name="sync_fail_remote">同步服务器出错</string>
     <string name="sync_fail_missing">远端没有同步数据</string>
     <string name="sync_fail_local">同步失败</string>
     <string name="sync_fail_worker_no_storage">Worker 没有绑定存储。请在 Cloudflare 中为它绑定存储。</string>
@@ -651,7 +651,7 @@
     <string name="ssh_keys_empty_body">生成或导入后，可用于连接 SSH 主机和 SFTP 同步。</string>
     <string name="ssh_key_files">SSH 密钥</string>
     <string name="ssh_public_key">公钥</string>
-    <string name="ssh_public_key_purpose">把公钥加入服务器的 ~/.ssh/authorized_keys，即可用这个 SSH 密钥登录。</string>
+    <string name="ssh_public_key_purpose">把公钥加入主机的 ~/.ssh/authorized_keys，即可用这个 SSH 密钥登录。</string>
     <string name="share">分享</string>
     <string name="ssh_copy_public_key">复制公钥</string>
     <string name="ssh_fingerprint">指纹</string>
@@ -660,7 +660,7 @@
     <string name="ssh_key_used_by_sync">SFTP 同步</string>
     <string name="ssh_key_delete">删除 SSH 密钥</string>
     <string name="ssh_key_delete_title">删除“%1$s”？</string>
-    <string name="ssh_key_delete_body">删除后无法恢复，服务器上的公钥会保留。</string>
+    <string name="ssh_key_delete_body">删除后无法恢复，主机上的公钥会保留。</string>
     <string name="ssh_key_delete_body_hosts">删除后无法恢复。%1$s 需要重新选择认证方式。</string>
     <string name="rename">重命名</string>
     <string name="ssh_choose_key">选择 SSH 密钥</string>
