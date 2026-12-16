@@ -1,13 +1,17 @@
 package dev.zerotermux.app
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -30,12 +34,14 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
 import dev.zerotermux.common.BOTTOM_BAR_HEIGHT
 import dev.zerotermux.common.CenteredList
+import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.SelectionMark
 import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.hiddenWhile
+import dev.zerotermux.common.inPlaceFade
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
@@ -43,7 +49,6 @@ import dev.zerotermux.environment.EnvironmentSnapshot
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.ui.DistributionIcon
-import dev.zerotermux.environment.ui.EmptyContent
 import dev.zerotermux.environment.ui.displayName
 import dev.zerotermux.ssh.SshPreviewState
 import dev.zerotermux.ssh.ui.SshHostIcon
@@ -88,69 +93,83 @@ internal fun SessionList(
 ) {
     val requestClose = rememberSessionCloser(aiActive)
     val sessions = snapshot.terminals.sortedByDescending { it.lastActiveAt }
-    if (sessions.isEmpty() && ssh.sessions.isEmpty()) {
-        EmptyContent(
-            icon = R.drawable.ic_terminal,
-            title = stringResource(R.string.no_sessions),
-            message = stringResource(R.string.no_sessions_body),
-            modifier = modifier,
-            action = {
-                ActionTextButton(onClick = onEnvironmentTab) {
-                    Text(stringResource(R.string.back_to_environments))
+    val isEmpty = sessions.isEmpty() && ssh.sessions.isEmpty()
+    AnimatedContent(
+        targetState = isEmpty,
+        transitionSpec = { inPlaceFade() },
+        modifier = modifier,
+        label = "sessions content",
+    ) { empty ->
+        if (empty) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 88.dp, bottom = 24.dp),
+            ) {
+                item(key = "empty") {
+                    EmptyState(
+                        icon = R.drawable.ic_terminal,
+                        title = stringResource(R.string.no_sessions),
+                        body = stringResource(R.string.no_sessions_body),
+                        action = {
+                            ActionTextButton(onClick = onEnvironmentTab) {
+                                Text(stringResource(R.string.back_to_environments))
+                            }
+                        },
+                    )
                 }
-            },
-        )
-        return
-    }
-    val now = rememberNow()
-    CenteredList(modifier) {
-        // A session the AI has talked in is listed apart: it is the way back to that conversation,
-        // which lives only as long as its terminal session.
-        val (aiSessions, plainSessions) = sessions.partition { session ->
-            aiChat(session.id.toString())?.value?.entries?.isNotEmpty() == true
-        }
-        listOf(
-            R.string.ai_sessions to aiSessions,
-            R.string.local_sessions to plainSessions,
-        ).forEach { (heading, group) ->
-            if (group.isNotEmpty()) item(key = "heading-$heading") { HomeGroupHeading(stringResource(heading)) }
-            items(group, key = { it.id }) { session ->
-                val environment = snapshot.environments.find { it.id == session.environmentId } ?: return@items
-                val chat = if (heading == R.string.ai_sessions) aiChat(session.id.toString()) else null
-                LocalSessionRow(
-                    session = session,
-                    environment = environment,
-                    now = now,
-                    chat = chat,
-                    selected = selectedKeys?.contains(localSessionKey(session)),
-                    onToggle = { onToggle(localSessionKey(session)) },
-                    onOpen = { if (chat != null) onOpenAi(session) else onOpen(session) },
-                    onClose = {
-                        requestClose(session.number, session.id.toString(), session.runningProgram) { onClose(session) }
-                    },
-                    modifier = Modifier.animateItem(),
-                )
             }
-        }
-        if (ssh.sessions.isNotEmpty()) item { HomeGroupHeading(stringResource(R.string.my_ssh_sessions)) }
-        items(ssh.sessions, key = { it.id }) { session ->
-            val host = ssh.hosts.find { it.id == session.hostId }
-            if (host != null) {
-                val key = sshSessionKey(session.id)
-                val name = facts(host.name, stringResource(R.string.session_number, session.number))
-                ListItem(
-                    modifier = Modifier.animateItem().clip(MaterialTheme.shapes.large)
-                        .sessionRowAction(name, selectedKeys?.contains(key), { onToggle(key) }) { onOpenSsh(session.id) },
-                    leadingContent = { SshHostIcon(host) },
-                    headlineContent = { Text(name) },
-                    supportingContent = { Text(host.endpoint()) },
-                    trailingContent = {
-                        SessionRowEnd(selectedKeys?.contains(key)) {
-                            CloseSessionButton { requestClose(session.number, session.id, null) { onCloseSsh(session.id) } }
-                        }
-                    },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                )
+        } else {
+            val now = rememberNow()
+            CenteredList(Modifier.fillMaxSize()) {
+                // A session the AI has talked in is listed apart: it is the way back to that conversation,
+                // which lives only as long as its terminal session.
+                val (aiSessions, plainSessions) = sessions.partition { session ->
+                    aiChat(session.id.toString())?.value?.entries?.isNotEmpty() == true
+                }
+                listOf(
+                    R.string.ai_sessions to aiSessions,
+                    R.string.local_sessions to plainSessions,
+                ).forEach { (heading, group) ->
+                    if (group.isNotEmpty()) item(key = "heading-$heading") { HomeGroupHeading(stringResource(heading)) }
+                    items(group, key = { it.id }) { session ->
+                        val environment = snapshot.environments.find { it.id == session.environmentId } ?: return@items
+                        val chat = if (heading == R.string.ai_sessions) aiChat(session.id.toString()) else null
+                        LocalSessionRow(
+                            session = session,
+                            environment = environment,
+                            now = now,
+                            chat = chat,
+                            selected = selectedKeys?.contains(localSessionKey(session)),
+                            onToggle = { onToggle(localSessionKey(session)) },
+                            onOpen = { if (chat != null) onOpenAi(session) else onOpen(session) },
+                            onClose = {
+                                requestClose(session.number, session.id.toString(), session.runningProgram) { onClose(session) }
+                            },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+                if (ssh.sessions.isNotEmpty()) item { HomeGroupHeading(stringResource(R.string.my_ssh_sessions)) }
+                items(ssh.sessions, key = { it.id }) { session ->
+                    val host = ssh.hosts.find { it.id == session.hostId }
+                    if (host != null) {
+                        val key = sshSessionKey(session.id)
+                        val name = facts(host.name, stringResource(R.string.session_number, session.number))
+                        ListItem(
+                            modifier = Modifier.animateItem().clip(MaterialTheme.shapes.large)
+                                .sessionRowAction(name, selectedKeys?.contains(key), { onToggle(key) }) { onOpenSsh(session.id) },
+                            leadingContent = { SshHostIcon(host) },
+                            headlineContent = { Text(name) },
+                            supportingContent = { Text(host.endpoint()) },
+                            trailingContent = {
+                                SessionRowEnd(selectedKeys?.contains(key)) {
+                                    CloseSessionButton { requestClose(session.number, session.id, null) { onCloseSsh(session.id) } }
+                                }
+                            },
+                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        )
+                    }
+                }
             }
         }
     }
