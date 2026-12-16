@@ -45,6 +45,8 @@ import dev.zerotermux.access.PairingCode
 import dev.zerotermux.access.RemoteAccessConfig
 import dev.zerotermux.access.ServicePermission
 import dev.zerotermux.access.resolve
+import dev.zerotermux.common.FullAccessMark
+import dev.zerotermux.common.FullAccessRiskDialog
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
@@ -208,12 +210,7 @@ private fun ServicePermissionLine(label: String, fullAccess: Boolean) {
     val lineHeight = with(LocalDensity.current) { LocalTextStyle.current.lineHeight.toDp() }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (fullAccess) {
-            Icon(
-                painterResource(R.drawable.ic_warning),
-                contentDescription = stringResource(R.string.access_full_access),
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(end = 2.dp).size(lineHeight),
-            )
+            FullAccessMark(Modifier.padding(end = 2.dp).size(lineHeight))
         }
         Text(label, color = if (fullAccess) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     }

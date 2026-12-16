@@ -34,6 +34,8 @@ import dev.zerotermux.access.AccessZone
 import dev.zerotermux.access.BuiltInAccessTemplate
 import dev.zerotermux.access.TemplateUser
 import dev.zerotermux.access.UserAccessTemplate
+import dev.zerotermux.common.FullAccessMark
+import dev.zerotermux.common.FullAccessRiskDialog
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
@@ -89,13 +91,7 @@ internal fun accessSummary(permission: AccessPermission): String =
  */
 internal fun fullAccessMark(template: AccessTemplate): (@Composable () -> Unit)? =
     if (!template.permission.fullAccess) null else {
-        {
-            Icon(
-                painterResource(R.drawable.ic_warning),
-                contentDescription = stringResource(R.string.access_full_access),
-                tint = MaterialTheme.colorScheme.error,
-            )
-        }
+        { FullAccessMark() }
     }
 
 @Composable
@@ -103,12 +99,7 @@ internal fun AccessName(name: String, fullAccess: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(name)
         if (fullAccess) {
-            Icon(
-                painterResource(R.drawable.ic_warning),
-                contentDescription = stringResource(R.string.access_full_access),
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(INLINE_ICON_SIZE),
-            )
+            FullAccessMark(Modifier.size(INLINE_ICON_SIZE))
         }
     }
 }
@@ -391,13 +382,7 @@ private fun LazyListScope.accessPermissionSummaryItems(permission: AccessPermiss
             AppInfoRow(
                 label = stringResource(R.string.access_full_access),
                 supporting = stringResource(R.string.access_full_access_summary),
-                leading = {
-                    Icon(
-                        painterResource(R.drawable.ic_warning),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                    )
-                },
+                leading = { FullAccessMark(contentDescription = null) },
             )
         }
     }

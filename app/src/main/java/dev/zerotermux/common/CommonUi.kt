@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
@@ -1046,4 +1047,31 @@ internal fun EmptyState(
         )
         if (action != null) Box(Modifier.padding(top = 8.dp)) { action() }
     }
+}
+
+/** The red warning that marks full access, wherever it can be chosen or is in force. */
+@Composable
+internal fun FullAccessMark(
+    modifier: Modifier = Modifier,
+    contentDescription: String? = stringResource(R.string.access_full_access),
+) {
+    Icon(
+        painterResource(R.drawable.ic_warning),
+        contentDescription = contentDescription,
+        tint = MaterialTheme.colorScheme.error,
+        modifier = modifier,
+    )
+}
+
+/** The warning shown before full access is granted: what it allows, accepted with "I understand". */
+@Composable
+internal fun FullAccessRiskDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { FullAccessMark(contentDescription = null) },
+        title = { Text(stringResource(R.string.access_full_access_risk_title)) },
+        text = { Text(stringResource(R.string.access_full_access_risk_body)) },
+        confirmButton = { ActionTextButton(onClick = onConfirm) { Text(stringResource(R.string.access_full_access_accept)) } },
+        dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }

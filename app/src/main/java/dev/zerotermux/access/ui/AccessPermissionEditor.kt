@@ -23,6 +23,8 @@ import dev.zerotermux.access.AccessPermission
 import dev.zerotermux.access.AccessScope
 import dev.zerotermux.access.AccessZone
 import dev.zerotermux.ai.AiApproval
+import dev.zerotermux.common.FullAccessMark
+import dev.zerotermux.common.FullAccessRiskDialog
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.RowGroup
@@ -162,27 +164,13 @@ private fun FullAccessRow(checked: Boolean, enabled: Boolean, onChecked: (Boolea
         checked = checked,
         supporting = stringResource(R.string.access_full_access_summary),
         enabled = enabled,
-        leading = {
-            Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.error)
-        },
+        leading = { FullAccessMark(contentDescription = null) },
         // Turning it on asks first; turning it off narrows access and needs no warning.
         onChecked = { on -> if (on) confirming = true else onChecked(false) },
     )
     if (confirming) FullAccessRiskDialog(onConfirm = { confirming = false; onChecked(true) }, onDismiss = { confirming = false })
 }
 
-/** The warning shown before full access is granted: what it allows, accepted with "I understand". */
-@Composable
-internal fun FullAccessRiskDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-        title = { Text(stringResource(R.string.access_full_access_risk_title)) },
-        text = { Text(stringResource(R.string.access_full_access_risk_body)) },
-        confirmButton = { ActionTextButton(onClick = onConfirm) { Text(stringResource(R.string.access_full_access_accept)) } },
-        dismissButton = { ActionTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
-}
 
 @Composable
 private fun <Id : Any> ScopeChoice(
