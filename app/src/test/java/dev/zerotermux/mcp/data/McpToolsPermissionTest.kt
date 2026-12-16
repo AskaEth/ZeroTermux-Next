@@ -661,4 +661,58 @@ class McpToolsPermissionTest {
         assertEquals("user_denied", structuredError(result).getString("kind"))
         assertFalse(sessions.calls.any { it.startsWith("sessions.runCommand") })
     }
+
+    @Test
+    fun aiSettingsToolsGateReadOnlyAndOperate() {
+        val aiOps = FakeAiOps()
+        val handler = fakeHandler(fakeBackend(ai = aiOps))
+        val readOnly = FakeData.caller(AccessPermission(zones = mapOf(AccessZone.Settings to AccessLevel.ReadOnly)))
+        val operate = FakeData.caller(AccessPermission(zones = mapOf(AccessZone.Settings to AccessLevel.Operate)))
+
+        assertFalse(callTool(handler, readOnly, "ai/read").getBoolean("isError"))
+        assertFalse(callTool(handler, readOnly, "ai/check").getBoolean("isError"))
+        assertFalse(callTool(handler, readOnly, "ai/models").getBoolean("isError"))
+
+        val deniedModify = callTool(handler, readOnly, "ai/modify", JSONObject().put("enabled", false))
+        assertTrue(deniedModify.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(deniedModify).getString("kind"))
+        assertFalse(aiOps.calls.contains("ai.modify"))
+
+        assertFalse(callTool(handler, operate, "ai/modify", JSONObject().put("enabled", false)).getBoolean("isError"))
+        assertTrue(aiOps.calls.contains("ai.modify"))
+    }
+
+    @Test
+    fun aiChatToolsRespectSessionScopeAndLevel() {
+        val aiOps = FakeAiOps()
+        val sessions = FakeSessionOps(sessions = listOf(FakeData.envSession("10", 1), FakeData.envSession("20", 2)))
+        val handler = fakeHandler(fakeBackend(sessions = sessions, ai = aiOps))
+        val readOnly = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.ReadOnly),
+                environments = AccessScope.Selected(setOf(1L)),
+            ),
+        )
+        val operate = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Sessions to AccessLevel.Operate),
+                environments = AccessScope.Selected(setOf(1L)),
+            ),
+        )
+
+        assertFalse(callTool(handler, readOnly, "ai/chat-history", JSONObject().put("sessionId", "10")).getBoolean("isError"))
+        val outOfScope = callTool(handler, readOnly, "ai/chat-history", JSONObject().put("sessionId", "20"))
+        assertTrue(outOfScope.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(outOfScope).getString("kind"))
+
+        val deniedSend = callTool(handler, readOnly, "ai/chat-send", JSONObject().put("sessionId", "10").put("text", "hi"))
+        assertTrue(deniedSend.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(deniedSend).getString("kind"))
+
+        assertFalse(callTool(handler, operate, "ai/chat-send", JSONObject().put("sessionId", "10").put("text", "hi")).getBoolean("isError"))
+        assertFalse(callTool(handler, operate, "ai/chat-answer", JSONObject().put("sessionId", "10").put("approved", true)).getBoolean("isError"))
+        val outOfScopeSend = callTool(handler, operate, "ai/chat-send", JSONObject().put("sessionId", "20").put("text", "hi"))
+        assertTrue(outOfScopeSend.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(outOfScopeSend).getString("kind"))
+    }
 }

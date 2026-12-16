@@ -299,12 +299,10 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         },
         newId = profiles::newId,
     )
-    val aiKeys = AiKeyStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE))
-    val ai = AiSettingsStore(application.getSharedPreferences("ai", Context.MODE_PRIVATE), aiKeys)
+    val aiKeys = AppAiHost.keys(application)
+    val ai = AppAiHost.settings(application)
     /** The assistant's backend: real requests to the configured service. */
-    val aiClient = RealAi(aiKeys, ai.settings) { connection, limit ->
-        ai.learnContextLength(connection, limit)
-    }
+    val aiClient = AppAiHost.client(application)
     val permissionReminders = PermissionReminders(
         application.getSharedPreferences("permissions", Context.MODE_PRIVATE),
     )
@@ -332,20 +330,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         application, viewModelScope, pluginRuntime, backend, sessions,
     ) { session, environment, profile -> sessions.transport(session, environment, profile) }
     /** Each terminal session's command line and AI, kept here so they survive the terminal page. */
-    val workspace = TerminalWorkspace(
-        viewModelScope,
-        screenTextEnabled = { ai.settings.value.ready },
-        cursorBlinkEnabled = { plugins.cursorBlink.value },
-        scrollbackLines = { plugins.scrollbackLines.value },
-        chatOps = aiClient,
-    ).also { workspace ->
-        // An SSH session only takes the AI's input while its link is up; a dropped link means
-        // the remote shell and whatever it ran are gone. Local sessions report through exitStatus.
-        workspace.linkAlive = { key ->
-            val session = ssh.snapshot.value.sessions.find { it.id == key }
-            session == null || session.connection == SshConnection.Connected
-        }
-    }
+    val workspace = AppAiHost.workspace(application)
     /** Problem reports: crash capture, the pending-report file and the upload (doc/runtime.md). */
     val problemReports = ProblemReportService(application) { reportSensitiveValues() }
 

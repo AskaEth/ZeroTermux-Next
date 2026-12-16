@@ -1,5 +1,13 @@
 package dev.zerotermux.mcp.data
 
+import dev.zerotermux.mcp.McpAiChat
+import dev.zerotermux.mcp.McpAiChatEntry
+import dev.zerotermux.mcp.McpAiChatStep
+import dev.zerotermux.mcp.McpAiCheckResult
+import dev.zerotermux.mcp.McpAiConnection
+import dev.zerotermux.mcp.McpAiConnectionPatch
+import dev.zerotermux.mcp.McpAiSettings
+import dev.zerotermux.mcp.McpAiSettingsPatch
 import dev.zerotermux.mcp.McpAppSettings
 import dev.zerotermux.mcp.McpCatalogEntry
 import dev.zerotermux.mcp.McpCommandResult
@@ -236,6 +244,60 @@ internal fun McpAppSettings.toJson(): JSONObject = JSONObject()
     .put("gestureMode", gestureMode)
     .put("motionScale", motionScale.toDouble())
 
+internal fun McpAiConnection.toJson(): JSONObject = JSONObject()
+    .put("format", format)
+    .put("address", address)
+    .put("model", model)
+    .put("apiKeySet", apiKeySet)
+    .put("contextLength", contextLength ?: JSONObject.NULL)
+
+internal fun McpAiSettings.toJson(): JSONObject = JSONObject()
+    .put("enabled", enabled)
+    .put("sendContext", sendContext)
+    .put("approval", approval)
+    .put("connection", connection?.toJson() ?: JSONObject.NULL)
+
+internal fun McpAiCheckResult.toJson(): JSONObject = when (this) {
+    is McpAiCheckResult.Ok -> JSONObject()
+        .put("ok", true)
+        .put("latencyMs", latencyMs)
+    is McpAiCheckResult.Failed -> JSONObject()
+        .put("ok", false)
+        .put("failure", failure)
+}
+
+internal fun McpAiChatStep.toJson(): JSONObject = JSONObject()
+    .put("command", command)
+    .put("description", description ?: JSONObject.NULL)
+
+internal fun McpAiChatEntry.toJson(): JSONObject = when (this) {
+    is McpAiChatEntry.Human -> JSONObject()
+        .put("kind", "human")
+        .put("text", text)
+    is McpAiChatEntry.Ai -> JSONObject()
+        .put("kind", "ai")
+        .put("text", text)
+    is McpAiChatEntry.Command -> JSONObject()
+        .put("kind", "command")
+        .put("step", step.toJson())
+        .put("ran", ran)
+        .put("output", JSONArray(output))
+    is McpAiChatEntry.Compacted -> JSONObject()
+        .put("kind", "compacted")
+        .put("summary", summary)
+    is McpAiChatEntry.Model -> JSONObject()
+        .put("kind", "model")
+        .put("model", model)
+    is McpAiChatEntry.Failed -> JSONObject()
+        .put("kind", "failed")
+        .put("failure", failure)
+}
+
+internal fun McpAiChat.toJson(): JSONObject = JSONObject()
+    .put("entries", JSONArray().also { array -> entries.forEach { array.put(it.toJson()) } })
+    .put("status", status)
+    .put("awaiting", awaiting?.toJson() ?: JSONObject.NULL)
+
 /** The `content`/`structuredContent`/`isError` triple of a `tools/call` result. */
 internal fun McpToolResult.toCallResultJson(): JSONObject {
     val result = JSONObject().put("resultType", "complete")
@@ -417,6 +479,47 @@ internal fun parseSettingsPatch(args: JSONObject): McpSettingsPatch? = try {
         keyVibrate = optBool(args, "keyVibrate"),
         gestureMode = optBool(args, "gestureMode"),
         motionScale = optDouble(args, "motionScale")?.toFloat(),
+    )
+} catch (e: ParseFailed) {
+    null
+}
+
+/** Parses an AI connection patch or override object; mistyped fields fail the parse. */
+internal fun parseAiConnectionPatch(obj: JSONObject, topLevelApiKey: String? = null): McpAiConnectionPatch? = try {
+    val contextLengthSet = obj.has("contextLength")
+    val contextLength = if (!contextLengthSet || obj.isNull("contextLength")) {
+        null
+    } else {
+        obj.int("contextLength") ?: throw ParseFailed
+    }
+    McpAiConnectionPatch(
+        format = optString(obj, "format"),
+        address = optString(obj, "address"),
+        model = optString(obj, "model"),
+        apiKey = optString(obj, "apiKey") ?: topLevelApiKey,
+        contextLength = contextLength,
+        contextLengthSet = contextLengthSet,
+    )
+} catch (e: ParseFailed) {
+    null
+}
+
+/** `ai/modify` patch; a present-but-mistyped field fails the whole parse. */
+internal fun parseAiSettingsPatch(args: JSONObject): McpAiSettingsPatch? = try {
+    val hasConnection = args.has("connection")
+    val clearConnection = hasConnection && args.isNull("connection")
+    val connection = if (!hasConnection || clearConnection) {
+        null
+    } else {
+        val connObj = args.obj("connection") ?: throw ParseFailed
+        parseAiConnectionPatch(connObj) ?: throw ParseFailed
+    }
+    McpAiSettingsPatch(
+        enabled = optBool(args, "enabled"),
+        sendContext = optBool(args, "sendContext"),
+        approval = optString(args, "approval"),
+        connection = connection,
+        clearConnection = clearConnection,
     )
 } catch (e: ParseFailed) {
     null

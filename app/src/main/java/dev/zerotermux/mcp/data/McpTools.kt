@@ -1105,7 +1105,182 @@ internal object McpToolCatalog {
                 )
             },
         ),
+
+        // -- ai ---------------------------------------------------------------------------
+        McpTool(
+            name = "ai/read",
+            title = "Read AI settings",
+            description = "Reports the AI assistant settings and whether an API key is stored; never exposes the key itself.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(emptyList()),
+            annotations = READ,
+            call = { ctx ->
+                ctx.backend.ai.read().toResult(
+                    text = { settings -> if (settings.enabled) "AI enabled" else "AI disabled" },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
+        McpTool(
+            name = "ai/modify",
+            title = "Modify AI settings",
+            description = "Updates AI assistant settings or connection. Passing an API key writes it to the keystore without ever returning it; passing connection: null removes the saved connection and key.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.Operate,
+            inputSchema = schema(
+                emptyList(),
+                "enabled" to prop("boolean", "Enable or disable the AI assistant."),
+                "sendContext" to prop("boolean", "Include environment system and distribution in AI requests."),
+                "approval" to prop("string", "\"read-only\", \"every\" or \"none\"."),
+                "connection" to prop("object", "Connection fields to update (format, address, model, apiKey, contextLength), or null to remove."),
+            ),
+            annotations = ann(idempotent = true),
+            call = { ctx ->
+                val patch = parseAiSettingsPatch(ctx.args) ?: return@McpTool invalid("an AI setting has the wrong type")
+                if (patch.isEmpty) return@McpTool invalid("nothing to change: pass at least one AI setting")
+                ctx.backend.ai.modify(patch).toResult(
+                    text = { "AI settings updated" },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
+        McpTool(
+            name = "ai/check",
+            title = "Check AI connection",
+            description = "Tests the saved or supplied AI connection against the provider's models endpoint.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(
+                emptyList(),
+                "connection" to prop("object", "Optional connection override (format, address, model, apiKey)."),
+                "apiKey" to prop("string", "Optional API key override for testing an unsaved key."),
+            ),
+            annotations = READ,
+            call = { ctx ->
+                val conn = parseOptionalAiConnection(ctx.args)
+                    ?: return@McpTool invalid("connection or apiKey has a mistyped field")
+                ctx.backend.ai.check(conn.value).toResult(
+                    text = { res ->
+                        when (res) {
+                            is dev.zerotermux.mcp.McpAiCheckResult.Ok -> "Reachable (${res.latencyMs} ms)"
+                            is dev.zerotermux.mcp.McpAiCheckResult.Failed -> "Failed: ${res.failure}"
+                        }
+                    },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
+        McpTool(
+            name = "ai/models",
+            title = "List AI models",
+            description = "Lists model ids from the saved or supplied AI connection.",
+            zone = AccessZone.Settings,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(
+                emptyList(),
+                "connection" to prop("object", "Optional connection override (format, address, apiKey)."),
+                "apiKey" to prop("string", "Optional API key override."),
+            ),
+            annotations = READ,
+            call = { ctx ->
+                val conn = parseOptionalAiConnection(ctx.args)
+                    ?: return@McpTool invalid("connection or apiKey has a mistyped field")
+                ctx.backend.ai.models(conn.value).toResult(
+                    text = { models -> "${models.size} models" },
+                    structured = { models -> JSONObject().put("models", JSONArray(models)) },
+                )
+            },
+        ),
+        McpTool(
+            name = "ai/chat-history",
+            title = "Read session AI chat",
+            description = "Returns the session's current AI conversation history and status.",
+            zone = AccessZone.Sessions,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(
+                listOf("sessionId"),
+                "sessionId" to sessionIdProp(),
+            ),
+            annotations = READ,
+            target = { ctx -> ctx.sessionTarget(ctx.args) },
+            call = { ctx ->
+                val sessionId = ctx.args.str("sessionId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("sessionId is required")
+                ctx.backend.ai.chatHistory(sessionId).toResult(
+                    text = { chat -> "AI chat (${chat.status})" },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
+        McpTool(
+            name = "ai/chat-send",
+            title = "Send AI chat message",
+            description = "Sends a prompt to the AI assistant inside a terminal session and waits for the turn to pause or settle.",
+            zone = AccessZone.Sessions,
+            level = AccessLevel.Operate,
+            inputSchema = schema(
+                listOf("sessionId", "text"),
+                "sessionId" to sessionIdProp(),
+                "text" to prop("string", "Prompt or task for the AI assistant."),
+            ),
+            annotations = ann(openWorld = true),
+            target = { ctx -> ctx.sessionTarget(ctx.args) },
+            call = { ctx ->
+                val sessionId = ctx.args.str("sessionId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("sessionId is required")
+                val text = ctx.args.str("text")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("text is required")
+                ctx.backend.ai.chatSend(sessionId, text).toResult(
+                    text = { chat -> "AI chat (${chat.status})" },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
+        McpTool(
+            name = "ai/chat-answer",
+            title = "Answer AI command confirmation",
+            description = "Approves or skips the pending command confirmation in a session's AI chat.",
+            zone = AccessZone.Sessions,
+            level = AccessLevel.Operate,
+            inputSchema = schema(
+                listOf("sessionId", "approved"),
+                "sessionId" to sessionIdProp(),
+                "approved" to prop("boolean", "True to run the pending command, false to skip it."),
+            ),
+            annotations = ann(openWorld = true),
+            target = { ctx -> ctx.sessionTarget(ctx.args) },
+            call = { ctx ->
+                val sessionId = ctx.args.str("sessionId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("sessionId is required")
+                val approved = ctx.args.bool("approved")
+                    ?: return@McpTool invalid("approved is required")
+                ctx.backend.ai.chatAnswer(sessionId, approved).toResult(
+                    text = { chat -> "AI chat (${chat.status})" },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
     )
 
     private const val DEFAULT_READ_MAX_BYTES = 1_048_576
+
+    private class OptionalAiConnection(val value: dev.zerotermux.mcp.McpAiConnectionPatch?)
+
+    private fun parseOptionalAiConnection(args: JSONObject): OptionalAiConnection? {
+        val topApiKey = if (args.has("apiKey") && !args.isNull("apiKey")) {
+            args.str("apiKey") ?: return null
+        } else {
+            null
+        }
+        val patch = if (args.has("connection") && !args.isNull("connection")) {
+            val obj = args.obj("connection") ?: return null
+            parseAiConnectionPatch(obj, topApiKey) ?: return null
+        } else if (topApiKey != null) {
+            dev.zerotermux.mcp.McpAiConnectionPatch(apiKey = topApiKey)
+        } else {
+            null
+        }
+        return OptionalAiConnection(patch)
+    }
 }

@@ -28,6 +28,7 @@ internal object AppRemoteEvents {
         val sshSessions = SshSessions.host(app)
         val plugins = PluginHosts.store(app)
         val profiles = RuntimeProfiles.store(app)
+        val ai = AppAiHost.settings(app)
         return RemoteEvents {
             merge(
                 environments.snapshot.map {
@@ -38,6 +39,7 @@ internal object AppRemoteEvents {
                 plugins.plugins.map { setOf(RemoteEventDomain.PLUGINS) },
                 plugins.installed.map { setOf(RemoteEventDomain.PLUGINS) },
                 profiles.profiles.map { setOf(RemoteEventDomain.PROFILES) },
+                ai.settings.map { setOf(RemoteEventDomain.AI) },
             )
         }
     }
