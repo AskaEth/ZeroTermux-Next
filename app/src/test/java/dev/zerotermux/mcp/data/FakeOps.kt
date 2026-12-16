@@ -35,6 +35,9 @@ import dev.zerotermux.mcp.McpSessionKind
 import dev.zerotermux.mcp.McpSessionRef
 import dev.zerotermux.mcp.McpSettingsPatch
 import dev.zerotermux.mcp.McpSshHost
+import dev.zerotermux.mcp.McpSshHostDraft
+import dev.zerotermux.mcp.McpSshKey
+import dev.zerotermux.mcp.McpSshKeyDraft
 import dev.zerotermux.mcp.McpSshSession
 import dev.zerotermux.mcp.McpSyncStatus
 import dev.zerotermux.mcp.McpToolError
@@ -350,9 +353,11 @@ internal class FakeFileOps(
 
 internal class FakeSshOps(
     hosts: List<McpSshHost> = emptyList(),
+    keys: List<McpSshKey> = emptyList(),
 ) : McpSshOps {
     val calls = mutableListOf<String>()
     private val hosts = hosts.toMutableList()
+    private val keys = keys.toMutableList()
 
     override suspend fun listHosts(): McpOpResult<List<McpSshHost>> {
         calls += "ssh.listHosts"
@@ -367,6 +372,65 @@ internal class FakeSshOps(
         return McpOpResult.Ok(
             McpSshSession(sessionKey = "ssh-$hostId-1", hostId = hostId, number = 1, connection = "connected", openedAt = 1L),
         )
+    }
+
+    override suspend fun saveHost(draft: McpSshHostDraft): McpOpResult<McpSshHost> {
+        calls += "ssh.saveHost:${draft.id ?: "new"}"
+        val id = draft.id ?: "host-${hosts.size + 1}"
+        val saved = McpSshHost(
+            id = id,
+            name = draft.name?.ifBlank { draft.address } ?: draft.address,
+            address = draft.address,
+            username = draft.username,
+            port = draft.port,
+            authMethod = draft.authMethod,
+            keyId = draft.keyId,
+            systemPrettyName = null,
+            lastConnectedAt = null,
+        )
+        val index = hosts.indexOfFirst { it.id == id }
+        if (index >= 0) hosts[index] = saved else hosts += saved
+        return McpOpResult.Ok(saved)
+    }
+
+    override suspend fun deleteHost(hostId: String): McpOpResult<Unit> {
+        calls += "ssh.deleteHost:$hostId"
+        if (!hosts.removeAll { it.id == hostId }) {
+            return McpOpResult.Failed(McpToolError.NotFound("host $hostId"))
+        }
+        return McpOpResult.Ok(Unit)
+    }
+
+    override suspend fun listKeys(): McpOpResult<List<McpSshKey>> {
+        calls += "ssh.listKeys"
+        return McpOpResult.Ok(keys.toList())
+    }
+
+    override suspend fun saveKey(draft: McpSshKeyDraft): McpOpResult<McpSshKey> {
+        calls += "ssh.saveKey:${draft.id ?: "new"}"
+        val id = draft.id ?: "key-${keys.size + 1}"
+        val saved = McpSshKey(
+            id = id,
+            name = draft.name,
+            type = draft.type ?: "ed25519",
+            origin = if (draft.privateKey != null) "imported" else "generated",
+            hasPassphrase = !draft.passphrase.isNullOrEmpty(),
+            publicKey = "ssh-ed25519 AAAA ${draft.name}",
+            fingerprint = "SHA256:fake",
+            usedBy = emptyList(),
+            createdAt = 1L,
+        )
+        val index = keys.indexOfFirst { it.id == id }
+        if (index >= 0) keys[index] = saved else keys += saved
+        return McpOpResult.Ok(saved)
+    }
+
+    override suspend fun deleteKey(keyId: String): McpOpResult<Unit> {
+        calls += "ssh.deleteKey:$keyId"
+        if (!keys.removeAll { it.id == keyId }) {
+            return McpOpResult.Failed(McpToolError.NotFound("key $keyId"))
+        }
+        return McpOpResult.Ok(Unit)
     }
 }
 

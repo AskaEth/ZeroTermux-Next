@@ -16,6 +16,8 @@ import dev.zerotermux.mcp.McpPluginCatalogState
 import dev.zerotermux.mcp.McpProgressSink
 import dev.zerotermux.mcp.McpSession
 import dev.zerotermux.mcp.McpSpecialKey
+import dev.zerotermux.mcp.McpSshHostDraft
+import dev.zerotermux.mcp.McpSshKeyDraft
 import dev.zerotermux.mcp.McpToolError
 import dev.zerotermux.mcp.McpToolResult
 import java.util.Collections
@@ -858,6 +860,143 @@ internal object McpToolCatalog {
                     text = { "Opened SSH session ${it.sessionKey}" },
                     structured = { it.toJson() },
                 )
+            },
+        ),
+        McpTool(
+            name = "ssh/save",
+            title = "Save SSH host",
+            description = "Creates or updates a saved SSH host, including its authentication method (password or key).",
+            zone = AccessZone.Ssh,
+            level = AccessLevel.Operate,
+            inputSchema = schema(
+                listOf("address", "username"),
+                "id" to prop("string", "Existing host id to update; omit to create a new host."),
+                "name" to prop("string", "Display name; defaults to the host address when blank."),
+                "address" to prop("string", "Host name or IP address."),
+                "username" to prop("string", "SSH login username."),
+                "port" to prop("integer", "TCP port between 1 and 65535; defaults to 22."),
+                "authMethod" to prop("string", "Sign-in method: \"password\" (default) or \"key\"."),
+                "keyId" to prop("string", "Saved SSH key id when authMethod is \"key\"."),
+            ),
+            annotations = ann(idempotent = true),
+            target = { ctx ->
+                ctx.args.str("id")?.takeIf { it.isNotBlank() }?.let { AccessTarget.SshHost(it) }
+                    ?: AccessTarget.None
+            },
+            call = { ctx ->
+                val address = ctx.args.str("address")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: return@McpTool invalid("address is required")
+                val username = ctx.args.str("username")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: return@McpTool invalid("username is required")
+                val port = if (ctx.args.has("port") && !ctx.args.isNull("port")) {
+                    val raw = ctx.args.opt("port") as? Number
+                        ?: return@McpTool invalid("port must be an integer between 1 and 65535")
+                    val asInt = raw.toInt()
+                    if (raw.toDouble() != asInt.toDouble() || asInt !in 1..65535) {
+                        return@McpTool invalid("port must be an integer between 1 and 65535")
+                    }
+                    asInt
+                } else {
+                    22
+                }
+                val authMethod = ctx.args.str("authMethod")?.trim()?.takeIf { it.isNotEmpty() } ?: "password"
+                val keyId = ctx.args.str("keyId")?.trim()?.takeIf { it.isNotEmpty() }
+                val draft = McpSshHostDraft(
+                    id = ctx.args.str("id")?.trim()?.takeIf { it.isNotEmpty() },
+                    name = ctx.args.str("name")?.trim(),
+                    address = address,
+                    username = username,
+                    port = port,
+                    authMethod = authMethod,
+                    keyId = keyId,
+                )
+                ctx.backend.ssh.saveHost(draft).toResult(
+                    text = { "Saved SSH host ${it.id}" },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
+        McpTool(
+            name = "ssh/delete",
+            title = "Delete SSH host",
+            description = "Deletes a saved SSH host, closes its live sessions and forgets any cached credentials.",
+            zone = AccessZone.Ssh,
+            level = AccessLevel.Manage,
+            inputSchema = schema(
+                listOf("hostId"),
+                "hostId" to prop("string", "SSH host id, as reported by ssh/list."),
+            ),
+            annotations = ann(destructive = true),
+            target = { ctx -> ctx.args.str("hostId")?.takeIf { it.isNotBlank() }?.let { AccessTarget.SshHost(it) } ?: AccessTarget.None },
+            call = { ctx ->
+                val hostId = ctx.args.str("hostId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("hostId is required")
+                ctx.backend.ssh.deleteHost(hostId).done("Deleted SSH host $hostId")
+            },
+        ),
+        McpTool(
+            name = "ssh/keys",
+            title = "List SSH keys",
+            description = "Lists saved SSH keys (public key, fingerprint and usage); private keys never leave the device.",
+            zone = AccessZone.Ssh,
+            level = AccessLevel.ReadOnly,
+            inputSchema = schema(emptyList()),
+            annotations = READ,
+            call = { ctx ->
+                ctx.backend.ssh.listKeys().toResult(
+                    text = { list -> "${list.size} keys" },
+                    structured = { list ->
+                        JSONObject().put("keys", JSONArray().also { a -> list.forEach { a.put(it.toJson()) } })
+                    },
+                )
+            },
+        ),
+        McpTool(
+            name = "ssh/save-key",
+            title = "Save SSH key",
+            description = "Generates, imports or renames an SSH key on the device; private material never leaves the device.",
+            zone = AccessZone.Ssh,
+            level = AccessLevel.Operate,
+            inputSchema = schema(
+                listOf("name"),
+                "id" to prop("string", "Existing key id to rename; omit to generate or import a new key."),
+                "name" to prop("string", "Display name for the key."),
+                "type" to prop("string", "Key algorithm when generating: \"ed25519\" (default), \"ecdsa-p384\" or \"rsa\"."),
+                "privateKey" to prop("string", "OpenSSH or PEM private key text to import; omit to generate a new key pair."),
+                "passphrase" to prop("string", "Optional passphrase protecting the private key."),
+            ),
+            annotations = ann(),
+            call = { ctx ->
+                val name = ctx.args.str("name")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: return@McpTool invalid("name is required")
+                val draft = McpSshKeyDraft(
+                    id = ctx.args.str("id")?.trim()?.takeIf { it.isNotEmpty() },
+                    name = name,
+                    type = ctx.args.str("type")?.trim()?.takeIf { it.isNotEmpty() },
+                    privateKey = ctx.args.str("privateKey")?.takeIf { it.isNotEmpty() },
+                    passphrase = ctx.args.str("passphrase"),
+                )
+                ctx.backend.ssh.saveKey(draft).toResult(
+                    text = { "Saved SSH key ${it.id}" },
+                    structured = { it.toJson() },
+                )
+            },
+        ),
+        McpTool(
+            name = "ssh/delete-key",
+            title = "Delete SSH key",
+            description = "Deletes a saved SSH key and clears key references from hosts that used it.",
+            zone = AccessZone.Ssh,
+            level = AccessLevel.Manage,
+            inputSchema = schema(
+                listOf("keyId"),
+                "keyId" to prop("string", "SSH key id, as reported by ssh/keys."),
+            ),
+            annotations = ann(destructive = true),
+            call = { ctx ->
+                val keyId = ctx.args.str("keyId")?.takeIf { it.isNotBlank() }
+                    ?: return@McpTool invalid("keyId is required")
+                ctx.backend.ssh.deleteKey(keyId).done("Deleted SSH key $keyId")
             },
         ),
 

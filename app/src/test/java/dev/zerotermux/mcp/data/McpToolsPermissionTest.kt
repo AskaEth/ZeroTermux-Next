@@ -226,6 +226,79 @@ class McpToolsPermissionTest {
     }
 
     @Test
+    fun sshSaveAndDeleteFollowHostScopeAndZoneLevels() {
+        val ssh = FakeSshOps(hosts = listOf(FakeData.host("home"), FakeData.host("work")))
+        val handler = fakeHandler(fakeBackend(ssh = ssh))
+        val operate = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Ssh to AccessLevel.Operate),
+                sshHosts = AccessScope.Selected(setOf("home")),
+            ),
+        )
+
+        // Operate allows creating new hosts and editing in-scope hosts, but not out-of-scope or delete.
+        val deniedEdit = callTool(
+            handler, operate, "ssh/save",
+            JSONObject().put("id", "work").put("address", "10.0.0.2").put("username", "root"),
+        )
+        assertTrue(deniedEdit.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(deniedEdit).getString("kind"))
+
+        val allowedEdit = callTool(
+            handler, operate, "ssh/save",
+            JSONObject().put("id", "home").put("address", "10.0.0.1").put("username", "me"),
+        )
+        assertFalse(allowedEdit.getBoolean("isError"))
+        assertTrue(ssh.calls.contains("ssh.saveHost:home"))
+
+        val allowedCreate = callTool(
+            handler, operate, "ssh/save",
+            JSONObject().put("address", "10.0.0.3").put("username", "me"),
+        )
+        assertFalse(allowedCreate.getBoolean("isError"))
+        assertTrue(ssh.calls.contains("ssh.saveHost:new"))
+
+        val deniedDeleteLevel = callTool(handler, operate, "ssh/delete", JSONObject().put("hostId", "home"))
+        assertTrue(deniedDeleteLevel.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(deniedDeleteLevel).getString("kind"))
+
+        val manage = FakeData.caller(
+            AccessPermission(
+                zones = mapOf(AccessZone.Ssh to AccessLevel.Manage),
+                sshHosts = AccessScope.Selected(setOf("home")),
+            ),
+        )
+        val deniedDeleteScope = callTool(handler, manage, "ssh/delete", JSONObject().put("hostId", "work"))
+        assertTrue(deniedDeleteScope.getBoolean("isError"))
+        assertEquals("permission_denied", structuredError(deniedDeleteScope).getString("kind"))
+
+        val allowedDelete = callTool(handler, manage, "ssh/delete", JSONObject().put("hostId", "home"))
+        assertFalse(allowedDelete.getBoolean("isError"))
+        assertTrue(ssh.calls.contains("ssh.deleteHost:home"))
+    }
+
+    @Test
+    fun sshKeyToolsFollowZoneLevels() {
+        val ssh = FakeSshOps()
+        val handler = fakeHandler(fakeBackend(ssh = ssh))
+        val readOnly = FakeData.caller(AccessPermission(zones = mapOf(AccessZone.Ssh to AccessLevel.ReadOnly)))
+        val operate = FakeData.caller(AccessPermission(zones = mapOf(AccessZone.Ssh to AccessLevel.Operate)))
+        val manage = FakeData.caller(AccessPermission(zones = mapOf(AccessZone.Ssh to AccessLevel.Manage)))
+
+        assertFalse(callTool(handler, readOnly, "ssh/keys").getBoolean("isError"))
+        assertTrue(callTool(handler, readOnly, "ssh/save-key", JSONObject().put("name", "k")).getBoolean("isError"))
+
+        val created = callTool(handler, operate, "ssh/save-key", JSONObject().put("name", "k"))
+        assertFalse(created.getBoolean("isError"))
+        val keyId = created.getJSONObject("structuredContent").getString("id")
+        assertTrue(callTool(handler, operate, "ssh/delete-key", JSONObject().put("keyId", keyId)).getBoolean("isError"))
+
+        val deleted = callTool(handler, manage, "ssh/delete-key", JSONObject().put("keyId", keyId))
+        assertFalse(deleted.getBoolean("isError"))
+        assertTrue(ssh.calls.contains("ssh.deleteKey:$keyId"))
+    }
+
+    @Test
     fun unresolvableTargetFailsClosed() = runBlocking {
         // A session list that cannot be read must not degrade to "unscoped":
         // the call fails instead of checking nothing.

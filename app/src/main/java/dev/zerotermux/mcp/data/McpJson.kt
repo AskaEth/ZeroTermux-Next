@@ -26,6 +26,7 @@ import dev.zerotermux.mcp.McpSessionRef
 import dev.zerotermux.mcp.McpSettingsPatch
 import dev.zerotermux.mcp.McpSpecialKey
 import dev.zerotermux.mcp.McpSshHost
+import dev.zerotermux.mcp.McpSshKey
 import dev.zerotermux.mcp.McpSshSession
 import dev.zerotermux.mcp.McpSyncConfiguration
 import dev.zerotermux.mcp.McpSyncStatus
@@ -140,8 +141,21 @@ internal fun McpSshHost.toJson(): JSONObject = JSONObject()
     .put("address", address)
     .put("username", username)
     .put("port", port)
+    .put("authMethod", authMethod)
+    .put("keyId", keyId)
     .put("systemPrettyName", systemPrettyName)
     .put("lastConnectedAt", lastConnectedAt)
+
+internal fun McpSshKey.toJson(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("name", name)
+    .put("type", type)
+    .put("origin", origin)
+    .put("hasPassphrase", hasPassphrase)
+    .put("publicKey", publicKey)
+    .put("fingerprint", fingerprint)
+    .put("usedBy", JSONArray(usedBy))
+    .put("createdAt", createdAt)
 
 internal fun McpSshSession.toJson(): JSONObject = JSONObject()
     .put("sessionKey", sessionKey)
