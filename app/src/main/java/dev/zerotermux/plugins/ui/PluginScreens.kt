@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import android.content.Intent
@@ -444,7 +443,12 @@ internal fun PluginDetail(
     val colors = MaterialTheme.colorScheme
     CenteredList(modifier) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            // The same 16 dp inset as the environment and key details: the name lines up with the rows.
+            Row(
+                Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
                 PluginIcon(entry)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SectionHeading(name, style = MaterialTheme.typography.headlineSmall)
@@ -468,7 +472,7 @@ internal fun PluginDetail(
         item {
             when (download) {
                 is PluginDownloadState.Downloading -> Column(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     LinearProgressIndicator(
@@ -507,7 +511,7 @@ internal fun PluginDetail(
                         Text(stringResource(R.string.cancel))
                     }
                 }
-                else -> Column {
+                else -> Column(Modifier.padding(horizontal = 16.dp)) {
                     (download as? PluginDownloadState.Failed)?.let { failed ->
                         Text(
                             pluginDownloadFailureText(failed.kind),
@@ -567,6 +571,7 @@ internal fun PluginDetail(
                                         label = stringResource(R.string.plugin_installed_in),
                                         value = names,
                                         onClick = { choosingTargets = true },
+                                        modifier = Modifier.rowBleed(),
                                     )
                                 }
                                 // A tampered plugin cannot be switched back on; reinstalling is the way out.
@@ -575,6 +580,7 @@ internal fun PluginDetail(
                                 if (!tampered && !dependencyBlocked) {
                                     SwitchRow(
                                         label = stringResource(R.string.plugin_enabled),
+                                        modifier = Modifier.rowBleed(),
                                         checked = shown.enabled,
                                         onChecked = { on ->
                                             if (!on && disableAffects.isNotEmpty()) confirmDisable = true else onEnabled(on)
@@ -660,6 +666,7 @@ internal fun PluginDetail(
                     tasks.forEach { task ->
                         SwitchRow(
                             label = task.title.resolve(),
+                            modifier = Modifier.rowBleed(),
                             checked = !task.stopped,
                             supporting = taskStatusText(task),
                             onChecked = { onTaskStop(task.taskId, !it) },
@@ -674,6 +681,7 @@ internal fun PluginDetail(
                     secrets.forEach { secret ->
                         AppActionRow(
                             label = secret.description.resolve(),
+                            modifier = Modifier.rowBleed(),
                             value = stringResource(
                                 when (secret.state) {
                                     PluginSecretState.Saved -> R.string.plugin_secret_saved
@@ -702,9 +710,9 @@ internal fun PluginDetail(
         }
         item {
             DetailSection(stringResource(R.string.plugin_source)) {
-                InfoLine(stringResource(R.string.source_code), entry.sourceUrl, link = true)
+                LinkLine(stringResource(R.string.source_code), entry.sourceUrl)
                 entry.feedbackUrl?.let { feedback ->
-                    InfoLine(stringResource(R.string.plugin_feedback), feedback, link = true)
+                    LinkLine(stringResource(R.string.plugin_feedback), feedback)
                 }
                 InfoLine(stringResource(R.string.plugin_license), entry.license)
             }
@@ -1128,12 +1136,14 @@ private fun PluginEntriesSection(
                 )
                 SwitchRow(
                     label = stringResource(R.string.plugin_entry_on_home),
+                    modifier = Modifier.rowBleed(),
                     checked = entry.onHome,
                     onChecked = { onShowOnHome(entry.key, it) },
                 )
                 if (canPin && entry.runnable) {
                     AppActionRow(
                         label = stringResource(R.string.plugin_entry_add_to_home_screen),
+                        modifier = Modifier.rowBleed(),
                         onClick = { onPin(entry.key) },
                         value = if (entry.pinned) stringResource(R.string.plugin_entry_pinned) else null,
                     )
@@ -1143,6 +1153,7 @@ private fun PluginEntriesSection(
         bootEntries.forEach { boot ->
             SwitchRow(
                 label = stringResource(R.string.plugin_boot_run, keepTogether(boot.title)),
+                modifier = Modifier.rowBleed(),
                 supporting = stringResource(R.string.plugin_boot_run_note, keepTogether(boot.environment)),
                 checked = boot.enabled,
                 onChecked = { onBoot(boot.key, it) },
@@ -1153,8 +1164,13 @@ private fun PluginEntriesSection(
 
 @Composable
 private fun DetailSection(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionHeading(title, style = MaterialTheme.typography.titleSmall)
+    // Text sits 16 dp in, on the line of the rows' text; rows inside reach back out with
+    // rowBleed(). The heading reads like the group headings of the other detail pages.
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeading(
+            title,
+            style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+        )
         content()
     }
 }
@@ -1198,30 +1214,27 @@ private fun taskStatusText(task: PluginTaskInfo): String {
     return if (message == null) facts(schedule, status) else "$schedule\n$status\n$message"
 }
 
+/** A link out of the app, drawn like the About page's: the address under its name, the external-link icon at the end. */
 @Composable
-private fun InfoLine(label: String, value: String, link: Boolean = false) {
+private fun LinkLine(label: String, url: String) {
     val context = LocalContext.current
-    // Links open in the browser; the value is drawn as a link so it reads as one.
-    val row = if (link) {
-        Modifier.actionRow(onClick = {
-            context.startActivity(Intent(Intent.ACTION_VIEW, value.toUri()))
-        })
-    } else {
-        Modifier
-    }
-    Row(
-        Modifier.fillMaxWidth().then(row).padding(vertical = if (link) 6.dp else 0.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    AppActionRow(
+        label = label,
+        supporting = url.removePrefix("https://").removePrefix("http://"),
+        onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) },
+        modifier = Modifier.rowBleed(),
+        trailing = { AppIcon(R.drawable.ic_open_in_new, modifier = Modifier.size(20.dp)) },
+    )
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             value,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium.copy(
-                textAlign = TextAlign.End,
-                textDecoration = if (link) TextDecoration.Underline else null,
-            ),
-            color = if (link) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            style = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.End),
         )
     }
 }
