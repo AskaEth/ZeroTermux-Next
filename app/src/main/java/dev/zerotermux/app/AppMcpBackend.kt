@@ -37,6 +37,7 @@ internal object AppMcpBackend {
             profiles = AppMcpProfileOps.create(app),
             settings = AppMcpSettingsOps.create(app),
             access = AppMcpAccessOps.create(app),
+            ai = AppMcpAiOps.create(app),
             pluginTools = AppMcpPluginToolProvider.create(app),
             confirmations = confirmations,
         )

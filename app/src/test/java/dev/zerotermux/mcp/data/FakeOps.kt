@@ -5,6 +5,12 @@ import dev.zerotermux.access.McpService
 import dev.zerotermux.access.ServicePermission
 import dev.zerotermux.mcp.McpAccessInfo
 import dev.zerotermux.mcp.McpAccessTemplate
+import dev.zerotermux.mcp.McpAiChat
+import dev.zerotermux.mcp.McpAiCheckResult
+import dev.zerotermux.mcp.McpAiConnection
+import dev.zerotermux.mcp.McpAiConnectionPatch
+import dev.zerotermux.mcp.McpAiSettings
+import dev.zerotermux.mcp.McpAiSettingsPatch
 import dev.zerotermux.mcp.McpAppSettings
 import dev.zerotermux.mcp.McpCaller
 import dev.zerotermux.mcp.McpCatalogEntry
@@ -160,9 +166,10 @@ internal fun fakeBackend(
     profiles: FakeProfileOps = FakeProfileOps(),
     settings: FakeSettingsOps = FakeSettingsOps(),
     access: FakeAccessOps = FakeAccessOps(),
+    ai: FakeAiOps = FakeAiOps(),
     pluginTools: FakePluginToolProvider = FakePluginToolProvider(),
     gate: McpConfirmationGate = McpConfirmationGate(),
-): McpBackend = McpBackend(environments, sessions, files, ssh, plugins, sync, profiles, settings, access, pluginTools, gate)
+): McpBackend = McpBackend(environments, sessions, files, ssh, plugins, sync, profiles, settings, access, ai, pluginTools, gate)
 
 internal fun fakeHandler(
     backend: McpBackend,
@@ -668,5 +675,60 @@ internal class FakePluginToolProvider(
     override suspend fun call(tool: McpPluginTool, arguments: JSONObject): McpToolResult {
         calls += "pluginTools.call:${tool.qualifiedName}"
         return McpToolResult.Ok("plugin ${tool.pluginId} says hi", JSONObject().put("echo", arguments.toString()))
+    }
+}
+
+internal class FakeAiOps(
+    settings: McpAiSettings = McpAiSettings(
+        enabled = true,
+        sendContext = true,
+        approval = "read-only",
+        connection = McpAiConnection("openai", "https://api.example.com/v1", "gpt-5", apiKeySet = true),
+    ),
+) : McpAiOps {
+    val calls = mutableListOf<String>()
+    private var settings = settings
+    private val chats = mutableMapOf<String, McpAiChat>()
+
+    override suspend fun read(): McpOpResult<McpAiSettings> {
+        calls += "ai.read"
+        return McpOpResult.Ok(settings)
+    }
+
+    override suspend fun modify(patch: McpAiSettingsPatch): McpOpResult<McpAiSettings> {
+        calls += "ai.modify"
+        settings = settings.copy(
+            enabled = patch.enabled ?: settings.enabled,
+            sendContext = patch.sendContext ?: settings.sendContext,
+            approval = patch.approval ?: settings.approval,
+        )
+        return McpOpResult.Ok(settings)
+    }
+
+    override suspend fun check(connection: McpAiConnectionPatch?): McpOpResult<McpAiCheckResult> {
+        calls += "ai.check"
+        return McpOpResult.Ok(McpAiCheckResult.Ok(latencyMs = 42))
+    }
+
+    override suspend fun models(connection: McpAiConnectionPatch?): McpOpResult<List<String>> {
+        calls += "ai.models"
+        return McpOpResult.Ok(listOf("gpt-5"))
+    }
+
+    override suspend fun chatHistory(sessionKey: String): McpOpResult<McpAiChat> {
+        calls += "ai.chatHistory:$sessionKey"
+        return McpOpResult.Ok(chats[sessionKey] ?: McpAiChat(emptyList(), "idle", null))
+    }
+
+    override suspend fun chatSend(sessionKey: String, text: String): McpOpResult<McpAiChat> {
+        calls += "ai.chatSend:$sessionKey"
+        val chat = McpAiChat(emptyList(), "idle", null)
+        chats[sessionKey] = chat
+        return McpOpResult.Ok(chat)
+    }
+
+    override suspend fun chatAnswer(sessionKey: String, approved: Boolean): McpOpResult<McpAiChat> {
+        calls += "ai.chatAnswer:$sessionKey:$approved"
+        return McpOpResult.Ok(chats[sessionKey] ?: McpAiChat(emptyList(), "idle", null))
     }
 }

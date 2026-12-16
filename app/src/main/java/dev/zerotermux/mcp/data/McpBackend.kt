@@ -20,6 +20,7 @@ internal class McpBackend(
     val profiles: McpProfileOps,
     val settings: McpSettingsOps,
     val access: McpAccessOps,
+    val ai: McpAiOps,
     val pluginTools: McpPluginToolProvider,
     /** The person-facing confirmation rendezvous for gated commands. */
     val confirmations: McpConfirmationGate,

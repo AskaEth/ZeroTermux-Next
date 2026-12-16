@@ -73,10 +73,18 @@ const TOOL_LEVELS = {
   "access/services": ["settings", "readonly"],
   "access/services/permission": ["settings", "operate"],
   "access/info": ["settings", "readonly"],
+  "ai/read": ["settings", "readonly"],
+  "ai/modify": ["settings", "operate"],
+  "ai/check": ["settings", "readonly"],
+  "ai/models": ["settings", "readonly"],
+  "ai/chat-history": ["sessions", "readonly"],
+  "ai/chat-send": ["sessions", "operate"],
+  "ai/chat-answer": ["sessions", "operate"],
 };
 
-// Zones the tools catalog can express; ai/* has no tools yet and
-// reports "unavailable" so its settings entries stay hidden.
+// Zones the tools catalog can express. The access and ai areas have no zone of their own
+// on the device (their tools sit under settings and sessions), so their levels come from
+// which of their tools the catalog offers.
 const ZONE_NAMES = [
   "environments", "sessions", "files", "ssh", "plugins",
   "sync", "profiles", "settings",
@@ -90,6 +98,7 @@ const OP_TO_TOOL = {
   "sessions/open": "sessions/new",
   "environments/import-upload": "environments/import",
   "plugins/ui": "plugins/contributions",
+  "ai/chat": "ai/chat-history",
 };
 
 async function tool(name, args) {
@@ -133,9 +142,16 @@ export function createToolsBackend() {
       }
       const out = {};
       for (const zone of ZONE_NAMES) out[zone] = zones[zone] ?? "unavailable";
-      // Zones with no catalog tools at all stay unavailable.
-      out.access = "unavailable";
-      out.ai = "unavailable";
+      const levelOf = (prefix) => {
+        let best = "unavailable";
+        for (const name of tools) {
+          const level = name.startsWith(prefix) ? TOOL_LEVELS[name]?.[1] : null;
+          if (level && (RANK[level] ?? 0) > (RANK[best] ?? 0)) best = level;
+        }
+        return best;
+      };
+      out.access = levelOf("access/");
+      out.ai = levelOf("ai/");
       return out;
     },
 
@@ -153,11 +169,10 @@ export function createToolsBackend() {
     },
 
     supports(op) {
-      // The terminal rides its own WebSocket, not a tool; AI ops and the file
-      // browser have no catalog tool yet.
+      // The terminal rides its own WebSocket, not a tool; the file browser has no
+      // catalog tool yet.
       if (op === "terminal" || op === "pairing") return true;
       if (
-        op === "ai/read" || op === "ai/modify" ||
         op === "files/browse"
       ) {
         return false;
@@ -556,6 +571,59 @@ export function createToolsBackend() {
       requireTool("ssh/delete-key");
       await tool("ssh/delete-key", { keyId });
     },
+    // --- ai -------------------------------------------------------------------------
+    async aiRead() {
+      requireTool("ai/read");
+      return tool("ai/read");
+    },
+
+    async aiModify(patch) {
+      requireTool("ai/modify");
+      return tool("ai/modify", patch);
+    },
+
+    async aiCheck(connection) {
+      requireTool("ai/check");
+      return tool("ai/check", connection ? { connection } : {});
+    },
+
+    async aiModels(connection) {
+      requireTool("ai/models");
+      const result = await tool("ai/models", connection ? { connection } : {});
+      return result?.models ?? [];
+    },
+
+    async aiChatHistory(sessionKey) {
+      requireTool("ai/chat-history");
+      return tool("ai/chat-history", { sessionId: String(sessionKey) });
+    },
+
+    async aiChatSend(sessionKey, text) {
+      requireTool("ai/chat-send");
+      return tool("ai/chat-send", { sessionId: String(sessionKey), text });
+    },
+
+    async aiChatAnswer(sessionKey, approved) {
+      requireTool("ai/chat-answer");
+      return tool("ai/chat-answer", { sessionId: String(sessionKey), approved: Boolean(approved) });
+    },
+
+    // --- access: no catalog tools yet -----------------------------------------------
+    listServices: unsupportedOp("access/services"),
+    listTemplates: unsupportedOp("access/templates"),
+    saveTemplate: unsupportedOp("access/templates/save"),
+    deleteTemplate: unsupportedOp("access/templates/delete"),
+    updateServicePermission: unsupportedOp("access/services/permission"),
+    accessInfo: unsupportedOp("access/info"),
+
+    // --- web-only ops: no catalog tools yet ---------------------------------------
+    exportDownloadUrl: (id) => Promise.resolve(`/api/environments/${encodeURIComponent(id)}/export`),
+    importEnvironmentFile: unsupportedOp("environments/import-upload"),
+    pluginContributions: unsupportedOp("plugins/ui"),
+    pluginUiOpen: unsupportedOp("plugins/ui"),
+    pluginUiSubmit: unsupportedOp("plugins/ui"),
+    saveSshKey: unsupportedOp("ssh/save-key"),
+    deleteSshKey: unsupportedOp("ssh/delete-key"),
 
     // The interactive connect flow rides the same ssh/connect tool; the backend
     // ticket defines the state-carrying response. A bare session result means
