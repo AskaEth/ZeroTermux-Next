@@ -47,6 +47,41 @@ function fontSizeRow(size, onChange) {
     slider, value);
 }
 
+/** Scrollback lines as a 5-step discrete slider, matching the phone's TerminalSettingsPage. */
+function scrollbackRow(lines, onChange) {
+  const initialIndex = Math.max(0, SCROLLBACK.indexOf(lines));
+  const format = (n) => tp("terminal_scrollback_value", n, n);
+  const initialText = format(SCROLLBACK[initialIndex]);
+  const valueEl = h("span", { class: "zt-row-value", text: initialText });
+  const slider = h("input", {
+    class: "zt-slider",
+    type: "range",
+    min: 0,
+    max: SCROLLBACK.length - 1,
+    step: 1,
+    value: initialIndex,
+    attrs: {
+      "aria-label": t("terminal_scrollback"),
+      "aria-valuetext": initialText,
+    },
+  });
+  const syncText = () => {
+    const chosen = SCROLLBACK[Number(slider.value)] ?? SCROLLBACK[0];
+    const text = format(chosen);
+    valueEl.textContent = text;
+    slider.setAttribute("aria-valuetext", text);
+    return chosen;
+  };
+  slider.addEventListener("input", syncText);
+  slider.addEventListener("change", () => onChange(syncText()));
+  return h("div", { class: "zt-row zt-slider-row" },
+    h("div", { class: "zt-slider-header" },
+      h("span", { class: "zt-row-label", text: t("terminal_scrollback") }),
+      valueEl),
+    slider,
+    h("span", { class: "zt-row-support", text: t("terminal_scrollback_body") }));
+}
+
 function frame(children) {
   setTopbarTitle(null);
   setTopbarActions(null);
@@ -216,14 +251,8 @@ function appearancePage() {
           supporting: t("terminal_cursor_blink_body"),
           checked: current.cursorBlink,
           onChange: (on) => { setAppearance({ cursorBlink: on }); draw(); },
-        })),
-      groupHeading(t("terminal_scrollback")),
-      h("div", { class: "zt-row-group" },
-        SCROLLBACK.map((lines) => choiceRow({
-          label: tp("terminal_scrollback_value", lines, lines),
-          selected: current.scrollback === lines,
-          onClick: () => { setAppearance({ scrollback: lines }); draw(); },
-        }))),
+        }),
+        scrollbackRow(current.scrollback, (lines) => { setAppearance({ scrollback: lines }); })),
     ]));
   };
   draw();

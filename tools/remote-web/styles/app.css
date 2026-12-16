@@ -508,6 +508,9 @@ textarea.field-input { min-height: 96px; resize: vertical; line-height: 1.5; }
 .zt-stepper-row .zt-row-main { flex: none; }
 .zt-stepper-row .zt-slider { flex: 1; width: auto; min-width: 0; }
 .zt-stepper-value { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.zt-slider-row { flex-direction: column; align-items: stretch; gap: 8px; }
+.zt-slider-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.zt-slider-row .zt-row-value { font-variant-numeric: tabular-nums; }
 .zt-file-input { font-size: 13px; }
 
 .zt-progress { height: 4px; border-radius: 4px; background: var(--line-soft); overflow: hidden; }
