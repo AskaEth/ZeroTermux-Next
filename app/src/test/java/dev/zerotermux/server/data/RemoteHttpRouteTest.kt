@@ -118,6 +118,8 @@ class RemoteHttpRouteTest {
         events: RemoteEvents = RemoteEvents { emptyFlow() },
         backend: RemoteBackend = FakeBackend(),
         templateFlow: StateFlow<List<AccessTemplate>>? = null,
+        downloadRoute: McpBackupDownloadRoute? = null,
+        uploadRoute: McpBackupUploadRoute? = null,
     ): RemoteHttpRoute = RemoteHttpRoute(
         RemoteRequestHandler(
             store = store,
@@ -129,6 +131,8 @@ class RemoteHttpRouteTest {
         ),
         mcpHandler,
         events,
+        downloadRoute,
+        uploadRoute,
     )
 
     private fun realMcpHandler(backend: McpBackend = fakeBackend()): McpEndpointHandler =
@@ -559,6 +563,76 @@ class RemoteHttpRouteTest {
             closePipes()
             sessionJob.cancel()
             sessionScope.cancel()
+        }
+    }
+
+    @Test
+    fun backupDownloadAndUploadWorkForPairedBrowserWithManagePermission() = runBlocking {
+        val rootDir = java.nio.file.Files.createTempDirectory("remote-backup-route").toFile()
+        try {
+            val exportStaging = McpBackupStaging(java.io.File(rootDir, "exports"), this)
+            val uploadStaging = McpBackupStaging(java.io.File(rootDir, "uploads"), this)
+            val store = newStore()
+            store.addPairedBrowser("Browser", "pair-cred")
+            store.setPermission(
+                ServicePermission.Custom(AccessPermission(zones = mapOf(AccessZone.Environments to AccessLevel.Manage))),
+            )
+            val httpRoute = route(
+                store = store,
+                downloadRoute = McpBackupDownloadRoute(exportStaging),
+                uploadRoute = McpBackupUploadRoute(uploadStaging),
+            )
+
+            val file = exportStaging.createFile().apply { writeText("remote-export") }
+            val entry = exportStaging.publish(file, "remote.tar.zst")
+            val ticket = entry.token + McpBackupDownloadRoute.TICKET_SUFFIX
+            val dlHead = HttpRequestHead(
+                method = "GET",
+                target = "${RemoteHttpRoute.BACKUP_DOWNLOAD_PATH}?ticket=$ticket",
+                path = RemoteHttpRoute.BACKUP_DOWNLOAD_PATH,
+                version = "HTTP/1.1",
+                headers = listOf("Cookie" to "zt_remote=pair-cred"),
+                contentLength = -1,
+                chunked = false,
+                expectContinue = false,
+            )
+            val dlReply = httpRoute.route(dlHead) { ByteArray(0) } as HttpReply.Stream
+            val out = java.io.ByteArrayOutputStream()
+            dlReply.chunks.collect { out.write(it) }
+            dlReply.onComplete?.invoke(true)
+            assertEquals("remote-export", out.toString(Charsets.UTF_8))
+
+            val payload = "remote-upload".toByteArray(Charsets.UTF_8)
+            val unauthHead = HttpRequestHead(
+                method = "POST",
+                target = RemoteHttpRoute.BACKUP_UPLOAD_PATH,
+                path = RemoteHttpRoute.BACKUP_UPLOAD_PATH,
+                version = "HTTP/1.1",
+                headers = listOf("Content-Type" to "application/octet-stream"),
+                contentLength = payload.size.toLong(),
+                chunked = false,
+                expectContinue = false,
+            )
+            assertEquals(401, (httpRoute.route(unauthHead) { payload } as HttpReply.Fixed).status)
+
+            val uploadHead = HttpRequestHead(
+                method = "POST",
+                target = RemoteHttpRoute.BACKUP_UPLOAD_PATH,
+                path = RemoteHttpRoute.BACKUP_UPLOAD_PATH,
+                version = "HTTP/1.1",
+                headers = listOf(
+                    "Cookie" to "zt_remote=pair-cred",
+                    "Content-Type" to "application/octet-stream",
+                ),
+                contentLength = payload.size.toLong(),
+                chunked = false,
+                expectContinue = false,
+            )
+            val upReply = httpRoute.route(uploadHead) { payload } as HttpReply.Fixed
+            assertEquals(201, upReply.status)
+            assertTrue(JSONObject(upReply.body!!.toString(Charsets.UTF_8)).getString("path").startsWith(McpBackupUploadRoute.PATH_PREFIX))
+        } finally {
+            rootDir.deleteRecursively()
         }
     }
 

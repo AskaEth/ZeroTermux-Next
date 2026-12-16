@@ -12,6 +12,7 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -112,6 +113,7 @@ internal sealed interface HttpReply {
         val status: Int,
         val headers: List<Pair<String, String>> = emptyList(),
         val chunks: Flow<ByteArray>,
+        val onComplete: ((Boolean) -> Unit)? = null,
     ) : HttpReply
 
     /**
@@ -150,6 +152,14 @@ internal const val HTTP_READ_TIMEOUT_MS = 120_000L
  */
 internal fun interface HttpBodyReader {
     suspend fun read(maxBytes: Long): ByteArray
+
+    /**
+     * Streams a fixed-length request body directly into [output] using the connection's
+     * upload idle deadline instead of buffering in memory.
+     */
+    suspend fun copyTo(output: OutputStream, length: Long) {
+        output.write(read(length))
+    }
 }
 
 /**
@@ -165,6 +175,8 @@ internal class HttpConnection(
     private val wsPingIntervalMs: Long = DEFAULT_WS_PING_INTERVAL_MS,
     private val wsPongTimeoutMs: Long = DEFAULT_WS_PONG_TIMEOUT_MS,
     private val routeDisconnectPollMs: Long = DEFAULT_ROUTE_DISCONNECT_POLL_MS,
+    private val uploadIdleTimeoutMs: Long = HTTP_READ_TIMEOUT_MS,
+    private val maxContentLength: (String) -> Long = { HttpLimits.MAX_BODY_BYTES },
 ) {
     /** End of the in-flight request's head+body budget, in System.nanoTime() units. */
     private var requestDeadlineNanos = 0L
@@ -174,7 +186,7 @@ internal class HttpConnection(
         // over-read stays available to the upgrade instead of being dropped.
         val input = socket.getInputStream().buffered(INPUT_BUFFER_BYTES)
         val output = socket.getOutputStream()
-        val parser = HttpParser(input, ::armReadTimeout)
+        val parser = HttpParser(input, ::armReadTimeout, maxContentLength)
         try {
             while (true) {
                 // Head and body share one budget: a client trickling bytes must not
@@ -187,24 +199,49 @@ internal class HttpConnection(
                 val hasBody = head.chunked || head.contentLength > 0
                 val bodyReady = CompletableDeferred<Unit>()
                 if (!hasBody) bodyReady.complete(Unit)
-                val body = HttpBodyReader { maxBytes ->
-                    if (bodyRead) throw IllegalStateException("request body already read")
-                    bodyRead = true
-                    val bytes = parser.readBody(head, maxBytes)
-                    bodyReady.complete(Unit)
-                    bytes
+                val body = object : HttpBodyReader {
+                    override suspend fun read(maxBytes: Long): ByteArray {
+                        if (bodyRead) throw IllegalStateException("request body already read")
+                        bodyRead = true
+                        return try {
+                            parser.readBody(head, maxBytes)
+                        } finally {
+                            bodyReady.complete(Unit)
+                        }
+                    }
+
+                    override suspend fun copyTo(output: OutputStream, length: Long) {
+                        if (bodyRead) throw IllegalStateException("request body already read")
+                        bodyRead = true
+                        requestDeadlineNanos = System.nanoTime() +
+                            TimeUnit.MILLISECONDS.toNanos(uploadIdleTimeoutMs)
+                        try {
+                            parser.copyFixed(length, output) {
+                                requestDeadlineNanos = System.nanoTime() +
+                                    TimeUnit.MILLISECONDS.toNanos(uploadIdleTimeoutMs)
+                            }
+                        } finally {
+                            bodyReady.complete(Unit)
+                        }
+                    }
                 }
                 val reply = runRouteWithDisconnectProbe(head, body, bodyReady, input)
                     ?: return
                 // A route that answered from the head alone leaves an announced body
                 // unread; consume it inside the anonymous budget so the next request on
                 // a keep-alive connection still parses at a frame boundary. Past the
-                // budget readBody throws to the outer handler, which closes. Upgrades
-                // leave HTTP entirely and never come back here.
+                // budget readBody throws to the outer handler, which closes. For upload
+                // endpoints, reply and close directly instead of draining and masking the
+                // route's rejection status (401/403/415/507) with 413.
+                var forceClose = false
                 if (reply !is HttpReply.Upgrade && !bodyRead &&
                     (head.chunked || head.contentLength > 0)
                 ) {
-                    parser.readBody(head, HttpLimits.UNAUTHENTICATED_BODY_BYTES)
+                    if (maxContentLength(head.path) > HttpLimits.MAX_BODY_BYTES) {
+                        forceClose = true
+                    } else {
+                        parser.readBody(head, HttpLimits.UNAUTHENTICATED_BODY_BYTES)
+                    }
                 }
                 when (reply) {
                     is HttpReply.Upgrade -> {
@@ -233,27 +270,31 @@ internal class HttpConnection(
                         return
                     }
                     is HttpReply.Stream -> {
-                        writeStreamBegin(output, head, reply)
+                        writeStreamBegin(output, head, reply, forceClose)
+                        var completed = false
                         try {
                             // A HEAD answer carries the headers and the terminal chunk only.
                             if (head.method == "HEAD") {
                                 writeChunkEnd(output)
                             } else {
-                                streamBody(output, reply)
+                                streamBodyWithDisconnectClose(output, input, reply)
                                 writeChunkEnd(output)
                             }
+                            completed = true
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             // The client went away mid-stream or the flow failed; the
                             // socket is not trustworthy either way.
                             return
+                        } finally {
+                            reply.onComplete?.invoke(completed)
                         }
-                        if (!head.keepAlive) return
+                        if (forceClose || !head.keepAlive) return
                     }
                     is HttpReply.Fixed -> {
-                        writeFixed(output, head, reply)
-                        if (!head.keepAlive) return
+                        writeFixed(output, head, reply, forceClose)
+                        if (forceClose || !head.keepAlive) return
                     }
                 }
             }
@@ -392,6 +433,56 @@ internal class HttpConnection(
         }
     }
 
+    private suspend fun streamBodyWithDisconnectClose(
+        output: OutputStream,
+        input: InputStream,
+        reply: HttpReply.Stream,
+    ) {
+        if (routeDisconnectPollMs <= 0L) {
+            streamBody(output, reply)
+            return
+        }
+        coroutineScope {
+            val streamJob = launch {
+                streamBody(output, reply)
+            }
+            // Blocking socket writes ignore coroutine cancellation; closing the socket
+            // breaks a stalled write when the scope cancels or the peer closes.
+            val cancelHandle = streamJob.invokeOnCompletion { cause ->
+                if (cause is CancellationException) closeSocketQuietly()
+            }
+            val probeJob = launch {
+                val pollMs = routeDisconnectPollMs.toInt().coerceAtLeast(1)
+                while (isActive) {
+                    delay(routeDisconnectPollMs)
+                    socket.soTimeout = pollMs
+                    if (input.markSupported()) input.mark(1)
+                    val byteOrEof = try {
+                        input.read()
+                    } catch (_: SocketTimeoutException) {
+                        continue
+                    } catch (_: IOException) {
+                        -1
+                    }
+                    if (byteOrEof < 0) {
+                        closeSocketQuietly()
+                        streamJob.cancel()
+                        return@launch
+                    }
+                    if (input.markSupported()) input.reset()
+                    return@launch
+                }
+            }
+            try {
+                streamJob.join()
+            } finally {
+                cancelHandle.dispose()
+                probeJob.cancel()
+                socket.soTimeout = HTTP_READ_TIMEOUT_MS.toInt()
+            }
+        }
+    }
+
     private suspend fun streamBody(output: OutputStream, reply: HttpReply.Stream) {
         val isEventStream = reply.headers.any { (name, value) ->
             name.equals("Content-Type", ignoreCase = true) &&
@@ -435,13 +526,18 @@ internal class HttpConnection(
         output.flush()
     }
 
-    private fun writeFixed(output: OutputStream, head: HttpRequestHead, reply: HttpReply.Fixed) {
+    private fun writeFixed(
+        output: OutputStream,
+        head: HttpRequestHead,
+        reply: HttpReply.Fixed,
+        forceClose: Boolean = false,
+    ) {
         val hasBody = reply.body != null && statusAllowsBody(reply.status)
         writeStatusLine(output, reply.status, reason(reply.status))
         writeHeaders(
             output,
             reply.headers,
-            head.keepAlive,
+            keepAlive = !forceClose && head.keepAlive,
             extra = if (statusAllowsBody(reply.status)) {
                 listOf("Content-Length" to (reply.body?.size ?: 0).toString())
             } else {
@@ -454,12 +550,17 @@ internal class HttpConnection(
         output.flush()
     }
 
-    private fun writeStreamBegin(output: OutputStream, head: HttpRequestHead, reply: HttpReply.Stream) {
+    private fun writeStreamBegin(
+        output: OutputStream,
+        head: HttpRequestHead,
+        reply: HttpReply.Stream,
+        forceClose: Boolean = false,
+    ) {
         writeStatusLine(output, reply.status, reason(reply.status))
         writeHeaders(
             output,
             reply.headers,
-            head.keepAlive,
+            keepAlive = !forceClose && head.keepAlive,
             extra = listOf("Transfer-Encoding" to "chunked"),
         )
         output.write("\r\n".toByteArray(Charsets.ISO_8859_1))
@@ -547,13 +648,16 @@ internal class HttpConnection(
         404 -> "Not Found"
         405 -> "Method Not Allowed"
         409 -> "Conflict"
+        411 -> "Length Required"
         413 -> "Content Too Large"
         414 -> "URI Too Long"
+        415 -> "Unsupported Media Type"
         416 -> "Range Not Satisfiable"
         431 -> "Request Header Fields Too Large"
         500 -> "Internal Server Error"
         501 -> "Not Implemented"
         503 -> "Service Unavailable"
+        507 -> "Insufficient Storage"
         else -> "Status"
     }
 
@@ -586,6 +690,7 @@ internal class HttpParser(
     private val input: InputStream,
     /** Runs before every blocking read; [HttpConnection] uses it to enforce the request deadline. */
     private val beforeRead: () -> Unit = {},
+    private val maxContentLength: (String) -> Long = { HttpLimits.MAX_BODY_BYTES },
 ) {
 
     /** The request head, or null when the peer closed before sending anything. */
@@ -641,7 +746,8 @@ internal class HttpParser(
         // Both framing headers at once is a request-smuggling shape; refuse it outright.
         if (chunked && contentLength >= 0) throw HttpError(400)
         if (transferEncodingSeen && !chunked) throw HttpError(501)
-        if (contentLength > HttpLimits.MAX_BODY_BYTES) throw HttpError(413)
+        val path = target.substringBefore('?').substringBefore('#').ifEmpty { "/" }
+        if (contentLength > maxContentLength(path)) throw HttpError(413)
 
         val expectContinue = headers.any { (name, value) ->
             name.equals("Expect", ignoreCase = true) && value.trim().equals("100-continue", ignoreCase = true)
@@ -649,7 +755,7 @@ internal class HttpParser(
         return HttpRequestHead(
             method = method,
             target = target,
-            path = target.substringBefore('?').substringBefore('#').ifEmpty { "/" },
+            path = path,
             version = version,
             headers = headers,
             contentLength = contentLength,
@@ -667,6 +773,29 @@ internal class HttpParser(
         head.chunked -> readChunked(maxBytes)
         head.contentLength > 0 -> readFixed(head.contentLength, maxBytes)
         else -> ByteArray(0)
+    }
+
+    /** Streams exactly [length] fixed-length body bytes into [output] without full buffering. */
+    fun copyFixed(length: Long, output: OutputStream, onChunkRead: () -> Unit = {}) {
+        if (length < 0) throw HttpError(400)
+        val buffer = ByteArray(STREAM_COPY_CHUNK_BYTES)
+        var remaining = length
+        while (remaining > 0) {
+            val want = minOf(remaining, buffer.size.toLong()).toInt()
+            beforeRead()
+            val read = try {
+                input.read(buffer, 0, want)
+            } catch (e: SocketTimeoutException) {
+                throw e
+            } catch (_: IOException) {
+                throw HttpError(400)
+            }
+            if (read < 0) throw HttpError(400)
+            onChunkRead()
+            output.write(buffer, 0, read)
+            remaining -= read
+        }
+        output.flush()
     }
 
     /** [readHead] and [readBody] back to back; tests and simple callers use this. */
@@ -797,5 +926,6 @@ internal class HttpParser(
         const val MAX_TRAILER_BYTES = 8 * 1024
         const val MAX_CHUNK_LINE_BYTES = 1024
         const val BODY_READ_CHUNK_BYTES = 16 * 1024
+        const val STREAM_COPY_CHUNK_BYTES = 64 * 1024
     }
 }

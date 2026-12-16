@@ -66,6 +66,8 @@ internal class SocketListener(
     private val wsPingIntervalMs: Long = WS_PING_INTERVAL_MS,
     private val wsPongTimeoutMs: Long = WS_PONG_TIMEOUT_MS,
     private val routeDisconnectPollMs: Long = ROUTE_DISCONNECT_POLL_MS,
+    private val uploadIdleTimeoutMs: Long = HTTP_READ_TIMEOUT_MS,
+    private val maxContentLength: (String) -> Long = { HttpLimits.MAX_BODY_BYTES },
 ) {
     private val lock = Any()
     private var servers = emptyList<ServerSocket>()
@@ -219,6 +221,8 @@ internal class SocketListener(
                         wsPingIntervalMs = wsPingIntervalMs,
                         wsPongTimeoutMs = wsPongTimeoutMs,
                         routeDisconnectPollMs = routeDisconnectPollMs,
+                        uploadIdleTimeoutMs = uploadIdleTimeoutMs,
+                        maxContentLength = maxContentLength,
                     ).serve()
                 } catch (e: CancellationException) {
                     throw e

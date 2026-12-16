@@ -40,6 +40,8 @@ class SocketListenerTest {
         wsPingIntervalMs: Long = 15_000,
         wsPongTimeoutMs: Long = 15_000,
         routeDisconnectPollMs: Long = 200,
+        uploadIdleTimeoutMs: Long = HTTP_READ_TIMEOUT_MS,
+        maxContentLength: (String) -> Long = { HttpLimits.MAX_BODY_BYTES },
     ): Int {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also(scopes::add)
         val listener = SocketListener(
@@ -51,6 +53,8 @@ class SocketListenerTest {
             wsPingIntervalMs = wsPingIntervalMs,
             wsPongTimeoutMs = wsPongTimeoutMs,
             routeDisconnectPollMs = routeDisconnectPollMs,
+            uploadIdleTimeoutMs = uploadIdleTimeoutMs,
+            maxContentLength = maxContentLength,
         ).also(listeners::add)
         val port = ServerSocket(0).use { it.localPort }
         val bound = listener.bind(listOf(InetAddress.getByName("127.0.0.1")), port, null)
@@ -463,6 +467,146 @@ class SocketListenerTest {
 
         assertTrue("suspended route was not cancelled on disconnect", cancelled.await(2, java.util.concurrent.TimeUnit.SECONDS))
         awaitZeroClients(listener)
+    }
+
+    @Test
+    fun largeStreamingUploadSucceedsPastDefaultBodyCap() {
+        val stagingDir = java.nio.file.Files.createTempDirectory("upload-test").toFile()
+        try {
+            val totalBytes = HttpLimits.MAX_BODY_BYTES + 1024 * 1024
+            var receivedSize = -1L
+            val port = newListener(
+                route = { head, body ->
+                    if (head.path == "/mcp/svc/backups/upload") {
+                        val target = java.io.File(stagingDir, "upload.bin")
+                        target.outputStream().use { out -> body.copyTo(out, head.contentLength) }
+                        receivedSize = target.length()
+                        HttpReply.Fixed(201, body = OK_BODY)
+                    } else {
+                        HttpReply.Fixed(404)
+                    }
+                },
+                maxContentLength = { path ->
+                    if (path == "/mcp/svc/backups/upload") McpBackupUploadRoute.MAX_BYTES else HttpLimits.MAX_BODY_BYTES
+                },
+            )
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+                socket.soTimeout = 10_000
+                val out = socket.getOutputStream()
+                out.write(
+                    (
+                        "POST /mcp/svc/backups/upload HTTP/1.1\r\n" +
+                            "Host: t\r\n" +
+                            "Content-Type: application/octet-stream\r\n" +
+                            "Content-Length: $totalBytes\r\n" +
+                            "Connection: close\r\n\r\n"
+                        ).toByteArray(Charsets.ISO_8859_1),
+                )
+                val block = ByteArray(64 * 1024) { 0x5A }
+                var remaining = totalBytes
+                while (remaining > 0) {
+                    val step = minOf(remaining, block.size.toLong()).toInt()
+                    out.write(block, 0, step)
+                    remaining -= step
+                }
+                out.flush()
+                val reply = socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
+                assertTrue("expected 201, got: ${reply.take(80)}", reply.startsWith("HTTP/1.1 201"))
+            }
+            assertEquals(totalBytes, receivedSize)
+        } finally {
+            stagingDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rejectedUploadRepliesWithoutAnonymousDrainMaskingStatus() {
+        val port = newListener(
+            route = { _, _ -> HttpReply.Fixed(401, listOf("WWW-Authenticate" to "Bearer")) },
+            maxContentLength = { path ->
+                if (path == "/mcp/svc/backups/upload") McpBackupUploadRoute.MAX_BYTES else HttpLimits.MAX_BODY_BYTES
+            },
+        )
+        val reply = exchange(
+            port,
+            "POST /mcp/svc/backups/upload HTTP/1.1\r\n" +
+                "Host: t\r\n" +
+                "Content-Length: 20971520\r\n\r\n",
+        )
+        assertTrue("expected 401 without 413 masking, got: ${reply.take(80)}", reply.startsWith("HTTP/1.1 401"))
+    }
+
+    @Test
+    fun stalledUploadTimesOutUnderUploadIdleDeadline() {
+        val timedOut = java.util.concurrent.CountDownLatch(1)
+        val port = newListener(
+            route = { head, body ->
+                try {
+                    body.copyTo(java.io.ByteArrayOutputStream(), head.contentLength)
+                    HttpReply.Fixed(201)
+                } catch (e: SocketTimeoutException) {
+                    timedOut.countDown()
+                    throw e
+                }
+            },
+            requestTimeoutMs = 5_000,
+            uploadIdleTimeoutMs = 150,
+            maxContentLength = { McpBackupUploadRoute.MAX_BYTES },
+        )
+        val listener = listeners.single()
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+            socket.getOutputStream().write(
+                (
+                    "POST /mcp/svc/backups/upload HTTP/1.1\r\n" +
+                        "Host: t\r\n" +
+                        "Content-Length: 1048576\r\n\r\n" +
+                        "partial"
+                    ).toByteArray(Charsets.ISO_8859_1),
+            )
+            socket.getOutputStream().flush()
+            assertTrue("stalled upload did not hit idle timeout", timedOut.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        }
+        awaitZeroClients(listener)
+    }
+
+    @Test
+    fun downloadStreamNotifiesCompletionOnlyAfterTerminalChunk() {
+        val stagingDir = java.nio.file.Files.createTempDirectory("download-test").toFile()
+        try {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also(scopes::add)
+            val staging = McpBackupStaging(stagingDir, scope)
+            val file = java.io.File(stagingDir, "export.tmp").apply { writeText("backup-payload") }
+            val entry = staging.publish(file, "export.tar.zst")
+            val downloadRoute = McpBackupDownloadRoute(staging)
+            val port = newListener(route = { head, _ -> downloadRoute.route(head) })
+
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
+                socket.soTimeout = 5_000
+                socket.getOutputStream().write(
+                    (
+                        "GET ${McpBackupDownloadRoute.PATH} HTTP/1.1\r\n" +
+                            "Host: t\r\n" +
+                            "Authorization: Bearer ${entry.token}${McpBackupDownloadRoute.TICKET_SUFFIX}\r\n" +
+                            "Connection: close\r\n\r\n"
+                        ).toByteArray(Charsets.ISO_8859_1),
+                )
+                socket.getOutputStream().flush()
+                val response = socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
+                assertTrue(response.startsWith("HTTP/1.1 200"))
+                assertTrue(response.contains("0\r\n\r\n"))
+                assertTrue(response.contains("backup-payload"))
+            }
+            val deadline = System.currentTimeMillis() + 2_000
+            while (file.exists() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+            assertTrue("completed download file must be deleted after terminal chunk", !file.exists())
+        } finally {
+            stagingDir.deleteRecursively()
+        }
     }
 
     private companion object {

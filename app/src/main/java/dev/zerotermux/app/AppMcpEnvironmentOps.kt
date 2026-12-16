@@ -59,17 +59,19 @@ import dev.zerotermux.plugins.data.PluginHosts
 import dev.zerotermux.plugins.runtimeContributions
 import dev.zerotermux.runtime.ElfArchitecture
 import dev.zerotermux.runtime.data.TermuxBootstrap
+import dev.zerotermux.server.data.McpBackupDownloadRoute
+import dev.zerotermux.server.data.McpBackupStaging
+import dev.zerotermux.server.data.McpBackupUploadRoute
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.Files
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -91,10 +93,9 @@ internal class AppMcpEnvironmentOps(
     private val pinnedBootstrap: () -> TermuxBootstrap.Release?,
     private val restoreTermuxBackup: (id: Long, archive: File, compression: String) -> Unit,
     private val installBootstrapArchive: (id: Long, archive: File) -> Unit,
+    private val exports: McpBackupStaging = McpBackupDownloadRoute.staging(filesDir),
+    private val uploads: McpBackupStaging = McpBackupUploadRoute.staging(filesDir),
 ) : McpEnvironmentOps {
-
-    /** Serializes export calls so two of them cannot stage the same package path. */
-    private val exportMutex = Mutex()
 
     override suspend fun list(): McpOpResult<List<McpEnvironment>> {
         val snapshot = backend.snapshot.value
@@ -357,29 +358,25 @@ internal class AppMcpEnvironmentOps(
             )
         }
         val displayName = environment.customName ?: distributionName(environment.distribution)
-        // Two calls can both pass the check above before either registers its job;
-        // the lock serializes them so the loser's deleteOutput cannot unlink the
-        // winner's staged package while it is still being written.
-        return exportMutex.withLock {
-            if (exporter.exporting(id)) {
-                return@withLock McpOpResult.Failed(
-                    McpToolError.Failed(McpFailReason.Busy, "an export of this environment is already running"),
-                )
-            }
-            // canExport runs the same plan export() would, so an unpackable environment is
-            // refused before the staged file is even created.
-            if (!withContext(Dispatchers.IO) { exporter.canExport(environment, displayName) }) {
-                return@withLock McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
-            }
-            val dir = File(filesDir, MCP_EXPORT_DIR)
-            if (!dir.isDirectory && !dir.mkdirs()) {
-                return@withLock McpOpResult.Failed(
-                    McpToolError.Failed(McpFailReason.Io, "the export directory is not writable"),
-                )
-            }
-            // The id keeps same-named environments' packages apart; re-exporting replaces
-            // this environment's previous package.
-            val staged = File(dir, backupFilename("$id-$displayName"))
+        return try {
+            withContext(Dispatchers.IO) { packExport(environment, displayName, progress) }
+        } catch (_: IOException) {
+            McpOpResult.Failed(McpToolError.Failed(McpFailReason.Io, "the backup file could not be staged"))
+        }
+    }
+
+    private suspend fun packExport(
+        environment: LinuxEnvironment,
+        displayName: String,
+        progress: McpProgressSink?,
+    ): McpOpResult<McpEnvironmentExport> {
+        val id = environment.id
+        if (!exporter.canExport(environment, displayName)) {
+            return McpOpResult.Failed(McpToolError.Failed(McpFailReason.Unsupported))
+        }
+        val staged = exports.createFile()
+        var published = false
+        try {
             progress?.report(McpProgress(null, "Packing the backup"))
             val ok = coroutineScope {
                 // packedBytes is the only figure the pack publishes and the archive's final
@@ -405,7 +402,12 @@ internal class AppMcpEnvironmentOps(
                 }
             }
             if (ok) {
-                return@withLock McpOpResult.Ok(McpEnvironmentExport(staged.name, staged.length()))
+                val size = Files.size(staged.toPath())
+                val entry = exports.publish(staged, backupFilename("$id-$displayName"))
+                published = true
+                // The wire's fileName identifies this download. The route supplies the
+                // suggested display name separately in Content-Disposition.
+                return McpOpResult.Ok(McpEnvironmentExport(entry.token + McpBackupDownloadRoute.TICKET_SUFFIX, size))
             }
             val failed = exporter.states.value[id] as? ExportJob.Failed
             val (reason, detail) = when (failed?.reason) {
@@ -421,14 +423,16 @@ internal class AppMcpEnvironmentOps(
                     McpFailReason.Unknown to "the export failed"
                 }
             }
-            McpOpResult.Failed(McpToolError.Failed(reason, detail))
+            return McpOpResult.Failed(McpToolError.Failed(reason, detail))
+        } finally {
+            if (!published) Files.deleteIfExists(staged.toPath())
         }
     }
 
     override suspend fun import(source: McpImportSource, progress: McpProgressSink?): McpOpResult<Long> {
-        // Only files already inside the app's own storage are importable: the document
-        // picker's SAF copy is what the screen flow stages, and an MCP client can only
-        // point at what the server layer already put under filesDir.
+        if (source.path.startsWith(McpBackupUploadRoute.PATH_PREFIX)) {
+            return importUpload(source.path.removePrefix(McpBackupUploadRoute.PATH_PREFIX), progress)
+        }
         val requested = File(source.path)
         val file = try {
             (if (requested.isAbsolute) requested else File(filesDir, source.path)).canonicalFile
@@ -439,9 +443,49 @@ internal class AppMcpEnvironmentOps(
         if (!file.path.startsWith(root.path + File.separator)) {
             return invalid("path must name a file inside the app's storage")
         }
+        // The transfer directories are private to the ticket registry, including when
+        // a caller uses a symlink or a different spelling of the same path.
+        if (listOf(exports.directory, uploads.directory).any { file.toPath().startsWith(it.canonicalFile.toPath()) }) {
+            return invalid("use an upload ticket to import an uploaded backup")
+        }
         if (!file.isFile) return invalid("the backup file does not exist")
         if (file.length() == 0L) return invalid("the backup file is empty")
+        return inspectAndImport(file, progress) { file }
+    }
 
+    private suspend fun importUpload(token: String, progress: McpProgressSink?): McpOpResult<Long> =
+        withContext(Dispatchers.IO) {
+            val entry = uploads.reserve(token)
+                ?: return@withContext invalid("the upload ticket is invalid, expired or in use")
+            var handedOff = false
+            var handedOffFile: File? = null
+            try {
+                inspectAndImport(entry.file, progress) {
+                    // The installer owns the archive after handoff. Register the handoff
+                    // under PickedBackups' sweep lock before moving so a concurrent sweep
+                    // cannot delete the file before the environment record or claim lands.
+                    val pickedDir = PickedBackups.dir(filesDir).canonicalFile.toPath()
+                    Files.createDirectories(pickedDir)
+                    val target = pickedDir.resolve("mcp-${entry.file.name}").toFile()
+                    PickedBackups.beginHandoff(target)
+                    handedOffFile = target
+                    Files.move(entry.file.toPath(), target.toPath())
+                    handedOff = true
+                    target
+                }
+            } catch (_: IOException) {
+                refused(McpFailReason.Io, "the uploaded backup could not be staged for import")
+            } finally {
+                handedOffFile?.let(PickedBackups::endHandoff)
+                uploads.finish(entry, consumed = handedOff)
+            }
+        }
+
+    private suspend fun inspectAndImport(
+        file: File,
+        progress: McpProgressSink?,
+        handOff: () -> File,
+    ): McpOpResult<Long> {
         progress?.report(McpProgress(null, "Checking the backup"))
         val job = coroutineContext
         val (compression, inspection) = try {
@@ -457,9 +501,7 @@ internal class AppMcpEnvironmentOps(
                 }
                 compression to inspection
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        } catch (_: IOException) {
             return McpOpResult.Failed(
                 McpToolError.Failed(McpFailReason.Io, "the backup file could not be read"),
             )
@@ -483,9 +525,9 @@ internal class AppMcpEnvironmentOps(
                 McpFailReason.Unsupported,
                 "the bootstrap archive is not the release this app accepts",
             )
-            is BackupInspection.Distro -> importDistro(inspection, file)
-            is BackupInspection.TermuxEnv -> importTermuxEnv(inspection.name, file, compression)
-            is BackupInspection.Bootstrap -> importBootstrap(file)
+            is BackupInspection.Distro -> importDistro(inspection, handOff)
+            is BackupInspection.TermuxEnv -> importTermuxEnv(inspection.name, handOff(), compression)
+            is BackupInspection.Bootstrap -> importBootstrap(handOff())
         }
     }
 
@@ -495,9 +537,10 @@ internal class AppMcpEnvironmentOps(
      */
     private suspend fun importDistro(
         inspection: BackupInspection.Distro,
-        file: File,
+        handOff: () -> File,
     ): McpOpResult<Long> {
         val runtime = inspection.runtime ?: defaultRuntime(runtimeChecks(), null)
+        val file = handOff()
         val id = backend.createEnvironment(
             distribution = inspection.distribution,
             name = uniqueImportName(inspection.name ?: distributionName(inspection.distribution)),
@@ -606,9 +649,6 @@ internal class AppMcpEnvironmentOps(
         McpOpResult.Failed(McpToolError.NotFound("environment $id"))
 
     companion object {
-        /** Where environments/export stages the packages the server layer serves. */
-        private const val MCP_EXPORT_DIR = "mcp-exports"
-
         /** The process-wide implementation over the one backend the interface uses. */
         fun create(context: Context): AppMcpEnvironmentOps {
             val app = context.applicationContext
