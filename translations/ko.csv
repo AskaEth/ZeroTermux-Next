@@ -175,7 +175,7 @@ save_sync_config,,Save sync settings,保存同步设置,동기화 설정 저장,
 sync_config_saved,,Sync settings saved,已保存同步设置,동기화 설정을 저장했습니다,done
 sync_now,,Sync now,立即同步,지금 동기화,
 sync_restore,,Restore from remote,从远端恢复,원격에서 복원,
-sync_running,,Syncing…,正在同步…,동기화 중…,
+sync_running,,Syncing,正在同步,동기화 중,done
 sync_last_never,,Never synced,未同步过,동기화한 적 없음,
 sync_last_sync,,Last sync,上次同步,마지막 동기화,
 sync_result_synced,,Sync complete,同步完成,동기화 완료,
@@ -447,7 +447,7 @@ terminal_color_scheme,,Color scheme,配色方案,색상 테마,
 terminal_key_layout,,Extra keys,扩展按键,추가 키,
 option_default,,Default,默认,기본값,
 plugin_done,,Done,完成,완료,
-plugin_panel_loading,,Loading…,正在加载…,불러오는 중…,
+plugin_panel_loading,,Loading,正在加载,불러오는 중,done
 plugin_panel_submit,,Submit,提交,제출,
 plugin_panel_empty,,Nothing to show,没有可显示的内容,표시할 내용이 없습니다,
 plugin_script_failed,,The plugin could not complete the request.,插件未能完成请求。,플러그인이 요청을 완료하지 못했습니다.,
@@ -766,7 +766,7 @@ problem_report_kind_data,,Saved data could not be read,保存的数据无法读�
 problem_report_kind_shell,,The default shell could not be saved,默认 shell 未能保存,기본 셸을 저장하지 못했습니다,
 problem_report_kind_ai,,The assistant's answer could not be handled,无法处理 AI 的答复,AI 응답을 처리할 수 없습니다,
 problem_report_confirm,,Send,发送,보내기,
-problem_report_sending,,Sending…,正在发送…,보내는 중…,
+problem_report_sending,,Sending,正在发送,보내는 중,done
 problem_report_sent,,The report was sent.,问题报告已发送。,보고서가 전송되었습니다.,
 problem_report_failed,,The report could not be sent. Check the network and try again.,问题报告发送失败。请检查网络后重试。,보고서를 보낼 수 없습니다. 네트워크를 확인하고 다시 시도하세요.,
 problem_report_done,,Done,完成,완료,
@@ -876,7 +876,7 @@ plugin_page_number_range,,Enter a number from %1$s to %2$s,请输入 %1$s 到 %2
 plugin_page_number_min,,Enter %1$s or more,请输入不小于 %1$s 的数,%1$s 이상의 숫자를 입력하세요,
 plugin_page_number_max,,Enter %1$s or less,请输入不大于 %1$s 的数,%1$s 이하의 숫자를 입력하세요,
 plugin_item_current,,Current,当前,현재,
-plugin_page_working,,The plugin is working…,插件正在处理…,플러그인이 처리하는 중…,done
+plugin_page_working,,The plugin is working,插件正在处理,플러그인이 처리하는 중,done
 plugin_kind_environment_action,,Environment actions,环境操作,환경 작업,
 ssh_hosts_unreadable_title,,SSH host list could not be read,SSH 主机列表无法读取,SSH 호스트 목록을 읽을 수 없습니다,
 ssh_hosts_unreadable_body,,The saved SSH hosts could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 主机，数据未做任何更改。,저장된 SSH 호스트를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.,

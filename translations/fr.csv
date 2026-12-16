@@ -177,7 +177,7 @@ save_sync_config,,Save sync settings,保存同步设置,Enregistrer les réglage
 sync_config_saved,,Sync settings saved,已保存同步设置,Réglages de synchronisation enregistrés,done
 sync_now,,Sync now,立即同步,Synchroniser,
 sync_restore,,Restore from remote,从远端恢复,Restaurer depuis le distant,
-sync_running,,Syncing…,正在同步…,Synchronisation…,
+sync_running,,Syncing,正在同步,Synchronisation,done
 sync_last_never,,Never synced,未同步过,Jamais synchronisé,
 sync_last_sync,,Last sync,上次同步,Dernière synchronisation,
 sync_result_synced,,Sync complete,同步完成,Synchronisation terminée,
@@ -487,7 +487,7 @@ terminal_color_scheme,,Color scheme,配色方案,Palette de couleurs,
 terminal_key_layout,,Extra keys,扩展按键,Touches supplémentaires,
 option_default,,Default,默认,Par défaut,
 plugin_done,,Done,完成,Terminé,
-plugin_panel_loading,,Loading…,正在加载…,Chargement…,
+plugin_panel_loading,,Loading,正在加载,Chargement,done
 plugin_panel_submit,,Submit,提交,Envoyer,
 plugin_panel_empty,,Nothing to show,没有可显示的内容,Rien à afficher,
 plugin_script_failed,,The plugin could not complete the request.,插件未能完成请求。,Le plugin n'a pas pu traiter la demande.,
@@ -822,7 +822,7 @@ problem_report_kind_data,,Saved data could not be read,保存的数据无法读�
 problem_report_kind_shell,,The default shell could not be saved,默认 shell 未能保存,Le shell par défaut n'a pas pu être enregistré,
 problem_report_kind_ai,,The assistant's answer could not be handled,无法处理 AI 的答复,La réponse de l'assistant n'a pas pu être traitée,
 problem_report_confirm,,Send,发送,Envoyer,
-problem_report_sending,,Sending…,正在发送…,Envoi…,
+problem_report_sending,,Sending,正在发送,Envoi,done
 problem_report_sent,,The report was sent.,问题报告已发送。,Le rapport a été envoyé.,
 problem_report_failed,,The report could not be sent. Check the network and try again.,问题报告发送失败。请检查网络后重试。,Le rapport n'a pas pu être envoyé. Vérifiez le réseau et réessayez.,
 problem_report_done,,Done,完成,Terminé,
@@ -938,7 +938,7 @@ plugin_page_number_range,,Enter a number from %1$s to %2$s,请输入 %1$s 到 %2
 plugin_page_number_min,,Enter %1$s or more,请输入不小于 %1$s 的数,Saisissez %1$s ou plus,
 plugin_page_number_max,,Enter %1$s or less,请输入不大于 %1$s 的数,Saisissez %1$s ou moins,
 plugin_item_current,,Current,当前,Actuel,
-plugin_page_working,,The plugin is working…,插件正在处理…,Le plugin est en cours de traitement…,done
+plugin_page_working,,The plugin is working,插件正在处理,Le plugin est en cours de traitement,done
 plugin_kind_environment_action,,Environment actions,环境操作,Actions d’environnement,
 ssh_hosts_unreadable_title,,SSH host list could not be read,SSH 主机列表无法读取,Impossible de lire la liste des hôtes SSH,
 ssh_hosts_unreadable_body,,The saved SSH hosts could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 主机，数据未做任何更改。,Les hôtes SSH enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.,

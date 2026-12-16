@@ -176,7 +176,7 @@
     <string name="sync_config_saved">Pengaturan sinkronisasi disimpan</string>
     <string name="sync_now">Sinkronkan sekarang</string>
     <string name="sync_restore">Pulihkan dari jarak jauh</string>
-    <string name="sync_running">Menyinkronkan…</string>
+    <string name="sync_running">Menyinkronkan</string>
     <string name="sync_last_never">Belum pernah disinkronkan</string>
     <string name="sync_last_sync">Sinkronisasi terakhir</string>
     <string name="sync_result_synced">Sinkronisasi selesai</string>
@@ -429,7 +429,7 @@
     <string name="terminal_key_layout">Tombol ekstra</string>
     <string name="option_default">Default</string>
     <string name="plugin_done">Selesai</string>
-    <string name="plugin_panel_loading">Memuat…</string>
+    <string name="plugin_panel_loading">Memuat</string>
     <string name="plugin_panel_submit">Kirim</string>
     <string name="plugin_panel_empty">Tidak ada yang dapat ditampilkan</string>
     <string name="plugin_script_failed">Plugin tidak dapat menyelesaikan permintaan.</string>
@@ -740,7 +740,7 @@
     <string name="problem_report_kind_shell">Shell bawaan tidak dapat disimpan</string>
     <string name="problem_report_kind_ai">Jawaban asisten tidak dapat diproses</string>
     <string name="problem_report_confirm">Kirim</string>
-    <string name="problem_report_sending">Mengirim…</string>
+    <string name="problem_report_sending">Mengirim</string>
     <string name="problem_report_sent">Laporan telah dikirim.</string>
     <string name="problem_report_failed">Laporan tidak dapat dikirim. Periksa jaringan lalu coba lagi.</string>
     <string name="problem_report_done">Selesai</string>
@@ -847,7 +847,7 @@
     <string name="plugin_page_number_min">Masukkan %1$s atau lebih</string>
     <string name="plugin_page_number_max">Masukkan %1$s atau kurang</string>
     <string name="plugin_item_current">Saat ini</string>
-    <string name="plugin_page_working">Plugin sedang memproses…</string>
+    <string name="plugin_page_working">Plugin sedang memproses</string>
     <string name="plugin_kind_environment_action">Aksi lingkungan</string>
     <string name="ssh_hosts_unreadable_title">Daftar host SSH tidak dapat dibaca</string>
     <string name="ssh_hosts_unreadable_body">Host SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>

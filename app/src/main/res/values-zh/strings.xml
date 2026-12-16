@@ -178,7 +178,7 @@
     <string name="sync_config_saved">已保存同步设置</string>
     <string name="sync_now">立即同步</string>
     <string name="sync_restore">从远端恢复</string>
-    <string name="sync_running">正在同步…</string>
+    <string name="sync_running">正在同步</string>
     <string name="sync_last_never">未同步过</string>
     <string name="sync_last_sync">上次同步</string>
     <string name="sync_result_synced">同步完成</string>
@@ -488,7 +488,7 @@
     <string name="terminal_key_layout">扩展按键</string>
     <string name="option_default">默认</string>
     <string name="plugin_done">完成</string>
-    <string name="plugin_panel_loading">正在加载…</string>
+    <string name="plugin_panel_loading">正在加载</string>
     <string name="plugin_panel_submit">提交</string>
     <string name="plugin_panel_empty">没有可显示的内容</string>
     <string name="plugin_script_failed">插件未能完成请求。</string>
@@ -822,7 +822,7 @@
     <string name="problem_report_kind_shell">默认 shell 未能保存</string>
     <string name="problem_report_kind_ai">无法处理 AI 的答复</string>
     <string name="problem_report_confirm">发送</string>
-    <string name="problem_report_sending">正在发送…</string>
+    <string name="problem_report_sending">正在发送</string>
     <string name="problem_report_sent">问题报告已发送。</string>
     <string name="problem_report_failed">问题报告发送失败。请检查网络后重试。</string>
     <string name="problem_report_done">完成</string>
@@ -938,7 +938,7 @@
     <string name="plugin_page_number_min">请输入不小于 %1$s 的数</string>
     <string name="plugin_page_number_max">请输入不大于 %1$s 的数</string>
     <string name="plugin_item_current">当前</string>
-    <string name="plugin_page_working">插件正在处理…</string>
+    <string name="plugin_page_working">插件正在处理</string>
     <string name="plugin_kind_environment_action">环境操作</string>
     <string name="ssh_hosts_unreadable_title">SSH 主机列表无法读取</string>
     <string name="ssh_hosts_unreadable_body">无法读取已保存的 SSH 主机，数据未做任何更改。</string>

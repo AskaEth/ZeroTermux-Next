@@ -198,7 +198,7 @@
     <string name="sync_config_saved">Sync settings saved</string>
     <string name="sync_now">Sync now</string>
     <string name="sync_restore">Restore from remote</string>
-    <string name="sync_running">Syncing…</string>
+    <string name="sync_running">Syncing</string>
     <string name="sync_last_never">Never synced</string>
     <string name="sync_last_sync">Last sync</string>
     <string name="sync_result_synced">Sync complete</string>
@@ -527,7 +527,7 @@
     <string name="terminal_key_layout">Extra keys</string>
     <string name="option_default">Default</string>
     <string name="plugin_done">Done</string>
-    <string name="plugin_panel_loading">Loading…</string>
+    <string name="plugin_panel_loading">Loading</string>
     <string name="plugin_panel_submit">Submit</string>
     <string name="plugin_panel_empty">Nothing to show</string>
     <string name="plugin_script_failed">The plugin could not complete the request.</string>
@@ -876,7 +876,7 @@
     <string name="problem_report_kind_shell">The default shell could not be saved</string>
     <string name="problem_report_kind_ai">The assistant\'s answer could not be handled</string>
     <string name="problem_report_confirm">Send</string>
-    <string name="problem_report_sending">Sending…</string>
+    <string name="problem_report_sending">Sending</string>
     <string name="problem_report_sent">The report was sent.</string>
     <string name="problem_report_failed">The report could not be sent. Check the network and try again.</string>
     <string name="problem_report_done">Done</string>
@@ -995,7 +995,7 @@
     <string name="plugin_page_number_min">Enter %1$s or more</string>
     <string name="plugin_page_number_max">Enter %1$s or less</string>
     <string name="plugin_item_current">Current</string>
-    <string name="plugin_page_working">The plugin is working…</string>
+    <string name="plugin_page_working">The plugin is working</string>
     <string name="plugin_kind_environment_action">Environment actions</string>
     <string name="ssh_hosts_unreadable_title">SSH host list could not be read</string>
     <string name="ssh_hosts_unreadable_body">The saved SSH hosts could not be read. Nothing has been changed or deleted.</string>

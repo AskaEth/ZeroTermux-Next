@@ -176,7 +176,7 @@
     <string name="sync_config_saved">Réglages de synchronisation enregistrés</string>
     <string name="sync_now">Synchroniser</string>
     <string name="sync_restore">Restaurer depuis le distant</string>
-    <string name="sync_running">Synchronisation…</string>
+    <string name="sync_running">Synchronisation</string>
     <string name="sync_last_never">Jamais synchronisé</string>
     <string name="sync_last_sync">Dernière synchronisation</string>
     <string name="sync_result_synced">Synchronisation terminée</string>
@@ -429,7 +429,7 @@
     <string name="terminal_key_layout">Touches supplémentaires</string>
     <string name="option_default">Par défaut</string>
     <string name="plugin_done">Terminé</string>
-    <string name="plugin_panel_loading">Chargement…</string>
+    <string name="plugin_panel_loading">Chargement</string>
     <string name="plugin_panel_submit">Envoyer</string>
     <string name="plugin_panel_empty">Rien à afficher</string>
     <string name="plugin_script_failed">Le plugin n\'a pas pu traiter la demande.</string>
@@ -740,7 +740,7 @@
     <string name="problem_report_kind_shell">Le shell par défaut n\'a pas pu être enregistré</string>
     <string name="problem_report_kind_ai">La réponse de l\'assistant n\'a pas pu être traitée</string>
     <string name="problem_report_confirm">Envoyer</string>
-    <string name="problem_report_sending">Envoi…</string>
+    <string name="problem_report_sending">Envoi</string>
     <string name="problem_report_sent">Le rapport a été envoyé.</string>
     <string name="problem_report_failed">Le rapport n\'a pas pu être envoyé. Vérifiez le réseau et réessayez.</string>
     <string name="problem_report_done">Terminé</string>
@@ -847,7 +847,7 @@
     <string name="plugin_page_number_min">Saisissez %1$s ou plus</string>
     <string name="plugin_page_number_max">Saisissez %1$s ou moins</string>
     <string name="plugin_item_current">Actuel</string>
-    <string name="plugin_page_working">Le plugin est en cours de traitement…</string>
+    <string name="plugin_page_working">Le plugin est en cours de traitement</string>
     <string name="plugin_kind_environment_action">Actions d’environnement</string>
     <string name="ssh_hosts_unreadable_title">Impossible de lire la liste des hôtes SSH</string>
     <string name="ssh_hosts_unreadable_body">Les hôtes SSH enregistrés n’ont pas pu être lus. Rien n’a été modifié ni supprimé.</string>

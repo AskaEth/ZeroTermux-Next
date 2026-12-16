@@ -176,7 +176,7 @@
     <string name="sync_config_saved">동기화 설정을 저장했습니다</string>
     <string name="sync_now">지금 동기화</string>
     <string name="sync_restore">원격에서 복원</string>
-    <string name="sync_running">동기화 중…</string>
+    <string name="sync_running">동기화 중</string>
     <string name="sync_last_never">동기화한 적 없음</string>
     <string name="sync_last_sync">마지막 동기화</string>
     <string name="sync_result_synced">동기화 완료</string>
@@ -429,7 +429,7 @@
     <string name="terminal_key_layout">추가 키</string>
     <string name="option_default">기본값</string>
     <string name="plugin_done">완료</string>
-    <string name="plugin_panel_loading">불러오는 중…</string>
+    <string name="plugin_panel_loading">불러오는 중</string>
     <string name="plugin_panel_submit">제출</string>
     <string name="plugin_panel_empty">표시할 내용이 없습니다</string>
     <string name="plugin_script_failed">플러그인이 요청을 완료하지 못했습니다.</string>
@@ -740,7 +740,7 @@
     <string name="problem_report_kind_shell">기본 셸을 저장하지 못했습니다</string>
     <string name="problem_report_kind_ai">AI 응답을 처리할 수 없습니다</string>
     <string name="problem_report_confirm">보내기</string>
-    <string name="problem_report_sending">보내는 중…</string>
+    <string name="problem_report_sending">보내는 중</string>
     <string name="problem_report_sent">보고서가 전송되었습니다.</string>
     <string name="problem_report_failed">보고서를 보낼 수 없습니다. 네트워크를 확인하고 다시 시도하세요.</string>
     <string name="problem_report_done">완료</string>
@@ -847,7 +847,7 @@
     <string name="plugin_page_number_min">%1$s 이상의 숫자를 입력하세요</string>
     <string name="plugin_page_number_max">%1$s 이하의 숫자를 입력하세요</string>
     <string name="plugin_item_current">현재</string>
-    <string name="plugin_page_working">플러그인이 처리하는 중…</string>
+    <string name="plugin_page_working">플러그인이 처리하는 중</string>
     <string name="plugin_kind_environment_action">환경 작업</string>
     <string name="ssh_hosts_unreadable_title">SSH 호스트 목록을 읽을 수 없습니다</string>
     <string name="ssh_hosts_unreadable_body">저장된 SSH 호스트를 읽을 수 없습니다. 아무것도 변경되거나 삭제되지 않았습니다.</string>

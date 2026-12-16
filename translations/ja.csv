@@ -175,7 +175,7 @@ save_sync_config,,Save sync settings,保存同步设置,同期設定を保存,do
 sync_config_saved,,Sync settings saved,已保存同步设置,同期設定を保存しました,done
 sync_now,,Sync now,立即同步,今すぐ同期,
 sync_restore,,Restore from remote,从远端恢复,リモートから復元,
-sync_running,,Syncing…,正在同步…,同期中…,
+sync_running,,Syncing,正在同步,同期中,done
 sync_last_never,,Never synced,未同步过,未同期,
 sync_last_sync,,Last sync,上次同步,前回の同期,
 sync_result_synced,,Sync complete,同步完成,同期が完了しました,
@@ -447,7 +447,7 @@ terminal_color_scheme,,Color scheme,配色方案,配色,
 terminal_key_layout,,Extra keys,扩展按键,追加キー,
 option_default,,Default,默认,デフォルト,
 plugin_done,,Done,完成,完了,
-plugin_panel_loading,,Loading…,正在加载…,読み込み中…,
+plugin_panel_loading,,Loading,正在加载,読み込み中,done
 plugin_panel_submit,,Submit,提交,送信,
 plugin_panel_empty,,Nothing to show,没有可显示的内容,表示するものがありません,
 plugin_script_failed,,The plugin could not complete the request.,插件未能完成请求。,プラグインがリクエストを完了できませんでした。,
@@ -766,7 +766,7 @@ problem_report_kind_data,,Saved data could not be read,保存的数据无法读�
 problem_report_kind_shell,,The default shell could not be saved,默认 shell 未能保存,既定のシェルを保存できませんでした,
 problem_report_kind_ai,,The assistant's answer could not be handled,无法处理 AI 的答复,AI の応答を処理できませんでした,
 problem_report_confirm,,Send,发送,送信,
-problem_report_sending,,Sending…,正在发送…,送信中…,
+problem_report_sending,,Sending,正在发送,送信中,done
 problem_report_sent,,The report was sent.,问题报告已发送。,レポートを送信しました。,
 problem_report_failed,,The report could not be sent. Check the network and try again.,问题报告发送失败。请检查网络后重试。,レポートを送信できませんでした。ネットワークを確認してもう一度お試しください。,
 problem_report_done,,Done,完成,完了,
@@ -876,7 +876,7 @@ plugin_page_number_range,,Enter a number from %1$s to %2$s,请输入 %1$s 到 %2
 plugin_page_number_min,,Enter %1$s or more,请输入不小于 %1$s 的数,%1$s 以上の数値を入力してください,
 plugin_page_number_max,,Enter %1$s or less,请输入不大于 %1$s 的数,%1$s 以下の数値を入力してください,
 plugin_item_current,,Current,当前,現在,
-plugin_page_working,,The plugin is working…,插件正在处理…,プラグインが処理しています…,done
+plugin_page_working,,The plugin is working,插件正在处理,プラグインが処理しています,done
 plugin_kind_environment_action,,Environment actions,环境操作,環境の操作,
 ssh_hosts_unreadable_title,,SSH host list could not be read,SSH 主机列表无法读取,SSH ホストの一覧を読み込めませんでした,
 ssh_hosts_unreadable_body,,The saved SSH hosts could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 主机，数据未做任何更改。,保存された SSH ホストを読み込めませんでした。データは変更も削除もされていません。,

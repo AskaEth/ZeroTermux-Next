@@ -175,7 +175,7 @@ save_sync_config,,Save sync settings,保存同步设置,Simpan pengaturan sinkro
 sync_config_saved,,Sync settings saved,已保存同步设置,Pengaturan sinkronisasi disimpan,done
 sync_now,,Sync now,立即同步,Sinkronkan sekarang,
 sync_restore,,Restore from remote,从远端恢复,Pulihkan dari jarak jauh,
-sync_running,,Syncing…,正在同步…,Menyinkronkan…,
+sync_running,,Syncing,正在同步,Menyinkronkan,done
 sync_last_never,,Never synced,未同步过,Belum pernah disinkronkan,
 sync_last_sync,,Last sync,上次同步,Sinkronisasi terakhir,
 sync_result_synced,,Sync complete,同步完成,Sinkronisasi selesai,
@@ -447,7 +447,7 @@ terminal_color_scheme,,Color scheme,配色方案,Skema warna,
 terminal_key_layout,,Extra keys,扩展按键,Tombol ekstra,
 option_default,,Default,默认,Default,
 plugin_done,,Done,完成,Selesai,
-plugin_panel_loading,,Loading…,正在加载…,Memuat…,
+plugin_panel_loading,,Loading,正在加载,Memuat,done
 plugin_panel_submit,,Submit,提交,Kirim,
 plugin_panel_empty,,Nothing to show,没有可显示的内容,Tidak ada yang dapat ditampilkan,
 plugin_script_failed,,The plugin could not complete the request.,插件未能完成请求。,Plugin tidak dapat menyelesaikan permintaan.,
@@ -766,7 +766,7 @@ problem_report_kind_data,,Saved data could not be read,保存的数据无法读�
 problem_report_kind_shell,,The default shell could not be saved,默认 shell 未能保存,Shell bawaan tidak dapat disimpan,
 problem_report_kind_ai,,The assistant's answer could not be handled,无法处理 AI 的答复,Jawaban asisten tidak dapat diproses,
 problem_report_confirm,,Send,发送,Kirim,
-problem_report_sending,,Sending…,正在发送…,Mengirim…,
+problem_report_sending,,Sending,正在发送,Mengirim,done
 problem_report_sent,,The report was sent.,问题报告已发送。,Laporan telah dikirim.,
 problem_report_failed,,The report could not be sent. Check the network and try again.,问题报告发送失败。请检查网络后重试。,Laporan tidak dapat dikirim. Periksa jaringan lalu coba lagi.,
 problem_report_done,,Done,完成,Selesai,
@@ -876,7 +876,7 @@ plugin_page_number_range,,Enter a number from %1$s to %2$s,请输入 %1$s 到 %2
 plugin_page_number_min,,Enter %1$s or more,请输入不小于 %1$s 的数,Masukkan %1$s atau lebih,
 plugin_page_number_max,,Enter %1$s or less,请输入不大于 %1$s 的数,Masukkan %1$s atau kurang,
 plugin_item_current,,Current,当前,Saat ini,
-plugin_page_working,,The plugin is working…,插件正在处理…,Plugin sedang memproses…,done
+plugin_page_working,,The plugin is working,插件正在处理,Plugin sedang memproses,done
 plugin_kind_environment_action,,Environment actions,环境操作,Aksi lingkungan,
 ssh_hosts_unreadable_title,,SSH host list could not be read,SSH 主机列表无法读取,Daftar host SSH tidak dapat dibaca,
 ssh_hosts_unreadable_body,,The saved SSH hosts could not be read. Nothing has been changed or deleted.,无法读取已保存的 SSH 主机，数据未做任何更改。,Host SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.,
