@@ -1,8 +1,10 @@
 package dev.zerotermux.terminal
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +14,7 @@ import dev.zerotermux.R
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.pluralStringResource
 import dev.zerotermux.common.stringResource
 
@@ -52,7 +55,7 @@ internal fun rememberSessionCloser(
 @Composable
 internal fun CloseSessionButton(onClick: () -> Unit) {
     ActionIconButton(onClick = onClick) {
-        AppIcon(R.drawable.ic_close, description = stringResource(R.string.close_session))
+        AppIcon(R.drawable.ic_close, modifier = Modifier.size(TRAILING_ICON_SIZE), description = stringResource(R.string.close_session))
     }
 }
 

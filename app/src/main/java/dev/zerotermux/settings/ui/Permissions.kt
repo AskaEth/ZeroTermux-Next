@@ -49,6 +49,8 @@ import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.RowGroup
+import dev.zerotermux.common.CHECK_BADGE_ICON_SIZE
+import dev.zerotermux.common.CHECK_BADGE_SIZE
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StatusGreen
 import dev.zerotermux.common.keepTogether
@@ -162,14 +164,14 @@ internal fun PermissionsPage(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Box(
-                                            Modifier.size(20.dp).background(StatusGreen, CircleShape),
+                                            Modifier.size(CHECK_BADGE_SIZE).background(StatusGreen, CircleShape),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
                                                 painterResource(R.drawable.ic_check),
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.surface,
-                                                modifier = Modifier.size(14.dp),
+                                                modifier = Modifier.size(CHECK_BADGE_ICON_SIZE),
                                             )
                                         }
                                         Text(stringResource(R.string.permission_granted), style = MaterialTheme.typography.labelLarge)

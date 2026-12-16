@@ -59,6 +59,9 @@ import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.INLINE_ICON_SIZE
+import dev.zerotermux.common.INLINE_PROGRESS_SIZE
+import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.RowGroup
@@ -277,7 +280,7 @@ internal fun EnvironmentDetails(
                             }
                             if (status == EnvironmentStatus.Running) {
                                 ActionTextButton(onClick = { onStop {} }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                    AppIcon(R.drawable.ic_stop, modifier = Modifier.padding(end = 8.dp).size(20.dp))
+                                    AppIcon(R.drawable.ic_stop, modifier = Modifier.padding(end = 8.dp).size(INLINE_ICON_SIZE))
                                     Text(stringResource(R.string.stop))
                                 }
                             }
@@ -406,9 +409,9 @@ internal fun EnvironmentDetails(
                                 trailingContent = {
                                     Crossfade(running, animationSpec = tween(SHORT_UI_TRANSITION_MS), label = "plugin action") { busy ->
                                         if (busy) {
-                                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
                                         } else {
-                                            Icon(painterResource(R.drawable.ic_chevron), contentDescription = null)
+                                            Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, modifier = Modifier.size(TRAILING_ICON_SIZE))
                                         }
                                     }
                                 },

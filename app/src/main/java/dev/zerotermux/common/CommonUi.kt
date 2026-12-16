@@ -204,7 +204,7 @@ internal fun AppActionRow(
             else -> detailContent
         }
         val leadingContent: (@Composable () -> Unit)? = leading ?: icon?.let { drawable ->
-            { Icon(painterResource(drawable), contentDescription = null, tint = labelColor) }
+            { Icon(painterResource(drawable), contentDescription = null, tint = labelColor, modifier = Modifier.size(LEADING_ICON_SIZE)) }
         }
         // A stacked value keeps its place above the detail lines; the trailing slot stays put.
         val trailingContent: (@Composable () -> Unit)? = if (stackValue) {
@@ -322,7 +322,7 @@ internal fun AddButton(onClick: () -> Unit) {
         modifier = Modifier.heightIn(min = 48.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
     ) {
-        AppIcon(R.drawable.ic_add, modifier = Modifier.size(20.dp))
+        AppIcon(R.drawable.ic_add, modifier = Modifier.size(INLINE_ICON_SIZE))
         Text(
             text = stringResource(R.string.add),
             modifier = Modifier.padding(start = 4.dp),
@@ -340,7 +340,7 @@ internal fun AppIcon(icon: Int, modifier: Modifier = Modifier, description: Stri
 internal fun SelectionCircle(selected: Boolean) {
     val colors = MaterialTheme.colorScheme
     Box(
-        Modifier.size(20.dp)
+        Modifier.size(CHECK_BADGE_SIZE)
             .background(if (selected) colors.primary else Color.Transparent, CircleShape)
             .border(1.5.dp, if (selected) colors.primary else colors.outline, CircleShape),
         contentAlignment = Alignment.Center,
@@ -350,7 +350,7 @@ internal fun SelectionCircle(selected: Boolean) {
                 painterResource(R.drawable.ic_check),
                 contentDescription = null,
                 tint = colors.onPrimary,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(CHECK_BADGE_ICON_SIZE),
             )
         }
     }
@@ -556,7 +556,7 @@ internal fun SegmentedChoice(
                         ) {
                             val icon: @Composable () -> Unit = {
                                 option.icon?.let {
-                                    Icon(painterResource(it), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                                    Icon(painterResource(it), contentDescription = null, tint = tint, modifier = Modifier.size(INLINE_ICON_SIZE))
                                 }
                             }
                             val label: @Composable () -> Unit = {
@@ -765,6 +765,24 @@ internal fun InlineTag(text: String, modifier: Modifier = Modifier) {
  * each other in place; at one height, a list scrolled to its end does not move when they swap.
  */
 internal val BOTTOM_BAR_HEIGHT = 72.dp
+
+/** 行首、顶栏及独立按钮图标尺寸。 */
+internal val LEADING_ICON_SIZE = 24.dp
+
+/** 行尾图标尺寸（右箭头、外链、行尾关闭等）。 */
+internal val TRAILING_ICON_SIZE = 20.dp
+
+/** 行内或按钮内跟随文字的图标尺寸（Material 按钮规格）。 */
+internal val INLINE_ICON_SIZE = 18.dp
+
+/** 行内跟随文字的小号加载指示器尺寸；独立大号指示器使用 Material 默认尺寸。 */
+internal val INLINE_PROGRESS_SIZE = 16.dp
+
+/** 对勾与状态圆圈徽标的外径尺寸。 */
+internal val CHECK_BADGE_SIZE = 20.dp
+
+/** 对勾与状态圆圈徽标内部图标尺寸。 */
+internal val CHECK_BADGE_ICON_SIZE = 14.dp
 
 /** Material's opacity for content that can't be used, so dimmed rows read the same everywhere. */
 private const val DISABLED_CONTENT_ALPHA = 0.38f

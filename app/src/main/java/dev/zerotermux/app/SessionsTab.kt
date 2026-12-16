@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,6 +33,7 @@ import dev.zerotermux.ai.AiChatState
 import dev.zerotermux.ai.AiChatStatus
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.common.BOTTOM_BAR_HEIGHT
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.EmptyState
@@ -239,7 +241,7 @@ internal fun SessionBatchBar(canClose: Boolean, onClose: () -> Unit) {
                 contentColor = MaterialTheme.colorScheme.error,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                AppIcon(R.drawable.ic_close, modifier = Modifier.padding(end = 8.dp))
+                AppIcon(R.drawable.ic_close, modifier = Modifier.padding(end = 8.dp).size(INLINE_ICON_SIZE))
                 Text(stringResource(R.string.close))
             }
         }

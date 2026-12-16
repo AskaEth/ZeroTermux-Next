@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.CenteredList
+import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.stringResource
@@ -141,7 +142,7 @@ internal fun ProblemReportScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
                     Text(
                         stringResource(R.string.problem_report_sending),
                         style = MaterialTheme.typography.bodyMedium,

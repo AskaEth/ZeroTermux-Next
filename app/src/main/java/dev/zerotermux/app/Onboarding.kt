@@ -6,6 +6,7 @@ import dev.zerotermux.common.pageBackward
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.PaddingValues
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.LEADING_ICON_SIZE
 import dev.zerotermux.common.ActionIconButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.height
@@ -217,7 +218,7 @@ private fun Statement(onRead: () -> Unit) {
                             painterResource(item.icon),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(LEADING_ICON_SIZE),
                         )
                     }
                     Column {

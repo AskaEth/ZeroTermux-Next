@@ -34,6 +34,7 @@ import dev.zerotermux.BuildConfig
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRow
@@ -171,7 +172,7 @@ private fun LinkRow(title: String, detail: String?, trailing: Int, onClickLabel:
             targetState = trailing,
             transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
             label = "link row icon",
-        ) { icon -> AppIcon(icon, modifier = Modifier.size(20.dp)) }
+        ) { icon -> AppIcon(icon, modifier = Modifier.size(TRAILING_ICON_SIZE)) }
     }
 }
 

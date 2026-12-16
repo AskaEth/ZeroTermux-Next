@@ -109,6 +109,9 @@ import dev.zerotermux.R
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.INLINE_ICON_SIZE
+import dev.zerotermux.common.INLINE_PROGRESS_SIZE
+import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRepeatableRow
@@ -614,7 +617,7 @@ internal fun TerminalScreen(
                                 trailingIcon = if (running) {
                                     {
                                         CircularProgressIndicator(
-                                            Modifier.size(18.dp),
+                                            Modifier.size(INLINE_PROGRESS_SIZE),
                                             strokeWidth = 2.dp,
                                         )
                                     }
@@ -889,7 +892,7 @@ internal fun TerminalScreen(
                         showSessions = false
                         onNew()
                     }) {
-                        AppIcon(R.drawable.ic_add, modifier = Modifier.padding(end = 4.dp).size(18.dp))
+                        AppIcon(R.drawable.ic_add, modifier = Modifier.padding(end = 4.dp).size(INLINE_ICON_SIZE))
                         Text(stringResource(R.string.new_session))
                     }
                 }
@@ -938,7 +941,7 @@ internal fun TerminalScreen(
                         },
                         trailingContent = {
                             ActionIconButton(onClick = { requestClose(tab.key) }) {
-                                AppIcon(R.drawable.ic_close, description = stringResource(R.string.close_session))
+                                AppIcon(R.drawable.ic_close, modifier = Modifier.size(TRAILING_ICON_SIZE), description = stringResource(R.string.close_session))
                             }
                         },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -1060,7 +1063,7 @@ private fun SessionTabStrip(
                                 painterResource(R.drawable.ic_ai),
                                 contentDescription = stringResource(R.string.ai_waiting_confirmation),
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(end = 6.dp).size(14.dp),
+                                modifier = Modifier.padding(end = 6.dp).size(INLINE_ICON_SIZE),
                             )
                         }
                         AnimatedContent(
@@ -1080,7 +1083,7 @@ private fun SessionTabStrip(
                             )
                         }
                         ActionIconButton(onClick = { onClose(tab.key) }) {
-                            AppIcon(R.drawable.ic_close, modifier = Modifier.size(18.dp), description = stringResource(R.string.close_session))
+                            AppIcon(R.drawable.ic_close, modifier = Modifier.size(TRAILING_ICON_SIZE), description = stringResource(R.string.close_session))
                         }
                     }
                 }

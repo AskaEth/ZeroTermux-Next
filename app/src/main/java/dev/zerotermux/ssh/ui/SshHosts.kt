@@ -51,6 +51,7 @@ import dev.zerotermux.common.hiddenWhile
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.keepTogether
@@ -296,7 +297,7 @@ private fun SshHostRow(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         if (connecting) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
                         } else {
                             Text(stringResource(R.string.connect), Modifier.clearAndSetSemantics {})
                         }

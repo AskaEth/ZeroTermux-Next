@@ -68,6 +68,9 @@ import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.INLINE_ICON_SIZE
+import dev.zerotermux.common.INLINE_PROGRESS_SIZE
+import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.SectionHeading
@@ -305,7 +308,7 @@ private fun ContinueRow(environment: LinuxEnvironment, time: String, onClick: ()
                 color = colors.primary,
             )
             Text(time, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(16.dp))
+            AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE))
         }
     }
 }
@@ -350,7 +353,7 @@ private fun FirstRunCard(
                     )
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                         Button(onClick = { onInstallRecommended(recommended) }, elevation = null) {
-                            AppIcon(R.drawable.ic_cloud_download, modifier = Modifier.padding(end = 8.dp).size(18.dp))
+                            AppIcon(R.drawable.ic_cloud_download, modifier = Modifier.padding(end = 8.dp).size(INLINE_ICON_SIZE))
                             Text(stringResource(R.string.install_distro, recommended.name))
                         }
                     }
@@ -566,7 +569,7 @@ private fun EnvironmentRow(
                                 ) { (busy, status, _) ->
                                     if (busy) {
                                         CircularProgressIndicator(
-                                            Modifier.size(20.dp),
+                                            Modifier.size(INLINE_PROGRESS_SIZE),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             strokeWidth = 2.dp,
                                         )
@@ -627,7 +630,7 @@ private fun EnvironmentBusy(label: Int) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CircularProgressIndicator(
-            Modifier.size(12.dp).clearAndSetSemantics {},
+            Modifier.size(INLINE_PROGRESS_SIZE).clearAndSetSemantics {},
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             strokeWidth = 2.dp,
         )
@@ -698,7 +701,7 @@ internal fun EnvironmentState(status: EnvironmentStatus, detail: String? = null,
             LineMark(MaterialTheme.typography.labelMedium) {
                 if (shownBusy && ValueAnimator.areAnimatorsEnabled()) {
                     CircularProgressIndicator(
-                        Modifier.size(12.dp).clearAndSetSemantics {},
+                        Modifier.size(INLINE_PROGRESS_SIZE).clearAndSetSemantics {},
                         color = dot,
                         strokeWidth = 2.dp,
                     )
@@ -784,7 +787,7 @@ private fun ActionIcon(label: Int) {
         R.string.continue_install -> R.drawable.ic_cloud_download
         else -> return
     }
-    AppIcon(icon, modifier = Modifier.padding(end = 8.dp).size(18.dp))
+    AppIcon(icon, modifier = Modifier.padding(end = 8.dp).size(INLINE_ICON_SIZE))
 }
 
 internal val RuntimeKind.label: Int

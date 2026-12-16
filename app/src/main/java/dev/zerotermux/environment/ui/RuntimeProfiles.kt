@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,6 +43,7 @@ import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.LEADING_ICON_SIZE
 import dev.zerotermux.common.AppTopBar
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
@@ -285,7 +287,7 @@ private fun RuntimeProfileEditor(
                     title = stringResource(if (isNew) R.string.runtime_profile_new else R.string.runtime_profile_edit),
                     navigationIcon = {
                         ActionIconButton(onClick = onDismiss) {
-                            AppIcon(R.drawable.ic_close, description = stringResource(R.string.cancel))
+                            AppIcon(R.drawable.ic_close, modifier = Modifier.size(LEADING_ICON_SIZE), description = stringResource(R.string.cancel))
                         }
                     },
                     actions = {

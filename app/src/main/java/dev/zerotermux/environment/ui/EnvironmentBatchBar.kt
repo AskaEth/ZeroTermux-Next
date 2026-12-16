@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.common.BOTTOM_BAR_HEIGHT
 import dev.zerotermux.common.stringResource
 
@@ -86,7 +88,7 @@ internal fun EnvironmentBatchBar(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                AppIcon(action.icon)
+                                AppIcon(action.icon, modifier = Modifier.size(INLINE_ICON_SIZE))
                                 Text(action.label, style = style, maxLines = 1)
                             }
                         } else {
@@ -94,7 +96,7 @@ internal fun EnvironmentBatchBar(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                AppIcon(action.icon)
+                                AppIcon(action.icon, modifier = Modifier.size(INLINE_ICON_SIZE))
                                 Text(
                                     action.label,
                                     style = MaterialTheme.typography.labelMedium,

@@ -54,6 +54,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AddButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.SectionHeading
@@ -336,7 +337,7 @@ internal fun SshKeysPage(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        AppIcon(R.drawable.ic_chevron)
+                        AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE))
                     }
                 }
             }

@@ -55,6 +55,7 @@ import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.FormActions
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.FieldLabel
@@ -250,7 +251,7 @@ private fun CheckResult(state: CheckState, modifier: Modifier = Modifier) {
             when (shown) {
                 CheckState.None -> Unit
                 CheckState.Checking -> {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
                     Text(stringResource(R.string.ai_testing), style = MaterialTheme.typography.bodyMedium)
                 }
                 is CheckState.Done -> when (val result = shown.result) {
@@ -344,7 +345,7 @@ private fun ConnectionForm(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                 trailingIcon = {
                     if (loadingModels) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
                     } else {
                         ActionIconButton(
                             enabled = addressValid,

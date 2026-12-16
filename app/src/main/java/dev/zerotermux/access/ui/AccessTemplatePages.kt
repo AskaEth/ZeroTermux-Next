@@ -41,6 +41,8 @@ import dev.zerotermux.common.rowBleed
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.INLINE_ICON_SIZE
+import dev.zerotermux.common.TRAILING_ICON_SIZE
 import dev.zerotermux.common.AppInfoRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
@@ -106,7 +108,7 @@ internal fun AccessName(name: String, fullAccess: Boolean) {
                 painterResource(R.drawable.ic_warning),
                 contentDescription = stringResource(R.string.access_full_access),
                 tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(INLINE_ICON_SIZE),
             )
         }
     }
@@ -172,7 +174,7 @@ private fun TemplateRow(template: AccessTemplate, onClick: () -> Unit) {
         modifier = Modifier.actionRow(onClick = onClick),
         headlineContent = { AccessName(template.displayName(), template.permission.fullAccess) },
         supportingContent = { Text(accessSummary(template.permission)) },
-        trailingContent = { AppIcon(R.drawable.ic_chevron) },
+        trailingContent = { AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE)) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }

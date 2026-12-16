@@ -47,6 +47,7 @@ import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
 import dev.zerotermux.common.RowGroup
+import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SegmentOption
 import dev.zerotermux.common.SegmentedChoice
@@ -310,7 +311,7 @@ internal fun AppearanceColors(selected: ThemeColor, dark: Boolean, onSelect: (Th
                                         painterResource(R.drawable.ic_check),
                                         contentDescription = null,
                                         tint = palette.onPrimary,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(INLINE_ICON_SIZE),
                                     )
                                 }
                             }

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.ai.AgentText
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.LEADING_ICON_SIZE
 import dev.zerotermux.common.PULSE_TRANSITION_MS
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StatusGreen
@@ -196,7 +197,7 @@ private fun Ending(icon: Int, tint: Color, text: String, onDismiss: () -> Unit, 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(LEADING_ICON_SIZE))
         Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = TerminalForeground)
         onReport?.let { report ->
             ActionTextButton(onClick = report, contentColor = TerminalAi) { Text(stringResource(R.string.problem_report_entry)) }
@@ -223,6 +224,6 @@ private fun AiMark(pulsing: Boolean) {
         painterResource(R.drawable.ic_ai),
         contentDescription = null,
         tint = TerminalAi,
-        modifier = Modifier.size(22.dp).alpha(alpha),
+        modifier = Modifier.size(LEADING_ICON_SIZE).alpha(alpha),
     )
 }

@@ -56,6 +56,8 @@ import dev.zerotermux.ai.AiChatStatus
 import dev.zerotermux.ai.AiUsage
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.INLINE_ICON_SIZE
+import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.actionRow
@@ -246,7 +248,7 @@ private fun Conversation(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
                     Text(
                         stringResource(if (status == AiChatStatus.Compacting) R.string.ai_compacting else R.string.ai_agent_thinking),
                         style = MaterialTheme.typography.bodyMedium,
@@ -423,7 +425,7 @@ private fun ModelButton(
             modifier = Modifier.heightIn(min = 48.dp),
         ) {
             Text(model, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
-            AppIcon(R.drawable.ic_expand_more, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+            AppIcon(R.drawable.ic_expand_more, modifier = Modifier.padding(start = 4.dp).size(INLINE_ICON_SIZE))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val list = models
@@ -432,7 +434,7 @@ private fun ModelButton(
                     text = { Text(stringResource(R.string.ai_models_loading)) },
                     onClick = {},
                     enabled = false,
-                    leadingIcon = { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) },
+                    leadingIcon = { CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp) },
                 )
             } else {
                 (listOf(model) + list.filter { it != model }).forEach { id ->
@@ -443,7 +445,7 @@ private fun ModelButton(
                             if (id != model) onSwitchModel(id)
                         },
                         trailingIcon = if (id == model) {
-                            { AppIcon(R.drawable.ic_check, modifier = Modifier.size(18.dp)) }
+                            { AppIcon(R.drawable.ic_check, modifier = Modifier.size(INLINE_ICON_SIZE)) }
                         } else null,
                     )
                 }

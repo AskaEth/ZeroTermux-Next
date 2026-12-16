@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppIcon
+import dev.zerotermux.common.INLINE_ICON_SIZE
 import dev.zerotermux.common.BOTTOM_BAR_HEIGHT
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.actionSelection
@@ -452,7 +454,7 @@ internal fun SessionBatchRail(canClose: Boolean, onClose: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                AppIcon(R.drawable.ic_close)
+                AppIcon(R.drawable.ic_close, modifier = Modifier.size(INLINE_ICON_SIZE))
                 Text(
                     stringResource(R.string.close),
                     style = MaterialTheme.typography.labelMedium,

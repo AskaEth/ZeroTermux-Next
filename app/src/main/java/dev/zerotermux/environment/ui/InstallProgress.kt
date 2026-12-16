@@ -45,6 +45,9 @@ import dev.zerotermux.common.formatTransferRate
 import dev.zerotermux.common.rememberTransferRate
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.RowGroup
+import dev.zerotermux.common.CHECK_BADGE_ICON_SIZE
+import dev.zerotermux.common.CHECK_BADGE_SIZE
+import dev.zerotermux.common.INLINE_PROGRESS_SIZE
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.FACT_SEPARATOR
@@ -256,19 +259,19 @@ private fun PhaseRow(label: String, state: PhaseState, fraction: Float, detail: 
                 ) { shown ->
                     when (shown) {
                         PhaseState.Done -> Box(
-                            Modifier.size(22.dp).background(StatusGreen, CircleShape),
+                            Modifier.size(CHECK_BADGE_SIZE).background(StatusGreen, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(painterResource(R.drawable.ic_check), null, tint = colors.surface, modifier = Modifier.size(16.dp))
+                            Icon(painterResource(R.drawable.ic_check), null, tint = colors.surface, modifier = Modifier.size(CHECK_BADGE_ICON_SIZE))
                         }
-                        PhaseState.Active -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                        PhaseState.Active -> CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.5.dp)
                         PhaseState.Failed -> Box(
-                            Modifier.size(22.dp).background(colors.error, CircleShape),
+                            Modifier.size(CHECK_BADGE_SIZE).background(colors.error, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(painterResource(R.drawable.ic_close), null, tint = colors.onError, modifier = Modifier.size(16.dp))
+                            Icon(painterResource(R.drawable.ic_close), null, tint = colors.onError, modifier = Modifier.size(CHECK_BADGE_ICON_SIZE))
                         }
-                        PhaseState.Pending -> Box(Modifier.size(20.dp).border(2.dp, colors.outlineVariant, CircleShape))
+                        PhaseState.Pending -> Box(Modifier.size(CHECK_BADGE_SIZE).border(2.dp, colors.outlineVariant, CircleShape))
                     }
                 }
             }
