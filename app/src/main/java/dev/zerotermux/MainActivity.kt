@@ -26,6 +26,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -145,7 +146,10 @@ class MainActivity : ComponentActivity() {
             // its colors, decides the icons' brightness while it is shown.
             val systemBars = remember { mutableStateOf<Boolean?>(null) }
             val barsDark = systemBars.value ?: dark
-            LaunchedEffect(barsDark) {
+            val configuration = LocalConfiguration.current
+            // Re-apply after configuration changes: configChanges keeps the activity alive on
+            // in-place locale switches while the system resets decor bar appearance to theme defaults.
+            LaunchedEffect(barsDark, configuration) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.isAppearanceLightStatusBars = !barsDark
                 controller.isAppearanceLightNavigationBars = !barsDark
