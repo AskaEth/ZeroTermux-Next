@@ -34,8 +34,8 @@
     <string name="runtime_root_refused">没有获得 root 授权</string>
     <string name="runtime_root_failed">root 授权请求失败</string>
     <string name="runtime_checking">正在检查</string>
-    <string name="runtime_profile">配置方案</string>
-    <string name="runtime_profiles">运行配置</string>
+    <string name="runtime_profile">方案</string>
+    <string name="runtime_profiles">配置方案</string>
     <string name="runtime_profile_default">默认</string>
     <string name="runtime_profile_new">新建方案</string>
     <string name="runtime_profile_edit">编辑方案</string>
@@ -174,8 +174,8 @@
     <string name="sync_worker_url">Worker 地址</string>
     <string name="sync_optional_user">用户名（可选）</string>
     <string name="sync_optional_directory">远程目录（可选）</string>
-    <string name="save_sync_config">保存配置</string>
-    <string name="sync_config_saved">已保存配置</string>
+    <string name="save_sync_config">保存同步设置</string>
+    <string name="sync_config_saved">已保存同步设置</string>
     <string name="sync_now">立即同步</string>
     <string name="sync_restore">从远端恢复</string>
     <string name="sync_running">正在同步…</string>
@@ -246,7 +246,7 @@
     <string name="sync_item_navigation">导航</string>
     <string name="sync_item_language">语言</string>
     <string name="sync_section_hosts">SSH 主机</string>
-    <string name="sync_section_profiles">运行配置</string>
+    <string name="sync_section_profiles">配置方案</string>
     <string name="sync_section_plugins">插件</string>
     <string name="sync_section_settings">外观与语言</string>
     <string name="sync_section_keys">SSH 私钥</string>
@@ -342,7 +342,9 @@
     <string name="clear_selection">清除全选</string>
     <string name="action_export">导出</string>
     <string name="action_delete">删除</string>
-    <string name="batch_export_result">共 %2$d 个环境，已导出 %1$d 个。</string>
+    <plurals name="batch_export_result">
+        <item quantity="other">共 %2$d 个环境，已导出 %1$d 个。</item>
+    </plurals>
     <string name="batch_delete_configs_only">所选环境中的文件将一并删除，无法恢复。</string>
     <plurals name="close_sessions_confirm">
         <item quantity="other">关闭 %d 个会话？</item>
@@ -507,7 +509,9 @@
     <string name="plugin_secret_show">显示密钥</string>
     <string name="plugin_secret_hide">隐藏密钥</string>
     <string name="plugin_secret_clear">清除</string>
-    <string name="plugin_task_schedule">每 %1$d 分钟</string>
+    <plurals name="plugin_task_schedule">
+        <item quantity="other">每 %1$d 分钟</item>
+    </plurals>
     <string name="plugin_task_stopped">已停止</string>
     <string name="plugin_task_never_run">尚未运行</string>
     <string name="plugin_task_last_run">上次运行 %1$s</string>
@@ -687,7 +691,7 @@
     <string name="ai_assistant">AI 助手</string>
     <string name="ai_enable">启用 AI 助手</string>
     <string name="ai_enable_body">允许 AI 在终端中协助执行任务，可随时中止。</string>
-    <string name="ai_off">未开启</string>
+    <string name="ai_off">已关闭</string>
     <string name="ai_no_connection">未设置连接</string>
     <string name="ai_connection">连接方式</string>
     <string name="ai_format">接口格式</string>
@@ -940,8 +944,8 @@
     <string name="ssh_hosts_unreadable_body">无法读取已保存的 SSH 主机，数据未做任何更改。</string>
     <string name="ssh_keys_unreadable_title">SSH 密钥无法读取</string>
     <string name="ssh_keys_unreadable_body">无法读取已保存的 SSH 密钥，数据未做任何更改。</string>
-    <string name="runtime_profiles_unreadable_title">运行配置无法读取</string>
-    <string name="runtime_profiles_unreadable_body">无法读取已保存的运行配置，数据未做任何更改。</string>
+    <string name="runtime_profiles_unreadable_title">配置方案无法读取</string>
+    <string name="runtime_profiles_unreadable_body">无法读取已保存的配置方案，数据未做任何更改。</string>
     <string name="stored_data_unreadable">无法读取</string>
     <string name="ai_sessions">AI 会话</string>
     <string name="ai_session_working">AI 正在工作</string>
@@ -970,7 +974,7 @@
     <string name="plugin_kind_hook">环境创建、启动、停止和会话打开时运行的脚本</string>
     <string name="plugin_kind_terminal_status">终端状态行</string>
     <string name="plugin_kind_secret">由你填写的密钥</string>
-    <string name="plugin_exec_modify_environment">修改环境的名称、运行配置和登录 Shell</string>
+    <string name="plugin_exec_modify_environment">修改环境的名称、配置方案和登录 Shell</string>
     <string name="plugin_page_info">关于本页</string>
     <string name="ai_address_hint_openai">https://服务地址/v1</string>
     <string name="ai_address_hint_anthropic">https://服务地址</string>
@@ -1055,7 +1059,7 @@
     <string name="access_zone_ssh">SSH</string>
     <string name="access_zone_plugins">插件</string>
     <string name="access_zone_sync">同步</string>
-    <string name="access_zone_profiles">运行配置</string>
+    <string name="access_zone_profiles">配置方案</string>
     <string name="access_zone_settings">设置</string>
     <string name="access_level_none">不可用</string>
     <string name="access_level_read">只读</string>
@@ -1107,7 +1111,7 @@
     <string name="mcp_services_empty">尚未添加 MCP 服务。添加后，在客户端中填写服务地址与访问令牌。</string>
     <string name="mcp_services_empty_title">还没有 MCP 服务</string>
     <string name="mcp_services_empty_body">添加后，在客户端中填写服务地址与访问令牌。</string>
-    <string name="mcp_service_disabled">已停用</string>
+    <string name="mcp_service_disabled">已关闭</string>
     <string name="mcp_token">访问令牌</string>
     <string name="mcp_token_show">显示</string>
     <string name="mcp_token_none">还没有令牌</string>
@@ -1127,7 +1131,7 @@
     <string name="mcp_service_new">添加 MCP 服务</string>
     <string name="mcp_service_name">名称</string>
     <string name="mcp_service_create">添加</string>
-    <string name="mcp_off">已停用</string>
+    <string name="mcp_off">已关闭</string>
     <string name="remote_access_enable">启用远程访问</string>
     <string name="remote_access_enable_note">在局域网中通过 HTTPS 提供，端口 %1$d，每个浏览器需先在手机上配对。</string>
     <string name="remote_access_certificate">证书</string>

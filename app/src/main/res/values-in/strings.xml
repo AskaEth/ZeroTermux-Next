@@ -36,7 +36,7 @@
     <string name="runtime_root_failed">Permintaan otorisasi root gagal</string>
     <string name="runtime_checking">Memeriksa</string>
     <string name="runtime_profile">Konfigurasi</string>
-    <string name="runtime_profiles">Konfigurasi runtime</string>
+    <string name="runtime_profiles">Konfigurasi</string>
     <string name="runtime_profile_default">Default</string>
     <string name="runtime_profile_new">Konfigurasi baru</string>
     <string name="runtime_profile_edit">Edit konfigurasi</string>
@@ -172,8 +172,8 @@
     <string name="sync_worker_url">URL Worker</string>
     <string name="sync_optional_user">Nama pengguna (opsional)</string>
     <string name="sync_optional_directory">Folder jarak jauh (opsional)</string>
-    <string name="save_sync_config">Simpan konfigurasi</string>
-    <string name="sync_config_saved">Konfigurasi disimpan</string>
+    <string name="save_sync_config">Simpan pengaturan sinkronisasi</string>
+    <string name="sync_config_saved">Pengaturan sinkronisasi disimpan</string>
     <string name="sync_now">Sinkronkan sekarang</string>
     <string name="sync_restore">Pulihkan dari jarak jauh</string>
     <string name="sync_running">Menyinkronkan…</string>
@@ -241,7 +241,7 @@
     <string name="sync_item_navigation">Navigasi</string>
     <string name="sync_item_language">Bahasa</string>
     <string name="sync_section_hosts">Host SSH</string>
-    <string name="sync_section_profiles">Profil runtime</string>
+    <string name="sync_section_profiles">Konfigurasi</string>
     <string name="sync_section_plugins">Plugin</string>
     <string name="sync_section_settings">Tampilan dan bahasa</string>
     <string name="sync_section_keys">Kunci privat SSH</string>
@@ -331,7 +331,6 @@
     <string name="clear_selection">Kosongkan pilihan</string>
     <string name="action_export">Ekspor</string>
     <string name="action_delete">Hapus</string>
-    <string name="batch_export_result">%1$d dari %2$d lingkungan diekspor.</string>
     <string name="batch_delete_configs_only">File di lingkungan yang dipilih akan ikut terhapus dan tidak dapat dipulihkan.</string>
     <string name="batch_delete_ssh_hosts">Sesi host SSH yang dipilih berakhir dan kunci host tepercayanya dihapus. Kunci yang dipakai untuk masuk tetap ada di Kunci SSH.</string>
     <string name="add_environment">Tambah lingkungan</string>
@@ -451,7 +450,6 @@
     <string name="plugin_secret_show">Tampilkan rahasia</string>
     <string name="plugin_secret_hide">Sembunyikan rahasia</string>
     <string name="plugin_secret_clear">Hapus</string>
-    <string name="plugin_task_schedule">Setiap %1$d menit</string>
     <string name="plugin_task_stopped">Dihentikan</string>
     <string name="plugin_task_never_run">Belum pernah dijalankan</string>
     <string name="plugin_task_last_run">Terakhir dijalankan %1$s</string>
@@ -855,8 +853,8 @@
     <string name="ssh_hosts_unreadable_body">Host SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
     <string name="ssh_keys_unreadable_title">Kunci SSH tidak dapat dibaca</string>
     <string name="ssh_keys_unreadable_body">Kunci SSH yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
-    <string name="runtime_profiles_unreadable_title">Konfigurasi runtime tidak dapat dibaca</string>
-    <string name="runtime_profiles_unreadable_body">Konfigurasi runtime yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
+    <string name="runtime_profiles_unreadable_title">Konfigurasi tidak dapat dibaca</string>
+    <string name="runtime_profiles_unreadable_body">Konfigurasi yang tersimpan tidak dapat dibaca. Tidak ada yang diubah atau dihapus.</string>
     <string name="stored_data_unreadable">Tidak dapat dibaca</string>
     <string name="ai_sessions">Sesi AI</string>
     <string name="ai_session_working">AI sedang bekerja</string>
@@ -885,7 +883,7 @@
     <string name="plugin_kind_hook">Skrip yang berjalan saat lingkungan dibuat, dimulai, atau dihentikan, atau sesi dibuka</string>
     <string name="plugin_kind_terminal_status">Baris status terminal</string>
     <string name="plugin_kind_secret">Rahasia yang Anda masukkan</string>
-    <string name="plugin_exec_modify_environment">Mengubah nama, konfigurasi runtime, dan shell login lingkungan</string>
+    <string name="plugin_exec_modify_environment">Mengubah nama, konfigurasi, dan shell login lingkungan</string>
     <string name="plugin_page_info">Tentang halaman ini</string>
     <string name="ai_address_hint_openai">https://service.example/v1</string>
     <string name="ai_address_hint_anthropic">https://service.example</string>
@@ -963,7 +961,7 @@
     <string name="access_zone_ssh">SSH</string>
     <string name="access_zone_plugins">Plugin</string>
     <string name="access_zone_sync">Sinkronisasi</string>
-    <string name="access_zone_profiles">Konfigurasi runtime</string>
+    <string name="access_zone_profiles">Konfigurasi</string>
     <string name="access_zone_settings">Pengaturan</string>
     <string name="access_level_none">Tidak ada</string>
     <string name="access_level_read">Lihat</string>
@@ -1078,6 +1076,9 @@
     <plurals name="sync_keys_import">
         <item quantity="other">Akan mengimpor %1$d kunci privat</item>
     </plurals>
+    <plurals name="batch_export_result">
+        <item quantity="other">%1$d dari %2$d lingkungan diekspor.</item>
+    </plurals>
     <plurals name="close_sessions_confirm">
         <item quantity="other">Tutup %d sesi?</item>
     </plurals>
@@ -1122,6 +1123,9 @@
     </plurals>
     <plurals name="days_ago">
         <item quantity="other">%d hari yang lalu</item>
+    </plurals>
+    <plurals name="plugin_task_schedule">
+        <item quantity="other">Setiap %1$d menit</item>
     </plurals>
     <plurals name="switch_session">
         <item quantity="other">Ganti sesi, %d terbuka</item>
