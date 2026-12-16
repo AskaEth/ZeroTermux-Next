@@ -8,7 +8,6 @@ import dev.zerotermux.ai.AiChatStatus
 import dev.zerotermux.ai.AiApproval
 import dev.zerotermux.common.pluralStringResource
 import androidx.compose.ui.platform.LocalContext
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -21,12 +20,14 @@ import android.view.inputmethod.InputMethodManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -115,6 +116,7 @@ import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.actionSelection
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.relativeTime
+import dev.zerotermux.common.rememberCopyConfirmation
 import dev.zerotermux.common.rememberNow
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.plugins.PluginTerminalColors
@@ -291,6 +293,7 @@ internal fun TerminalScreen(
     // Each session's surface gets its own requester; the top-bar toggle focuses the current one.
     val focusRequests = remember { mutableMapOf<String, FocusRequester>() }
     val context = LocalContext.current
+    val clipboard = rememberCopyConfirmation(context)
     // Per session, so switching sessions keeps what each one has on its command line and screen.
     val runtime = workspace.runtime(current.key, terminalColors)
     // One agent per session, created by its first task; before that there is nothing to show.
@@ -494,6 +497,7 @@ internal fun TerminalScreen(
                         tabs = tabs,
                         currentKey = current.key,
                         aiWaiting = waitingBadges,
+                        copiedKey = clipboard.copied,
                         onSelect = onSelect,
                         onNew = onNew,
                         onClose = ::requestClose,
@@ -502,13 +506,20 @@ internal fun TerminalScreen(
                 } else {
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            facts(stringResource(R.string.session_number, current.number), current.directory),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        AnimatedContent(
+                            targetState = clipboard.copied == current.key,
+                            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                            label = "terminal clipboard copied",
+                        ) { copied ->
+                            Text(
+                                if (copied) stringResource(R.string.copied_to_clipboard)
+                                else facts(stringResource(R.string.session_number, current.number), current.directory),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 val switchLabel = pluralStringResource(R.plurals.switch_session, tabs.size, tabs.size)
@@ -629,7 +640,7 @@ internal fun TerminalScreen(
         }
 
         AnimatedVisibility(visible = showTabStrip) {
-            SessionTabStrip(tabs, current.key, waitingBadges, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
+            SessionTabStrip(tabs, current.key, waitingBadges, clipboard.copied, onSelect = onSelect, onNew = onNew, onClose = ::requestClose)
         }
 
         // Terminal body and floating extra-keys overlay share the remaining viewport so the extra
@@ -669,8 +680,9 @@ internal fun TerminalScreen(
                         null
                     }
                     shownRuntime.onClipboardCopy = { text ->
-                        val clipboard = context.getSystemService(ClipboardManager::class.java)
-                        clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
+                        view.post {
+                            clipboard.copy("", text, item = key)
+                        }
                     }
                     focusRequests[key] = requester
                 }
@@ -1009,6 +1021,7 @@ private fun SessionTabStrip(
     tabs: List<TerminalTab>,
     currentKey: String,
     aiWaiting: Set<String>,
+    copiedKey: String? = null,
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onClose: (String) -> Unit,
@@ -1046,15 +1059,22 @@ private fun SessionTabStrip(
                                 modifier = Modifier.padding(end = 6.dp).size(14.dp),
                             )
                         }
-                        Text(
-                            facts(
-                                stringResource(R.string.session_number, tab.number),
-                                tab.directory,
-                                stringResource(R.string.session_ended).takeIf { tab.ended },
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                        )
+                        AnimatedContent(
+                            targetState = tab.key == currentKey && copiedKey == tab.key,
+                            transitionSpec = { fadeIn(tween(SHORT_UI_TRANSITION_MS)) togetherWith fadeOut(tween(SHORT_UI_TRANSITION_MS)) },
+                            label = "tab clipboard copied",
+                        ) { copied ->
+                            Text(
+                                if (copied) stringResource(R.string.copied_to_clipboard)
+                                else facts(
+                                    stringResource(R.string.session_number, tab.number),
+                                    tab.directory,
+                                    stringResource(R.string.session_ended).takeIf { tab.ended },
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                            )
+                        }
                         ActionIconButton(onClick = { onClose(tab.key) }) {
                             AppIcon(R.drawable.ic_close, modifier = Modifier.size(18.dp), description = stringResource(R.string.close_session))
                         }
