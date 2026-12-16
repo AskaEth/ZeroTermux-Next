@@ -433,6 +433,11 @@ internal fun PluginDetail(
     pluginNames: Map<String, LocalizedText> = emptyMap(),
     /** Installed plugins that would stop working if this one were uninstalled, by name. */
     uninstallAffects: List<String> = emptyList(),
+    /**
+     * "Installed in" and "Enabled" for a plugin that declares no settings and so has no page of
+     * its own; null when its page carries them.
+     */
+    controls: PluginControls? = null,
     modifier: Modifier = Modifier,
 ) {
     val name = entry.name.resolve()
@@ -580,6 +585,13 @@ internal fun PluginDetail(
                             }
                         }
                     }
+                }
+            }
+        }
+        if (install != null && controls != null) {
+            item(key = "controls") {
+                Column(Modifier.animateItem()) {
+                    PluginInstallControls(entry, install, environments, controls.onEnabled, controls.onScope, controls.disableAffects)
                 }
             }
         }
@@ -1545,8 +1557,8 @@ internal fun PluginTargetsDialog(
 /**
  * An installed plugin's own page (doc/design.md, "插件"): where it is installed and whether it
  * is on, then the settings interface its author declared, drawn in place. The page's top bar
- * carries the info button to [PluginDetail]; a plugin that declares no settings shows only the
- * two rows.
+ * carries the info button to [PluginDetail]. A plugin that declares no settings has no page of
+ * its own and opens on [PluginDetail], which then carries the same two rows.
  */
 @Composable
 internal fun PluginHome(
@@ -1562,43 +1574,12 @@ internal fun PluginHome(
     settings: (@Composable (Modifier) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val name = entry.name.resolve()
-    var choosingTargets by rememberSaveable { mutableStateOf(false) }
-    var confirmDisable by rememberSaveable { mutableStateOf(false) }
-    val targets = environments.filter { entry.appliesTo(it) }
-    val tampered = entry.installed?.tampered == true
-    val dependencyBlocked = entry.installed?.dependencyBlocked == true
     Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f)) {
             // The two rows take the list's 16 dp inset like every other page, so their text
             // lines up at the same edge; the plugin's own settings below keep their own.
             Column(Modifier.padding(horizontal = 16.dp)) {
-                // A plugin that only contributes data files ignores environment scope, so offering
-                // "installed in" would promise a choice that changes nothing.
-                if (!entry.dataOnly) {
-                    val chosen = install.environments
-                    AppActionRow(
-                        label = stringResource(R.string.plugin_installed_in),
-                        value = if (chosen == null) {
-                            stringResource(R.string.all_environments)
-                        } else {
-                            environments.filter { it.id in chosen }.map { it.displayName() }
-                                .joinToString(stringResource(R.string.list_separator))
-                        },
-                        onClick = { choosingTargets = true },
-                    )
-                }
-                // A tampered plugin cannot be switched back on, nor one whose dependencies are
-                // unmet: the details say what to fix.
-                if (!tampered && !dependencyBlocked) {
-                    SwitchRow(
-                        label = stringResource(R.string.plugin_enabled),
-                        checked = install.enabled,
-                        onChecked = { on ->
-                            if (!on && disableAffects.isNotEmpty()) confirmDisable = true else onEnabled(on)
-                        },
-                    )
-                }
+                PluginInstallControls(entry, install, environments, onEnabled, onScope, disableAffects)
             }
             AnimatedVisibility(
                 visible = install.enabled && settings != null,
@@ -1609,6 +1590,60 @@ internal fun PluginHome(
                 settings?.invoke(Modifier.fillMaxSize().padding(top = 8.dp))
             }
         }
+    }
+}
+
+/** The callbacks [PluginInstallControls] needs, handed to [PluginDetail] when it carries them. */
+internal class PluginControls(
+    val onEnabled: (Boolean) -> Unit,
+    val onScope: (Set<Long>?) -> Unit,
+    val disableAffects: List<String>,
+)
+
+/**
+ * "Installed in" and "Enabled" for an installed plugin, with their dialogs. Shown on the
+ * plugin's own page, or on its details when it declares no settings and so has no page.
+ */
+@Composable
+internal fun PluginInstallControls(
+    entry: PluginEntry,
+    install: PluginInstall,
+    environments: List<LinuxEnvironment>,
+    onEnabled: (Boolean) -> Unit,
+    onScope: (Set<Long>?) -> Unit,
+    disableAffects: List<String>,
+) {
+    val name = entry.name.resolve()
+    var choosingTargets by rememberSaveable { mutableStateOf(false) }
+    var confirmDisable by rememberSaveable { mutableStateOf(false) }
+    val targets = environments.filter { entry.appliesTo(it) }
+    val tampered = entry.installed?.tampered == true
+    val dependencyBlocked = entry.installed?.dependencyBlocked == true
+    // A plugin that only contributes data files ignores environment scope, so offering
+    // "installed in" would promise a choice that changes nothing.
+    if (!entry.dataOnly) {
+        val chosen = install.environments
+        AppActionRow(
+            label = stringResource(R.string.plugin_installed_in),
+            value = if (chosen == null) {
+                stringResource(R.string.all_environments)
+            } else {
+                environments.filter { it.id in chosen }.map { it.displayName() }
+                    .joinToString(stringResource(R.string.list_separator))
+            },
+            onClick = { choosingTargets = true },
+        )
+    }
+    // A tampered plugin cannot be switched back on, nor one whose dependencies are
+    // unmet: the details say what to fix.
+    if (!tampered && !dependencyBlocked) {
+        SwitchRow(
+            label = stringResource(R.string.plugin_enabled),
+            checked = install.enabled,
+            onChecked = { on ->
+                if (!on && disableAffects.isNotEmpty()) confirmDisable = true else onEnabled(on)
+            },
+        )
     }
     if (choosingTargets) {
         PluginTargetsDialog(

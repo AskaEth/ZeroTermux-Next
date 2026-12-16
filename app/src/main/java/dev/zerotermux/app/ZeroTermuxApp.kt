@@ -122,6 +122,7 @@ import dev.zerotermux.plugins.entry.PluginEntryInvalidReason
 import dev.zerotermux.plugins.entry.PluginEntryTarget
 import dev.zerotermux.plugins.data.PluginEntryPinResult
 import dev.zerotermux.plugins.ui.PluginApplyDialog
+import dev.zerotermux.plugins.ui.PluginControls
 import dev.zerotermux.plugins.ui.PluginDetail
 import dev.zerotermux.plugins.ui.PluginImportConfirm
 import dev.zerotermux.plugins.ui.PluginImportErrorDialog
@@ -809,6 +810,11 @@ internal fun ZeroTermuxApp(
 
     // The install ran on the view model's scope; its outcome still routes the way the
     // confirm callback did — the plugin page on success, back plus the error dialog else.
+    // An installed plugin with a settings interface opens on its own page; one without, or one
+    // that is only offered, opens on its details, which then carry "installed in" and "enabled".
+    fun hasPluginPage(id: String) = realPlugins.find { it.id == id }
+        ?.settings(snapshot.environments, profiles::profileFor, model.pluginRuntime::supportsScripts) != null
+    fun pluginPageFor(id: String) = if (hasPluginPage(id)) Page.PluginHome else Page.PluginDetail
     val pluginImportResult by model.pluginImportResult.collectAsStateWithLifecycle()
     LaunchedEffect(pluginImportResult) {
         val result = pluginImportResult ?: return@LaunchedEffect
@@ -818,7 +824,7 @@ internal fun ZeroTermuxApp(
             is PluginImportResult.Installed -> {
                 nav.pluginId = result.pluginId
                 nav.pluginFromDetails = false
-                nav.page = Page.PluginHome
+                nav.page = pluginPageFor(result.pluginId)
             }
             else -> {
                 closePage()
@@ -904,8 +910,6 @@ internal fun ZeroTermuxApp(
     LaunchedEffect(nav.page, environment) {
         if (nav.page == Page.Details && environment == null) closePage()
     }
-    // An installed plugin opens on its own page; one that is only offered opens on its details.
-    fun pluginPageFor(id: String) = if (realPlugins.any { it.id == id }) Page.PluginHome else Page.PluginDetail
     LaunchedEffect(nav.page, nav.pluginId, realPlugins, catalogPluginItems) {
         if (nav.page == Page.PluginDetail &&
             catalogPluginItems.none { it.id == nav.pluginId } && realPlugins.none { it.id == nav.pluginId }
@@ -1612,6 +1616,17 @@ internal fun ZeroTermuxApp(
                             uninstallAffects = remember(realPlugins, entry.id) {
                                 model.plugins.affectedByUninstall(entry.id).map { it.pluginId }
                             }.map { pluginNames[it]?.resolve() ?: it },
+                            controls = if (!nav.pluginDetailFromHome && realPlugins.any { it.id == entry.id }) {
+                                PluginControls(
+                                    onEnabled = { model.plugins.setEnabled(entry.id, it) },
+                                    onScope = { model.plugins.setScope(entry.id, it) },
+                                    disableAffects = remember(realPlugins, entry.id) {
+                                        model.plugins.affectedByDisable(entry.id).map { it.pluginId }
+                                    }.map { pluginNames[it]?.resolve() ?: it },
+                                )
+                            } else {
+                                null
+                            },
                             modifier = modifier,
                         )
                     }
