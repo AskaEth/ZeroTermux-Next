@@ -523,7 +523,7 @@ class RemoteHttpRouteTest {
         )
         val store = newStore()
         store.addPairedBrowser("Test browser", "pair-credential")
-        store.setPermission(ServicePermission.Template(templateId))
+        store.setPermission(ServicePermission.TemplateRef(templateId))
         val observer = FakeTerminalObserver()
         val session = RemoteSession(10L, 1L, 1, "/", null, null, 0L, null, null)
         val httpRoute = route(
@@ -546,7 +546,7 @@ class RemoteHttpRouteTest {
             UserAccessTemplate(
                 id = templateId,
                 name = "ReadOnly",
-                permission = AccessPermission(zones = mapOf(AccessZone.Sessions to AccessLevel.View)),
+                permission = AccessPermission(zones = mapOf(AccessZone.Sessions to AccessLevel.ReadOnly)),
             ),
         )
         withTimeout(3_000) { sessionJob.join() }
