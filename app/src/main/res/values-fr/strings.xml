@@ -260,6 +260,8 @@
     <string name="sync_auto_hint">Vérifié à chaque retour dans l\'application : tant que le distant n\'a pas changé, les modifications de configuration sont envoyées au plus une fois toutes les 24 heures ; les modifications distantes sont seulement signalées, jamais téléchargées. Les clés privées ne sont pas incluses.</string>
     <string name="sync_snapshots">Versions avant synchronisation</string>
     <string name="sync_snapshots_empty">Aucune pour l\'instant</string>
+    <string name="sync_snapshots_empty_title">Aucune version avant synchronisation</string>
+    <string name="sync_snapshots_empty_body">Une copie de la configuration précédente est conservée ici avant qu’une synchronisation ou une restauration ne la remplace.</string>
     <string name="sync_snapshot_origin_local">Cet appareil</string>
     <string name="sync_snapshot_origin_remote">Distant</string>
     <string name="sync_snapshot_restore">Restaurer</string>
@@ -292,6 +294,7 @@
     <string name="catalog_unreachable">Impossible de joindre le service de téléchargement. Vérifiez la connexion et réessayez.</string>
     <string name="catalog_cached">Affichage de la liste en cache du %1$s.</string>
     <string name="catalog_empty">Aucune distribution n\'est disponible pour le moment.</string>
+    <string name="catalog_empty_title">Aucune distribution disponible</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Partagé par %1$s</string>
     <string name="from_local">Importer depuis un fichier</string>
@@ -576,6 +579,8 @@
     <string name="ssh_key_passphrase_purpose">Si définie, la clé la demande à chaque utilisation.</string>
     <string name="ssh_key_generate_action">Générer</string>
     <string name="ssh_keys_empty">Aucune clé SSH pour l\'instant. Générez-en une ou importez-en une pour vous connecter aux hôtes SSH et à la synchronisation SFTP.</string>
+    <string name="ssh_keys_empty_title">Aucune clé SSH pour l’instant</string>
+    <string name="ssh_keys_empty_body">Générez-en une ou importez-en une pour vous connecter aux hôtes SSH et à la synchronisation SFTP.</string>
     <string name="ssh_key_files">Clés</string>
     <string name="ssh_public_key">Clé publique</string>
     <string name="ssh_public_key_purpose">Ajoutez la clé publique à ~/.ssh/authorized_keys sur un serveur pour vous connecter avec cette clé.</string>
@@ -994,6 +999,8 @@
     <string name="mcp_enable_note">Servi en HTTP sur le réseau local, port %1$d. Les clients se connectent avec le jeton d’accès d’un service.</string>
     <string name="mcp_services">Services MCP</string>
     <string name="mcp_services_empty">Aucun service MCP. Après en avoir ajouté un, saisissez son adresse et son jeton d’accès dans un client.</string>
+    <string name="mcp_services_empty_title">Aucun service MCP pour l’instant</string>
+    <string name="mcp_services_empty_body">Après en avoir ajouté un, saisissez son adresse et son jeton d’accès dans un client.</string>
     <string name="mcp_service_disabled">Désactivé</string>
     <string name="mcp_token">Jeton d’accès</string>
     <string name="mcp_token_show">Afficher</string>
@@ -1025,6 +1032,7 @@
     <string name="remote_access_certificate_expired">Expiré le %1$s</string>
     <string name="remote_access_browsers">Navigateurs associés</string>
     <string name="remote_access_browsers_empty">Aucun navigateur associé</string>
+    <string name="remote_access_browsers_empty_body">Activez l’accès à distance, puis saisissez dans un navigateur le code d’association affiché sur le téléphone pour vous connecter.</string>
     <string name="remote_access_remove_all">Retirer tous les navigateurs</string>
     <string name="remote_access_remove_confirm">Retirer %1$s ? Il devra s’associer à nouveau pour se connecter.</string>
     <string name="remote_access_remove_all_confirm">Retirer tous les navigateurs ? Chacun devra s’associer à nouveau pour se connecter.</string>

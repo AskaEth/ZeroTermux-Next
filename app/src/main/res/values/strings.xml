@@ -286,6 +286,8 @@
     <string name="sync_auto_hint">Checked each time you return to the app: while the remote is unchanged, configuration changes are uploaded at most once every 24 hours; remote changes are only reported, never downloaded. Private keys are left out.</string>
     <string name="sync_snapshots">Versions before sync</string>
     <string name="sync_snapshots_empty">None yet</string>
+    <string name="sync_snapshots_empty_title">No versions before sync yet</string>
+    <string name="sync_snapshots_empty_body">A copy of the previous configuration is saved here before syncing or restoring overwrites it.</string>
     <string name="sync_snapshot_origin_local">This device</string>
     <string name="sync_snapshot_origin_remote">Remote</string>
     <string name="sync_snapshot_restore">Restore</string>
@@ -326,6 +328,7 @@
     <string name="catalog_unreachable">Cannot reach the download service. Check the network and try again.</string>
     <string name="catalog_cached">Showing the cached list from %1$s.</string>
     <string name="catalog_empty">No distributions are available right now.</string>
+    <string name="catalog_empty_title">No distributions available</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Shared by %1$s</string>
     <string name="from_local">Import from a file</string>
@@ -684,6 +687,8 @@
     <string name="ssh_key_passphrase_purpose">If set, the key asks for it every time it is used.</string>
     <string name="ssh_key_generate_action">Generate</string>
     <string name="ssh_keys_empty">No SSH keys yet. Generate or import one to sign in to SSH hosts and SFTP sync.</string>
+    <string name="ssh_keys_empty_title">No SSH keys yet</string>
+    <string name="ssh_keys_empty_body">Generate or import one to sign in to SSH hosts and SFTP sync.</string>
     <string name="ssh_key_files">Keys</string>
     <string name="ssh_public_key">Public key</string>
     <string name="ssh_public_key_purpose">Add the public key to ~/.ssh/authorized_keys on a server to sign in with this key.</string>
@@ -1155,6 +1160,8 @@
     <string name="mcp_enable_note">Served over HTTP on the local network, port %1$d. Clients connect with a service\'s access token.</string>
     <string name="mcp_services">MCP services</string>
     <string name="mcp_services_empty">No MCP services yet. After adding one, enter its address and access token in a client.</string>
+    <string name="mcp_services_empty_title">No MCP services yet</string>
+    <string name="mcp_services_empty_body">After adding one, enter its address and access token in a client.</string>
     <string name="mcp_service_disabled">Off</string>
     <string name="mcp_token">Access token</string>
     <string name="mcp_token_show">Show</string>
@@ -1186,6 +1193,7 @@
     <string name="remote_access_certificate_expired">Expired on %1$s</string>
     <string name="remote_access_browsers">Paired browsers</string>
     <string name="remote_access_browsers_empty">No browsers paired yet</string>
+    <string name="remote_access_browsers_empty_body">Turn on remote access, then enter the pairing code shown on the phone in a browser to connect.</string>
     <string name="remote_access_remove_all">Remove all browsers</string>
     <string name="remote_access_remove_confirm">Remove %1$s? It has to pair again to connect.</string>
     <string name="remote_access_remove_all_confirm">Remove all browsers? Each has to pair again to connect.</string>

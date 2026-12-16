@@ -1,5 +1,6 @@
 package dev.zerotermux.sync.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -41,9 +42,11 @@ import dev.zerotermux.common.FormActions
 import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.ChoiceRow
+import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.facts
+import dev.zerotermux.common.inPlaceFade
 import dev.zerotermux.common.keepTogether
 import dev.zerotermux.common.plainText
 import dev.zerotermux.common.relativeTime
@@ -361,33 +364,41 @@ internal fun SyncSettingsPage(
             AnimatedVisibility(visible = saved != null, enter = reveal, exit = hide) {
                 Column {
                     HomeGroupHeading(stringResource(R.string.sync_snapshots))
-                    if (snapshots.isEmpty()) {
-                        Text(
-                            stringResource(R.string.sync_snapshots_empty),
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        // The app's action rows, so each version reads as something to tap and
-                        // lines up with the deploy row and the other settings rows.
-                        snapshots.forEach { snapshot ->
-                            AppActionRow(
-                                label = facts(
-                                    relativeTime(snapshot.at, rememberNow()),
-                                    stringResource(
-                                        if (snapshot.origin == SyncSnapshotOrigin.Local) {
-                                            R.string.sync_snapshot_origin_local
-                                        } else {
-                                            R.string.sync_snapshot_origin_remote
-                                        },
-                                    ),
-                                ),
-                                supporting = snapshot.sections.map { sectionLabel(it) }
-                                    .joinToString(stringResource(R.string.list_separator)),
+                    AnimatedContent(
+                        targetState = snapshots.isEmpty(),
+                        transitionSpec = { inPlaceFade() },
+                        label = "sync snapshots",
+                    ) { empty ->
+                        if (empty) {
+                            EmptyState(
                                 icon = R.drawable.ic_history,
-                                onClick = { pendingSnapshot = snapshot },
+                                title = stringResource(R.string.sync_snapshots_empty_title),
+                                body = stringResource(R.string.sync_snapshots_empty_body),
+                                modifier = Modifier.padding(vertical = 24.dp, horizontal = 16.dp),
                             )
+                        } else {
+                            // The app's action rows, so each version reads as something to tap and
+                            // lines up with the deploy row and the other settings rows.
+                            Column {
+                                snapshots.forEach { snapshot ->
+                                    AppActionRow(
+                                        label = facts(
+                                            relativeTime(snapshot.at, rememberNow()),
+                                            stringResource(
+                                                if (snapshot.origin == SyncSnapshotOrigin.Local) {
+                                                    R.string.sync_snapshot_origin_local
+                                                } else {
+                                                    R.string.sync_snapshot_origin_remote
+                                                },
+                                            ),
+                                        ),
+                                        supporting = snapshot.sections.map { sectionLabel(it) }
+                                            .joinToString(stringResource(R.string.list_separator)),
+                                        icon = R.drawable.ic_history,
+                                        onClick = { pendingSnapshot = snapshot },
+                                    )
+                                }
+                            }
                         }
                     }
                 }

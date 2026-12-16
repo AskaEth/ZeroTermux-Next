@@ -58,6 +58,7 @@ import dev.zerotermux.environment.toSource
 import kotlinx.coroutines.launch
 import dev.zerotermux.R
 import dev.zerotermux.common.CenteredList
+import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.ActionIconButton
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppActionRow
@@ -475,12 +476,14 @@ internal fun CreateEnvironmentScreen(
                         }
                     }
                     if (catalog.isEmpty() && catalogState is CatalogState.Ready) {
-                        item {
-                            Text(
-                                stringResource(R.string.catalog_empty),
-                                modifier = Modifier.padding(16.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        item(key = "catalog-empty") {
+                            Box(Modifier.animateItem().padding(vertical = 24.dp, horizontal = 16.dp)) {
+                                EmptyState(
+                                    icon = R.drawable.ic_cloud_download,
+                                    title = stringResource(R.string.catalog_empty_title),
+                                    body = stringResource(R.string.catalog_empty),
+                                )
+                            }
                         }
                     } else {
                         catalogRows(

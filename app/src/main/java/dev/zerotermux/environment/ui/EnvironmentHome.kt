@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.HomeGroupHeading
 import dev.zerotermux.common.LineMark
 import dev.zerotermux.common.inPlaceFade
@@ -233,10 +234,10 @@ internal fun EnvironmentHome(
             if (!selecting && !firstRun && !showLocal && !showSsh) {
                 item(key = "empty") {
                     Box(Modifier.animateItem().fillMaxWidth().padding(top = 48.dp)) {
-                        EmptyPanel(
+                        EmptyState(
                             icon = R.drawable.ic_layers,
                             title = stringResource(R.string.home_empty_title),
-                            message = stringResource(R.string.home_empty_body),
+                            body = stringResource(R.string.home_empty_body),
                             action = {
                                 Button(onClick = openAdd, elevation = null) {
                                     Text(stringResource(R.string.add))
@@ -792,52 +793,6 @@ private fun ActionIcon(label: Int) {
         else -> return
     }
     AppIcon(icon, modifier = Modifier.padding(end = 8.dp).size(18.dp))
-}
-
-@Composable
-internal fun EmptyContent(
-    icon: Int,
-    title: String,
-    message: String,
-    modifier: Modifier = Modifier,
-    action: (@Composable () -> Unit)? = null,
-) {
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 88.dp, bottom = 24.dp),
-    ) {
-        item { EmptyPanel(icon, title, message, action = action) }
-    }
-}
-
-@Composable
-private fun EmptyPanel(
-    icon: Int,
-    title: String,
-    message: String,
-    modifier: Modifier = Modifier,
-    action: (@Composable () -> Unit)? = null,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-            Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                AppIcon(icon, modifier = Modifier.size(28.dp))
-            }
-        }
-        SectionHeading(title, style = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center))
-        Text(
-            message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 360.dp),
-        )
-        if (action != null) Box(Modifier.padding(top = 8.dp)) { action() }
-    }
 }
 
 internal val RuntimeKind.label: Int

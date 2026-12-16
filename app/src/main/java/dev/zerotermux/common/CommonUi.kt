@@ -745,3 +745,37 @@ internal fun StoredDataUnreadableNotice(
         }
     }
 }
+
+/**
+ * Centered empty state for an empty page or section: icon in a circular container, heading,
+ * one-line or short explanation, and an optional next-step action button.
+ */
+@Composable
+internal fun EmptyState(
+    icon: Int,
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                AppIcon(icon, modifier = Modifier.size(28.dp))
+            }
+        }
+        SectionHeading(title, style = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center))
+        Text(
+            body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 360.dp),
+        )
+        if (action != null) Box(Modifier.padding(top = 8.dp)) { action() }
+    }
+}

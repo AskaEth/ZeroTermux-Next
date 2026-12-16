@@ -265,6 +265,8 @@
     <string name="sync_auto_hint">每次回到应用时检查一次：远端没有变化时，上传本机的配置改动，每 24 小时最多一次；远端有变化时只提示，不会自动下载。私钥不参与自动上传。</string>
     <string name="sync_snapshots">同步前的版本</string>
     <string name="sync_snapshots_empty">暂无记录</string>
+    <string name="sync_snapshots_empty_title">还没有同步前的版本</string>
+    <string name="sync_snapshots_empty_body">每次同步或恢复覆盖本机配置前，这里会保留一份旧配置。</string>
     <string name="sync_snapshot_origin_local">本机</string>
     <string name="sync_snapshot_origin_remote">远端</string>
     <string name="sync_snapshot_restore">恢复</string>
@@ -303,6 +305,7 @@
     <string name="catalog_unreachable">无法连接下载服务。请检查网络后重试。</string>
     <string name="catalog_cached">显示 %1$s 的缓存列表。</string>
     <string name="catalog_empty">当前没有可用的发行版。</string>
+    <string name="catalog_empty_title">没有可用的发行版</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">%1$s 分享</string>
     <string name="from_local">从本地导入</string>
@@ -638,6 +641,8 @@
     <string name="ssh_key_passphrase_purpose">设置后，每次使用这个密钥都需要输入口令。</string>
     <string name="ssh_key_generate_action">生成</string>
     <string name="ssh_keys_empty">还没有 SSH 密钥。生成或导入后，可用于连接 SSH 主机和 SFTP 同步。</string>
+    <string name="ssh_keys_empty_title">还没有 SSH 密钥</string>
+    <string name="ssh_keys_empty_body">生成或导入后，可用于连接 SSH 主机和 SFTP 同步。</string>
     <string name="ssh_key_files">密钥</string>
     <string name="ssh_public_key">公钥</string>
     <string name="ssh_public_key_purpose">把公钥加入服务器的 ~/.ssh/authorized_keys，即可用这个密钥登录。</string>
@@ -1095,6 +1100,8 @@
     <string name="mcp_enable_note">在局域网中通过 HTTP 提供，端口 %1$d，客户端使用服务的访问令牌连接。</string>
     <string name="mcp_services">MCP 服务</string>
     <string name="mcp_services_empty">尚未添加 MCP 服务。添加后，在客户端中填写服务地址与访问令牌。</string>
+    <string name="mcp_services_empty_title">还没有 MCP 服务</string>
+    <string name="mcp_services_empty_body">添加后，在客户端中填写服务地址与访问令牌。</string>
     <string name="mcp_service_disabled">已停用</string>
     <string name="mcp_token">访问令牌</string>
     <string name="mcp_token_show">显示</string>
@@ -1126,6 +1133,7 @@
     <string name="remote_access_certificate_expired">已于 %1$s 过期</string>
     <string name="remote_access_browsers">已配对的浏览器</string>
     <string name="remote_access_browsers_empty">还没有配对的浏览器</string>
+    <string name="remote_access_browsers_empty_body">开启远程访问后，在浏览器中输入手机上显示的配对码进行连接。</string>
     <string name="remote_access_remove_all">移除全部浏览器</string>
     <string name="remote_access_remove_confirm">移除“%1$s”？该浏览器需要重新配对才能访问。</string>
     <string name="remote_access_remove_all_confirm">移除全部浏览器？所有浏览器均需重新配对才能访问。</string>

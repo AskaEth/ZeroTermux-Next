@@ -260,6 +260,8 @@
     <string name="sync_auto_hint">Diperiksa setiap kali Anda kembali ke aplikasi: selama remote tidak berubah, perubahan konfigurasi diunggah paling banyak sekali setiap 24 jam; perubahan di remote hanya dilaporkan, tidak pernah diunduh. Kunci privat tidak disertakan.</string>
     <string name="sync_snapshots">Versi sebelum sinkronisasi</string>
     <string name="sync_snapshots_empty">Belum ada</string>
+    <string name="sync_snapshots_empty_title">Belum ada versi sebelum sinkronisasi</string>
+    <string name="sync_snapshots_empty_body">Salinan konfigurasi sebelumnya disimpan di sini sebelum sinkronisasi atau pemulihan menimpanya.</string>
     <string name="sync_snapshot_origin_local">Perangkat ini</string>
     <string name="sync_snapshot_origin_remote">Jarak jauh</string>
     <string name="sync_snapshot_restore">Pulihkan</string>
@@ -292,6 +294,7 @@
     <string name="catalog_unreachable">Tidak dapat terhubung ke layanan unduhan. Periksa koneksi dan coba lagi.</string>
     <string name="catalog_cached">Menampilkan daftar cache dari %1$s.</string>
     <string name="catalog_empty">Tidak ada distribusi yang tersedia saat ini.</string>
+    <string name="catalog_empty_title">Tidak ada distribusi yang tersedia</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Dibagikan oleh %1$s</string>
     <string name="from_local">Impor dari file</string>
@@ -576,6 +579,8 @@
     <string name="ssh_key_passphrase_purpose">Jika diisi, kunci akan memintanya setiap kali digunakan.</string>
     <string name="ssh_key_generate_action">Buat</string>
     <string name="ssh_keys_empty">Belum ada kunci SSH. Buat atau impor kunci untuk masuk ke host SSH dan sinkronisasi SFTP.</string>
+    <string name="ssh_keys_empty_title">Belum ada kunci SSH</string>
+    <string name="ssh_keys_empty_body">Buat atau impor kunci untuk masuk ke host SSH dan sinkronisasi SFTP.</string>
     <string name="ssh_key_files">Kunci</string>
     <string name="ssh_public_key">Kunci publik</string>
     <string name="ssh_public_key_purpose">Tambahkan kunci publik ke ~/.ssh/authorized_keys di server untuk masuk dengan kunci ini.</string>
@@ -994,6 +999,8 @@
     <string name="mcp_enable_note">Disediakan melalui HTTP di jaringan lokal, port %1$d. Klien terhubung dengan token akses layanan.</string>
     <string name="mcp_services">Layanan MCP</string>
     <string name="mcp_services_empty">Belum ada layanan MCP. Setelah menambahkan, masukkan alamat dan token aksesnya di klien.</string>
+    <string name="mcp_services_empty_title">Belum ada layanan MCP</string>
+    <string name="mcp_services_empty_body">Setelah menambahkan, masukkan alamat dan token aksesnya di klien.</string>
     <string name="mcp_service_disabled">Nonaktif</string>
     <string name="mcp_token">Token akses</string>
     <string name="mcp_token_show">Tampilkan</string>
@@ -1025,6 +1032,7 @@
     <string name="remote_access_certificate_expired">Kedaluwarsa sejak %1$s</string>
     <string name="remote_access_browsers">Browser yang dipasangkan</string>
     <string name="remote_access_browsers_empty">Belum ada browser yang dipasangkan</string>
+    <string name="remote_access_browsers_empty_body">Aktifkan akses jarak jauh, lalu masukkan kode pemasangan yang ditampilkan di ponsel ke browser untuk terhubung.</string>
     <string name="remote_access_remove_all">Hapus semua browser</string>
     <string name="remote_access_remove_confirm">Hapus %1$s? Browser itu harus dipasangkan lagi untuk terhubung.</string>
     <string name="remote_access_remove_all_confirm">Hapus semua browser? Masing-masing harus dipasangkan lagi untuk terhubung.</string>
