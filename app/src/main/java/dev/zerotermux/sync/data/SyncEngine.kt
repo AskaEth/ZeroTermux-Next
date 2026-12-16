@@ -61,6 +61,7 @@ internal class SyncEngine(
     private val openStore: suspend (SyncConfiguration) -> SyncFileStore,
     private val openAutoStore: suspend (SyncConfiguration) -> SyncFileStore,
     private val now: () -> Long = System::currentTimeMillis,
+    private val withLocalWriteLock: suspend (suspend () -> Unit) -> Unit = { it() },
 ) {
     private val _status = MutableStateFlow(initialStatus())
     val status = _status.asStateFlow()
@@ -326,203 +327,241 @@ internal class SyncEngine(
     private suspend fun merge(config: SyncConfiguration) {
         val store = openStore(config)
         try {
-            val localConfig = exportConfig()
-            val keysEnabled = settings.keySyncEnabled.value
-            val localKeys = if (keysEnabled) exportKeys() else emptyList()
-            val localKeyFps = keyFingerprints(localKeys)
-            val baseline = baselineStore.read(config)
-            val baseKeyFps = baseline?.keyFingerprints.orEmpty()
+            while (true) {
+                val localConfig = exportConfig()
+                val keysEnabled = settings.keySyncEnabled.value
+                val localKeys = if (keysEnabled) exportKeys() else emptyList()
+                val localKeyFps = keyFingerprints(localKeys)
+                val baseline = baselineStore.read(config)
+                val baseKeyFps = baseline?.keyFingerprints.orEmpty()
 
-            val configRead = store.read(SyncObject.Config)
-            val remote = configRead?.let { SyncFileCodec.decodeConfig(it.data) }
-            // An absent config file claims whatever the baseline last exchanged.
-            val remoteConfig = remote ?: baseline?.config ?: SyncAppConfig()
+                val configRead = store.read(SyncObject.Config)
+                val remote = configRead?.let { SyncFileCodec.decodeConfig(it.data) }
+                // An absent config file claims whatever the baseline last exchanged.
+                val remoteConfig = remote ?: baseline?.config ?: SyncAppConfig()
 
-            val keysRead = if (keysEnabled) store.read(SyncObject.Keys) else null
-            val verifiedPassphrase = keysRead?.let { passphrase(SyncPassphrasePurpose.DecryptKeys) }
-            val remoteKeys = keysRead?.let { read ->
-                val verified = checkNotNull(verifiedPassphrase)
-                SyncFileCodec.decodeKeys(openKeys(read.data, verified)).also { rememberPassphrase(verified) }
-            }
-            // An absent keys file claims the baseline's key set; a present one is authoritative
-            // even when it decodes to zero keys.
-            val remoteKeyFps = remoteKeys?.let { keyFingerprints(it) }
-                ?: if (keysRead == null) baseKeyFps else emptyMap()
+                val keysRead = if (keysEnabled) store.read(SyncObject.Keys) else null
+                val verifiedPassphrase = keysRead?.let { passphrase(SyncPassphrasePurpose.DecryptKeys) }
+                val remoteKeys = keysRead?.let { read ->
+                    val verified = checkNotNull(verifiedPassphrase)
+                    SyncFileCodec.decodeKeys(openKeys(read.data, verified)).also { rememberPassphrase(verified) }
+                }
+                // An absent keys file claims the baseline's key set; a present one is authoritative
+                // even when it decodes to zero keys.
+                val remoteKeyFps = remoteKeys?.let { keyFingerprints(it) }
+                    ?: if (keysRead == null) baseKeyFps else emptyMap()
 
-            val configMerge = SyncMerge.mergeConfig(baseline?.config, localConfig, remoteConfig)
-            val keyRestorePending = baseline?.keyRestorePending == true
-            val keysMerge = if (keysEnabled && !keyRestorePending) {
-                SyncMerge.mergeKeys(baseline?.keyFingerprints, localKeys, remoteKeys)
-            } else {
-                null
-            }
-            val allConflicts = configMerge.conflicts + (keysMerge?.conflicts ?: emptyList())
-            val keyNames = localKeys.associate { it.key.id to it.key.name.ifBlank { it.key.id } }
-            // Deletions no conflict answer can change, warned about before any choice is made.
-            val certainRemovedIds = when {
-                keysMerge != null -> keysMerge.certainRemovalIds()
-                keyRestorePending && remoteKeys != null ->
-                    (localKeyFps.keys - remoteKeyFps.keys).toList()
-                else -> emptyList()
-            }
-            val choices = if (allConflicts.isEmpty()) {
-                null
-            } else {
-                val sections = SyncFileCodec.differingSections(localConfig, remoteConfig)
-                    .toMutableSet()
-                if (keysEnabled && localKeyFps != remoteKeyFps) sections += SyncSection.Keys
-                awaitConflicts(
-                    SyncConflictRequest(
-                        conflicts = allConflicts,
-                        sections = SyncSection.entries.filter { it in sections },
-                        keysRemoved = certainRemovedIds.map { keyNames.getValue(it) },
-                    ),
-                ) ?: run {
-                    finish(SyncOutcome.Canceled)
+                val configMerge = SyncMerge.mergeConfig(baseline?.config, localConfig, remoteConfig)
+                val keyRestorePending = baseline?.keyRestorePending == true
+                val keysMerge = if (keysEnabled && !keyRestorePending) {
+                    SyncMerge.mergeKeys(baseline?.keyFingerprints, localKeys, remoteKeys)
+                } else {
+                    null
+                }
+                val allConflicts = configMerge.conflicts + (keysMerge?.conflicts ?: emptyList())
+                val keyNames = localKeys.associate { it.key.id to it.key.name.ifBlank { it.key.id } }
+                // Deletions no conflict answer can change, warned about before any choice is made.
+                val certainRemovedIds = when {
+                    keysMerge != null -> keysMerge.certainRemovalIds()
+                    keyRestorePending && remoteKeys != null ->
+                        (localKeyFps.keys - remoteKeyFps.keys).toList()
+                    else -> emptyList()
+                }
+                val choices = if (allConflicts.isEmpty()) {
+                    null
+                } else {
+                    val sections = SyncFileCodec.differingSections(localConfig, remoteConfig)
+                        .toMutableSet()
+                    if (keysEnabled && localKeyFps != remoteKeyFps) sections += SyncSection.Keys
+                    awaitConflicts(
+                        SyncConflictRequest(
+                            conflicts = allConflicts,
+                            sections = SyncSection.entries.filter { it in sections },
+                            keysRemoved = certainRemovedIds.map { keyNames.getValue(it) },
+                        ),
+                    ) ?: run {
+                        finish(SyncOutcome.Canceled)
+                        return
+                    }
+                }
+                val sideFor = { key: String -> choices?.getValue(key) ?: SyncConflictChoice.Local }
+
+                val mergedConfig = configMerge.config(sideFor)
+                // A past restore left the local keys behind. Apply the remote set before treating
+                // any local fingerprints as edits, including when the remote set is empty.
+                val mergedKeyFps = if (keyRestorePending) {
+                    remoteKeys?.let { remoteKeyFps }
+                } else {
+                    keysMerge?.fingerprints(sideFor)
+                }
+                val incoming = SyncFileCodec.differingSections(localConfig, mergedConfig)
+                val outgoing = SyncFileCodec.differingSections(remoteConfig, mergedConfig)
+                val keysIncoming = mergedKeyFps != null && mergedKeyFps != localKeyFps
+                val keysOutgoing = !keyRestorePending && mergedKeyFps != null && mergedKeyFps != remoteKeyFps
+                val restoreStillPending = keyRestorePending && remoteKeys == null
+                // Private keys the run deletes cannot be recovered, so the confirmation names them.
+                val removedKeyNames = mergedKeyFps
+                    ?.takeIf { it != localKeyFps }
+                    ?.let { merged ->
+                        localKeys.filter { it.key.id !in merged }.map { it.key.name.ifBlank { it.key.id } }
+                    }
+                    .orEmpty()
+
+                if (incoming.isEmpty() && outgoing.isEmpty() && !keysIncoming && !keysOutgoing) {
+                    if (choices != null && !localStateMatches(localConfig, keysEnabled, localKeyFps)) {
+                        continue
+                    }
+                    // Nothing to exchange; still refresh the baseline so a first sync that found
+                    // both sides identical stops counting as "never synced".
+                    baselineStore.write(
+                        config,
+                        SyncBaselineStore.Baseline(
+                            config = mergedConfig,
+                            keyFingerprints = mergedKeyFps ?: baseKeyFps,
+                            savedAt = now(),
+                            keyRestorePending = restoreStillPending,
+                        ),
+                        now(),
+                    )
+                    finish(SyncOutcome.UpToDate)
                     return
                 }
-            }
-            val sideFor = { key: String -> choices?.getValue(key) ?: SyncConflictChoice.Local }
 
-            val mergedConfig = configMerge.config(sideFor)
-            // A past restore left the local keys behind. Apply the remote set before treating
-            // any local fingerprints as edits, including when the remote set is empty.
-            val mergedKeyFps = if (keyRestorePending) {
-                remoteKeys?.let { remoteKeyFps }
-            } else {
-                keysMerge?.fingerprints(sideFor)
-            }
-            val incoming = SyncFileCodec.differingSections(localConfig, mergedConfig)
-            val outgoing = SyncFileCodec.differingSections(remoteConfig, mergedConfig)
-            val keysIncoming = mergedKeyFps != null && mergedKeyFps != localKeyFps
-            val keysOutgoing = !keyRestorePending && mergedKeyFps != null && mergedKeyFps != remoteKeyFps
-            val restoreStillPending = keyRestorePending && remoteKeys == null
-            // Private keys the run deletes cannot be recovered, so the confirmation names them.
-            val removedKeyNames = mergedKeyFps
-                ?.takeIf { it != localKeyFps }
-                ?.let { merged ->
-                    localKeys.filter { it.key.id !in merged }.map { it.key.name.ifBlank { it.key.id } }
+                if (choices == null) {
+                    val plan = SyncPlan(
+                        incoming = incoming.toList(),
+                        outgoing = outgoing.toList(),
+                        keysIncoming = if (keysIncoming) mergedKeyFps!!.size else null,
+                        keysOutgoing = if (keysOutgoing) mergedKeyFps!!.size else null,
+                        remoteHasKeys = keysRead != null,
+                        keysRemoved = removedKeyNames,
+                        restore = false,
+                    )
+                    if (!awaitConfirmation(plan)) {
+                        finish(SyncOutcome.Canceled)
+                        return
+                    }
                 }
-                .orEmpty()
 
-            if (incoming.isEmpty() && outgoing.isEmpty() && !keysIncoming && !keysOutgoing) {
-                // Nothing to exchange; still refresh the baseline so a first sync that found
-                // both sides identical stops counting as "never synced".
-                baselineStore.write(
-                    config,
-                    SyncBaselineStore.Baseline(
-                        config = mergedConfig,
-                        keyFingerprints = mergedKeyFps ?: baseKeyFps,
-                        savedAt = now(),
-                        keyRestorePending = restoreStillPending,
-                    ),
-                    now(),
-                )
-                finish(SyncOutcome.UpToDate)
+                // 确认或解决冲突期间本机可能被修改；写入任一侧前先重读，有变化则重新合并并重新确认。
+                if (!localStateMatches(localConfig, keysEnabled, localKeyFps)) {
+                    continue
+                }
+
+                // The merged key materials are needed both for the remote write and for the local
+                // import; fingerprints alone cannot carry secrets, so resolve them once here.
+                val mergedKeys = when {
+                    keyRestorePending -> remoteKeys
+                    keysIncoming || keysOutgoing -> keysMerge!!.keys(sideFor)
+                    else -> null
+                }
+                // The passphrase seals what leaves this device — the remote keys file and the
+                // local-keys snapshot — and is asked before anything is written, so a declined
+                // prompt leaves both sides untouched.
+                val snapshotKeysPlain = if (keysIncoming && localKeys.isNotEmpty()) {
+                    SyncFileCodec.encodeKeys(localKeys)
+                } else {
+                    null
+                }
+                val passphrase = if (keysOutgoing || snapshotKeysPlain != null) {
+                    verifiedPassphrase ?: passphrase(SyncPassphrasePurpose.EncryptKeys).also(::rememberPassphrase)
+                } else {
+                    null
+                }
+                if (!localStateMatches(localConfig, keysEnabled, localKeyFps)) {
+                    continue
+                }
+                val at = now()
+                // An absent remote file claims the baseline, so the write decision compares the
+                // merged content with that claim — equal means the file stays absent.
+                val writeConfig = SyncFileCodec.configFingerprint(mergedConfig) !=
+                    SyncFileCodec.configFingerprint(remoteConfig)
+                val writeKeys = keysOutgoing
+
+                // Remote snapshot: only content actually there to lose, and only what this run
+                // overwrites — the config object when it is rewritten, the sealed keys file when
+                // it is.
+                if ((writeConfig && remote != null) || (writeKeys && keysRead != null)) {
+                    val sections = outgoing.toMutableSet()
+                    if (writeKeys) sections += SyncSection.Keys
+                    snapshotStore.write(
+                        SyncSnapshotStore.Origin.Remote,
+                        at = at,
+                        sections = sections,
+                        config = remote,
+                        keysEnvelope = if (writeKeys) keysRead?.data else null,
+                    )
+                }
+                if (incoming.isNotEmpty() || keysIncoming) {
+                    val sections = incoming.toMutableSet()
+                    if (keysIncoming) sections += SyncSection.Keys
+                    snapshotStore.write(
+                        SyncSnapshotStore.Origin.Local,
+                        at = at,
+                        sections = sections,
+                        config = localConfig,
+                        keysEnvelope = snapshotKeysPlain?.let { SyncCipher.seal(it, passphrase!!) },
+                    )
+                }
+
+                store.makeDirectories()
+                if (writeConfig) {
+                    store.write(
+                        SyncObject.Config,
+                        SyncFileCodec.encodeConfig(mergedConfig),
+                        expectFor(configRead),
+                    )
+                }
+                if (writeKeys) {
+                    store.write(
+                        SyncObject.Keys,
+                        SyncCipher.seal(SyncFileCodec.encodeKeys(mergedKeys!!), passphrase!!),
+                        expectFor(keysRead),
+                    )
+                }
+                // 应用到本地这一步与本机存储的写入互斥：若网络写入期间本机又发生了改动，放弃应用并重新合并。
+                var applied = false
+                withLocalWriteLock {
+                    if (!localStateMatches(localConfig, keysEnabled, localKeyFps)) {
+                        return@withLocalWriteLock
+                    }
+                    // Keys land first: the configuration being applied can name them by id.
+                    if (keysIncoming) importKeys(mergedKeys!!)
+                    if (incoming.isNotEmpty()) importConfig(mergedConfig)
+                    baselineStore.write(
+                        config,
+                        SyncBaselineStore.Baseline(
+                            config = mergedConfig,
+                            keyFingerprints = mergedKeyFps ?: baseKeyFps,
+                            savedAt = at,
+                            keyRestorePending = restoreStillPending,
+                        ),
+                        at,
+                    )
+                    applied = true
+                }
+                if (!applied) continue
+                finish(SyncOutcome.Synced)
                 return
             }
-
-            if (choices == null) {
-                val plan = SyncPlan(
-                    incoming = incoming.toList(),
-                    outgoing = outgoing.toList(),
-                    keysIncoming = if (keysIncoming) mergedKeyFps!!.size else null,
-                    keysOutgoing = if (keysOutgoing) mergedKeyFps!!.size else null,
-                    remoteHasKeys = keysRead != null,
-                    keysRemoved = removedKeyNames,
-                    restore = false,
-                )
-                if (!awaitConfirmation(plan)) {
-                    finish(SyncOutcome.Canceled)
-                    return
-                }
-            }
-
-            // The merged key materials are needed both for the remote write and for the local
-            // import; fingerprints alone cannot carry secrets, so resolve them once here.
-            val mergedKeys = when {
-                keyRestorePending -> remoteKeys
-                keysIncoming || keysOutgoing -> keysMerge!!.keys(sideFor)
-                else -> null
-            }
-            // The passphrase seals what leaves this device — the remote keys file and the
-            // local-keys snapshot — and is asked before anything is written, so a declined
-            // prompt leaves both sides untouched.
-            val snapshotKeysPlain = if (keysIncoming && localKeys.isNotEmpty()) {
-                SyncFileCodec.encodeKeys(localKeys)
-            } else {
-                null
-            }
-            val passphrase = if (keysOutgoing || snapshotKeysPlain != null) {
-                verifiedPassphrase ?: passphrase(SyncPassphrasePurpose.EncryptKeys).also(::rememberPassphrase)
-            } else {
-                null
-            }
-            val at = now()
-            // An absent remote file claims the baseline, so the write decision compares the
-            // merged content with that claim — equal means the file stays absent.
-            val writeConfig = SyncFileCodec.configFingerprint(mergedConfig) !=
-                SyncFileCodec.configFingerprint(remoteConfig)
-            val writeKeys = keysOutgoing
-
-            // Remote snapshot: only content actually there to lose, and only what this run
-            // overwrites — the config object when it is rewritten, the sealed keys file when
-            // it is.
-            if ((writeConfig && remote != null) || (writeKeys && keysRead != null)) {
-                val sections = outgoing.toMutableSet()
-                if (writeKeys) sections += SyncSection.Keys
-                snapshotStore.write(
-                    SyncSnapshotStore.Origin.Remote,
-                    at = at,
-                    sections = sections,
-                    config = remote,
-                    keysEnvelope = if (writeKeys) keysRead?.data else null,
-                )
-            }
-            if (incoming.isNotEmpty() || keysIncoming) {
-                val sections = incoming.toMutableSet()
-                if (keysIncoming) sections += SyncSection.Keys
-                snapshotStore.write(
-                    SyncSnapshotStore.Origin.Local,
-                    at = at,
-                    sections = sections,
-                    config = localConfig,
-                    keysEnvelope = snapshotKeysPlain?.let { SyncCipher.seal(it, passphrase!!) },
-                )
-            }
-
-            store.makeDirectories()
-            if (writeConfig) {
-                store.write(
-                    SyncObject.Config,
-                    SyncFileCodec.encodeConfig(mergedConfig),
-                    expectFor(configRead),
-                )
-            }
-            if (writeKeys) {
-                store.write(
-                    SyncObject.Keys,
-                    SyncCipher.seal(SyncFileCodec.encodeKeys(mergedKeys!!), passphrase!!),
-                    expectFor(keysRead),
-                )
-            }
-            // Keys land first: the configuration being applied can name them by id.
-            if (keysIncoming) importKeys(mergedKeys!!)
-            if (incoming.isNotEmpty()) importConfig(mergedConfig)
-            baselineStore.write(
-                config,
-                SyncBaselineStore.Baseline(
-                    config = mergedConfig,
-                    keyFingerprints = mergedKeyFps ?: baseKeyFps,
-                    savedAt = at,
-                    keyRestorePending = restoreStillPending,
-                ),
-                at,
-            )
-            finish(SyncOutcome.Synced)
         } finally {
             store.close()
         }
+    }
+
+    private suspend fun localStateMatches(
+        initialConfig: SyncAppConfig,
+        keysEnabled: Boolean,
+        initialKeyFps: Map<String, String>,
+    ): Boolean {
+        val currentConfig = exportConfig()
+        if (SyncFileCodec.configFingerprint(currentConfig) != SyncFileCodec.configFingerprint(initialConfig)) {
+            return false
+        }
+        if (keysEnabled && keyFingerprints(exportKeys()) != initialKeyFps) {
+            return false
+        }
+        return true
     }
 
     private fun keyFingerprints(keys: List<SyncKeyMaterial>): Map<String, String> =
@@ -532,99 +571,112 @@ internal class SyncEngine(
     private suspend fun restore(config: SyncConfiguration) {
         val store = openStore(config)
         try {
-            val localConfig = exportConfig()
-            val keysEnabled = settings.keySyncEnabled.value
-            val localKeys = if (keysEnabled) exportKeys() else emptyList()
-            val baseline = baselineStore.read(config)
+            while (true) {
+                val localConfig = exportConfig()
+                val keysEnabled = settings.keySyncEnabled.value
+                val localKeys = if (keysEnabled) exportKeys() else emptyList()
+                val localKeyFps = keyFingerprints(localKeys)
+                val baseline = baselineStore.read(config)
 
-            val configRead = store.read(SyncObject.Config)
-            val remote = configRead?.let { SyncFileCodec.decodeConfig(it.data) }
-                ?: throw SyncException(SyncFailure.Missing, "the remote holds no sync data")
-            val keysRead = if (keysEnabled) store.read(SyncObject.Keys) else null
-            val passphrase = keysRead?.let { passphrase(SyncPassphrasePurpose.DecryptKeys) }
-            val remoteKeys = try {
-                keysRead?.let { read ->
-                    val verified = checkNotNull(passphrase)
-                    SyncFileCodec.decodeKeys(openKeys(read.data, verified)).also { rememberPassphrase(verified) }
+                val configRead = store.read(SyncObject.Config)
+                val remote = configRead?.let { SyncFileCodec.decodeConfig(it.data) }
+                    ?: throw SyncException(SyncFailure.Missing, "the remote holds no sync data")
+                val keysRead = if (keysEnabled) store.read(SyncObject.Keys) else null
+                val passphrase = keysRead?.let { passphrase(SyncPassphrasePurpose.DecryptKeys) }
+                val remoteKeys = try {
+                    keysRead?.let { read ->
+                        val verified = checkNotNull(passphrase)
+                        SyncFileCodec.decodeKeys(openKeys(read.data, verified)).also { rememberPassphrase(verified) }
+                    }
+                } catch (e: SyncException) {
+                    if (e.failure != SyncFailure.Passphrase) throw e
+                    null
                 }
-            } catch (e: SyncException) {
-                if (e.failure != SyncFailure.Passphrase) throw e
-                null
-            }
-            val keysSkipped = keysRead != null && remoteKeys == null
+                val keysSkipped = keysRead != null && remoteKeys == null
 
-            val incoming = SyncFileCodec.differingSections(localConfig, remote)
-                .toMutableSet()
-            if (remoteKeys != null) incoming += SyncSection.Keys
-            // A wholesale restore deletes every local key the remote set lacks; name them.
-            val removedKeyNames = remoteKeys?.let { synced ->
-                val syncedIds = synced.mapTo(HashSet()) { it.key.id }
-                localKeys.filter { it.key.id !in syncedIds }
-                    .map { it.key.name.ifBlank { it.key.id } }
-            }.orEmpty()
-            if (incoming.isNotEmpty()) {
-                val plan = SyncPlan(
-                    incoming = incoming.toList(),
-                    outgoing = emptyList(),
-                    keysIncoming = remoteKeys?.size,
-                    keysOutgoing = null,
-                    remoteHasKeys = keysRead != null,
-                    keysRemoved = removedKeyNames,
-                    restore = true,
-                )
-                if (!awaitConfirmation(plan)) {
-                    finish(SyncOutcome.Canceled)
-                    return
+                val incoming = SyncFileCodec.differingSections(localConfig, remote)
+                    .toMutableSet()
+                if (remoteKeys != null) incoming += SyncSection.Keys
+                // A wholesale restore deletes every local key the remote set lacks; name them.
+                val removedKeyNames = remoteKeys?.let { synced ->
+                    val syncedIds = synced.mapTo(HashSet()) { it.key.id }
+                    localKeys.filter { it.key.id !in syncedIds }
+                        .map { it.key.name.ifBlank { it.key.id } }
+                }.orEmpty()
+                if (incoming.isNotEmpty()) {
+                    val plan = SyncPlan(
+                        incoming = incoming.toList(),
+                        outgoing = emptyList(),
+                        keysIncoming = remoteKeys?.size,
+                        keysOutgoing = null,
+                        remoteHasKeys = keysRead != null,
+                        keysRemoved = removedKeyNames,
+                        restore = true,
+                    )
+                    if (!awaitConfirmation(plan)) {
+                        finish(SyncOutcome.Canceled)
+                        return
+                    }
                 }
-            }
 
-            val snapshotKeys = if (remoteKeys != null && localKeys.isNotEmpty()) {
-                SyncFileCodec.encodeKeys(localKeys)
-            } else {
-                null
+                // 与本机存储的写入互斥：确认后先重读比对，若期间本机有改动则不写入并重新确认。
+                var applied = false
+                withLocalWriteLock {
+                    if (!localStateMatches(localConfig, keysEnabled, localKeyFps)) {
+                        return@withLocalWriteLock
+                    }
+                    val snapshotKeys = if (remoteKeys != null && localKeys.isNotEmpty()) {
+                        SyncFileCodec.encodeKeys(localKeys)
+                    } else {
+                        null
+                    }
+                    val at = now()
+                    if (incoming.isNotEmpty()) {
+                        snapshotStore.write(
+                            SyncSnapshotStore.Origin.Local,
+                            at = at,
+                            sections = incoming,
+                            config = localConfig,
+                            keysEnvelope = snapshotKeys?.let { plain ->
+                                SyncCipher.seal(plain, passphrase!!)
+                            },
+                        )
+                    }
+                    // Record the incomplete restore before either local import can fail or be interrupted.
+                    if (keysRead != null) {
+                        baselineStore.write(
+                            config,
+                            SyncBaselineStore.Baseline(
+                                config = baseline?.config ?: SyncAppConfig(),
+                                keyFingerprints = baseline?.keyFingerprints.orEmpty(),
+                                savedAt = at,
+                                keyRestorePending = true,
+                            ),
+                            at,
+                        )
+                    }
+                    // Keys land first: the configuration being applied can name them by id.
+                    if (remoteKeys != null) importKeys(remoteKeys)
+                    importConfig(remote)
+                    baselineStore.write(
+                        config,
+                        SyncBaselineStore.Baseline(
+                            config = remote,
+                            keyFingerprints = remoteKeys?.let(::keyFingerprints)
+                                ?: baseline?.keyFingerprints.orEmpty(),
+                            savedAt = at,
+                            keyRestorePending = remoteKeys == null &&
+                                (keysSkipped || baseline?.keyRestorePending == true),
+                        ),
+                        at,
+                    )
+                    applied = true
+                }
+                if (!applied) continue
+                val outcome = if (keysSkipped) SyncOutcome.Failed(SyncFailure.Passphrase) else SyncOutcome.Restored
+                finish(outcome, keysSkippedForPassphrase = keysSkipped)
+                return
             }
-            val at = now()
-            if (incoming.isNotEmpty()) {
-                snapshotStore.write(
-                    SyncSnapshotStore.Origin.Local,
-                    at = at,
-                    sections = incoming,
-                    config = localConfig,
-                    keysEnvelope = snapshotKeys?.let { plain ->
-                        SyncCipher.seal(plain, passphrase!!)
-                    },
-                )
-            }
-            // Record the incomplete restore before either local import can fail or be interrupted.
-            if (keysRead != null) {
-                baselineStore.write(
-                    config,
-                    SyncBaselineStore.Baseline(
-                        config = baseline?.config ?: SyncAppConfig(),
-                        keyFingerprints = baseline?.keyFingerprints.orEmpty(),
-                        savedAt = at,
-                        keyRestorePending = true,
-                    ),
-                    at,
-                )
-            }
-            // Keys land first: the configuration being applied can name them by id.
-            if (remoteKeys != null) importKeys(remoteKeys)
-            importConfig(remote)
-            baselineStore.write(
-                config,
-                SyncBaselineStore.Baseline(
-                    config = remote,
-                    keyFingerprints = remoteKeys?.let(::keyFingerprints)
-                        ?: baseline?.keyFingerprints.orEmpty(),
-                    savedAt = at,
-                    keyRestorePending = remoteKeys == null &&
-                        (keysSkipped || baseline?.keyRestorePending == true),
-                ),
-                at,
-            )
-            val outcome = if (keysSkipped) SyncOutcome.Failed(SyncFailure.Passphrase) else SyncOutcome.Restored
-            finish(outcome, keysSkippedForPassphrase = keysSkipped)
         } finally {
             store.close()
         }
