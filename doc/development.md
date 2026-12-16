@@ -34,7 +34,7 @@ adb shell am start -n dev.zerotermux/.MainActivity
 
 - 首次打开显示首次使用卡片。环境、终端、SSH、插件、运行配置和 AI 助手全部使用真实数据：环境列表来自本机记录，「启动」驱动真实的会话进程，运行中状态、内存与 CPU 从 /proc 采样，存储空间是环境目录的实际大小，删除会移除其文件：chroot 环境先经 `ruri -U` 卸载，/proc/mounts 里还有挂载点就拒绝删除。
 - 「打开终端」建立新会话，「继续」回到最近的会话。终端是真实的 pty：命令真实执行，`clear`、Ctrl+L 和「重置终端」清屏。关闭仍在运行程序的会话前会确认。
-- 添加的 SSH 主机是真实连接：经 cbssh 完成握手与登录，先由人确认主机指纹（与已保存的比对，不一致要明示），再按所选方式登录：密码直接输入，密钥经 `SshKeyStore` 解锁后签名，连接成功后读一次 `/etc/os-release` 供主机图标识别发行版。认证对话框由 `ssh/data/SshConnectFlow` 的事件驱动：每一步（主机指纹、密码、口令、键盘交互问答、失败原因）由后端上报，界面只负责回答。会话由 `ssh/data/SshSessionHost` 托管，断线后按递增间隔自动重连（用上次登录的凭据静默完成），重连时 `SshSessionTransport` 换入新通道、屏幕保留；重试用完或手动停止后停在“已断开”，由人决定重连或关闭。
+- 添加的 SSH 主机是真实连接：经 cbssh 完成握手与登录，先由人核对主机密钥的指纹（与已保存的指纹不一致时会明确提示），再按所选方式登录：密码直接输入，密钥经 `SshKeyStore` 解锁后签名，连接成功后读一次 `/etc/os-release` 供主机图标识别发行版。认证对话框由 `ssh/data/SshConnectFlow` 的事件驱动：每一步（主机密钥确认、密码、口令、键盘交互问答、失败原因）由后端上报，界面只负责回答。会话由 `ssh/data/SshSessionHost` 托管，断线后按递增间隔自动重连（用上次登录的凭据静默完成），重连时 `SshSessionTransport` 换入新通道、屏幕保留；重试用完或手动停止后停在“已断开”，由人决定重连或关闭。
 - 运行方式的检查在 `environment/data/RuntimeProbe`：chroot 先执行 `su -c id` 确认获取 root 权限，chroot-ng 运行打包的 `libchrootng.so --probe`（要求内核、seccomp 过滤器可用且允许 execmem），结果在进程内缓存；rootfs 环境还会核对目标环境架构：chroot-ng 仅支持 AArch64，chroot 运行本机架构，不符时报“环境不支持”。
 - 环境的后端只有真实实现 `environment/data/RealEnvironmentBackend`（进程级单例 `EnvironmentListing`）。
 - SSH 密钥的公钥来自真实的 ECDSA P-384、Ed25519 与 RSA-4096 密钥对，私钥经 Android Keystore 加密存储；生成默认 ECDSA P-384（secp384r1，SHA384withECDSA，签名转 SSH 的 mpint 格式），与 OpenSSH 新版 ssh-keygen 的默认一致，P-256、P-521 等其他曲线的 ECDSA 密钥导入时按不支持的曲线单独拒绝。「生成」与「导入」都产出真实密钥，导入解码 OpenSSH 或 PEM 私钥（PKCS#1、SEC1、PKCS#8，含加密文件，加密文件会重问口令），不支持的类型与无法读取的文件会说明原因。指纹按公钥计算。
@@ -60,7 +60,7 @@ adb shell am start -n dev.zerotermux/.MainActivity
 | 环境列表显示“记录无法读取” | debug 包可用 `run-as dev.zerotermux` 把 `shared_prefs/environments.xml` 写坏（截断或非法 XML）后重启应用。 |
 | 保存默认 shell 失败 | chroot 环境属主还原后 rootfs 归 root：在访客里经 `su` 给 `etc/passwd` 加不可变位（`chattr +i`）或改只读，再在设置里保存默认 shell。 |
 | AI 回答无法读取、AI 不报告上下文上限 | 用本地假服务端（参考 `tools/` 下 AI 联调用的假 OpenAI 服务端写法）返回畸形应答或缺少 usage/context 字段的应答，把 AI 连接地址指向它。 |
-| SSH 主机指纹改变警告 | 连过一次后让 sshd 换主机密钥：删掉 sshd 的 `ssh_host_*` 密钥并重启 sshd，再连接同一主机。 |
+| SSH 主机密钥改变警告 | 连过一次后让 sshd 换主机密钥：删掉 sshd 的 `ssh_host_*` 密钥并重启 sshd，再连接同一主机。 |
 | SSH 键盘交互问答 | sshd 配置开 `KbdInteractiveAuthentication yes` 后连接，认证走问答步骤。 |
 | SSH 连接断开与自动重连 | 建立连接后 `svc wifi disable` 断网：终端显示断开并按递增间隔重连；恢复网络后自动回来，也可手动重连或关闭。 |
 | 密码或密钥口令错误 | 连接时故意输错密码，或用带口令密钥时输错口令：输入框下说明原因并清空，可重输；不给出口令则跳过这把密钥试下一把。 |
