@@ -465,6 +465,7 @@ internal fun CreateEnvironmentScreen(
                                         )
                                     }
                                 }
+                                CatalogState.Unconfigured -> Unit
                             }
                         }
                     }
