@@ -202,7 +202,7 @@
     <string name="sync_fail_unsupported">该同步位置不支持安全写入</string>
     <string name="sync_fail_write_denied">同步服务器拒绝写入</string>
     <string name="sync_key_sync">私钥同步</string>
-    <string name="sync_key_sync_hint">SSH 私钥使用同步口令加密后随同步设置一同同步</string>
+    <string name="sync_key_sync_hint">SSH 私钥使用同步口令加密后随配置一同同步</string>
     <string name="sync_key_sync_set">已设置</string>
     <string name="sync_key_sync_enable">设置同步口令</string>
     <string name="sync_key_sync_change">修改</string>
@@ -261,8 +261,8 @@
     <string name="sync_secret_unreadable">保存的密码或令牌无法读取，请重新填写</string>
     <string name="sync_workers_deploy">部署到 Cloudflare</string>
     <string name="sync_workers_deploy_hint">部署时需设置令牌，部署完成后请将同一令牌填入下方的 %1$s。</string>
-    <string name="sync_auto">自动上传同步设置</string>
-    <string name="sync_auto_hint">每次回到应用时检查一次：远端没有变化时，上传本机的同步设置改动，每 24 小时最多一次；远端有变化时只提示，不会自动下载。私钥不参与自动上传。</string>
+    <string name="sync_auto">自动上传配置</string>
+    <string name="sync_auto_hint">每次回到应用时检查一次：远端没有变化时，上传本机的配置改动，每 24 小时最多一次；远端有变化时只提示，不会自动下载。私钥不参与自动上传。</string>
     <string name="sync_snapshots">同步前的版本</string>
     <string name="sync_snapshots_empty">暂无记录</string>
     <string name="sync_snapshot_origin_local">本机</string>
@@ -631,8 +631,8 @@
     <string name="repair_plugins_disabled">全部插件已停用</string>
     <string name="repair_exit">退出修复模式</string>
     <string name="repair_action_disable">全部停用</string>
-    <string name="ssh_key_generated">%1$s 生成</string>
-    <string name="ssh_key_imported">%1$s 导入</string>
+    <string name="ssh_key_generated">%1$s生成</string>
+    <string name="ssh_key_imported">%1$s导入</string>
     <string name="ssh_key_has_passphrase">有口令保护</string>
     <string name="ssh_key_generate">生成新密钥</string>
     <string name="ssh_key_import">从文件导入</string>

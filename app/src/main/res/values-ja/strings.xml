@@ -200,7 +200,7 @@
     <string name="sync_fail_unsupported">この同期先は安全な書き込みに対応していません。</string>
     <string name="sync_fail_write_denied">同期サーバーが書き込みを拒否しました</string>
     <string name="sync_key_sync">秘密鍵の同期</string>
-    <string name="sync_key_sync_hint">SSH 秘密鍵は同期パスフレーズで暗号化され、同期設定と一緒に同期されます。</string>
+    <string name="sync_key_sync_hint">SSH 秘密鍵は同期パスフレーズで暗号化され、設定と一緒に同期されます。</string>
     <string name="sync_key_sync_set">設定済み</string>
     <string name="sync_key_sync_enable">同期パスフレーズを設定</string>
     <string name="sync_key_sync_change">変更</string>
@@ -256,8 +256,8 @@
     <string name="sync_secret_unreadable">保存したパスワードまたはトークンを読み取れません。もう一度入力してください。</string>
     <string name="sync_workers_deploy">Cloudflare にデプロイ</string>
     <string name="sync_workers_deploy_hint">デプロイ時にトークンを設定します。完了後、同じトークンを下の%1$s欄に入力してください。</string>
-    <string name="sync_auto">同期設定を自動でアップロード</string>
-    <string name="sync_auto_hint">アプリに戻るたびに確認します。リモートが変わっていない間は、同期設定の変更を 24 時間に最大 1 回アップロードします。リモートの変更は通知のみで、ダウンロードはしません。秘密鍵は含まれません。</string>
+    <string name="sync_auto">設定を自動でアップロード</string>
+    <string name="sync_auto_hint">アプリに戻るたびに確認します。リモートが変わっていない間は、設定の変更を 24 時間に最大 1 回アップロードします。リモートの変更は通知のみで、ダウンロードはしません。秘密鍵は含まれません。</string>
     <string name="sync_snapshots">同期前のバージョン</string>
     <string name="sync_snapshots_empty">まだありません</string>
     <string name="sync_snapshot_origin_local">このデバイス</string>

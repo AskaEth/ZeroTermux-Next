@@ -199,7 +199,7 @@ sync_fail_remote_changed,,The remote changed during sync; try again later.,远�
 sync_fail_unsupported,,This sync destination does not support safe writes.,该同步位置不支持安全写入,この同期先は安全な書き込みに対応していません。,
 sync_fail_write_denied,,The sync server refused the write,同步服务器拒绝写入,同期サーバーが書き込みを拒否しました,
 sync_key_sync,,Private key sync,私钥同步,秘密鍵の同期,
-sync_key_sync_hint,,SSH private keys are encrypted with the sync passphrase and synced with the sync settings.,SSH 私钥使用同步口令加密后随同步设置一同同步,SSH 秘密鍵は同期パスフレーズで暗号化され、同期設定と一緒に同期されます。,done
+sync_key_sync_hint,,SSH private keys are encrypted with the sync passphrase and synced with the configuration.,SSH 私钥使用同步口令加密后随配置一同同步,SSH 秘密鍵は同期パスフレーズで暗号化され、設定と一緒に同期されます。,
 sync_key_sync_set,,Set,已设置,設定済み,
 sync_key_sync_enable,,Set sync passphrase,设置同步口令,同期パスフレーズを設定,
 sync_key_sync_change,,Change,修改,変更,
@@ -256,8 +256,8 @@ sync_user_invalid,,The user name cannot contain spaces or @.,用户名不能包�
 sync_secret_unreadable,,A saved password or token cannot be read. Enter it again.,保存的密码或令牌无法读取，请重新填写,保存したパスワードまたはトークンを読み取れません。もう一度入力してください。,
 sync_workers_deploy,,Deploy to Cloudflare,部署到 Cloudflare,Cloudflare にデプロイ,
 sync_workers_deploy_hint,,"Deployment asks you to set a token. Once deployed, enter the same token in the %1$s field below.",部署时需设置令牌，部署完成后请将同一令牌填入下方的 %1$s。,デプロイ時にトークンを設定します。完了後、同じトークンを下の%1$s欄に入力してください。,
-sync_auto,,Upload sync settings automatically,自动上传同步设置,同期設定を自動でアップロード,done
-sync_auto_hint,,"Checked each time you return to the app: while the remote is unchanged, sync settings changes are uploaded at most once every 24 hours; remote changes are only reported, never downloaded. Private keys are left out.",每次回到应用时检查一次：远端没有变化时，上传本机的同步设置改动，每 24 小时最多一次；远端有变化时只提示，不会自动下载。私钥不参与自动上传。,アプリに戻るたびに確認します。リモートが変わっていない間は、同期設定の変更を 24 時間に最大 1 回アップロードします。リモートの変更は通知のみで、ダウンロードはしません。秘密鍵は含まれません。,done
+sync_auto,,Upload configuration automatically,自动上传配置,設定を自動でアップロード,
+sync_auto_hint,,"Checked each time you return to the app: while the remote is unchanged, configuration changes are uploaded at most once every 24 hours; remote changes are only reported, never downloaded. Private keys are left out.",每次回到应用时检查一次：远端没有变化时，上传本机的配置改动，每 24 小时最多一次；远端有变化时只提示，不会自动下载。私钥不参与自动上传。,アプリに戻るたびに確認します。リモートが変わっていない間は、設定の変更を 24 時間に最大 1 回アップロードします。リモートの変更は通知のみで、ダウンロードはしません。秘密鍵は含まれません。,
 sync_snapshots,,Versions before sync,同步前的版本,同期前のバージョン,
 sync_snapshots_empty,,None yet,暂无记录,まだありません,
 sync_snapshot_origin_local,,This device,本机,このデバイス,
@@ -584,8 +584,8 @@ repair_plugins_disable_detail,,Turning them off applies to every future start.,�
 repair_plugins_disabled,,All plugins are off,全部插件已停用,すべてのプラグインが無効です,
 repair_exit,,Exit repair mode,退出修复模式,修復モードを終了,
 repair_action_disable,,Turn all off,全部停用,すべて無効にする,
-ssh_key_generated,,Generated %1$s,%1$s 生成,生成：%1$s,
-ssh_key_imported,,Imported %1$s,%1$s 导入,インポート：%1$s,
+ssh_key_generated,,Generated %1$s,%1$s生成,生成：%1$s,
+ssh_key_imported,,Imported %1$s,%1$s导入,インポート：%1$s,
 ssh_key_has_passphrase,,Passphrase protected,有口令保护,パスフレーズで保護,
 ssh_key_generate,,Generate new key,生成新密钥,新しい鍵を生成,
 ssh_key_import,,Import from file,从文件导入,ファイルからインポート,
