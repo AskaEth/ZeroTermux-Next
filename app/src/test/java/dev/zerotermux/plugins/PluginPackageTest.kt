@@ -450,13 +450,17 @@ class PluginPackageTest {
     @Test
     fun inspectAllowsInvalidOrMissingIconFileWithoutBlockingInstall() {
         val manifest = testManifest().copy(icon = "icon.svg")
-        val validZip = zip("valid-icon.ztplugin", "plugin.json" to "{}", "icon.svg" to """<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>""")
-        assertTrue(PluginPackages.inspect(validZip, parseAs(manifest)) is PackageResult.Success)
+        val validIconZip = validZip(
+            "icon.svg" to """<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>""".toByteArray(),
+        )
+        assertTrue(PluginPackages.inspect(validIconZip, parseAs(manifest)) is PackageResult.Success)
 
-        val badIconZip = zip("bad-icon.ztplugin", "plugin.json" to "{}", "icon.svg" to """<svg viewBox="0 0 24 24"><rect width="24" height="24"/></svg>""")
+        val badIconZip = validZip(
+            "icon.svg" to """<svg viewBox="0 0 24 24"><rect width="24" height="24"/></svg>""".toByteArray(),
+        )
         assertTrue(PluginPackages.inspect(badIconZip, parseAs(manifest)) is PackageResult.Success)
 
-        val missingIconZip = zip("missing-icon.ztplugin", "plugin.json" to "{}")
+        val missingIconZip = validZip()
         assertTrue(PluginPackages.inspect(missingIconZip, parseAs(manifest)) is PackageResult.Success)
     }
 
