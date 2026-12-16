@@ -1026,6 +1026,7 @@ web_pair_wrong_code,one,Wrong code. %1$d attempt left.,配对码不正确，还�
 web_pair_wrong_code,many,Wrong code. %1$d attempts left.,配对码不正确，还可以尝试 %1$d 次。,Code erroné. %1$d essais restants.,
 web_pair_wrong_code,other,Wrong code. %1$d attempts left.,配对码不正确，还可以尝试 %1$d 次。,Code erroné. %1$d essais restants.,
 remote_access,,Remote access,远程访问,Accès à distance,
+access_notification_channel,,MCP and remote access,MCP 与远程访问,MCP et accès à distance,
 access_templates,,Permission templates,权限模板,Modèles d’autorisation,
 access_template_name,,Name,名称,Nom,
 access_full_access,,Full access,完全访问,Accès complet,

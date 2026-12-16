@@ -41,6 +41,8 @@ internal class RemoteHttpRoute(
     private val handler: RemoteRequestHandler,
     private val mcpHandler: McpEndpointHandler,
     private val events: RemoteEvents,
+    /** Remote access's name as the settings page shows it, read per call so it follows the app's language. */
+    private val serviceName: () -> String,
     private val downloadRoute: McpBackupDownloadRoute? = null,
     private val uploadRoute: McpBackupUploadRoute? = null,
 ) {
@@ -127,7 +129,7 @@ internal class RemoteHttpRoute(
             McpEndpointCall(
                 service = McpService(
                     id = REMOTE_ACCESS_SERVICE_ID,
-                    name = REMOTE_ACCESS_SERVICE_NAME,
+                    name = serviceName(),
                     pathSegment = REMOTE_ACCESS_SERVICE_ID,
                     permission = caller.servicePermission,
                 ),
@@ -322,9 +324,8 @@ internal class RemoteHttpRoute(
         /**
          * The fixed caller identity the tools endpoints run as — the remote access
          * entry itself, so confirmations and command markers name it instead of an
-         * MCP service. The name is a provisional literal like the notification's.
+         * MCP service.
          */
         private const val REMOTE_ACCESS_SERVICE_ID = "remote-access"
-        private const val REMOTE_ACCESS_SERVICE_NAME = "Remote access"
     }
 }

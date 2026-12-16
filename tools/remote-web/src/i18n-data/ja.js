@@ -19,6 +19,7 @@ export default {
   "access_level_operate": "操作",
   "access_level_read": "閲覧",
   "access_no_network": "使用できるネットワークがありません。Wi-Fi に接続するかテザリングをオンにすると自動で起動します。",
+  "access_notification_channel": "MCP とリモートアクセス",
   "access_permission": "権限",
   "access_save_as_template": "テンプレートとして保存",
   "access_scope_all_environments": "すべての環境",

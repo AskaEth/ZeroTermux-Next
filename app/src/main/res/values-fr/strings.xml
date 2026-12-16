@@ -938,6 +938,7 @@
     <string name="web_pair_already_paired">Ce navigateur est déjà associé.</string>
     <string name="web_pair_wrong_code_locked">Trop de codes erronés. Obtenez un nouveau code sur le téléphone.</string>
     <string name="remote_access">Accès à distance</string>
+    <string name="access_notification_channel">MCP et accès à distance</string>
     <string name="access_templates">Modèles d’autorisation</string>
     <string name="access_template_name">Nom</string>
     <string name="access_full_access">Accès complet</string>

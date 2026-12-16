@@ -19,6 +19,7 @@ export default {
   "access_level_operate": "사용",
   "access_level_read": "보기",
   "access_no_network": "사용할 수 있는 네트워크가 없습니다. Wi-Fi에 연결하거나 핫스팟을 켜면 자동으로 시작됩니다.",
+  "access_notification_channel": "MCP 및 원격 액세스",
   "access_permission": "권한",
   "access_save_as_template": "템플릿으로 저장",
   "access_scope_all_environments": "모든 환경",

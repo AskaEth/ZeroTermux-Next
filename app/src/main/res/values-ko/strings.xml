@@ -938,6 +938,7 @@
     <string name="web_pair_already_paired">이 브라우저는 이미 페어링되어 있습니다.</string>
     <string name="web_pair_wrong_code_locked">잘못된 코드를 너무 많이 입력했습니다. 휴대전화에서 새 코드를 받으세요.</string>
     <string name="remote_access">원격 액세스</string>
+    <string name="access_notification_channel">MCP 및 원격 액세스</string>
     <string name="access_templates">권한 템플릿</string>
     <string name="access_template_name">이름</string>
     <string name="access_full_access">전체 액세스</string>

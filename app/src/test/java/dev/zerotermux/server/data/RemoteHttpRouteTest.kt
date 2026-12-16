@@ -131,8 +131,9 @@ class RemoteHttpRouteTest {
         ),
         mcpHandler,
         events,
-        downloadRoute,
-        uploadRoute,
+        serviceName = { "Remote access" },
+        downloadRoute = downloadRoute,
+        uploadRoute = uploadRoute,
     )
 
     private fun realMcpHandler(backend: McpBackend = fakeBackend()): McpEndpointHandler =

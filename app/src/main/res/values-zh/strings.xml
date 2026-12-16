@@ -1027,6 +1027,7 @@
         <item quantity="other">配对码不正确，还可以尝试 %1$d 次。</item>
     </plurals>
     <string name="remote_access">远程访问</string>
+    <string name="access_notification_channel">MCP 与远程访问</string>
     <string name="access_templates">权限模板</string>
     <string name="access_template_name">名称</string>
     <string name="access_full_access">完全访问</string>
