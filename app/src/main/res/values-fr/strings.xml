@@ -889,6 +889,9 @@
     <string name="ai_address_hint_openai">https://service.example/v1</string>
     <string name="ai_address_hint_anthropic">https://service.example</string>
     <string name="ai_model_hint">Saisissez un nom de modèle ou choisissez dans la liste</string>
+    <string name="ai_context_length">Longueur du contexte</string>
+    <string name="ai_context_length_optional">Longueur du contexte (facultatif)</string>
+    <string name="ai_context_length_invalid">Saisissez un nombre entier positif.</string>
     <string name="plugin_entries">Points d’entrée</string>
     <string name="plugin_entry_on_home">Afficher sur la page d’accueil</string>
     <string name="plugin_entry_add_to_home_screen">Ajouter à l’écran d’accueil</string>

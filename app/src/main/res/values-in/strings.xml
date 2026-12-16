@@ -889,6 +889,9 @@
     <string name="ai_address_hint_openai">https://service.example/v1</string>
     <string name="ai_address_hint_anthropic">https://service.example</string>
     <string name="ai_model_hint">Masukkan nama model, atau pilih dari daftar</string>
+    <string name="ai_context_length">Panjang konteks</string>
+    <string name="ai_context_length_optional">Panjang konteks (opsional)</string>
+    <string name="ai_context_length_invalid">Masukkan bilangan bulat positif.</string>
     <string name="plugin_entries">Titik masuk</string>
     <string name="plugin_entry_on_home">Tampilkan di beranda</string>
     <string name="plugin_entry_add_to_home_screen">Tambahkan ke layar utama</string>

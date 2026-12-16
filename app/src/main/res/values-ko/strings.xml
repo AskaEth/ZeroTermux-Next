@@ -889,6 +889,9 @@
     <string name="ai_address_hint_openai">https://service.example/v1</string>
     <string name="ai_address_hint_anthropic">https://service.example</string>
     <string name="ai_model_hint">모델 이름을 입력하거나 목록에서 선택</string>
+    <string name="ai_context_length">컨텍스트 길이</string>
+    <string name="ai_context_length_optional">컨텍스트 길이(선택)</string>
+    <string name="ai_context_length_invalid">양의 정수를 입력하세요.</string>
     <string name="plugin_entries">바로가기</string>
     <string name="plugin_entry_on_home">홈에 표시</string>
     <string name="plugin_entry_add_to_home_screen">홈 화면에 추가</string>

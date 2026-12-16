@@ -34,10 +34,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory
 import org.apache.sshd.common.keyprovider.KeyPairProvider
 import org.apache.sshd.server.SshServer
 import org.apache.sshd.server.auth.password.PasswordAuthenticator
-import org.apache.sshd.sftp.SftpModuleProperties
 import org.apache.sshd.sftp.server.SftpSubsystemFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -325,7 +325,7 @@ class AppMcpSyncOpsTest {
             keyPairProvider = KeyPairProvider.wrap(pair)
             passwordAuthenticator = PasswordAuthenticator { _, _, _ -> true }
             subsystemFactories = listOf(SftpSubsystemFactory())
-            SftpModuleProperties.ROOT_DIR.set(this, remoteRoot.toPath())
+            fileSystemFactory = VirtualFileSystemFactory(remoteRoot.toPath())
             start()
         }
         try {
