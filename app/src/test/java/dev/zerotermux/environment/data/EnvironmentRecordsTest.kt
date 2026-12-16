@@ -73,6 +73,12 @@ class EnvironmentRecordsTest {
         assertEquals(setOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg), back.declaredRuntimes)
         assertEquals("default-ChrootNg", back.profileId)
         assertEquals(source, back.rootfs)
+        assertNull(back.storageBytes)
+    }
+
+    @Test
+    fun `new environment record starts with unknown storage size`() {
+        assertNull(newEnvironmentRecord(7, Distribution.Alpine).storageBytes)
     }
 
     @Test

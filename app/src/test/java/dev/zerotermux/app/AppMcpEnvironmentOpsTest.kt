@@ -230,11 +230,23 @@ class AppMcpEnvironmentOpsTest {
         assertEquals("debian", item.distribution)
         assertEquals("chroot-ng", item.runtime)
         assertEquals("running", item.status)
+        assertEquals("1.1 GB", item.storage)
         assertEquals("debian-trixie", item.rootfsItemId)
         assertEquals("installing", item.install)
         assertEquals("install_download", item.failure)
         assertEquals(222L, item.lastUsedAt)
         assertEquals(1, item.sessionCount)
+    }
+
+    @Test
+    fun listOmitsStorageWhileSizeIsUnknown() = runBlocking {
+        backend.updateSnapshot(
+            EnvironmentSnapshot(
+                environments = listOf(environment.copy(storageBytes = null)),
+            ),
+        )
+        val item = (ops.list() as McpOpResult.Ok).value.single()
+        assertNull(item.storage)
     }
 
     @Test
