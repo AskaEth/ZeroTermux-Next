@@ -65,6 +65,7 @@ const TOOL_LEVELS = {
   "sync/run": ["sync", "operate"],
   "profiles/list": ["profiles", "readonly"],
   "profiles/save": ["profiles", "operate"],
+  "profiles/delete": ["profiles", "manage"],
   "settings/read": ["settings", "readonly"],
   "settings/modify": ["settings", "manage"],
   "access/templates": ["settings", "readonly"],
@@ -483,7 +484,13 @@ export function createToolsBackend() {
 
     async saveProfile(profile) {
       requireTool("profiles/save");
-      await tool("profiles/save", { profile });
+      const result = await tool("profiles/save", { profile });
+      return result?.profile ?? result;
+    },
+
+    async deleteProfile(profileId) {
+      requireTool("profiles/delete");
+      await tool("profiles/delete", { profileId });
     },
 
     async readSettings() {

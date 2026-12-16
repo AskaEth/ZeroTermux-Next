@@ -43,6 +43,8 @@ export function levelAtLeast(have, need) {
 // SyncStatus { configured, running, outcome, at, keysSkippedForPassphrase, configuration }
 // RuntimeProfile { id, runtime, name, builtIn, sharedStorage, binds, dns, fakeRoot,
 //   isolate, memoryLimitMb, cpuLimitPercent, hostname, readOnlyRoot }
+//   saveProfile(profile) -> RuntimeProfile (generates id when omitted or blank);
+//   deleteProfile(profileId) -> void (custom only; resets environments to default)
 // AppSettings = the McpAppSettings fields (appearanceMode, appearanceColor, startPage,
 //   homeShowLocal, homeShowSsh, homeSshFirst, language, bellVibrate, keyVibrate,
 //   gestureMode, motionScale)
