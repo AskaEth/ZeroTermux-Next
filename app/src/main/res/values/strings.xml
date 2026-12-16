@@ -236,7 +236,7 @@
         <item quantity="one">At least %d character</item>
         <item quantity="other">At least %d characters</item>
     </plurals>
-    <string name="sync_passphrase_hint">Every device uses the same passphrase. It is not saved and only encrypts the synced keys.</string>
+    <string name="sync_passphrase_hint">Use the same passphrase on every device.</string>
     <string name="sync_passphrase_encrypt_body">Enter the sync passphrase to encrypt and upload private keys</string>
     <string name="sync_passphrase_decrypt_body">Enter the sync passphrase to decrypt and import private keys</string>
     <string name="sync_passphrase_submit">Continue</string>

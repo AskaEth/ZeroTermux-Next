@@ -215,7 +215,7 @@
     <plurals name="sync_passphrase_min_length">
         <item quantity="other">至少 %d 个字符</item>
     </plurals>
-    <string name="sync_passphrase_hint">所有设备使用同一个口令。口令不会被保存，只用于加密同步的私钥。</string>
+    <string name="sync_passphrase_hint">所有设备须使用同一口令。</string>
     <string name="sync_passphrase_encrypt_body">输入同步口令以加密并上传私钥</string>
     <string name="sync_passphrase_decrypt_body">输入同步口令以解密并导入私钥</string>
     <string name="sync_passphrase_submit">继续</string>
