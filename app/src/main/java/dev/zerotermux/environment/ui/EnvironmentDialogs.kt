@@ -172,7 +172,7 @@ internal fun BatchExportResultDialog(exported: Int, requested: Int, onDismiss: (
                 if (exported == requested) {
                     pluralStringResource(R.plurals.batch_export_success, exported, exported)
                 } else {
-                    stringResource(R.string.batch_export_result, exported, requested)
+                    pluralStringResource(R.plurals.batch_export_result, requested, exported, requested)
                 },
             )
         },

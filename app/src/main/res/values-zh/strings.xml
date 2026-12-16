@@ -35,7 +35,7 @@
     <string name="runtime_root_failed">root 授权请求失败</string>
     <string name="runtime_checking">正在检查</string>
     <string name="runtime_profile">配置方案</string>
-    <string name="runtime_profiles">运行配置</string>
+    <string name="runtime_profiles">配置方案</string>
     <string name="runtime_profile_default">默认</string>
     <string name="runtime_profile_new">新建方案</string>
     <string name="runtime_profile_edit">编辑方案</string>
@@ -174,8 +174,8 @@
     <string name="sync_worker_url">Worker 地址</string>
     <string name="sync_optional_user">用户名（可选）</string>
     <string name="sync_optional_directory">远程目录（可选）</string>
-    <string name="save_sync_config">保存配置</string>
-    <string name="sync_config_saved">已保存配置</string>
+    <string name="save_sync_config">保存同步设置</string>
+    <string name="sync_config_saved">已保存同步设置</string>
     <string name="sync_now">立即同步</string>
     <string name="sync_restore">从远端恢复</string>
     <string name="sync_running">正在同步…</string>
@@ -202,7 +202,7 @@
     <string name="sync_fail_unsupported">该同步位置不支持安全写入</string>
     <string name="sync_fail_write_denied">同步服务器拒绝写入</string>
     <string name="sync_key_sync">私钥同步</string>
-    <string name="sync_key_sync_hint">SSH 私钥使用同步口令加密后随配置一同同步</string>
+    <string name="sync_key_sync_hint">SSH 私钥使用同步口令加密后随同步设置一同同步</string>
     <string name="sync_key_sync_set">已设置</string>
     <string name="sync_key_sync_enable">设置同步口令</string>
     <string name="sync_key_sync_change">修改</string>
@@ -246,7 +246,7 @@
     <string name="sync_item_navigation">导航</string>
     <string name="sync_item_language">语言</string>
     <string name="sync_section_hosts">SSH 主机</string>
-    <string name="sync_section_profiles">运行配置</string>
+    <string name="sync_section_profiles">配置方案</string>
     <string name="sync_section_plugins">插件</string>
     <string name="sync_section_settings">外观与语言</string>
     <string name="sync_section_keys">SSH 私钥</string>
@@ -261,8 +261,8 @@
     <string name="sync_secret_unreadable">保存的密码或令牌无法读取，请重新填写</string>
     <string name="sync_workers_deploy">部署到 Cloudflare</string>
     <string name="sync_workers_deploy_hint">部署时需设置令牌，部署完成后请将同一令牌填入下方的 %1$s。</string>
-    <string name="sync_auto">自动上传配置</string>
-    <string name="sync_auto_hint">每次回到应用时检查一次：远端没有变化时，上传本机的配置改动，每 24 小时最多一次；远端有变化时只提示，不会自动下载。私钥不参与自动上传。</string>
+    <string name="sync_auto">自动上传同步设置</string>
+    <string name="sync_auto_hint">每次回到应用时检查一次：远端没有变化时，上传本机的同步设置改动，每 24 小时最多一次；远端有变化时只提示，不会自动下载。私钥不参与自动上传。</string>
     <string name="sync_snapshots">同步前的版本</string>
     <string name="sync_snapshots_empty">暂无记录</string>
     <string name="sync_snapshot_origin_local">本机</string>
@@ -339,7 +339,9 @@
     <string name="clear_selection">清除全选</string>
     <string name="action_export">导出</string>
     <string name="action_delete">删除</string>
-    <string name="batch_export_result">共 %2$d 个环境，已导出 %1$d 个。</string>
+    <plurals name="batch_export_result">
+        <item quantity="other">共 %2$d 个环境，已导出 %1$d 个。</item>
+    </plurals>
     <string name="batch_delete_configs_only">所选环境中的文件将一并删除，无法恢复。</string>
     <plurals name="close_sessions_confirm">
         <item quantity="other">关闭 %d 个会话？</item>
@@ -450,6 +452,9 @@
     <string name="plugin_no_results">没有符合条件的插件</string>
     <string name="all_environments">所有环境</string>
     <string name="plugin_installs">%1$s 次安装</string>
+    <plurals name="plugin_installs">
+        <item quantity="other">%1$s 次安装</item>
+    </plurals>
     <string name="plugin_download_stalled">下载停滞。请检查网络后重试。</string>
     <plurals name="session_count">
         <item quantity="other">%d 个会话</item>
@@ -505,6 +510,9 @@
     <string name="plugin_secret_hide">隐藏密钥</string>
     <string name="plugin_secret_clear">清除</string>
     <string name="plugin_task_schedule">每 %1$d 分钟</string>
+    <plurals name="plugin_task_schedule">
+        <item quantity="other">每 %1$d 分钟</item>
+    </plurals>
     <string name="plugin_task_stopped">已停止</string>
     <string name="plugin_task_never_run">尚未运行</string>
     <string name="plugin_task_last_run">上次运行 %1$s</string>
@@ -627,8 +635,8 @@
     <string name="repair_plugins_disabled">全部插件已停用</string>
     <string name="repair_exit">退出修复模式</string>
     <string name="repair_action_disable">全部停用</string>
-    <string name="ssh_key_generated">%1$s生成</string>
-    <string name="ssh_key_imported">%1$s导入</string>
+    <string name="ssh_key_generated">%1$s 生成</string>
+    <string name="ssh_key_imported">%1$s 导入</string>
     <string name="ssh_key_has_passphrase">有口令保护</string>
     <string name="ssh_key_generate">生成新密钥</string>
     <string name="ssh_key_import">从文件导入</string>
@@ -681,7 +689,7 @@
     <string name="ai_assistant">AI 助手</string>
     <string name="ai_enable">启用 AI 助手</string>
     <string name="ai_enable_body">允许 AI 在终端中协助执行任务，可随时中止。</string>
-    <string name="ai_off">未开启</string>
+    <string name="ai_off">已关闭</string>
     <string name="ai_no_connection">未设置连接</string>
     <string name="ai_connection">连接方式</string>
     <string name="ai_format">接口格式</string>
@@ -934,8 +942,8 @@
     <string name="ssh_hosts_unreadable_body">无法读取已保存的 SSH 主机，数据未做任何更改。</string>
     <string name="ssh_keys_unreadable_title">SSH 密钥无法读取</string>
     <string name="ssh_keys_unreadable_body">无法读取已保存的 SSH 密钥，数据未做任何更改。</string>
-    <string name="runtime_profiles_unreadable_title">运行配置无法读取</string>
-    <string name="runtime_profiles_unreadable_body">无法读取已保存的运行配置，数据未做任何更改。</string>
+    <string name="runtime_profiles_unreadable_title">配置方案无法读取</string>
+    <string name="runtime_profiles_unreadable_body">无法读取已保存的配置方案，数据未做任何更改。</string>
     <string name="stored_data_unreadable">无法读取</string>
     <string name="ai_sessions">AI 会话</string>
     <string name="ai_session_working">AI 正在工作</string>
@@ -964,7 +972,7 @@
     <string name="plugin_kind_hook">环境创建、启动、停止和会话打开时运行的脚本</string>
     <string name="plugin_kind_terminal_status">终端状态行</string>
     <string name="plugin_kind_secret">由你填写的密钥</string>
-    <string name="plugin_exec_modify_environment">修改环境的名称、运行配置和登录 Shell</string>
+    <string name="plugin_exec_modify_environment">修改环境的名称、配置方案和登录 Shell</string>
     <string name="plugin_page_info">关于本页</string>
     <string name="ai_address_hint_openai">https://服务地址/v1</string>
     <string name="ai_address_hint_anthropic">https://服务地址</string>
@@ -1041,7 +1049,7 @@
     <string name="access_zone_ssh">SSH</string>
     <string name="access_zone_plugins">插件</string>
     <string name="access_zone_sync">同步</string>
-    <string name="access_zone_profiles">运行配置</string>
+    <string name="access_zone_profiles">配置方案</string>
     <string name="access_zone_settings">设置</string>
     <string name="access_level_none">不可用</string>
     <string name="access_level_read">只读</string>
@@ -1092,7 +1100,7 @@
     <string name="mcp_enable_note">在局域网中通过 HTTP 提供，端口 %1$d，客户端使用服务的访问令牌连接。</string>
     <string name="mcp_services">MCP 服务</string>
     <string name="mcp_services_empty">尚未添加 MCP 服务。添加后，在客户端中填写服务地址与访问令牌。</string>
-    <string name="mcp_service_disabled">已停用</string>
+    <string name="mcp_service_disabled">已关闭</string>
     <string name="mcp_token">访问令牌</string>
     <string name="mcp_token_show">显示</string>
     <string name="mcp_token_none">还没有令牌</string>
@@ -1112,7 +1120,7 @@
     <string name="mcp_service_new">添加 MCP 服务</string>
     <string name="mcp_service_name">名称</string>
     <string name="mcp_service_create">添加</string>
-    <string name="mcp_off">已停用</string>
+    <string name="mcp_off">已关闭</string>
     <string name="remote_access_enable">启用远程访问</string>
     <string name="remote_access_enable_note">在局域网中通过 HTTPS 提供，端口 %1$d，每个浏览器需先在手机上配对。</string>
     <string name="remote_access_certificate">证书</string>
