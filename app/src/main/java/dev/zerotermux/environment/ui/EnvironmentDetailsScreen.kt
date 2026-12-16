@@ -94,8 +94,7 @@ import dev.zerotermux.plugins.ui.PluginSourceLine
 import dev.zerotermux.plugins.ui.pluginCallError
 import dev.zerotermux.plugins.ui.pluginResponseText
 import dev.zerotermux.plugins.ui.resolve
-import dev.zerotermux.terminal.CloseSessionButton
-import dev.zerotermux.terminal.TerminalTextStyle
+import dev.zerotermux.terminal.SessionRow
 import dev.zerotermux.terminal.rememberSessionCloser
 import kotlinx.coroutines.flow.StateFlow
 
@@ -309,25 +308,16 @@ internal fun EnvironmentDetails(
                     modifier = Modifier.animateItem(),
                 ) {
                     sessions.sortedBy { it.number }.forEach { session ->
-                        ListItem(
+                        SessionRow(
+                            title = facts(stringResource(R.string.session_number, session.number), relativeTime(session.lastActiveAt, now)),
+                            onClose = {
+                                requestClose(session.number, session.id.toString(), session.runningProgram) {
+                                    onCloseSession(session)
+                                }
+                            },
                             modifier = Modifier.actionRow { onOpenSession(session) },
-                            headlineContent = {
-                                Text(facts(stringResource(R.string.session_number, session.number), relativeTime(session.lastActiveAt, now)))
-                            },
-                            supportingContent = {
-                                Column {
-                                    Text(session.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    session.lastCommand?.let { Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                }
-                            },
-                            trailingContent = {
-                                CloseSessionButton {
-                                    requestClose(session.number, session.id.toString(), session.runningProgram) {
-                                        onCloseSession(session)
-                                    }
-                                }
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            directory = session.directory,
+                            lastCommand = session.lastCommand,
                         )
                     }
                     AppActionRow(

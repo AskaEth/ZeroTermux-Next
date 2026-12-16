@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
@@ -38,11 +36,9 @@ import dev.zerotermux.common.BOTTOM_BAR_HEIGHT
 import dev.zerotermux.common.CenteredList
 import dev.zerotermux.common.EmptyState
 import dev.zerotermux.common.RowGroup
-import dev.zerotermux.common.SelectionMark
 import dev.zerotermux.common.actionCheckbox
 import dev.zerotermux.common.actionRow
 import dev.zerotermux.common.facts
-import dev.zerotermux.common.hiddenWhile
 import dev.zerotermux.common.inPlaceFade
 import dev.zerotermux.common.relativeTime
 import dev.zerotermux.common.rememberNow
@@ -55,8 +51,7 @@ import dev.zerotermux.environment.ui.displayName
 import dev.zerotermux.ssh.SshPreviewState
 import dev.zerotermux.ssh.ui.SshHostIcon
 import dev.zerotermux.ssh.ui.endpoint
-import dev.zerotermux.terminal.CloseSessionButton
-import dev.zerotermux.terminal.TerminalTextStyle
+import dev.zerotermux.terminal.SessionRow
 import dev.zerotermux.terminal.rememberSessionCloser
 import kotlinx.coroutines.flow.StateFlow
 
@@ -173,21 +168,15 @@ internal fun SessionList(
                                 if (host != null) {
                                     val key = sshSessionKey(session.id)
                                     val name = facts(host.name, stringResource(R.string.session_number, session.number))
-                                    ListItem(
+                                    SessionRow(
+                                        title = name,
+                                        onClose = { requestClose(session.number, session.id, null) { onCloseSsh(session.id) } },
                                         modifier = Modifier.sessionRowAction(name, selectedKeys?.contains(key), { onToggle(key) }) {
                                             onOpenSsh(session.id)
                                         },
-                                        leadingContent = { SshHostIcon(host) },
-                                        headlineContent = { Text(name) },
-                                        supportingContent = { Text(host.endpoint()) },
-                                        trailingContent = {
-                                            SessionRowEnd(selectedKeys?.contains(key)) {
-                                                CloseSessionButton {
-                                                    requestClose(session.number, session.id, null) { onCloseSsh(session.id) }
-                                                }
-                                            }
-                                        },
-                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                        leading = { SshHostIcon(host) },
+                                        selected = selectedKeys?.contains(key),
+                                        supportingAfter = { Text(host.endpoint()) },
                                     )
                                 }
                             }
@@ -214,15 +203,6 @@ private fun Modifier.sessionRowAction(
     )
 } else {
     actionCheckbox(checked = selected, onToggle = onToggle)
-}
-
-/** The row's close button, hidden but keeping its width while selecting, with the circle over it. */
-@Composable
-private fun SessionRowEnd(selected: Boolean?, closeButton: @Composable () -> Unit) {
-    Box(contentAlignment = Alignment.Center) {
-        Box(Modifier.hiddenWhile(selected != null)) { closeButton() }
-        SelectionMark(visible = selected != null, checked = selected == true)
-    }
 }
 
 /** The sessions tab's selection bar: its one action closes every selected session. */
@@ -263,20 +243,16 @@ private fun LocalSessionRow(
 ) {
     val name = facts(environment.displayName(), stringResource(R.string.session_number, session.number))
     val state = chat?.collectAsStateWithLifecycle()?.value
-    ListItem(
+    SessionRow(
+        title = name,
+        onClose = onClose,
         modifier = modifier.sessionRowAction(name, selected, onToggle, onOpen),
-        leadingContent = { DistributionIcon(environment.distribution) },
-        headlineContent = { Text(name) },
-        supportingContent = {
-            Column {
-                state?.let { AiSessionLine(it) }
-                Text(session.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                session.lastCommand?.let { Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Text(relativeTime(session.lastActiveAt, now), style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        trailingContent = { SessionRowEnd(selected) { CloseSessionButton(onClose) } },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leading = { DistributionIcon(environment.distribution) },
+        selected = selected,
+        directory = session.directory,
+        lastCommand = session.lastCommand,
+        supportingBefore = state?.let { { AiSessionLine(it) } },
+        supportingAfter = { Text(relativeTime(session.lastActiveAt, now), style = MaterialTheme.typography.bodySmall) },
     )
 }
 

@@ -898,53 +898,46 @@ internal fun TerminalScreen(
                 }
                 tabs.forEach { tab ->
                     val selected = tab.key == current.key
-                    ListItem(
+                    val waitingForAi = tab.key != current.key && tab.key in waitingBadges
+                    SessionRow(
+                        title = facts(stringResource(R.string.session_number, tab.number), relativeTime(tab.lastActiveAt, now)),
+                        onClose = { requestClose(tab.key) },
                         modifier = Modifier.actionSelection(selected = selected, role = Role.Tab) {
                             showSessions = false
                             onSelect(tab.key)
                         },
-                        headlineContent = {
-                            Text(facts(stringResource(R.string.session_number, tab.number), relativeTime(tab.lastActiveAt, now)))
-                        },
-                        supportingContent = {
-                            // The current session already shows its ask in the bar above the input.
-                            if (tab.key != current.key && tab.key in waitingBadges) {
-                                Text(
-                                    stringResource(R.string.ai_waiting_confirmation),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            } else {
-                                Column {
-                                    if (tab.ended) {
-                                        Text(
-                                            stringResource(R.string.session_ended),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Text(tab.directory, style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    tab.lastCommand?.let {
-                                        Text("$ $it", style = TerminalTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                            }
-                        },
-                        leadingContent = {
+                        leading = {
                             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                                 if (selected) AppIcon(R.drawable.ic_check)
                             }
                         },
-                        trailingContent = {
-                            ActionIconButton(onClick = { requestClose(tab.key) }) {
-                                AppIcon(R.drawable.ic_close, modifier = Modifier.size(TRAILING_ICON_SIZE), description = stringResource(R.string.close_session))
+                        directory = if (waitingForAi) null else tab.directory,
+                        lastCommand = if (waitingForAi) null else tab.lastCommand,
+                        supportingBefore = when {
+                            waitingForAi -> {
+                                {
+                                    Text(
+                                        stringResource(R.string.ai_waiting_confirmation),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
+                            tab.ended -> {
+                                {
+                                    Text(
+                                        stringResource(R.string.session_ended),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            else -> null
                         },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }
             }
