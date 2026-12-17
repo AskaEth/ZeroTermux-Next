@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.settings.ui.rememberPermissionStates
 import dev.zerotermux.common.facts
 import dev.zerotermux.access.PairingCode
 import dev.zerotermux.server.AccessListenerError
@@ -251,6 +252,7 @@ internal fun SettingsRoute(
                         onClose()
                     },
                     onDeleted = onClose,
+                    storageAccess = rememberPermissionStates()[AppPermission.Storage] == true,
                     modifier = modifier,
                 )
             }

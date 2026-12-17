@@ -54,7 +54,9 @@ import dev.zerotermux.environment.ROOTFS_RUNTIMES
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.RuntimeProfileActions
+import dev.zerotermux.environment.isSharedStoragePath
 import dev.zerotermux.environment.isValidBindGuest
+import dev.zerotermux.environment.sharedStorageNeedsGrant
 import dev.zerotermux.environment.parseDnsServers
 
 @Composable
@@ -210,6 +212,8 @@ internal fun RuntimeProfileDetailPage(
     actions: RuntimeProfileActions,
     onSaved: (profile: RuntimeProfile, isNew: Boolean) -> Unit,
     onDeleted: () -> Unit,
+    /** Whether "All files access" is granted; without it PRoot and chroot-ng cannot read the phone's storage. */
+    storageAccess: Boolean,
     modifier: Modifier = Modifier,
 ) {
     var currentInitial by rememberSaveable(initial.id) { mutableStateOf(initial) }
@@ -238,6 +242,9 @@ internal fun RuntimeProfileDetailPage(
         hostname = draft.hostname?.trim()?.takeIf { it.isNotEmpty() && draft.isolate },
     )
     val chroot = currentInitial.runtime == RuntimeKind.Chroot
+    // Without the grant the phone's storage is unreadable to these runtimes, so its switch and
+    // the directories bound from it do not appear; the saved values return with the grant.
+    val storageUsable = storageAccess || !currentInitial.runtime.sharedStorageNeedsGrant
     val copyName = stringResource(
         R.string.runtime_profile_copy_name,
         draft.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.runtime_profile_default),
@@ -296,14 +303,17 @@ internal fun RuntimeProfileDetailPage(
                 }
             }
         }
-        item {
+        // chroot-ng has no switch of its own here, so without the grant the card has nothing to hold.
+        if (storageUsable || currentInitial.runtime != RuntimeKind.ChrootNg) item {
             RowGroup(title = null) {
-                SwitchRow(
-                    label = stringResource(R.string.profile_storage),
-                    supporting = stringResource(R.string.profile_storage_body),
-                    checked = draft.sharedStorage,
-                    onChecked = { draft = draft.copy(sharedStorage = it) },
-                )
+                if (storageUsable) {
+                    SwitchRow(
+                        label = stringResource(R.string.profile_storage),
+                        supporting = stringResource(R.string.profile_storage_body),
+                        checked = draft.sharedStorage,
+                        onChecked = { draft = draft.copy(sharedStorage = it) },
+                    )
+                }
                 if (currentInitial.runtime == RuntimeKind.PRoot) {
                     SwitchRow(
                         label = stringResource(R.string.profile_fake_root),
@@ -333,7 +343,7 @@ internal fun RuntimeProfileDetailPage(
                 stringResource(R.string.profile_binds),
                 modifier = Modifier.animateItem().animateContentSize(tween(SHORT_UI_TRANSITION_MS)),
             ) {
-                draft.binds.forEach { bind ->
+                draft.binds.filter { storageUsable || !isSharedStoragePath(it.host) }.forEach { bind ->
                     key(bind.host to bind.guest) {
                         ListItem(
                             headlineContent = { Text(keepTogether(bind.guest)) },
@@ -418,6 +428,7 @@ internal fun RuntimeProfileDetailPage(
 
     if (addingBind) {
         BindDialog(
+            storageUsable = storageUsable,
             onDismiss = { addingBind = false },
             onAdd = {
                 draft = draft.copy(binds = draft.binds + it)
@@ -462,7 +473,7 @@ private fun NumberField(value: String, onChange: (String) -> Unit, label: Int) {
 }
 
 @Composable
-private fun BindDialog(onDismiss: () -> Unit, onAdd: (DirectoryBind) -> Unit) {
+private fun BindDialog(storageUsable: Boolean, onDismiss: () -> Unit, onAdd: (DirectoryBind) -> Unit) {
     var host by rememberSaveable { mutableStateOf("") }
     var guest by rememberSaveable { mutableStateOf("") }
     var readOnly by rememberSaveable { mutableStateOf(false) }
@@ -470,7 +481,9 @@ private fun BindDialog(onDismiss: () -> Unit, onAdd: (DirectoryBind) -> Unit) {
     // container's root — ruri rejects "/" at launch and mounting over it would
     // hide the whole rootfs anyway.
     val guestValid = isValidBindGuest(guest.trim())
-    val valid = host.trim().startsWith("/") && guestValid
+    // A directory in the phone's storage would be bound but unreadable without the grant.
+    val hostUnreadable = !storageUsable && isSharedStoragePath(host.trim())
+    val valid = host.trim().startsWith("/") && guestValid && !hostUnreadable
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.profile_bind_add)) },
@@ -481,7 +494,10 @@ private fun BindDialog(onDismiss: () -> Unit, onAdd: (DirectoryBind) -> Unit) {
                     onValueChange = { host = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.profile_bind_host)) },
-                    supportingText = { FieldSupportingText(null) },
+                    isError = hostUnreadable,
+                    supportingText = {
+                        FieldSupportingText(stringResource(R.string.profile_bind_host_needs_storage).takeIf { hostUnreadable })
+                    },
                     placeholder = { Text("/sdcard/Projects") },
                     singleLine = true,
                 )

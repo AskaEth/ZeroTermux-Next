@@ -1193,4 +1193,5 @@
     <string name="mcp_progress_checking_backup">正在检查备份</string>
     <string name="mcp_progress_downloading_plugin">正在下载 %1$s</string>
     <string name="mcp_progress_running_plugin_action">正在运行 %1$s</string>
+    <string name="profile_bind_host_needs_storage">手机存储中的目录需要先授予“所有文件访问”。</string>
 </resources>
