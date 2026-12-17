@@ -484,7 +484,7 @@ export default {
   "plugin_changelog": "更新日志",
   "plugin_changes": "影响范围",
   "plugin_changes_exec": "执行",
-  "plugin_changes_note": "以下内容由开发者声明。插件安装后以你的身份运行。",
+  "plugin_changes_note": "以下内容由开发者声明。插件安装后以当前用户的身份运行。",
   "plugin_changes_ui": "界面",
   "plugin_color_schemes": "插件配色",
   "plugin_dep_circular": "依赖之间互相引用，无法安装",
