@@ -252,19 +252,54 @@ internal object ChrootLaunch {
      * which every spelling shares.
      */
     fun mountsUnder(rootfs: String, mountsText: String): List<String> {
-        val root = normalizeRootfs(rootfs)
-        val prefix = "$root/"
-        val anchor = mountAnchor(root)?.let { "/$it" }
-        return mountsText.lineSequence()
+        val matcher = mountMatcher(rootfs)
+        return parseMountPoints(mountsText)
+            .filter { matcher.relativePath(it) != null }
+    }
+
+    /**
+     * Parses `/proc/mounts` lines and returns every unescaped mount point field in file order.
+     */
+    fun parseMountPoints(mountsText: String): List<String> =
+        mountsText.lineSequence()
             .mapNotNull { line ->
                 val fields = line.trim().split(WHITESPACE)
                 if (fields.size < 2) null else unescapeMountPoint(fields[1])
             }
-            .filter {
-                it == root || it.startsWith(prefix) ||
-                    (anchor != null && (it.endsWith(anchor) || it.contains("$anchor/")))
-            }
             .toList()
+
+    /**
+     * Returns guest-relative display paths ("/" or "/proc", etc.) for every mount in
+     * [mountsText] that sits at or under [rootfs], using the same canonical-prefix and
+     * [mountAnchor] tail matching as [mountGuardScript].
+     */
+    fun mountRelativePaths(rootfs: String, mountsText: String): Set<String> {
+        val matcher = mountMatcher(rootfs)
+        return parseMountPoints(mountsText)
+            .mapNotNullTo(LinkedHashSet()) { matcher.relativePath(it) }
+    }
+
+    private fun mountMatcher(rootfs: String): MountMatcher {
+        val root = normalizeRootfs(rootfs)
+        return MountMatcher(root, mountAnchor(root)?.let { "/$it" })
+    }
+
+    private class MountMatcher(
+        private val root: String,
+        private val anchor: String?,
+    ) {
+        private val prefix = "$root/"
+
+        fun relativePath(mountPoint: String): String? = when {
+            mountPoint == root -> "/"
+            mountPoint.startsWith(prefix) -> mountPoint.substring(root.length)
+            anchor == null -> null
+            mountPoint.endsWith(anchor) -> "/"
+            else -> {
+                val idx = mountPoint.indexOf("$anchor/")
+                if (idx >= 0) mountPoint.substring(idx + anchor.length) else null
+            }
+        }
     }
 
     /**
