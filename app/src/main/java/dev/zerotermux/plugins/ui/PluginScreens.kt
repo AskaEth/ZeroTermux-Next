@@ -214,8 +214,12 @@ internal fun PluginMarket(
     val listState = rememberLazyListState()
     // The card is the first item and has no height until asked for, so the list holds the
     // search field as its first visible item and a card opening above it stayed out of view.
+    // Only a card that just opened scrolls: coming back from a plugin finds the same card and
+    // keeps the place the list was left at.
+    var scrolledFor by rememberSaveable { mutableStateOf(card) }
     LaunchedEffect(card) {
-        if (card != null) listState.animateScrollToItem(0)
+        if (card != null && card != scrolledFor) listState.animateScrollToItem(0)
+        scrolledFor = card
     }
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         LazyColumn(
