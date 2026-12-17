@@ -66,6 +66,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -165,6 +166,14 @@ internal class RealEnvironmentBackend(
     private val pluginAdopted = mutableSetOf<Long>()
     /** env ids with a `runtime.*` one-shot call in flight; they read Starting meanwhile. */
     private val pluginCallsInFlight = mutableSetOf<Long>()
+
+    /**
+     * The main thread and the samplers all refresh, and a sampler's snapshot can take long
+     * enough (it reads /proc) that a newer one lands first; publishing it afterwards would
+     * bring back what that newer refresh had just removed, such as a closed session.
+     */
+    private val refreshesStarted = AtomicLong()
+    private var refreshPublished = 0L
 
     private val _snapshot = MutableStateFlow(computeSnapshot())
     override val snapshot: StateFlow<EnvironmentSnapshot> = _snapshot
@@ -1114,7 +1123,13 @@ internal class RealEnvironmentBackend(
     }
 
     private fun refresh() {
-        _snapshot.value = computeSnapshot()
+        val refresh = refreshesStarted.incrementAndGet()
+        val next = computeSnapshot()
+        synchronized(refreshesStarted) {
+            if (refresh < refreshPublished) return
+            refreshPublished = refresh
+            _snapshot.value = next
+        }
     }
 
     private fun buildEnvironments(now: Long): List<LinuxEnvironment> {
