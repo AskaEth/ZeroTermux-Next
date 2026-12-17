@@ -6,6 +6,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.data.canReadSharedStorage
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.environment.data.environmentRootfsDir
@@ -536,7 +537,13 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             )
         }
         val base = withContext(Dispatchers.IO) {
-            environmentLaunchSpec(appContext.filesDir, suPaths, environment, profile)
+            environmentLaunchSpec(
+                appContext.filesDir,
+                suPaths,
+                environment,
+                profile,
+                sharedStorageReadable = canReadSharedStorage(appContext),
+            )
         } ?: return null
         return when (environment.runtime) {
             RuntimeKind.Termux, RuntimeKind.PRoot, RuntimeKind.Plugin ->
