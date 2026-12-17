@@ -1177,6 +1177,9 @@ internal fun ZeroTermuxApp(
                     onResumeInstall = model.backend::install,
                     onCancelInstall = model::cancelInstall,
                     onStart = { id ->
+                        // Starting ends this creation: the next "Add environment" opens a fresh
+                        // flow instead of restoring the finished one.
+                        pageStates.removeState(screenKey.toString())
                         nav.environmentId = id
                         nav.page = Page.Details
                         openWhenRunning = id
