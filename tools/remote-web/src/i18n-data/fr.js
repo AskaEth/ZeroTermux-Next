@@ -517,7 +517,7 @@ export default {
   "plugin_entry_pinned": "Ajouté",
   "plugin_entry_plugin_disabled": "Plugin désactivé",
   "plugin_entry_plugin_missing": "Plugin désinstallé",
-  "plugin_entry_source": "Provient du plugin {1}",
+  "plugin_entry_source": "Provient du plugin : {1}",
   "plugin_entry_target_missing": "Le plugin ne propose plus cette entrée",
   "plugin_exec_background": "S'exécuter en arrière-plan",
   "plugin_exec_modify_environment": "Modifier le nom, la configuration et le shell de connexion de l’environnement",

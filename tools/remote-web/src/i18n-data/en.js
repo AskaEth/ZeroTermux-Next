@@ -535,7 +535,7 @@ export default {
   "plugin_entry_pinned": "Added",
   "plugin_entry_plugin_disabled": "Plugin turned off",
   "plugin_entry_plugin_missing": "Plugin uninstalled",
-  "plugin_entry_source": "From the plugin {1}",
+  "plugin_entry_source": "From plugin: {1}",
   "plugin_entry_target_missing": "The plugin no longer offers this entry",
   "plugin_exec_background": "Run in the background",
   "plugin_exec_modify_environment": "Change the environment's name, configuration and login shell",

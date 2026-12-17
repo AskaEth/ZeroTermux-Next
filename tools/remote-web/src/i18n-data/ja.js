@@ -517,7 +517,7 @@ export default {
   "plugin_entry_pinned": "追加済み",
   "plugin_entry_plugin_disabled": "プラグインは無効です",
   "plugin_entry_plugin_missing": "プラグインはアンインストールされました",
-  "plugin_entry_source": "プラグイン {1} から",
+  "plugin_entry_source": "提供元プラグイン：{1}",
   "plugin_entry_target_missing": "プラグインはこの項目を提供しなくなりました",
   "plugin_exec_background": "バックグラウンドで実行",
   "plugin_exec_modify_environment": "環境の名前、構成、ログインシェルを変更",

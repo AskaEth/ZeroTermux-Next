@@ -517,7 +517,7 @@ export default {
   "plugin_entry_pinned": "Ditambahkan",
   "plugin_entry_plugin_disabled": "Plugin dinonaktifkan",
   "plugin_entry_plugin_missing": "Plugin dihapus",
-  "plugin_entry_source": "Dari plugin {1}",
+  "plugin_entry_source": "Dari plugin: {1}",
   "plugin_entry_target_missing": "Plugin tidak lagi menyediakan entri ini",
   "plugin_exec_background": "Berjalan di latar belakang",
   "plugin_exec_modify_environment": "Mengubah nama, konfigurasi, dan shell login lingkungan",

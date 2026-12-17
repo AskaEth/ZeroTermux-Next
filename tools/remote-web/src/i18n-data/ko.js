@@ -517,7 +517,7 @@ export default {
   "plugin_entry_pinned": "추가됨",
   "plugin_entry_plugin_disabled": "플러그인이 꺼짐",
   "plugin_entry_plugin_missing": "플러그인이 제거됨",
-  "plugin_entry_source": "플러그인 {1} 제공",
+  "plugin_entry_source": "제공 플러그인: {1}",
   "plugin_entry_target_missing": "플러그인이 더 이상 이 항목을 제공하지 않음",
   "plugin_exec_background": "백그라운드에서 실행",
   "plugin_exec_modify_environment": "환경의 이름, 구성, 로그인 셸 변경",

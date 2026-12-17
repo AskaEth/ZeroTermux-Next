@@ -517,7 +517,7 @@ export default {
   "plugin_entry_pinned": "已添加",
   "plugin_entry_plugin_disabled": "插件已停用",
   "plugin_entry_plugin_missing": "插件已卸载",
-  "plugin_entry_source": "来源于插件 {1}",
+  "plugin_entry_source": "来源于插件：{1}",
   "plugin_entry_target_missing": "插件已不再提供此入口",
   "plugin_exec_background": "在后台运行",
   "plugin_exec_modify_environment": "修改环境的名称、配置方案和登录 Shell",
