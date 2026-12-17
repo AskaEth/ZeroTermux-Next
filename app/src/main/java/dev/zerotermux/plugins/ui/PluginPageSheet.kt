@@ -574,9 +574,11 @@ private fun PageComponents(
     val listsEmpty = hasLists && state.items.isEmpty()
     // An empty list says so itself unless the page brings its own `empty` text.
     val ownEmpty = state.page.components.any { it is PluginEmpty }
-    // A submit with a field that cannot be sent would only come back as the script's error.
+    // A submit with a field that cannot be sent would only come back as the script's error,
+    // and one with an unanswered choice would send nothing for it.
     val blocked = state.page.components.any { component ->
-        component is PluginNumberField && pluginNumberProblem(component, values[component.id] as? String ?: "") != null
+        (component is PluginNumberField && pluginNumberProblem(component, values[component.id] as? String ?: "") != null) ||
+            (component is PluginRadio && values[component.id] == null)
     }
     state.page.components.forEach { component ->
         PageComponent(component, state, values, entry.submitting, blocked, listsEmpty, ownEmpty, ::set, onAction)

@@ -83,14 +83,14 @@ internal fun panelFieldValue(field: PanelField, values: Map<String, Any?>): Any?
 }
 
 /**
- * What a form field submits when neither panel.load nor the user gave it a value: the same
- * value the field shows before any input, so an untouched field never submits null. Choice
- * fields always have at least one option in a loaded panel (panel.load fails otherwise).
+ * What a form field holds when panel.load gave it no value: the same value the field shows
+ * before any input. A choice has none: picking the first option would claim a current value
+ * the environment does not have, so it starts unselected and the submit waits for a choice.
  */
-internal fun panelFieldDefault(field: PanelField): Any = when (field.type) {
+internal fun panelFieldDefault(field: PanelField): Any? = when (field.type) {
     PanelFieldType.Text -> ""
     PanelFieldType.Toggle -> false
-    PanelFieldType.Choice -> field.options.first().value
+    PanelFieldType.Choice -> null
 }
 
 /**

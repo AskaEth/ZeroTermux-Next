@@ -989,7 +989,10 @@ function renderComponents(entry, box, pluginId) {
 function pageBlocked(entry) {
   const page = entry.page ?? { components: [] };
   const values = entry.values ?? {};
-  return page.components.some((c) => c.type === "number" && numberProblem(c, values[c.id]) != null);
+  // An unanswered choice would send nothing for it, as on the phone.
+  return page.components.some((c) =>
+    (c.type === "number" && numberProblem(c, values[c.id]) != null) ||
+    (c.type === "radio" && (values[c.id] ?? null) === null));
 }
 
 function usable(entry, action) {

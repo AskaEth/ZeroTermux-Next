@@ -154,7 +154,7 @@
 - `fields`：表单字段数组。每项的 `key` 是提交时 `values` 里的键名，只允许字母、数字、`-`、`_`，1–64 个字符；`label` 是字段名（文本对象，必填）；`type` 取 `"text"`（缺省）、`"toggle"`、`"choice"`。
 - `choice` 字段的 `options` 可省略：`{"value", "label"}` 对象的数组，`value` 是提交的值（非空字符串），`label` 是选项显示文字（文本对象）。省略时由 `panel.load` 回应的 `options` 提供；两处都没有时该面板加载失败。
 - `panel.load` 回应可带 `options`：`{"<字段 key>": [{"value", "label"}]}`，`label` 是纯字符串（不是文本对象）。有回应条目的 `choice` 字段用回应的选项替换结构文件里的；没有的字段保持结构文件的。
-- 用户未修改的字段也会提交默认值：文本框提交空字符串，开关提交 `false`，选择提交第一个选项的值。
+- 用户未修改的字段也会提交默认值：文本框提交空字符串，开关提交 `false`。`panel.load` 没有给值的 `choice` 字段一项都不选，选中之前提交按钮不可用，所以面板如实显示“当前没有值”，而不是替用户选了第一项。
 - 列表条目是 `items` 里的对象：标题取 `title`、`name`、`label`、`id` 中第一个非空字符串（都缺则跳过该条）；副标题取 `subtitle`、`summary`、`description`；`id` 取条目的 `id` 字段，缺省用条目在数组里的下标。条目可带 `"selected": true` 表示当前值，最多一条生效。点一条列表条目时提交 `values.item` 为该条 `id`；表单提交时 `values` 是各字段 `key` 的值。
 
 ```json

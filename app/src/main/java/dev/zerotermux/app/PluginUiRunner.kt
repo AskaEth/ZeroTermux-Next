@@ -134,7 +134,7 @@ internal class PluginUiRunner(
                 val panel = loaded.panel
                 PluginPageOpen.Ready(
                     page = PluginPage(panel.schema.components()),
-                    // A choice field without a value starts on its first option, as panels always have.
+                    // A choice field without a value starts unselected; see panelFieldDefault.
                     values = panel.schema.fields.associate { field ->
                         field.key to (panelFieldValue(field, panel.values) ?: panelFieldDefault(field))
                     },
