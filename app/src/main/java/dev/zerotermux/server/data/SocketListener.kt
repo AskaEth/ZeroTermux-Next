@@ -10,7 +10,6 @@ import java.net.Socket
 import java.net.SocketException
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLServerSocket
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +105,8 @@ internal class SocketListener(
             val opened = mutableListOf<ServerSocket>()
             for (address in addresses) {
                 try {
-                    val server = newServerSocket(sslContext)
+                    // TLS is added per connection, so a plain http:// visit can be redirected.
+                    val server = ServerSocket()
                     server.reuseAddress = true
                     server.bind(InetSocketAddress(address, port), BACKLOG)
                     opened += server
@@ -126,7 +126,7 @@ internal class SocketListener(
             boundTls = sslContext
             bound = true
             desiredAddresses = wanted
-            acceptJobs = opened.map { server -> acceptLoop(server) }
+            acceptJobs = opened.map { server -> acceptLoop(server, sslContext) }
             _runtime.update {
                 it.copy(
                     boundAddresses = opened.mapNotNull { s -> s.inetAddress.hostAddress }.sorted(),
@@ -158,17 +158,7 @@ internal class SocketListener(
         }
     }
 
-    private fun newServerSocket(sslContext: SSLContext?): ServerSocket =
-        if (sslContext != null) {
-            (sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
-                // TLS 1.2+ only; the certificate's key type decides what 1.3 can sign.
-                enabledProtocols = arrayOf("TLSv1.3", "TLSv1.2")
-            }
-        } else {
-            ServerSocket()
-        }
-
-    private fun acceptLoop(server: ServerSocket): Job = scope.launch(Dispatchers.IO) {
+    private fun acceptLoop(server: ServerSocket, tls: SSLContext?): Job = scope.launch(Dispatchers.IO) {
         while (true) {
             val client = try {
                 server.accept()
@@ -211,10 +201,12 @@ internal class SocketListener(
                 )
             }
             scope.launch(Dispatchers.IO) {
+                var connection: Socket = client
                 try {
                     client.soTimeout = HTTP_READ_TIMEOUT_MS.toInt()
+                    if (tls != null) connection = HttpsRedirect.accept(client, tls) ?: return@launch
                     HttpConnection(
-                        client,
+                        connection,
                         route,
                         requestTimeoutMs,
                         sseKeepaliveMs = sseKeepaliveMs,
@@ -248,6 +240,7 @@ internal class SocketListener(
                     if (removed) {
                         _runtime.update { it.copy(connectedClients = it.connectedClients - 1) }
                     }
+                    if (connection !== client) closeQuietly(connection)
                     closeQuietly(client)
                 }
             }
