@@ -3,6 +3,7 @@ package dev.zerotermux.environment
 import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.environment.data.sessionDnsContent
 import dev.zerotermux.environment.data.sessionLaunch
+import dev.zerotermux.plugins.data.PluginScriptLaunch
 import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.TERMUX_PREFIX
@@ -61,8 +62,10 @@ class SessionLaunchTest {
         homeDir: String = home,
         shell: String = bash,
         distribution: Distribution? = null,
+        sharedStorageReadable: Boolean = true,
     ) = sessionLaunch(
         environment(runtime, distribution), profile, paths(), rootfsDir, homeDir, shell,
+        sharedStorageReadable = sharedStorageReadable,
     )
 
     /** The "spec" argument of every -b option, in order. */
@@ -698,6 +701,121 @@ class SessionLaunchTest {
             assertTrue(suCommand(spec!!).contains("libruri.so"))
         } finally {
             rootfsDir.setWritable(true)
+        }
+    }
+
+    // endregion
+
+    // region shared storage permission gate
+
+    @Test
+    fun sharedStorageHostPathDetectionMatchesAllPrefixesWithoutSiblingFalsePositives() {
+        assertTrue(isSharedStoragePath("/sdcard"))
+        assertTrue(isSharedStoragePath("/sdcard/"))
+        assertTrue(isSharedStoragePath("/sdcard/Projects"))
+        assertTrue(isSharedStoragePath("/storage/emulated/0/Download"))
+        assertTrue(isSharedStoragePath("/storage/self/primary"))
+        assertTrue(isSharedStoragePath("/mnt/sdcard/Music"))
+        assertFalse(isSharedStoragePath("/sdcard/../data/local/tmp"))
+        assertFalse(isSharedStoragePath("/sdcard2/other"))
+        assertFalse(isSharedStoragePath("/mnt/backup"))
+    }
+
+    @Test
+    fun prootAndChrootNgGateSharedStorageAndExtraBindsByPermissionAndProfile() {
+        val mixedBinds = listOf(
+            DirectoryBind("/sdcard/Projects", "/root/projects"),
+            DirectoryBind("/storage/emulated/0/DCIM", "/root/dcim"),
+            DirectoryBind("/storage/self/primary/Docs", "/root/docs"),
+            DirectoryBind("/mnt/backup", "/mnt/backup", readOnly = true),
+        )
+        for (runtime in listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg)) {
+            for (sharedStorageOn in listOf(true, false)) {
+                for (readable in listOf(true, false)) {
+                    val p = RuntimeProfile(
+                        id = "gate-$runtime-$sharedStorageOn-$readable",
+                        runtime = runtime,
+                        name = "gate",
+                        sharedStorage = sharedStorageOn,
+                        binds = mixedBinds,
+                    )
+                    val spec = launch(runtime, profile = p, sharedStorageReadable = readable)
+                    val binds = bindSpecs(spec.arguments)
+                    val expectShared = sharedStorageOn && readable
+                    assertEquals(
+                        "runtime=$runtime sharedStorage=$sharedStorageOn readable=$readable",
+                        expectShared,
+                        binds.contains("/sdcard:/sdcard"),
+                    )
+                    assertEquals(readable, binds.any { it.startsWith("/sdcard/Projects:/root/projects") })
+                    assertEquals(readable, binds.any { it.startsWith("/storage/emulated/0/DCIM:/root/dcim") })
+                    assertEquals(readable, binds.any { it.startsWith("/storage/self/primary/Docs:/root/docs") })
+                    // Non-shared-storage extra bind always stays regardless of permission.
+                    val expectedNonShared = if (runtime == RuntimeKind.ChrootNg) "/mnt/backup:/mnt/backup:ro" else "/mnt/backup:/mnt/backup"
+                    assertTrue(binds.contains(expectedNonShared))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun chrootIgnoresSharedStoragePermissionFlag() {
+        val mixedBinds = listOf(
+            DirectoryBind("/sdcard/Projects", "/root/projects"),
+            DirectoryBind("/mnt/backup", "/mnt/backup", readOnly = true),
+        )
+        for (sharedStorageOn in listOf(true, false)) {
+            for (readable in listOf(true, false)) {
+                val p = RuntimeProfile(
+                    id = "gate-chroot-$sharedStorageOn-$readable",
+                    runtime = RuntimeKind.Chroot,
+                    name = "gate",
+                    sharedStorage = sharedStorageOn,
+                    binds = mixedBinds,
+                )
+                val spec = launch(RuntimeKind.Chroot, profile = p, sharedStorageReadable = readable)
+                val cmd = suCommand(spec)
+                assertEquals(sharedStorageOn, cmd.contains("BIND:/sdcard /sdcard"))
+                assertTrue(cmd.contains("BIND:/sdcard/Projects /root/projects"))
+                assertTrue(cmd.contains("BIND:/mnt/backup /mnt/backup"))
+            }
+        }
+    }
+
+    @Test
+    fun pluginScriptLaunchOnProotAndChrootNgHonorsSharedStorageGate() {
+        val dir = specFilesDir()
+        val plugin = PluginScriptLaunch.PluginFiles(
+            id = "sample",
+            dir = "$filesDir/plugins/sample/1",
+            dataDir = "$filesDir/plugin-data/sample",
+        )
+        val mixedBinds = listOf(
+            DirectoryBind("/sdcard/Projects", "/root/projects"),
+            DirectoryBind("/mnt/backup", "/mnt/backup"),
+        )
+        for (runtime in listOf(RuntimeKind.PRoot, RuntimeKind.ChrootNg)) {
+            val profile = RuntimeProfile(
+                id = "plugin-gate-$runtime",
+                runtime = runtime,
+                name = "gate",
+                sharedStorage = true,
+                binds = mixedBinds,
+            )
+            val baseDenied = environmentLaunchSpec(
+                dir, specPaths(dir),
+                environment(runtime), profile,
+                sharedStorageReadable = false,
+            )!!
+            val scriptSpec = when (runtime) {
+                RuntimeKind.PRoot -> PluginScriptLaunch.rootfsProot(baseDenied, plugin, "run.sh")
+                RuntimeKind.ChrootNg -> PluginScriptLaunch.rootfsChrootNg(baseDenied, plugin, "run.sh")
+                else -> error("unexpected")
+            }
+            val binds = bindSpecs(scriptSpec.arguments)
+            assertFalse(binds.contains("/sdcard:/sdcard"))
+            assertFalse(binds.any { it.startsWith("/sdcard/Projects:") })
+            assertTrue(binds.contains("/mnt/backup:/mnt/backup"))
         }
     }
 
