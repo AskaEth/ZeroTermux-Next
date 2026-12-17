@@ -18,34 +18,48 @@ internal class NetworkMonitor(context: Context) {
 
     private val manager = context.applicationContext
         .getSystemService(ConnectivityManager::class.java)
-    private val _state = MutableStateFlow(currentState())
+    private val _state = MutableStateFlow(initialState())
     val state: StateFlow<NetworkState> = _state
 
+    /** The default network the callbacks last reported; null once it is lost. */
+    private var current: Network? = null
+
+    // The callbacks carry the network and its capabilities themselves. Reading
+    // activeNetwork from inside one can still return the old network, or none, while the
+    // default switches; a stale "unavailable" then held every download paused at 0 B.
     private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = publish()
-        override fun onLost(network: Network) = publish()
-        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = publish()
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            current = network
+            _state.value = stateOf(network, capabilities)
+        }
+
+        override fun onLost(network: Network) {
+            if (network != current) return
+            current = null
+            _state.value = NetworkState(available = false, networkId = "")
+        }
     }
 
     init {
         manager.registerDefaultNetworkCallback(callback)
     }
 
-    private fun publish() {
-        _state.value = currentState()
+    private fun initialState(): NetworkState {
+        val network = manager.activeNetwork ?: return NetworkState(available = false, networkId = "")
+        val capabilities = manager.getNetworkCapabilities(network)
+            ?: return NetworkState(available = false, networkId = "")
+        return stateOf(network, capabilities)
     }
 
-    private fun currentState(): NetworkState {
-        val network = manager.activeNetwork
-        val capabilities = network?.let { manager.getNetworkCapabilities(it) }
-        val available = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    private fun stateOf(network: Network, capabilities: NetworkCapabilities): NetworkState {
+        val available = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         return NetworkState(
             available = available,
             // Network.hashCode() derives from the stable netId; ConnectivityManager may
             // hand out a fresh Network wrapper per callback, so identityHashCode would
             // report a network change on every capabilities update and needlessly
             // rebuild every download connection.
-            networkId = if (available && network != null) network.hashCode().toString() else "",
+            networkId = if (available) network.hashCode().toString() else "",
         )
     }
 }
