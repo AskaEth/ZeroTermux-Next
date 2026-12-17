@@ -1509,9 +1509,11 @@ internal fun ZeroTermuxApp(
                         )
                     }
                     Page.Terminal, Page.SshTerminal -> Unit
-                    Page.PluginImport -> pendingPluginImport?.let {
+                    // The last package and inspection stay on screen through the exit transition:
+                    // a finished install clears them as it navigates away.
+                    Page.PluginImport -> latestNonNull(pendingPluginImport)?.let {
                         PluginImportConfirm(
-                            inspection = pluginInspection,
+                            inspection = latestNonNull(pluginInspection),
                             busy = pluginImportBusy,
                             pluginNames = pluginNames,
                             installedVersions = realPlugins.associate { it.id to it.manifest.version },
