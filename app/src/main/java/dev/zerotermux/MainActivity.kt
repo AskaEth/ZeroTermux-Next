@@ -45,6 +45,7 @@ import dev.zerotermux.common.ThemeMode
 import dev.zerotermux.common.ZeroTermuxTheme
 import dev.zerotermux.settings.data.AppLanguages
 import dev.zerotermux.app.LanguageTransition
+import dev.zerotermux.files.data.sharedFilesFrom
 
 class MainActivity : ComponentActivity() {
     private var handlingBackKey = false
@@ -87,6 +88,7 @@ class MainActivity : ComponentActivity() {
         // store toggles at runtime instead, driven by the app layer.
         consumeShortcut(intent)?.let { model.shortcutRequest.value = it }
         PluginFileOpen.from(intent)?.let { model.pluginOpenRequest.value = it }
+        sharedFilesFrom(this, intent)?.let { model.shareRequest.value = it }
         consumePluginEntry(intent)
     }
 
@@ -118,6 +120,9 @@ class MainActivity : ComponentActivity() {
         model.pluginHostUi.attach(this)
         request?.let { model.shortcutRequest.value = it }
         PluginFileOpen.from(intent)?.let { model.pluginOpenRequest.value = it }
+        // A rotation recreates the activity with the same intent; the share it carried was
+        // already taken, and may already have been sent.
+        if (savedInstanceState == null) sharedFilesFrom(this, intent)?.let { model.shareRequest.value = it }
         consumePluginEntry(intent)
         // The pinned-shortcut reconciler and the home-entry resolver collect process-wide
         // state; starting them here covers launches that never open those surfaces.

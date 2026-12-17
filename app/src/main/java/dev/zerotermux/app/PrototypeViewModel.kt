@@ -35,6 +35,7 @@ import dev.zerotermux.environment.ManifestExport
 import dev.zerotermux.environment.ProbedBackup
 import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.files.SharedFiles
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.RuntimeProfileActions
 import dev.zerotermux.environment.RuntimeSupport
@@ -1488,6 +1489,12 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * routes it to the same import confirm page the file picker uses, once and then clears it.
      */
     val pluginOpenRequest = MutableStateFlow<Uri?>(null)
+
+    /**
+     * Files shared into the app via ACTION_SEND or ACTION_SEND_MULTIPLE; the UI consumes this
+     * once to ask which directory to write them to and then clears it.
+     */
+    val shareRequest = MutableStateFlow<SharedFiles?>(null)
 
     override fun onCleared() {
         // The workspace's runtimes and agents die with the view model; sessions themselves are
