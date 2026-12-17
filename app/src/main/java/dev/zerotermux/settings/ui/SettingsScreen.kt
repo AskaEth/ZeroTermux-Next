@@ -243,6 +243,7 @@ internal fun HomeDisplayOrder(
                     stringResource(R.string.local_first),
                     selected = !settings.sshFirst,
                     onClick = { onChange(settings.copy(sshFirst = false)) },
+                    tag = stringResource(R.string.option_default),
                 )
                 ChoiceRow(
                     stringResource(R.string.ssh_first),
