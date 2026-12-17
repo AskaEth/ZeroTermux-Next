@@ -52,6 +52,15 @@ internal interface FileSystem {
      */
     suspend fun write(path: String, executable: Boolean, source: suspend (suspend (ByteArray, Int) -> Unit) -> Unit)
 
+    /**
+     * Whether entries can be created in [directory]. False only where the tree itself fixes the
+     * contents (Termux's top, which holds exactly home and usr), so the pane offers no new folder.
+     */
+    fun canCreateIn(directory: String): Boolean = true
+
+    /** Whether [path] can be renamed, moved or deleted; false for the entries a tree fixes. */
+    fun canChange(path: String): Boolean = true
+
     /** Releases connections and processes the tree holds; the pane calls it when it closes. */
     suspend fun close() {}
 }

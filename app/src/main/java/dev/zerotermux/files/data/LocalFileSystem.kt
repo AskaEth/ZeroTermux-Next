@@ -276,6 +276,12 @@ internal class LocalFileSystem(
         }
     }
 
+    override fun canCreateIn(directory: String): Boolean =
+        normalizeDisplayPath(directory)?.let { it !in virtualDirectories } ?: false
+
+    override fun canChange(path: String): Boolean =
+        normalizeDisplayPath(path)?.let { it !in protectedPaths && it !in virtualDirectories } ?: false
+
     private fun requireNotBusy() {
         if (busy()) {
             throw FileOperationException(FileFailure.Busy, "Environment is busy")
@@ -654,7 +660,9 @@ internal fun termuxFileSystem(
     ),
     top = LocalFileSystem.TERMUX_FILES_ROOT,
     startDirectory = { "${LocalFileSystem.TERMUX_FILES_ROOT}/home" },
-    guestSymlinkSemantics = false,
+    // Termux's absolute links name its own prefix (/data/data/com.termux/files/usr/...), which
+    // are this tree's display paths, not paths on the device.
+    guestSymlinkSemantics = true,
     virtualDirectories = setOf(LocalFileSystem.TERMUX_FILES_ROOT),
     protectedPaths = setOf(
         LocalFileSystem.TERMUX_FILES_ROOT,

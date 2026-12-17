@@ -164,6 +164,8 @@ internal fun EnvironmentDetails(
     /** The plugin runtime's resolved name; null for environments on built-in runtimes. */
     pluginRuntimeName: String? = null,
     onEditProfile: ((id: String, runtime: RuntimeKind?) -> Unit)? = null,
+    /** Opens the Files page on this environment's tree; null when its files are not on this device. */
+    onOpenFiles: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val name = environment.displayName()
@@ -334,6 +336,19 @@ internal fun EnvironmentDetails(
                         stringResource(R.string.new_session),
                         onNewSession,
                         icon = R.drawable.ic_add,
+                    )
+                }
+            }
+        }
+        if (onOpenFiles != null) {
+            // Its own card: browsing the environment's files is neither a session nor management.
+            item(key = "files") {
+                RowGroup(title = null, modifier = Modifier.animateItem()) {
+                    AppActionRow(
+                        stringResource(R.string.files),
+                        onClick = onOpenFiles,
+                        icon = R.drawable.ic_folder,
+                        trailing = { AppIcon(R.drawable.ic_chevron, modifier = Modifier.size(TRAILING_ICON_SIZE)) },
                     )
                 }
             }

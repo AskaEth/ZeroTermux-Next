@@ -106,6 +106,8 @@ internal fun SshHostDialog(
     onSave: (SshHostDraft) -> Unit,
     /** Deletes the host being edited; null while adding a new one, which has nothing to delete. */
     onDelete: (() -> Unit)? = null,
+    /** Opens the Files page on the host being edited; null while adding a new one. */
+    onOpenFiles: (() -> Unit)? = null,
 ) {
     var confirmDelete by rememberSaveable(host?.id) { mutableStateOf(false) }
     var name by rememberSaveable(host?.id) { mutableStateOf(host?.name.orEmpty()) }
@@ -162,6 +164,14 @@ internal fun SshHostDialog(
                 SshAuthenticationFields(authentication, keys, keyActions) { selection ->
                     method = selection.method
                     keyId = selection.keyId
+                }
+                if (onOpenFiles != null) {
+                    AppActionRow(
+                        stringResource(R.string.files),
+                        onClick = onOpenFiles,
+                        icon = R.drawable.ic_folder,
+                        modifier = Modifier.rowBleed(),
+                    )
                 }
                 if (onDelete != null) {
                     AppActionRow(

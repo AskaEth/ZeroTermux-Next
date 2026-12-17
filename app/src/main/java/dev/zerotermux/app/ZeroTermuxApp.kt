@@ -147,6 +147,8 @@ import dev.zerotermux.settings.NavigationSettings
 import dev.zerotermux.settings.data.LicenseAssets
 import dev.zerotermux.settings.ui.rememberPermissionRequester
 import dev.zerotermux.settings.ui.rememberPermissionStates
+import dev.zerotermux.files.FileLocation
+import dev.zerotermux.files.PaneContent
 import dev.zerotermux.ssh.SshConnection
 import dev.zerotermux.ssh.SshPreviewState
 import dev.zerotermux.ssh.data.SshKeyStore
@@ -248,6 +250,16 @@ internal fun ZeroTermuxApp(
     val sshConnectingId by model.sshConnectingId.collectAsStateWithLifecycle()
     val authFlow by model.sshAuthFlow.collectAsStateWithLifecycle()
     val reauthRequest by model.sshReauthRequest.collectAsStateWithLifecycle()
+    val filesController by model.files.page.collectAsStateWithLifecycle()
+    val filesSelection = filesController?.selection?.collectAsStateWithLifecycle()?.value
+    val filesSelectionPane = filesSelection?.let { selection ->
+        filesController?.pane(selection.side)?.collectAsStateWithLifecycle()?.value
+    }
+    val sendController by model.files.send.collectAsStateWithLifecycle()
+    val filesAuthFlow by model.files.authFlow.collectAsStateWithLifecycle()
+    val filesAuthHost by model.files.authHost.collectAsStateWithLifecycle()
+    val shareRequest by model.shareRequest.collectAsStateWithLifecycle()
+    val storageGranted = permissionStates[AppPermission.Storage] == true
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     // Environments and SSH hosts share one selection: delete covers both, export only environments.
@@ -387,8 +399,11 @@ internal fun ZeroTermuxApp(
     // preview seeks toward exactly the key the navigation then lands on.
     fun keyFor(page: Page?) = ScreenKey(
         page = page,
-        environmentId = nav.environmentId.takeIf { page == Page.Terminal || page == Page.Details },
+        environmentId = nav.environmentId.takeIf {
+            page == Page.Terminal || page == Page.Details || (page == Page.Files && nav.filesHostId == null)
+        },
         itemId = nav.pluginId.takeIf { page == Page.PluginDetail || page == Page.PluginHome }
+            ?: nav.filesHostId.takeIf { page == Page.Files }
             ?: nav.sshKeyId.takeIf { page == Page.SshKeyDetail }
             ?: nav.accessTemplateId.takeIf { page == Page.AccessTemplateDetail }
             ?: nav.runtimeProfileId.takeIf { page == Page.RuntimeProfileDetail }
@@ -411,8 +426,17 @@ internal fun ZeroTermuxApp(
             model.workspace.close(shownSession.toString())
             model.backend.closeSession(shownSession)
         }
+        if (nav.page == Page.Files) model.files.closePage()
+        if (nav.page == Page.SendTo) model.files.endShare()
         if (nav.page != null) pageStates.removeState(screenKey.toString())
         nav.back(environmentExists = environment != null)
+    }
+    fun openFiles(location: FileLocation, fromDetails: Boolean) {
+        nav.filesFromDetails = fromDetails
+        nav.filesHostId = (location as? FileLocation.SshHost)?.hostId
+        if (location is FileLocation.Environment) nav.environmentId = location.environmentId
+        model.files.openPage(location)
+        nav.page = Page.Files
     }
     fun confirmPluginImport() {
         val path = pendingPluginImport ?: return
@@ -898,6 +922,9 @@ internal fun ZeroTermuxApp(
             sessionSelectionVisible,
     ) {
         when {
+            // Back first ends a selection, and in "Send to" returns from the folder to the choice.
+            nav.page == Page.Files && filesSelection != null -> filesController?.clearSelection()
+            nav.page == Page.SendTo && sendController != null -> model.files.clearSendTarget()
             nav.page != null -> closePage()
             selectionVisible -> stopSelecting()
             sessionSelectionVisible -> stopSelectingSessions()
@@ -994,6 +1021,9 @@ internal fun ZeroTermuxApp(
                 Page.Terminal -> environment?.displayName()
                     ?: stringResource(parentTitle)
                 Page.SshTerminal -> sshHost?.name ?: stringResource(R.string.ssh_terminal)
+                Page.Files -> filesSelection?.let { pluralStringResource(R.plurals.selection_count, it.paths.size, it.paths.size) }
+                    ?: stringResource(R.string.files)
+                Page.SendTo -> stringResource(R.string.share_send_to)
                 null -> stringResource(parentTitle)
             }
 
@@ -1248,6 +1278,10 @@ internal fun ZeroTermuxApp(
                                 ActionIconButton(onClick = ::stopSelecting) {
                                     AppIcon(R.drawable.ic_back, description = stringResource(R.string.exit_selection))
                                 }
+                            } else if (key.page == Page.Files && filesSelection != null) {
+                                ActionIconButton(onClick = { filesController?.clearSelection() }) {
+                                    AppIcon(R.drawable.ic_back, description = stringResource(R.string.exit_selection))
+                                }
                             } else if (key.page != null) {
                                 ActionIconButton(onClick = ::closePage) {
                                     AppIcon(R.drawable.ic_back, description = stringResource(R.string.back))
@@ -1276,6 +1310,13 @@ internal fun ZeroTermuxApp(
                                     selectedIds = if (allSelected) emptyList() else selectable.map { it.id }
                                     selectedHostIds = if (allSelected) emptyList() else hosts.map { it.id }
                                 }) {
+                                    Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
+                                }
+                            } else if (key.page == Page.Files && filesSelection != null) {
+                                val content = filesSelectionPane?.content as? PaneContent.Listed
+                                val listed = content?.entries.orEmpty().filterNot { it.mountPoint || it.path in content?.fixed.orEmpty() }
+                                val allSelected = listed.isNotEmpty() && filesSelection.paths.size == listed.size
+                                ActionTextButton(onClick = { filesController?.selectAll(filesSelection.side) }) {
                                     Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
                                 }
                             } else if (key.page == Page.PluginHome) {
@@ -1505,10 +1546,37 @@ internal fun ZeroTermuxApp(
                                 null
                             },
                             pluginRuntimeName = environment.pluginRuntime?.let { pluginRuntimeNames[it] },
+                            onOpenFiles = if (model.files.hasFiles(environment)) {
+                                { openFiles(FileLocation.Environment(environment.id), fromDetails = true) }
+                            } else {
+                                null
+                            },
                             modifier = modifier,
                         )
                     }
                     Page.Terminal, Page.SshTerminal -> Unit
+                    Page.Files -> latestNonNull(filesController)?.let { controller ->
+                        FilesRoute(
+                            controller = controller,
+                            environments = snapshot.environments,
+                            hosts = ssh.hosts,
+                            onGrantStorage = { requestPermission(AppPermission.Storage) },
+                            modifier = modifier,
+                        )
+                    }
+                    Page.SendTo -> latestNonNull(shareRequest)?.let { files ->
+                        SendToRoute(
+                            files = files,
+                            controller = sendController,
+                            environments = snapshot.environments.filter(model.files::hasFiles),
+                            hosts = ssh.hosts,
+                            onPick = model.files::pickSendTarget,
+                            onSend = { model.files.send(files) },
+                            onGrantStorage = { requestPermission(AppPermission.Storage) },
+                            onDone = ::closePage,
+                            modifier = modifier,
+                        )
+                    }
                     // The last package and inspection stay on screen through the exit transition:
                     // a finished install clears them as it navigates away.
                     Page.PluginImport -> latestNonNull(pendingPluginImport)?.let {
@@ -1818,7 +1886,47 @@ internal fun ZeroTermuxApp(
                     editSshId = null
                 }
             },
+            onOpenFiles = editingHost?.let { host ->
+                {
+                    editSshId = null
+                    openFiles(FileLocation.SshHost(host.id), fromDetails = false)
+                }
+            },
         )
+    }
+    // The Files page's own sign-in: the same dialog as a terminal's, ending in an SFTP pane.
+    val filesFlow = filesAuthFlow
+    val filesHost = filesAuthHost
+    if (filesFlow != null && filesHost != null) {
+        SshAuthenticationDialog(
+            host = filesHost,
+            key = sshKeys.find { it.id == filesHost.authentication.keyId },
+            flow = filesFlow,
+            onComplete = model.files::authCompleted,
+            onChangeMethod = {
+                model.files.authEnded()
+                editSshId = filesHost.id
+            },
+            onClose = model.files::authEnded,
+        )
+    }
+    // A grant given in system settings shows the phone's files as soon as the app is back.
+    LaunchedEffect(storageGranted) { model.files.storageChanged() }
+    // Files shared from another app open "Send to" from the top, like a launcher shortcut.
+    LaunchedEffect(shareRequest) {
+        if (shareRequest != null && nav.page != Page.SendTo) {
+            nav.resetToTop()
+            nav.page = Page.SendTo
+        }
+    }
+    // A restored Files page (process death, rotation) reopens its trees from the saved navigation.
+    LaunchedEffect(nav.page, filesController) {
+        if (nav.page == Page.Files && filesController == null) {
+            val location = nav.filesHostId?.let(FileLocation::SshHost)
+                ?: nav.environmentId?.let(FileLocation::Environment)
+            if (location == null) closePage() else model.files.openPage(location)
+        }
+        if (nav.page == Page.SendTo && shareRequest == null) closePage()
     }
     val flow = authFlow
     if (authHost != null && flow != null) {

@@ -1014,6 +1014,18 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val exportJobs = EnvironmentExports.exporter(getApplication()).states
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    /** The Files page and "Send to", on the phone's storage, the environments and SSH hosts. */
+    val files = AppFiles(
+        app = getApplication(),
+        scope = viewModelScope,
+        environments = { backend.snapshot.value.environments },
+        profiles = { profiles.profiles.value },
+        ssh = ssh,
+        exportJobs = exportJobs,
+        cloneJobs = cloneJobs,
+        onShareEnded = { shareRequest.value = null },
+    )
+
     /** Cancels [environmentId]'s running export. */
     fun cancelExport(environmentId: Long) {
         EnvironmentExports.exporter(getApplication()).cancel(environmentId)
@@ -1502,6 +1514,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         workspace.releaseAll()
         // A sign-in that connected but was never opened would leak its connection otherwise.
         ssh.dispose()
+        // The Files page's SFTP connections and su processes belong to this view model.
+        files.closePage()
+        files.clearSendTarget()
         super.onCleared()
     }
 
