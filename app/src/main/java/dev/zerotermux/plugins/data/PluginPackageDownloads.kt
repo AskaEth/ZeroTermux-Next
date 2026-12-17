@@ -58,12 +58,18 @@ internal class PluginPackageDownloads(
         _states.update { it + (id to PluginDownloadState.Downloading(0, request.size)) }
         val job = scope.launch(dispatcher) {
             val download = DownloadRequest(path, request.sha256, request.size, request.chunks)
+            // The downloader holds without a network; the page says so instead of sitting at 0 B.
+            val networkWatch = networkState?.let { network ->
+                launch { network.collect { reportNetwork(id, waiting = !it.available) } }
+            }
             val result = try {
                 fetch(siteList, download, target) { done, total -> report(id, done, total) }
             } catch (e: CancellationException) {
                 _states.update { it - id }
                 jobs.remove(id)
                 throw e
+            } finally {
+                networkWatch?.cancel()
             }
             jobs.remove(id)
             _states.update { states ->
@@ -143,6 +149,13 @@ internal class PluginPackageDownloads(
 
     private fun fail(pluginId: String, kind: PluginDownloadFailure) {
         _states.update { it + (pluginId to PluginDownloadState.Failed(kind)) }
+    }
+
+    private fun reportNetwork(pluginId: String, waiting: Boolean) {
+        _states.update { states ->
+            val current = states[pluginId] as? PluginDownloadState.Downloading ?: return@update states
+            states + (pluginId to current.copy(waitingForNetwork = waiting))
+        }
     }
 
     private fun report(pluginId: String, downloaded: Long, total: Long) {

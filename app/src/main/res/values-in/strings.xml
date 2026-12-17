@@ -513,6 +513,8 @@
     <string name="install_state_active">Dalam proses</string>
     <string name="install_state_done">Selesai</string>
     <string name="install_state_failed">Gagal</string>
+    <string name="download_waiting_network">Menunggu koneksi jaringan</string>
+    <string name="download_connecting">Menghubungkan</string>
     <string name="install_bytes">%1$s / %2$s</string>
     <string name="install_size">Sekitar %1$s</string>
     <string name="install_resume">Lanjutkan unduhan</string>

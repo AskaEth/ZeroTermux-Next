@@ -513,6 +513,8 @@
     <string name="install_state_active">진행 중</string>
     <string name="install_state_done">완료</string>
     <string name="install_state_failed">실패</string>
+    <string name="download_waiting_network">네트워크 연결을 기다리는 중</string>
+    <string name="download_connecting">연결하는 중</string>
     <string name="install_bytes">%1$s / %2$s</string>
     <string name="install_size">크기 약 %1$s</string>
     <string name="install_resume">다운로드 계속</string>

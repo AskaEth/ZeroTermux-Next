@@ -12,7 +12,12 @@ internal enum class PluginDownloadFailure { Unreachable, Failed, NoProgress, Ver
  * install confirm page; it never reaches the detail page itself.
  */
 internal sealed interface PluginDownloadState {
-    data class Downloading(val downloadedBytes: Long, val totalBytes: Long) : PluginDownloadState
+    /** [waitingForNetwork]: the device has no network, so the download holds until one returns. */
+    data class Downloading(
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val waitingForNetwork: Boolean = false,
+    ) : PluginDownloadState
 
     /** The verified `.ztplugin`; [installScope] is the environment set picked for the install. */
     data class Ready(val file: File, val installScope: Set<Long>?) : PluginDownloadState

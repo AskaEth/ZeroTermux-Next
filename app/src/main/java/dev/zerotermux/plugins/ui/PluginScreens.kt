@@ -518,15 +518,31 @@ internal fun PluginDetail(
                         )
                         val rate = rememberTransferRate(shownDownload.downloadedBytes)
                         Row {
-                            Text(
-                                text = stringResource(
+                            // Before the first byte the count would sit at 0 B; say what is being waited for.
+                            // Keyed by the kind of line, so a progress update changes the numbers in place
+                            // and only waiting, connecting and downloading swap with a transition.
+                            val status = when {
+                                shownDownload.waitingForNetwork ->
+                                    0 to stringResource(R.string.download_waiting_network)
+                                shownDownload.downloadedBytes == 0L ->
+                                    1 to stringResource(R.string.download_connecting)
+                                else -> 2 to stringResource(
                                     R.string.install_bytes,
                                     formatBytes(shownDownload.downloadedBytes),
                                     formatBytes(shownDownload.totalBytes),
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
+                                )
+                            }
+                            StateSwap(
+                                targetState = status,
+                                label = "plugin download status",
+                                contentKey = { it.first },
+                            ) { shown ->
+                                Text(
+                                    text = shown.second,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
                             AnimatedVisibility(visible = rate != null, enter = fadeIn(tween(SHORT_UI_TRANSITION_MS)), exit = fadeOut(tween(SHORT_UI_TRANSITION_MS))) {
                                 Row {
                                     Text(FACT_SEPARATOR, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

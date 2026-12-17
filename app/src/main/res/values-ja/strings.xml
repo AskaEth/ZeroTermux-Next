@@ -513,6 +513,8 @@
     <string name="install_state_active">進行中</string>
     <string name="install_state_done">完了</string>
     <string name="install_state_failed">失敗</string>
+    <string name="download_waiting_network">ネットワーク接続を待っています</string>
+    <string name="download_connecting">接続しています</string>
     <string name="install_bytes">%1$s / %2$s</string>
     <string name="install_size">約 %1$s</string>
     <string name="install_resume">ダウンロードを再開</string>
