@@ -1,12 +1,33 @@
 package dev.zerotermux.ssh.data
 
 import dev.zerotermux.ssh.SshConnectException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.connectbot.sshlib.SftpAttributes
 import org.connectbot.sshlib.SftpClient
 import org.connectbot.sshlib.SftpFileHandle
 import org.connectbot.sshlib.SftpOpenFlag
 import org.connectbot.sshlib.SftpResult
 import org.connectbot.sshlib.SftpStatusCode
+
+/** Remote entry type decoded from POSIX `S_IFMT` permission bits. */
+internal enum class SshFileKind { Directory, File, Link, Other }
+
+/** Remote entry metadata returned by `lstat` / `readdir` without exposing cbssh types. */
+internal data class SshFileAttributes(
+    val kind: SshFileKind,
+    val sizeBytes: Long?,
+    val modifiedAtMillis: Long?,
+    val permissions: Int?,
+)
+
+/** One entry from a remote directory listing, excluding `.` and `..`. */
+internal data class SshDirectoryEntry(
+    val name: String,
+    val attributes: SshFileAttributes,
+)
 
 /**
  * The file operations SFTP sync needs, kept free of cbssh types so `sync/data` can use them.
@@ -42,6 +63,36 @@ internal interface SshFileStore {
 
     /** The canonical absolute form of [path]; "." resolves to the sign-in's home directory. */
     suspend fun realpath(path: String): String
+
+    /** Lists entries in [directory] (excluding `.` and `..`), without following links. */
+    suspend fun list(directory: String): List<SshDirectoryEntry>
+
+    /** Metadata of [path] itself (links are not followed), or null when nothing is there. */
+    suspend fun lstat(path: String): SshFileAttributes?
+
+    /** Metadata of [path] following links, or null when nothing is there. */
+    suspend fun statAttributes(path: String): SshFileAttributes?
+
+    /** The target text of the symbolic link at [path]. */
+    suspend fun readlink(path: String): String
+
+    /** Creates a symbolic link at [path] pointing to [target]. */
+    suspend fun symlink(path: String, target: String)
+
+    /** Creates a single directory at [path]; its parent must already exist. */
+    suspend fun mkdir(path: String)
+
+    /** Removes an empty directory at [path]. */
+    suspend fun rmdir(path: String)
+
+    /** Sets or clears only the owner-execute permission bit on [path]. */
+    suspend fun setExecutable(path: String, executable: Boolean)
+
+    /** Streams [path] in chunks to [sink] without buffering the whole file; returns bytes read. */
+    suspend fun read(path: String, sink: suspend (ByteArray, Int) -> Unit): Long
+
+    /** Streams bytes from [source] into [path] in spec-sized chunks. */
+    suspend fun write(path: String, source: suspend (suspend (ByteArray, Int) -> Unit) -> Unit)
 }
 
 /**
@@ -251,16 +302,195 @@ internal class SftpClientStore(
         }
     }
 
-    override suspend fun realpath(path: String): String = when (val result = sftp.realpath(path)) {
-        is SftpResult.Success -> result.value
-        is SftpResult.ServerError -> throw result.toConnectException()
+    override suspend fun realpath(path: String): String = sftp.realpath(path).requireSuccess()
+
+    override suspend fun list(directory: String): List<SshDirectoryEntry> {
+        val handle = sftp.opendir(directory).requireSuccess()
+        try {
+            val entries = mutableListOf<SshDirectoryEntry>()
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                when (val result = sftp.readdir(handle)) {
+                    is SftpResult.Success -> {
+                        val batch = result.value
+                        if (batch.isNullOrEmpty()) break
+                        for (item in batch) {
+                            val name = item.filename
+                            if (name == "." || name == "..") continue
+                            entries.add(SshDirectoryEntry(name, item.attrs.toModel()))
+                        }
+                    }
+                    is SftpResult.ServerError -> {
+                        if (result.statusCode == SftpStatusCode.EOF) break
+                        throw result.toConnectException()
+                    }
+                    is SftpResult.ProtocolError -> throw SshConnectException(
+                        SshConnectException.Kind.Connect, result.message,
+                    )
+                    is SftpResult.IoError -> throw result.toConnectException()
+                }
+            }
+            return entries
+        } finally {
+            closeHandleSafely(handle)
+        }
+    }
+
+    override suspend fun lstat(path: String): SshFileAttributes? =
+        statOrNull { sftp.lstat(path) }
+
+    override suspend fun statAttributes(path: String): SshFileAttributes? =
+        statOrNull { sftp.stat(path) }
+
+    override suspend fun readlink(path: String): String = sftp.readlink(path).requireSuccess()
+
+    override suspend fun symlink(path: String, target: String) {
+        // OpenSSH's SSH_FXP_SYMLINK swaps the draft-02 argument order to (targetpath, linkpath).
+        // cbssh's SftpClientImpl.symlink(a, b) encodes b first and a second on the wire to match
+        // OpenSSH, so passing (path, target) puts target first and link path second.
+        sftp.symlink(path, target).requireSuccess()
+    }
+
+    override suspend fun mkdir(path: String) {
+        sftp.mkdir(path, SftpAttributes.EMPTY).requireSuccess()
+    }
+
+    override suspend fun rmdir(path: String) {
+        sftp.rmdir(path).requireSuccess()
+    }
+
+    override suspend fun setExecutable(path: String, executable: Boolean) {
+        val attrs = sftp.lstat(path).requireSuccess()
+        val current = attrs.permissions ?: DEFAULT_FILE_PERMISSIONS
+        val updated = if (executable) {
+            (current or OWNER_EXECUTE_BIT) and PERMISSION_MASK
+        } else {
+            (current and OWNER_EXECUTE_BIT.inv()) and PERMISSION_MASK
+        }
+        sftp.setstat(path, SftpAttributes(permissions = updated)).requireSuccess()
+    }
+
+    override suspend fun read(path: String, sink: suspend (ByteArray, Int) -> Unit): Long {
+        val handle = openOrThrow(path, SftpOpenFlag.READ)
+        try {
+            var offset = 0L
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val chunk = when (val result = sftp.read(handle, offset, READ_CHUNK)) {
+                    is SftpResult.Success -> result.value
+                    is SftpResult.ServerError -> {
+                        if (result.statusCode == SftpStatusCode.EOF) break
+                        throw result.toConnectException()
+                    }
+                    is SftpResult.ProtocolError -> throw SshConnectException(
+                        SshConnectException.Kind.Connect, result.message,
+                    )
+                    is SftpResult.IoError -> throw result.toConnectException()
+                } ?: break
+                if (chunk.isEmpty()) break
+                sink(chunk, chunk.size)
+                offset += chunk.size
+            }
+            return offset
+        } finally {
+            closeHandleSafely(handle)
+        }
+    }
+
+    override suspend fun write(path: String, source: suspend (suspend (ByteArray, Int) -> Unit) -> Unit) {
+        val handle = openOrThrow(path, SftpOpenFlag.WRITE, SftpOpenFlag.CREATE, SftpOpenFlag.TRUNCATE)
+        try {
+            var offset = 0L
+            source { buffer, length ->
+                var pos = 0
+                while (pos < length) {
+                    currentCoroutineContext().ensureActive()
+                    val end = minOf(pos + WRITE_CHUNK, length)
+                    val chunk = if (pos == 0 && end == buffer.size) {
+                        buffer
+                    } else {
+                        buffer.copyOfRange(pos, end)
+                    }
+                    sftp.write(handle, offset, chunk).requireSuccess()
+                    val written = end - pos
+                    offset += written
+                    pos = end
+                }
+            }
+            val written = sftp.fstat(handle).requireSuccess().size
+            if (written != null && written != offset) {
+                throw SshConnectException(
+                    SshConnectException.Kind.Session,
+                    "the server stored $written of $offset bytes in $path",
+                )
+            }
+        } finally {
+            closeHandleSafely(handle)
+        }
+    }
+
+    private suspend fun statOrNull(call: suspend () -> SftpResult<SftpAttributes>): SshFileAttributes? =
+        when (val result = call()) {
+            is SftpResult.Success -> result.value.toModel()
+            is SftpResult.ServerError -> {
+                if (result.statusCode == SftpStatusCode.NO_SUCH_FILE) null else throw result.toConnectException()
+            }
+            is SftpResult.ProtocolError -> throw SshConnectException(
+                SshConnectException.Kind.Connect, result.message,
+            )
+            is SftpResult.IoError -> throw result.toConnectException()
+        }
+
+    private suspend fun openOrThrow(path: String, vararg flags: SftpOpenFlag): SftpFileHandle =
+        sftp.open(path, flags.toSet(), SftpAttributes.EMPTY).requireSuccess()
+
+    private suspend fun closeHandleSafely(handle: SftpFileHandle) {
+        withContext(NonCancellable) {
+            // Best-effort close on cleanup; do not mask the primary failure or cancellation.
+            when (sftp.close(handle)) {
+                is SftpResult.Success,
+                is SftpResult.ServerError,
+                is SftpResult.ProtocolError,
+                is SftpResult.IoError -> Unit
+            }
+        }
+    }
+
+    private suspend fun <T> SftpResult<T>.requireSuccess(): T = when (this) {
+        is SftpResult.Success -> value
+        is SftpResult.ServerError -> throw toConnectException()
         is SftpResult.ProtocolError -> throw SshConnectException(
-            SshConnectException.Kind.Connect, result.message,
+            SshConnectException.Kind.Connect, message,
         )
-        is SftpResult.IoError -> throw SshConnectException(
+        is SftpResult.IoError -> throw toConnectException()
+    }
+
+    private suspend fun SftpResult.IoError.toConnectException(): SshConnectException {
+        val cause = this.cause
+        // Only treat cancellation as coroutine cancellation when the caller's own coroutine is
+        // cancelled; cbssh's SftpPacketIO cancels its internal writer coroutine on disconnect.
+        currentCoroutineContext().ensureActive()
+        return SshConnectException(
             SshConnectException.Kind.Connect,
-            result.cause.message ?: "the SFTP connection failed",
-            result.cause,
+            cause.message ?: "the SFTP connection failed",
+            cause,
+        )
+    }
+
+    private fun SftpAttributes.toModel(): SshFileAttributes {
+        val mode = permissions
+        val kind = when (mode?.and(S_IFMT)) {
+            S_IFDIR -> SshFileKind.Directory
+            S_IFREG -> SshFileKind.File
+            S_IFLNK -> SshFileKind.Link
+            else -> SshFileKind.Other
+        }
+        val mtimeMillis = mtime?.let { (it.toLong() and 0xFFFF_FFFFL) * 1000L }
+        return SshFileAttributes(
+            kind = kind,
+            sizeBytes = size,
+            modifiedAtMillis = mtimeMillis,
+            permissions = mode,
         )
     }
 
@@ -327,5 +557,10 @@ internal class SftpClientStore(
         const val WRITE_CHUNK = 32 * 1024
         const val S_IFMT = 0xF000
         const val S_IFDIR = 0x4000
+        const val S_IFREG = 0x8000
+        const val S_IFLNK = 0xA000
+        const val OWNER_EXECUTE_BIT = 0x40
+        const val PERMISSION_MASK = 0x0FFF
+        const val DEFAULT_FILE_PERMISSIONS = 0x1A4
     }
 }
