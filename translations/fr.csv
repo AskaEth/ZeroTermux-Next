@@ -443,7 +443,7 @@ plugin_import_deps_unmet,,Its dependencies can no longer be satisfied. Check the
 plugin_termux_access,,Termux environments,Termux 环境,Environnements Termux,
 plugin_termux_access_body,,"In Termux environments the plugin has the same file access as the app and can read and change all of the app's data, including other plugins and settings. In other environments the plugin's files are read-only and checked for changes; a script under PRoot can still rewrite them, and any change turns the plugin off at the next start.",在 Termux 环境中，插件与应用使用同样的文件权限，可以读取和修改应用的全部数据，包括其他插件和设置。在其他环境中，插件的文件只读，并会检查是否被改动；PRoot 下的脚本仍能改写这些文件，一旦发现改动，插件会在下次启动时停用。,"Dans les environnements Termux, le plugin dispose des mêmes droits d'accès aux fichiers que l'application et peut lire et modifier toutes les données de celle-ci, y compris les autres plugins et les réglages. Dans les autres environnements, les fichiers du plugin sont en lecture seule et leurs modifications sont vérifiées ; un script exécuté sous PRoot peut toutefois les réécrire, et toute modification désactive le plugin au prochain démarrage.",done
 plugin_changes,,Impact,影响范围,Impact,
-plugin_changes_note,,Declared by the developer. Installed plugins run with your permissions.,以下内容由开发者声明。插件安装后以你的身份运行。,Déclaré par le développeur. Les plugins installés s'exécutent avec vos autorisations.,
+plugin_changes_note,,Declared by the developer. Installed plugins run with your permissions.,以下内容由开发者声明。插件安装后以当前用户的身份运行。,Déclaré par le développeur. Les plugins installés s'exécutent avec vos autorisations.,
 plugin_changes_ui,,Interface,界面,Interface,
 plugin_changes_exec,,Runs,执行,Exécute,
 plugin_about,,About,说明,À propos,
