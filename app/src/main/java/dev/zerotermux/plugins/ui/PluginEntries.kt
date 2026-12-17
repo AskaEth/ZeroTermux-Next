@@ -31,6 +31,7 @@ internal fun InstalledPlugin.toEntry(): PluginEntry {
         origin = null,
         sharedBy = null,
         dataOnly = manifest.dataOnly,
+        requires = manifest.requires,
         vectorIcon = icon,
     )
 }

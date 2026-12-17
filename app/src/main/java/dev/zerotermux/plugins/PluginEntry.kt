@@ -47,14 +47,22 @@ internal data class PluginEntry(
      * no script host, so it applies to every runtime its other declarations allow.
      */
     val dataOnly: Boolean,
+    /** What the scripts need from an environment; data-only plugins run no scripts. */
+    val requires: PluginRequires,
     /** Parsed monochrome SVG icon from the plugin package or catalog; null shows the initial. */
     val vectorIcon: ImageVector? = null,
 ) {
     fun appliesTo(environment: LinuxEnvironment): Boolean {
         val applies = (environments == null || environmentsMatch(environments, environment)) &&
             runtimes.allows(environment.runtime)
-        // Script-running plugins need an engine that can host them; data-only ones do not.
-        return applies && (dataOnly || environment.runtime in SCRIPT_HOST_RUNTIMES)
+        // Script-running plugins need an engine that can host them and the declared
+        // requirements; data-only ones need neither. The market has no profile at hand, so
+        // PRoot counts with its default fake root.
+        return applies && (
+            dataOnly ||
+                environment.runtime in SCRIPT_HOST_RUNTIMES &&
+                requires.metIn(environment, scriptRunsAsRoot(environment.runtime, null))
+            )
     }
 
     /** The environments this entry may be installed into, by id. */

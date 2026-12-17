@@ -22,6 +22,7 @@ class PluginEntryTest {
         dataOnly: Boolean = false,
         environments: Set<String>? = null,
         runtimes: Set<RuntimeKind>? = null,
+        requires: PluginRequires = PluginRequires(),
     ) = PluginEntry(
         id = id,
         name = LocalizedText(mapOf("en" to "Test")),
@@ -44,7 +45,18 @@ class PluginEntryTest {
         origin = null,
         sharedBy = null,
         dataOnly = dataOnly,
+        requires = requires,
     )
+
+    @Test
+    fun rootRequirementMatchesWhereScriptsRunAsRoot() {
+        // The market must list a root-requiring plugin exactly where its contributions appear.
+        val entry = entry(requires = PluginRequires(root = true))
+        assertTrue(entry.appliesTo(environment(RuntimeKind.ChrootNg)))
+        assertTrue(entry.appliesTo(environment(RuntimeKind.PRoot)))
+        assertTrue(entry.appliesTo(environment(RuntimeKind.Chroot)))
+        assertFalse(entry.appliesTo(environment(RuntimeKind.Termux)))
+    }
 
     private fun install(
         version: String = "1.0.0",

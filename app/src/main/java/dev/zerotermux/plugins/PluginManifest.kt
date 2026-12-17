@@ -86,9 +86,8 @@ internal data class LocalizedText(val texts: Map<String, String>) {
  */
 internal data class PluginRequires(
     /**
-     * True: script contributions appear only where scripts run as uid 0 (rootfs under chroot
-     * or as PRoot's fake root, plugin runtimes, and chroot-ng's real root is NOT root — see
-     * PluginScript.scriptRunsAsRoot for the per-runtime answer).
+     * True: script contributions appear only where scripts run as uid 0 inside the
+     * environment (see PluginScript.scriptRunsAsRoot for the per-runtime answer).
      */
     val root: Boolean = false,
     /** Commands the scripts need; each entry maps package-manager keys to package names. */

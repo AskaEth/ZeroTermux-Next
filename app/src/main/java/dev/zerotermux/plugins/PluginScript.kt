@@ -139,14 +139,15 @@ internal val RuntimeKind.scriptWireName: String
 
 /**
  * Whether plugin scripts run as uid 0 under [runtime]: PRoot's fake root follows the
- * environment's [RuntimeProfile.fakeRoot] (the default profile fakes root), chroot's real
- * root and plugin runtimes — which launch through the same fake-root PRoot — are root,
- * while chroot-ng, Termux and AVF are not.
+ * environment's [RuntimeProfile.fakeRoot] (the default profile fakes root); chroot-ng
+ * always launches with its `-u` root, which plugin scripts inherit from the session
+ * launch; chroot's real root and plugin runtimes — which launch through the same fake-root
+ * PRoot — are root; Termux and AVF are not.
  */
 internal fun scriptRunsAsRoot(runtime: RuntimeKind, profile: RuntimeProfile?): Boolean = when (runtime) {
     RuntimeKind.PRoot -> profile?.fakeRoot ?: true
-    RuntimeKind.Chroot, RuntimeKind.Plugin -> true
-    RuntimeKind.ChrootNg, RuntimeKind.Termux, RuntimeKind.Avf -> false
+    RuntimeKind.Chroot, RuntimeKind.ChrootNg, RuntimeKind.Plugin -> true
+    RuntimeKind.Termux, RuntimeKind.Avf -> false
 }
 
 /**

@@ -57,10 +57,20 @@ internal fun environmentsMatch(words: Set<String>, environment: LinuxEnvironment
 internal fun PluginManifest.scriptsApplyTo(environment: LinuxEnvironment, root: Boolean): Boolean {
     val environments = environments
     if (environments != null && !environmentsMatch(environments, environment)) return false
-    if (requires.root && !root) return false
-    if (requires.commands.isEmpty()) return true
+    return requires.metIn(environment, root)
+}
+
+/**
+ * Whether [environment] meets these requirements: root needs scripts running as uid 0
+ * there ([root]), and every command must name the environment's package manager. The
+ * market's "Available in my environments" and the script gate both ask here, so a plugin
+ * is never listed for an environment its contributions would not appear in.
+ */
+internal fun PluginRequires.metIn(environment: LinuxEnvironment, root: Boolean): Boolean {
+    if (this.root && !root) return false
+    if (commands.isEmpty()) return true
     val key = PackageManager.of(environment.distribution)?.manifestKey ?: return false
-    return requires.commands.all { key in it.packages }
+    return commands.all { key in it.packages }
 }
 
 /**

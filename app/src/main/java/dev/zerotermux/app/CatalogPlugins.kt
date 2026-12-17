@@ -44,6 +44,7 @@ internal fun PluginItem.toEntry(installed: InstalledPlugin?): PluginEntry {
         },
         sharedBy = sharedBy,
         dataOnly = manifest.dataOnly,
+        requires = manifest.requires,
         vectorIcon = installed?.icon ?: icon,
     )
 }

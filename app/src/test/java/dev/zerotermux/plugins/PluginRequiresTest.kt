@@ -119,7 +119,7 @@ class PluginRequiresTest {
         )
         assertTrue(scriptRunsAsRoot(RuntimeKind.Chroot, null))
         assertTrue(scriptRunsAsRoot(RuntimeKind.Plugin, null))
-        assertFalse(scriptRunsAsRoot(RuntimeKind.ChrootNg, null))
+        assertTrue(scriptRunsAsRoot(RuntimeKind.ChrootNg, null))
         assertFalse(scriptRunsAsRoot(RuntimeKind.Termux, null))
     }
 

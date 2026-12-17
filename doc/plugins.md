@@ -381,7 +381,7 @@ mirror.ztplugin
 | `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）、`modify-environment`（脚本可请求修改环境本身，每次修改先经用户确认），以及宿主能力 `notify`（发通知）、`clipboard`（读写剪贴板）、`share`（分享文本或文件）、`open`（打开地址）、`pick-file`（系统选文件）、`save-file`（系统保存文件）、`vibrate`（振动）；省略表示不声明 |
 | `dependencies` | 对象数组 | 可选。依赖的其他插件，每项含 `id` 与最低版本 `minVersion`；不能依赖自身或重复声明 |
 | `exports` | 对象数组 | 可选。公开给依赖本插件的其他插件通过 `call` 调用的操作，每项含 `id` 与 `script` |
-| `requires` | 对象 | 可选。脚本运行的前提：`root`（布尔，脚本需要 root 身份；PRoot 的模拟 root、chroot 与插件运行时算满足，chroot-ng 与 Termux 不算）与 `commands`（数组，每项含 `name` 命令名和 `packages` 对象——键为包管理器 `apt`、`apk`、`pkg`、`pacman`、`dnf`、`zypper`、`xbps`，值为提供该命令的包名）。环境不满足时该插件的脚本贡献不在其中出现 |
+| `requires` | 对象 | 可选。脚本运行的前提：`root`（布尔，脚本需要 root 身份；指脚本在环境里以 root 身份运行，不是手机 root；PRoot 与 chroot-ng 的模拟 root、chroot 与插件运行时算满足，Termux 不算）与 `commands`（数组，每项含 `name` 命令名和 `packages` 对象——键为包管理器 `apt`、`apk`、`pkg`、`pacman`、`dnf`、`zypper`、`xbps`，值为提供该命令的包名）。环境不满足时该插件的脚本贡献不在其中出现 |
 | `contributes` | 对象 | 可选。扩展点贡献，键为上面“能做什么”各节的名字，值是条目数组或对象 |
 
 文本对象是键为 BCP 47 语言标签（如 `en`、`zh`、`zh-Hant`、`fr-CA`）的对象：`en` 必填且非空，其余标签可选；应用按用户语言取用，先找完整标签，再找语言部分，最后回退英文。`name`、`summary`、`description` 和每个贡献条目的 `name`、`title`、`label` 都是文本对象。
@@ -619,7 +619,7 @@ JSON Schema：[`doc/schema/plugin-manifest.schema.json`](schema/plugin-manifest.
 - `protocol`：协议版本，当前为 `2`。
 - `kind`：调用种类，取值 `action`、`panel.load`、`panel.submit`、`info`、`runtime.create`、`runtime.start`、`runtime.stop`、`runtime.status`、`task.run`、`service.start`、`service.stop`、`ui.load`、`ui.event`、`data.load`、`mcp.call`、`hook.environment.created`、`hook.environment.beforeStart`、`hook.environment.started`、`hook.environment.beforeStop`、`hook.session.opened`、`terminalStatus`、`call`。
 - `locale`：应用当前界面语言的 BCP 47 标签（如 `zh-CN`、`en`、`fr`）。脚本自己给出的文字（`error`、`message`、`text`、事件里的 `status`、动态选项的 `label`）是纯字符串，由脚本按 `locale` 选语言。
-- `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号；`os` 是环境 `/etc/os-release` 的身份——`id` 为 `ID`（小写，读不到时为空串），`idLike` 为 `ID_LIKE` 词列表，`versionId` 为 `VERSION_ID`（没有时为 null）；Termux 环境的 `os.id` 固定为 `termux`。`runtime` 是脚本经由的运行时，取值 `proot`、`chroot`、`chroot-ng`、`termux`、`plugin`；`root` 表示脚本以 root 身份运行（PRoot 模拟 root、chroot、插件运行时为 true，chroot-ng 与 Termux 为 false）。
+- `environment`：脚本运行在哪个环境里。`id` 是应用记录的环境编号；`os` 是环境 `/etc/os-release` 的身份——`id` 为 `ID`（小写，读不到时为空串），`idLike` 为 `ID_LIKE` 词列表，`versionId` 为 `VERSION_ID`（没有时为 null）；Termux 环境的 `os.id` 固定为 `termux`。`runtime` 是脚本经由的运行时，取值 `proot`、`chroot`、`chroot-ng`、`termux`、`plugin`；`root` 表示脚本以 root 身份运行（PRoot 与 chroot-ng 的模拟 root、chroot、插件运行时为 true，Termux 为 false）。
 - `values`：调用带的参数对象。面板提交时是用户填的表单值，终端操作可带参数，后台任务可带输入，`ui.*`、`mcp.call`、`call` 见下文；不需要时是空对象。值可以是字符串、数字、布尔、null、对象和数组。
 - `terminal`：触发调用时的终端设置；没有终端上下文的调用（环境页、插件详情、后台任务）为 null。`colorScheme` 是当前配色的完整数据，格式同 `colorSchemes` 数据文件（颜色为 `#RRGGBB` 或 `#AARRGGBB`）；`extraKeys` 是当前扩展按键布局，格式同 `extraKeys` 数据文件的行数组；`fontSize` 是字号（sp）；`cursorBlink`（布尔）、`scrollbackLines`（整数，回看行数）、`bellVibrate`（布尔，响铃震动）在可用时一并带出。终端操作用它导出 `~/.termux` 配置或在其基础上修改。
 - `session`：触发调用的终端会话；环境操作、插件页等没有会话的调用为 null。`title` 是会话标题（没有时为 null），`environmentId` 是会话所属环境的编号。
