@@ -92,6 +92,7 @@ import dev.zerotermux.environment.backupFilename
 import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.switchableRuntimes
 import dev.zerotermux.plugins.EnvironmentPluginAction
+import dev.zerotermux.plugins.LocalizedText
 import dev.zerotermux.plugins.PluginCallResult
 import dev.zerotermux.plugins.PluginEntry
 import dev.zerotermux.plugins.PluginInfoRow
@@ -362,66 +363,45 @@ internal fun EnvironmentDetails(
             }
         }
         if (infoRows.isNotEmpty() || pluginActions.isNotEmpty()) {
+            // A plugin's single reading and its single entry that opens a page or panel are one
+            // thing, the mirror and where to change it, so they share a row: the entry's title,
+            // the reading as its value. With more of either the pairing would be a guess.
+            val paired = infoRows.groupBy { it.pluginId }.mapNotNull { (id, rows) ->
+                val actions = pluginActions.filter { it.plugin.id == id }
+                val action = actions.singleOrNull()?.takeIf { it.target != null }
+                if (rows.size == 1 && action != null) rows.single() to action else null
+            }
+            val pairedRows = paired.map { it.first }.toSet()
+            val pairedActions = paired.map { it.second }.toSet()
             item(key = "plugin-info") {
                 RowGroup(title = null, modifier = Modifier.animateItem()) {
-                        infoRows.forEach { row ->
-                            val result = row.result
-                            val reading = when {
-                                result == null -> stringResource(R.string.plugin_panel_loading)
-                                result is PluginCallResult.Responded && result.response.ok ->
-                                    pluginResponseText(result.response)
-                                result is PluginCallResult.Responded ->
-                                    result.response.error ?: stringResource(R.string.plugin_script_failed)
-                                result is PluginCallResult.Failed -> pluginCallError(result)
-                                else -> stringResource(R.string.plugin_script_unsupported)
-                            }
-                            ListItem(
-                                headlineContent = { Text(row.label.resolve()) },
-                                // The source line is always there; the script's reading only when it
-                                // answered with text, since an empty line would open a gap in the card.
-                                supportingContent = {
-                                    Column {
-                                        if (reading.isNotEmpty()) Text(
-                                            reading,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = if (result is PluginCallResult.Failed ||
-                                                (result is PluginCallResult.Responded && !result.response.ok)
-                                            ) {
-                                                MaterialTheme.colorScheme.error
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        )
-                                        PluginSourceLine(row.pluginName)
-                                    }
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            )
-                        }
-                        // The plugin's own actions sit with its readings: the mirror row and
-                        // the entry that changes the mirror belong together.
-                        pluginActions.forEach { action ->
-                            val running = pluginActionRunning(action)
-                            ListItem(
-                                modifier = Modifier.actionRow { if (!running) onPluginAction(action) },
-                                headlineContent = { Text(action.action.title.resolve()) },
-                                supportingContent = { PluginSourceLine(action.plugin.manifest.name) },
-                                trailingContent = {
-                                    Crossfade(running, animationSpec = tween(SHORT_UI_TRANSITION_MS), label = "plugin action") { busy ->
-                                        if (busy) {
-                                            CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
-                                        } else {
-                                            Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, modifier = Modifier.size(TRAILING_ICON_SIZE))
-                                        }
-                                    }
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            )
-                        }
+                    infoRows.filterNot { it in pairedRows }.forEach { row ->
+                        ListItem(
+                            headlineContent = { Text(row.label.resolve()) },
+                            supportingContent = { PluginRowSupport(row.result, row.pluginName) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        )
+                    }
+                    paired.forEach { (row, action) ->
+                        PluginActionListItem(
+                            action = action,
+                            running = pluginActionRunning(action),
+                            onClick = { onPluginAction(action) },
+                            supporting = { PluginRowSupport(row.result, row.pluginName) },
+                        )
+                    }
+                    // The plugin's other actions sit with its readings.
+                    pluginActions.filterNot { it in pairedActions }.forEach { action ->
+                        PluginActionListItem(
+                            action = action,
+                            running = pluginActionRunning(action),
+                            onClick = { onPluginAction(action) },
+                            supporting = { PluginSourceLine(action.plugin.manifest.name) },
+                        )
                     }
                 }
             }
+        }
         item(key = "manage") {
             RowGroup(
                 title = stringResource(R.string.details_manage),
@@ -646,5 +626,56 @@ internal fun activityReadings(environment: LinuxEnvironment): ActivityReadings {
             ?: trend.lastOrNull()?.let { "${(it * 100).toInt()}%" }
             ?: "—",
         trend = trend,
+    )
+}
+
+/**
+ * Under a plugin row's title: the script's reading when it answered with text (in the error
+ * color when it failed), then the source line the app always adds.
+ */
+@Composable
+private fun PluginRowSupport(result: PluginCallResult?, pluginName: LocalizedText) {
+    val reading = when {
+        result == null -> stringResource(R.string.plugin_panel_loading)
+        result is PluginCallResult.Responded && result.response.ok -> pluginResponseText(result.response)
+        result is PluginCallResult.Responded -> result.response.error ?: stringResource(R.string.plugin_script_failed)
+        result is PluginCallResult.Failed -> pluginCallError(result)
+        else -> stringResource(R.string.plugin_script_unsupported)
+    }
+    val failed = result is PluginCallResult.Failed || (result is PluginCallResult.Responded && !result.response.ok)
+    Column {
+        // An empty reading would open a gap in the card, so only text gets a line.
+        if (reading.isNotEmpty()) Text(
+            reading,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        PluginSourceLine(pluginName)
+    }
+}
+
+/** A plugin entry on the details page: its title, [supporting] below, progress while its script runs. */
+@Composable
+private fun PluginActionListItem(
+    action: EnvironmentPluginAction,
+    running: Boolean,
+    onClick: () -> Unit,
+    supporting: @Composable () -> Unit,
+) {
+    ListItem(
+        modifier = Modifier.actionRow { if (!running) onClick() },
+        headlineContent = { Text(action.action.title.resolve()) },
+        supportingContent = supporting,
+        trailingContent = {
+            Crossfade(running, animationSpec = tween(SHORT_UI_TRANSITION_MS), label = "plugin action") { busy ->
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(INLINE_PROGRESS_SIZE), strokeWidth = 2.dp)
+                } else {
+                    Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, modifier = Modifier.size(TRAILING_ICON_SIZE))
+                }
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }

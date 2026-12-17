@@ -185,7 +185,7 @@ Pages and panels may also carry an optional `info` (a text object): the app show
 
 ### Environment info rows `infoRows`
 
-One line of text on the environment details page. `script` answers `info`, and `text` in the response is the line's content.
+One line of text on the environment details page. `script` answers `info`, and `text` in the response is the line's content. Write only the value; do not repeat the `label`. When a plugin has exactly one info row and one `environmentActions` entry that opens a page or panel in an environment, the two share one row: the action's `title` as its title, the info row's value below it, and tapping it opens the page or panel.
 
 ```json
 "infoRows": [
