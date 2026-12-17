@@ -352,7 +352,10 @@
     <string name="reset_terminal">터미널 초기화</string>
     <string name="keep_screen_on">화면 켜짐 유지</string>
     <string name="ime_composition">입력 중인 텍스트 표시</string>
-    <string name="first_run_title">첫 Linux 환경 설치</string>
+    <string name="first_run_title">첫 Linux 환경을 설치하거나 첫 SSH 호스트를 추가하세요</string>
+    <string name="first_run_title_ssh_first">첫 SSH 호스트를 추가하거나 첫 Linux 환경을 설치하세요</string>
+    <string name="first_run_title_local">첫 Linux 환경 설치</string>
+    <string name="first_run_title_ssh">첫 SSH 호스트 추가</string>
     <string name="first_run_body">%1$s는 대부분의 개발 작업에 적합합니다. 다운로드 크기는 약 %2$s입니다.</string>
     <string name="install_distro">%1$s 설치</string>
     <string name="other_ways">다른 방법</string>
@@ -759,6 +762,7 @@
     <string name="onboarding_exit">종료</string>
     <string name="onboarding_accept">확인했습니다. 계속</string>
     <string name="onboarding_personalize">개인 설정</string>
+    <string name="onboarding_personalize_body">나중에 설정에서 변경할 수 있습니다.</string>
     <string name="onboarding_skip">건너뛰기</string>
     <string name="onboarding_done">완료</string>
     <string name="onboarding_step">%2$d단계 중 %1$d단계</string>

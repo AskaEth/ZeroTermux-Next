@@ -204,31 +204,51 @@ internal fun HomeDisplayPage(
     modifier: Modifier = Modifier,
 ) {
     CenteredList(modifier) {
-        item {
-            RowGroup(title = null) {
-                // One group always stays on: turning off the only one left switches the other on.
-                SwitchRow(stringResource(R.string.show_local_environments), settings.showLocal) {
-                    onChange(settings.copy(showLocal = it, showSsh = settings.showSsh || !it))
-                }
-                SwitchRow(stringResource(R.string.show_ssh_hosts), settings.showSsh) {
-                    onChange(settings.copy(showSsh = it, showLocal = settings.showLocal || !it))
-                }
-            }
+        item { HomeDisplaySwitches(settings, onChange) }
+        item { HomeDisplayOrder(settings, onChange) }
+    }
+}
+
+/** Which groups the Environments page lists; the first-run steps and Settings share these rows. */
+@Composable
+internal fun HomeDisplaySwitches(settings: HomeDisplaySettings, onChange: (HomeDisplaySettings) -> Unit) {
+    RowGroup(title = null) {
+        // One group always stays on: turning off the only one left switches the other on.
+        SwitchRow(stringResource(R.string.show_local_environments), settings.showLocal) {
+            onChange(settings.copy(showLocal = it, showSsh = settings.showSsh || !it))
         }
-        item {
-            Reveal(visible = settings.showLocal && settings.showSsh) {
-                RowGroup(stringResource(R.string.home_group_order), modifier = Modifier.selectableGroup()) {
-                    ChoiceRow(
-                        stringResource(R.string.local_first),
-                        selected = !settings.sshFirst,
-                        onClick = { onChange(settings.copy(sshFirst = false)) },
-                    )
-                    ChoiceRow(
-                        stringResource(R.string.ssh_first),
-                        selected = settings.sshFirst,
-                        onClick = { onChange(settings.copy(sshFirst = true)) },
-                    )
-                }
+        SwitchRow(stringResource(R.string.show_ssh_hosts), settings.showSsh) {
+            onChange(settings.copy(showSsh = it, showLocal = settings.showLocal || !it))
+        }
+    }
+}
+
+/**
+ * Which of the two groups comes first; it exists only while both are shown. [heading] draws the
+ * title in the hosting page's own heading style; null keeps the group's.
+ */
+@Composable
+internal fun HomeDisplayOrder(
+    settings: HomeDisplaySettings,
+    onChange: (HomeDisplaySettings) -> Unit,
+    modifier: Modifier = Modifier,
+    heading: (@Composable (String) -> Unit)? = null,
+) {
+    Reveal(visible = settings.showLocal && settings.showSsh) {
+        val title = stringResource(R.string.home_group_order)
+        Column(modifier) {
+            heading?.invoke(title)
+            RowGroup(title.takeIf { heading == null }, modifier = Modifier.selectableGroup()) {
+                ChoiceRow(
+                    stringResource(R.string.local_first),
+                    selected = !settings.sshFirst,
+                    onClick = { onChange(settings.copy(sshFirst = false)) },
+                )
+                ChoiceRow(
+                    stringResource(R.string.ssh_first),
+                    selected = settings.sshFirst,
+                    onClick = { onChange(settings.copy(sshFirst = true)) },
+                )
             }
         }
     }

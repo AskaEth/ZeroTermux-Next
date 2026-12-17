@@ -217,6 +217,7 @@ internal fun EnvironmentHome(
             if (firstRun) {
                 item(key = "first-run") {
                     Box(Modifier.animateItem()) { FirstRunCard(
+                        display = display,
                         recommended = recommended,
                         onInstallRecommended = onInstallRecommended,
                         onOtherDistribution = onCreate,
@@ -331,6 +332,8 @@ private fun RecordsFailureNotice(failure: EnvironmentRecordsFailure, onReport: (
 /** First launch: the catalog's recommended package when there is one, other ways listed below. */
 @Composable
 private fun FirstRunCard(
+    /** What the page lists decides what the first steps offer: a hidden group gets no entry. */
+    display: HomeDisplaySettings,
     recommended: CatalogRootfs?,
     onInstallRecommended: (CatalogRootfs) -> Unit,
     onOtherDistribution: () -> Unit,
@@ -338,25 +341,36 @@ private fun FirstRunCard(
     onAddSsh: () -> Unit,
     catalogConfigured: Boolean,
 ) {
+    val local = display.showLocal
+    val ssh = display.showSsh
+    val title = stringResource(
+        when {
+            local && ssh -> if (display.sshFirst) R.string.first_run_title_ssh_first else R.string.first_run_title
+            ssh -> R.string.first_run_title_ssh
+            else -> R.string.first_run_title_local
+        },
+    )
+    // The recommended distribution only fits a page that lists environments.
+    val card = recommended.takeIf { local }
     Column(Modifier.padding(top = 8.dp)) {
-        if (recommended != null) {
+        if (card != null) {
             RowGroup(title = null) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DistributionIcon(recommended.distribution)
-                    SectionHeading(stringResource(R.string.first_run_title), style = MaterialTheme.typography.titleLarge)
+                    DistributionIcon(card.distribution)
+                    SectionHeading(title, style = MaterialTheme.typography.titleLarge)
                     Text(
                         stringResource(
                             R.string.first_run_body,
-                            recommended.name,
-                            formatBytes(recommended.sizeBytes),
+                            card.name,
+                            formatBytes(card.sizeBytes),
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        Button(onClick = { onInstallRecommended(recommended) }, elevation = null) {
+                        Button(onClick = { onInstallRecommended(card) }, elevation = null) {
                             AppIcon(R.drawable.ic_cloud_download, modifier = Modifier.padding(end = 8.dp).size(INLINE_ICON_SIZE))
-                            Text(stringResource(R.string.install_distro, recommended.name))
+                            Text(stringResource(R.string.install_distro, card.name))
                         }
                     }
                 }
@@ -364,17 +378,24 @@ private fun FirstRunCard(
         }
         // Without a recommended card these rows are the only ways in, so they read as the start,
         // not as alternatives to something that is not there.
-        RowGroup(stringResource(if (recommended != null) R.string.other_ways else R.string.first_run_title)) {
-            if (catalogConfigured) {
+        RowGroup(if (card != null) stringResource(R.string.other_ways) else title) {
+            // The SSH entry follows the order the page lists its groups in.
+            if (ssh && display.sshFirst) AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)
+            if (local && catalogConfigured) {
                 AppActionRow(
-                    stringResource(if (recommended != null) R.string.other_distributions else R.string.from_cloud),
+                    stringResource(if (card != null) R.string.other_distributions else R.string.from_cloud),
                     onOtherDistribution,
                     icon = R.drawable.ic_layers,
                 )
                 // Native Termux downloads its bootstrap from the same catalog.
                 AppActionRow(stringResource(R.string.add_termux), onAddTermux, icon = R.drawable.ic_terminal)
             }
-            AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)
+            // Without a catalog a file is the only way to a local environment, and the creation
+            // flow then opens on it; the group must not stand empty when SSH hosts are hidden.
+            if (local && !catalogConfigured) {
+                AppActionRow(stringResource(R.string.from_local), onOtherDistribution, icon = R.drawable.ic_file_import)
+            }
+            if (ssh && !display.sshFirst) AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)
         }
     }
 }

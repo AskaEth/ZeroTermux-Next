@@ -426,7 +426,10 @@
     <string name="reset_terminal">Reset terminal</string>
     <string name="keep_screen_on">Keep screen on</string>
     <string name="ime_composition">Show text being composed</string>
-    <string name="first_run_title">Install your first Linux environment</string>
+    <string name="first_run_title">Install your first Linux environment or add your first SSH host</string>
+    <string name="first_run_title_ssh_first">Add your first SSH host or install your first Linux environment</string>
+    <string name="first_run_title_local">Install your first Linux environment</string>
+    <string name="first_run_title_ssh">Add your first SSH host</string>
     <string name="first_run_body">%1$s suits most development work. Download size about %2$s.</string>
     <string name="install_distro">Install %1$s</string>
     <string name="other_ways">Other options</string>
@@ -895,6 +898,7 @@
     <string name="onboarding_exit">Exit</string>
     <string name="onboarding_accept">I understand, continue</string>
     <string name="onboarding_personalize">Personalize</string>
+    <string name="onboarding_personalize_body">You can change these later in Settings.</string>
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_done">Done</string>
     <string name="onboarding_step">Step %1$d of %2$d</string>

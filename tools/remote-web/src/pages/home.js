@@ -214,7 +214,7 @@ function homeView({ envs, sessions, hosts, settings, catalog }) {
   }
 
   if (firstRun) {
-    children.push(firstRunCard(catalog));
+    children.push(firstRunCard(catalog, { showLocal, showSsh, sshFirst }));
   } else {
     const orderedEnvs = [...visibleEnvs].sort((a, b) => {
       const rank = (e) => (e.status === "running" ? 0 : e.status === "starting" ? 1 : 2);
@@ -355,23 +355,35 @@ async function connectHost(host) {
   }
 }
 
-function firstRunCard(catalog) {
+// What the page lists decides what the first steps offer, as on the phone: a hidden group gets
+// no entry, and with both shown the SSH entry follows the chosen order.
+function firstRunCard(catalog, { showLocal, showSsh, sshFirst }) {
   const entries = catalog?.entries ?? (Array.isArray(catalog) ? catalog : []);
-  const recommended = entries.find?.((e) => e.recommended) ?? entries[0] ?? null;
+  const recommended = showLocal ? (entries.find?.((e) => e.recommended) ?? entries[0] ?? null) : null;
+  const title = t(showLocal && showSsh
+    ? (sshFirst ? "first_run_title_ssh_first" : "first_run_title")
+    : (showSsh ? "first_run_title_ssh" : "first_run_title_local"));
   const card = h("div", { class: "zt-first-run" });
   const children = [];
   if (recommended) {
     card.append(
       distributionIcon(recommended.distribution ?? recommended.distro, { size: 56 }),
-      sectionHeading(t("first_run_title"), { className: "is-large" }),
+      sectionHeading(title, { className: "is-large" }),
       h("p", { class: "zt-first-run-body", text: t("first_run_body", recommended.name, formatBytes(recommended.sizeBytes)) }),
       h("div", { class: "zt-first-run-action" },
         textButton(t("install_distro", recommended.name), () => installRecommended(recommended), { tone: "primary", iconName: "ic_cloud_download" })));
   }
   children.push(card);
-  children.push(groupHeading(t(recommended ? "other_ways" : "first_run_title")));
+  children.push(groupHeading(recommended ? t("other_ways") : title));
   const rows = h("div", { class: "zt-row-group" });
-  if (can(backend(), "environments")) {
+  const sshRow = () => actionRow({
+    label: t("add_ssh_host"),
+    iconName: "ic_add",
+    inPlace: true,
+    onClick: () => sshHostDialog(null),
+  });
+  if (showSsh && sshFirst) rows.append(sshRow());
+  if (showLocal && can(backend(), "environments")) {
     rows.append(actionRow({
       label: t(recommended ? "other_distributions" : "from_cloud"),
       supporting: t("from_cloud_body"),
@@ -385,15 +397,8 @@ function firstRunCard(catalog) {
       onClick: () => navigate("/environments/new?termux=1"),
     }));
   }
-  if (can(backend(), "ssh")) {
-    // As on the phone: the row opens the add-host dialog, and its name says all it needs to.
-    rows.append(actionRow({
-      label: t("add_ssh_host"),
-      iconName: "ic_add",
-      inPlace: true,
-      onClick: () => sshHostDialog(null),
-    }));
-  }
+  // As on the phone: the row opens the add-host dialog, and its name says all it needs to.
+  if (showSsh && !sshFirst) rows.append(sshRow());
   children.push(rows);
   return centeredList(children, "zt-first-run-page");
 }

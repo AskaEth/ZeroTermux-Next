@@ -393,7 +393,10 @@
     <string name="reset_terminal">重置终端</string>
     <string name="keep_screen_on">保持屏幕常亮</string>
     <string name="ime_composition">显示输入法正在输入的文字</string>
-    <string name="first_run_title">安装第一个 Linux 环境</string>
+    <string name="first_run_title">安装第一个 Linux 环境或添加第一台 SSH 主机</string>
+    <string name="first_run_title_ssh_first">添加第一台 SSH 主机或安装第一个 Linux 环境</string>
+    <string name="first_run_title_local">安装第一个 Linux 环境</string>
+    <string name="first_run_title_ssh">添加第一台 SSH 主机</string>
     <string name="first_run_body">%1$s 适合大多数开发工作，下载量约 %2$s。</string>
     <string name="install_distro">安装 %1$s</string>
     <string name="other_ways">其他方式</string>
@@ -841,6 +844,7 @@
     <string name="onboarding_exit">退出</string>
     <string name="onboarding_accept">我已知悉，继续使用</string>
     <string name="onboarding_personalize">个性化</string>
+    <string name="onboarding_personalize_body">这些选项之后可以在设置中更改。</string>
     <string name="onboarding_skip">跳过</string>
     <string name="onboarding_done">完成</string>
     <string name="onboarding_step">第 %1$d 步，共 %2$d 步</string>

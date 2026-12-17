@@ -67,8 +67,11 @@ import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SectionHeading
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.settings.AppearanceSettings
+import dev.zerotermux.settings.HomeDisplaySettings
 import dev.zerotermux.settings.ui.AppearanceColors
 import dev.zerotermux.settings.ui.AppearanceModes
+import dev.zerotermux.settings.ui.HomeDisplayOrder
+import dev.zerotermux.settings.ui.HomeDisplaySwitches
 import dev.zerotermux.settings.ui.PermissionsPage
 import dev.zerotermux.settings.ui.rememberPermissionRequester
 import dev.zerotermux.settings.ui.rememberPermissionStates
@@ -87,6 +90,9 @@ internal fun Onboarding(
     appearance: AppearanceSettings,
     dark: Boolean,
     onAppearance: (AppearanceSettings) -> Unit,
+    /** What the Environments page lists, asked here so the first steps there fit how the app is used. */
+    home: HomeDisplaySettings,
+    onHome: (HomeDisplaySettings) -> Unit,
     onFinish: () -> Unit,
 ) {
     var index by rememberSaveable { mutableIntStateOf(0) }
@@ -122,7 +128,7 @@ internal fun Onboarding(
                 when (shown) {
                     OnboardingStep.Welcome -> Welcome()
                     OnboardingStep.Statement -> Statement(onRead = { reading = true })
-                    OnboardingStep.Personalize -> Personalize(appearance, dark, onAppearance)
+                    OnboardingStep.Personalize -> Personalize(appearance, dark, onAppearance, home, onHome)
                     OnboardingStep.Permissions -> Permissions()
                 }
             }
@@ -311,15 +317,33 @@ private fun DisclaimerBlockView(block: DisclaimerBlock) {
 }
 
 @Composable
-private fun Personalize(appearance: AppearanceSettings, dark: Boolean, onAppearance: (AppearanceSettings) -> Unit) {
+private fun Personalize(
+    appearance: AppearanceSettings,
+    dark: Boolean,
+    onAppearance: (AppearanceSettings) -> Unit,
+    home: HomeDisplaySettings,
+    onHome: (HomeDisplaySettings) -> Unit,
+) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
         StepTitle(stringResource(R.string.onboarding_personalize))
-        Spacer(Modifier.height(12.dp))
+        Text(
+            stringResource(R.string.onboarding_personalize_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.heightIn(min = 24.dp))
         SectionHeading(stringResource(R.string.appearance), style = MaterialTheme.typography.titleSmall)
         AppearanceModes(appearance.mode) { onAppearance(appearance.copy(mode = it)) }
         Spacer(Modifier.heightIn(min = 24.dp))
         SectionHeading(stringResource(R.string.theme_color), style = MaterialTheme.typography.titleSmall)
         AppearanceColors(appearance.color, dark) { onAppearance(appearance.copy(color = it)) }
+        Spacer(Modifier.heightIn(min = 24.dp))
+        SectionHeading(stringResource(R.string.home_display), style = MaterialTheme.typography.titleSmall)
+        HomeDisplaySwitches(home, onHome)
+        HomeDisplayOrder(home, onHome, modifier = Modifier.padding(top = 24.dp)) { title ->
+            SectionHeading(title, style = MaterialTheme.typography.titleSmall)
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 

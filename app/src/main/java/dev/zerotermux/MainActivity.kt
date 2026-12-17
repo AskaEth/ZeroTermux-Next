@@ -170,7 +170,14 @@ class MainActivity : ComponentActivity() {
                             if (done) {
                                 ZeroTermuxApp(snapshot, ssh, appearance, navigation, sync, dark, isDebugBuild, model)
                             } else {
-                                Onboarding(appearance, dark, onAppearance = model::setAppearance, onFinish = model::finishOnboarding)
+                                Onboarding(
+                                    appearance,
+                                    dark,
+                                    onAppearance = model::setAppearance,
+                                    home = navigation.home,
+                                    onHome = { model.setNavigation(navigation.copy(home = it)) },
+                                    onFinish = model::finishOnboarding,
+                                )
                             }
                         }
                     }

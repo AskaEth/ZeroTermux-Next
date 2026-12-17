@@ -352,7 +352,10 @@
     <string name="reset_terminal">Réinitialiser le terminal</string>
     <string name="keep_screen_on">Garder l\'écran allumé</string>
     <string name="ime_composition">Afficher le texte en cours de saisie</string>
-    <string name="first_run_title">Installez votre premier environnement Linux</string>
+    <string name="first_run_title">Installez votre premier environnement Linux ou ajoutez votre premier hôte SSH</string>
+    <string name="first_run_title_ssh_first">Ajoutez votre premier hôte SSH ou installez votre premier environnement Linux</string>
+    <string name="first_run_title_local">Installez votre premier environnement Linux</string>
+    <string name="first_run_title_ssh">Ajoutez votre premier hôte SSH</string>
     <string name="first_run_body">%1$s convient à la plupart des travaux de développement. Taille du téléchargement : environ %2$s.</string>
     <string name="install_distro">Installer %1$s</string>
     <string name="other_ways">Autres options</string>
@@ -759,6 +762,7 @@
     <string name="onboarding_exit">Quitter</string>
     <string name="onboarding_accept">J\'ai compris, continuer</string>
     <string name="onboarding_personalize">Personnaliser</string>
+    <string name="onboarding_personalize_body">Vous pourrez modifier ces choix plus tard dans les paramètres.</string>
     <string name="onboarding_skip">Passer</string>
     <string name="onboarding_done">Terminé</string>
     <string name="onboarding_step">Étape %1$d sur %2$d</string>

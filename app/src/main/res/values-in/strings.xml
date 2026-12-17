@@ -352,7 +352,10 @@
     <string name="reset_terminal">Atur ulang terminal</string>
     <string name="keep_screen_on">Biarkan layar menyala</string>
     <string name="ime_composition">Tampilkan teks yang sedang diketik</string>
-    <string name="first_run_title">Instal lingkungan Linux pertama Anda</string>
+    <string name="first_run_title">Pasang lingkungan Linux pertama Anda atau tambahkan host SSH pertama Anda</string>
+    <string name="first_run_title_ssh_first">Tambahkan host SSH pertama Anda atau pasang lingkungan Linux pertama Anda</string>
+    <string name="first_run_title_local">Pasang lingkungan Linux pertama Anda</string>
+    <string name="first_run_title_ssh">Tambahkan host SSH pertama Anda</string>
     <string name="first_run_body">%1$s cocok untuk sebagian besar kebutuhan pengembangan. Ukuran unduhan sekitar %2$s.</string>
     <string name="install_distro">Instal %1$s</string>
     <string name="other_ways">Opsi lain</string>
@@ -759,6 +762,7 @@
     <string name="onboarding_exit">Keluar</string>
     <string name="onboarding_accept">Saya mengerti, lanjutkan</string>
     <string name="onboarding_personalize">Personalisasi</string>
+    <string name="onboarding_personalize_body">Anda dapat mengubahnya nanti di Pengaturan.</string>
     <string name="onboarding_skip">Lewati</string>
     <string name="onboarding_done">Selesai</string>
     <string name="onboarding_step">Langkah %1$d dari %2$d</string>
