@@ -38,6 +38,7 @@ internal data class FileEntry(
     val linkTarget: String? = null,
     val linkToDirectory: Boolean = false,
     val mountPoint: Boolean = false,
+    val executable: Boolean = false,
 )
 
 /** Why a file operation did not complete; each kind has its own message in the interface. */
