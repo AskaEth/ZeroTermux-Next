@@ -403,6 +403,13 @@ internal fun ZeroTermuxApp(
         // Repair context ends with the page however it was left — the exit button or the
         // back gesture — so plugins and the work repair deferred come back together.
         if (nav.page == Page.Repair) model.exitRepairMode()
+        // A session whose process exited stays only while its terminal is on screen, where the
+        // "Session ended" bar keeps its last output; leaving the page closes it.
+        val shownSession = nav.terminalSessionId
+        if (nav.page == Page.Terminal && shownSession != null && model.workspace.isEnded(shownSession.toString())) {
+            model.workspace.close(shownSession.toString())
+            model.backend.closeSession(shownSession)
+        }
         if (nav.page != null) pageStates.removeState(screenKey.toString())
         nav.back(environmentExists = environment != null)
     }
