@@ -23,10 +23,11 @@ English · [简体中文](doc/readme/README.zh.md) · [Français](doc/readme/REA
 ## Features
 
 - **Distributions and Native Termux**: Download Linux distributions or enable Native Termux using the official repositories.
-- **Multiple runtime engines**: Switch a distribution rootfs between PRoot, chroot-ng, and ruri chroot, with reusable runtime profiles.
+- **Multiple runtime engines**: Switch a distribution rootfs between PRoot, chroot-ng, and ruri chroot, with reusable configurations.
 - **Local and SSH in one place**: Manage local environments and SSH hosts together, with multi-session switching, IME composition, hardware keyboard support, and automatic reconnection.
 - **Backup and encrypted sync**: Export and import environments independently, browse home directories via the system file picker, and sync settings with AES-GCM encrypted SSH keys over WebDAV, Cloudflare Workers, or SFTP.
-- **Plugins and AI assistant**: Extend color schemes, extra keys, panels, and background tasks via plugins. Built-in terminal AI assistant supports OpenAI and Anthropic APIs.
+- **Plugins and AI assistant**: Extend color schemes, extra keys, panels, terminal actions, home and launcher entries, and background tasks via plugins, with dependencies installed automatically and plugin credentials sealed on the device. The terminal AI assistant holds multi-turn conversations over OpenAI- or Anthropic-compatible APIs.
+- **Remote access and MCP**: Manage environments, sessions, and settings from a paired browser on the same local network, and let other AI clients connect over MCP. Permission templates limit what each one may do, and commands wait for confirmation on the phone.
 - **Multilingual UI**: Simplified Chinese, English, French, Indonesian, Japanese, and Korean.
 
 ## Installation and requirements

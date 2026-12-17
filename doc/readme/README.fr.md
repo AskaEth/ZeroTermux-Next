@@ -21,7 +21,8 @@
 - **Plusieurs moteurs d'exécution** : basculez un même rootfs entre PRoot, chroot-ng et ruri chroot, avec des profils d'exécution réutilisables.
 - **Local et SSH réunis** : gérez les environnements locaux et les hôtes SSH depuis l'accueil, avec multisessions, composition IME, clavier physique et reconnexion automatique.
 - **Sauvegarde et synchronisation chiffrée** : importez et exportez les environnements indépendamment, accédez au dossier personnel via le sélecteur système et synchronisez la configuration ainsi que les clés SSH chiffrées en AES-GCM via WebDAV, Cloudflare Workers ou SFTP.
-- **Extensions et assistant IA** : ajoutez des palettes de couleurs, touches supplémentaires, panneaux et tâches en arrière-plan par extensions. L'assistant IA intégré prend en charge les API OpenAI et Anthropic.
+- **Extensions et assistant IA** : ajoutez par extensions des palettes de couleurs, touches supplémentaires, panneaux, actions de terminal, entrées sur l'accueil et le lanceur, et tâches en arrière-plan ; les dépendances s'installent automatiquement et les identifiants des extensions sont chiffrés sur l'appareil. L'assistant IA du terminal mène des conversations suivies via des API compatibles OpenAI ou Anthropic.
+- **Accès à distance et MCP** : gérez environnements, sessions et réglages depuis un navigateur appairé sur le même réseau local, et laissez d'autres clients IA se connecter via MCP. Des modèles d'autorisations limitent ce que chacun peut faire, et les commandes attendent une confirmation sur le téléphone.
 - **Interface multilingue** : chinois simplifié, anglais, français, indonésien, japonais et coréen.
 
 ## Installation et prérequis

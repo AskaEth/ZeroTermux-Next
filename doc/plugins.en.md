@@ -223,7 +223,7 @@ A script run on an interval. The app uses the system job scheduler to run `task.
 
 ### Services `services`
 
-A process that stays resident while its environment runs, such as a web server or a file sync. Once the environment reaches Running, the app calls `service.start` for every applicable service; after the script answers it keeps running as the service's supervisor until the environment stops, the plugin is disabled or removed, or the script and runtime profile change. Before the environment stops the app calls `service.stop` to give the script a chance to shut down, then kills the process tree; the script exiting on its own also ends the service, with a non-zero exit counting as a failure. Each service can be stopped and restarted on its own; a failed start or a self-exit is not retried automatically — it waits for a manual restart or the next environment start. Repair mode neither starts nor runs services.
+A process that stays resident while its environment runs, such as a web server or a file sync. Once the environment reaches Running, the app calls `service.start` for every applicable service; after the script answers it keeps running as the service's supervisor until the environment stops, the plugin is disabled or removed, or the script and configuration change. Before the environment stops the app calls `service.stop` to give the script a chance to shut down, then kills the process tree; the script exiting on its own also ends the service, with a non-zero exit counting as a failure. Each service can be stopped and restarted on its own; a failed start or a self-exit is not retried automatically — it waits for a manual restart or the next environment start. Repair mode neither starts nor runs services.
 
 ```json
 "services": [
@@ -715,8 +715,8 @@ zt_ok_ex "\"apply\":$(zt_apply fontSize=16),\"message\":$(zt_json_string 'done')
 Any response may carry an `environment` object requesting a change to the environment the script ran in. The open items:
 
 - `name`: string; a new display name — an empty string clears the custom name.
-- `profile`: string; switch to an existing runtime profile by id.
-- `newProfile`: object; create a new runtime profile and switch to it; fields are the profile store's JSON shape (`sharedStorage`, `binds`, `dns`, `fakeRoot`, `isolate`, `memoryLimitMb`, `cpuLimitPercent`, `hostname`, `readOnlyRoot`, all optional). Never together with `profile`.
+- `profile`: string; switch to an existing configuration by id.
+- `newProfile`: object; create a new configuration and switch to it; fields are the configuration store's JSON shape (`sharedStorage`, `binds`, `dns`, `fakeRoot`, `isolate`, `memoryLimitMb`, `cpuLimitPercent`, `hostname`, `readOnlyRoot`, all optional). Never together with `profile`.
 - `loginShell`: string; the login shell new sessions start, an absolute guest path.
 
 The runtime kind, deletion and export are not open. The app accepts the change only when the plugin declared the `modify-environment` capability and applies to that environment (enabled, and `environments`/`requires` allow it); otherwise the whole response is invalid and the reason is logged. As with `apply`, the app shows the change first and writes only what the person confirms.
@@ -942,9 +942,9 @@ Point `ZT_PLUGIN_DIR` at the plugin directory and `ZT_PLUGIN_DATA` at a writable
 
 ### Installing into a development build
 
-The top row of the plugin marketplace, "Install from file", opens the system file picker for a `.ztplugin` file. A package that passes every check is unpacked under the app's data directory as `<plugin id>/<version>/` and its detail page opens right away; a bad manifest or package shows the reason it was rejected.
+"Add plugin" in the Plugins tab's top bar shows the "Install from file" card, which opens the system file picker for a `.ztplugin` file. A package that passes every check is unpacked under the app's data directory as `<plugin id>/<version>/` and its detail page opens right away; a bad manifest or package shows the reason it was rejected.
 
-The marketplace also lists the plugins the download site's catalog carries: official and community entries carry a tag, and community entries name the sharer and install count. Installing or updating first fetches and verifies the `.ztplugin` through the shared downloader (progress is shown, the download can be cancelled, failures say why), and the verified file goes through the same confirm page as "Install from file"; the environments it applies to are picked there before anything installs. An entry's `runtimes` limit which backends it can be installed on; an installed older version shows as updatable, and an update takes the same flow with the confirm page listing the extension points and execution capabilities the new version adds.
+The Plugins tab also lists the plugins the download site's catalog carries: official and community entries carry a tag, and community entries name the sharer and install count. Installing or updating first fetches and verifies the `.ztplugin` through the shared downloader (progress is shown, the download can be cancelled, failures say why), and the verified file goes through the same confirm page as "Install from file"; the environments it applies to are picked there before anything installs. An entry's `runtimes` limit which backends it can be installed on; an installed older version shows as updatable, and an update takes the same flow with the confirm page listing the extension points and execution capabilities the new version adds.
 
 Once installed:
 

@@ -223,7 +223,7 @@
 
 ### 服务 `services`
 
-环境运行期间常驻的进程，例如网站服务、文件同步。环境进入运行状态后，应用对每个适用的服务调用一次 `service.start`；脚本应答后继续运行作为监管进程，直到环境停止、插件被停用或移除、或脚本与运行配置发生变化。环境停止前应用先调用 `service.stop` 给脚本收尾的机会，随后终止进程树；脚本自行退出也算停止，退出码非 0 算失败。每个服务可单独停止和重启；启动失败或进程自行退出后不自动重试，要等手动重启或环境重新启动。修复模式下不启动也不运行服务。
+环境运行期间常驻的进程，例如网站服务、文件同步。环境进入运行状态后，应用对每个适用的服务调用一次 `service.start`；脚本应答后继续运行作为监管进程，直到环境停止、插件被停用或移除、或脚本与配置方案发生变化。环境停止前应用先调用 `service.stop` 给脚本收尾的机会，随后终止进程树；脚本自行退出也算停止，退出码非 0 算失败。每个服务可单独停止和重启；启动失败或进程自行退出后不自动重试，要等手动重启或环境重新启动。修复模式下不启动也不运行服务。
 
 ```json
 "services": [
@@ -715,8 +715,8 @@ zt_ok_ex "\"apply\":$(zt_apply fontSize=16),\"message\":$(zt_json_string 'done')
 任何回应都可带 `environment` 对象，请求修改脚本运行的环境。可改的项：
 
 - `name`：字符串，新显示名；空串表示清除自定义名。
-- `profile`：字符串，改用一份现有运行配置的 id。
-- `newProfile`：对象，新建一份运行配置并切换过去；字段是运行配置存储的 JSON 形状（`sharedStorage`、`binds`、`dns`、`fakeRoot`、`isolate`、`memoryLimitMb`、`cpuLimitPercent`、`hostname`、`readOnlyRoot`，均可省略）。与 `profile` 不能同时出现。
+- `profile`：字符串，改用一份现有配置方案的 id。
+- `newProfile`：对象，新建一份配置方案并切换过去；字段是配置方案存储的 JSON 形状（`sharedStorage`、`binds`、`dns`、`fakeRoot`、`isolate`、`memoryLimitMb`、`cpuLimitPercent`、`hostname`、`readOnlyRoot`，均可省略）。与 `profile` 不能同时出现。
 - `loginShell`：字符串，新会话的登录 Shell，guest 内的绝对路径。
 
 运行方式、删除、导出不开放。只有声明了 `modify-environment` 能力、且插件作用于该环境（启用且 `environments`/`requires` 允许）时应用才接受；否则整个回应按无效处理并在日志里记录原因。同样先向用户展示改动，确认后才写入。
@@ -838,7 +838,7 @@ Termux 环境不更换根目录，`ZT_PLUGIN_DIR` 只是普通目录：插件脚
 | `zt_call <plugin> <operation> [args_json]` | 经宿主通道调用已声明依赖的插件所导出的公开操作 |
 | `zt_pick <locale=文本>…` | 按 `ZT_LOCALE` 打印第一条匹配的文本，依次尝试完整标签、语言部分、`en`；都不匹配返回 1 |
 | `zt_apply <键=值>…` | 打印 `apply` 对象：`colorScheme=`/`extraKeys=` 收数据文件 JSON 文本，`fontSize=` 收 8 到 28 的整数；只输出给出的部分 |
-| `zt_environment <键=值>…` | 打印 `environment` 对象：`name=`/`profile=`/`loginShell=` 收纯文本，`newProfile=` 收运行配置 JSON；只输出给出的部分 |
+| `zt_environment <键=值>…` | 打印 `environment` 对象：`name=`/`profile=`/`loginShell=` 收纯文本，`newProfile=` 收配置方案 JSON；只输出给出的部分 |
 | `zt_ui_update <键=值>…` | 打印一行 `{"ui":{…}}` 页面更新事件：`values=`/`apply=`/`environment=` 收 JSON，`page=`/`message=` 收纯文本，`close` 输出 `true`（`close=false` 输出 `false`） |
 | `zt_ok_ex <成员>` | 打印 `{"ok":true,<成员>}` 回应；`<成员>` 是原始 JSON 对象内容，如 `'"values":{},"apply":{}'`，空参数等同 `zt_ok` |
 | `zt_fail_ex <成员>` | 打印 `{"ok":false,<成员>}` 回应，同 `zt_ok_ex` 的规则 |
@@ -940,9 +940,9 @@ printf '%s' '{"protocol":2,"kind":"info","locale":"en","environment":{"id":0,"os
 
 ### 安装到开发版应用中试用
 
-插件市场顶部有“从文件安装”一行，点开后用系统文件选择器选择 `.ztplugin` 文件。校验通过的包装到 `<插件 id>/<版本>/`，详情页随即打开；清单或包本身有问题时会弹出对应的拒绝原因。
+插件页顶栏的“添加插件”打开“从文件安装”卡片，点开后用系统文件选择器选择 `.ztplugin` 文件。校验通过的包装到 `<插件 id>/<版本>/`，详情页随即打开；清单或包本身有问题时会弹出对应的拒绝原因。
 
-市场同时列出下载站清单收录的插件：官方与社区条目带标签，社区条目写出分享者与安装量。安装和更新先经共享下载器取回并校验 `.ztplugin`（进度可见、可取消，失败按原因说明），校验通过的文件再走与“从文件安装”相同的确认页，选择作用的环境后才真正安装。清单条目的 `runtimes` 限定能安装到哪些运行后端；已安装的旧版本显示“可更新”，更新走同一流程，确认页先列出新版本新增的扩展点与执行能力。
+插件页同时列出下载站清单收录的插件：官方与社区条目带标签，社区条目写出分享者与安装量。安装和更新先经共享下载器取回并校验 `.ztplugin`（进度可见、可取消，失败按原因说明），校验通过的文件再走与“从文件安装”相同的确认页，选择作用的环境后才真正安装。清单条目的 `runtimes` 限定能安装到哪些运行后端；已安装的旧版本显示“可更新”，更新走同一流程，确认页先列出新版本新增的扩展点与执行能力。
 
 装好之后：
 

@@ -21,7 +21,8 @@
 - **Beberapa mesin runtime**: Pindahkan rootfs distribusi antara PRoot, chroot-ng, dan ruri chroot dengan profil runtime yang dapat digunakan ulang.
 - **Lokal dan SSH di satu tempat**: Kelola lingkungan lokal dan host SSH bersama, lengkap dengan banyak sesi, komposisi IME, dukungan keyboard fisik, dan sambung ulang otomatis.
 - **Cadangan dan sinkronisasi terenkripsi**: Ekspor dan impor lingkungan secara terpisah, akses direktori home melalui pemilih berkas sistem, serta sinkronkan pengaturan dan kunci SSH terenkripsi AES-GCM lewat WebDAV, Cloudflare Workers, atau SFTP.
-- **Plugin dan asisten AI**: Perluas skema warna, tombol tambahan, panel, dan tugas latar belakang melalui plugin. Asisten AI terminal bawaan mendukung API OpenAI dan Anthropic.
+- **Plugin dan asisten AI**: Perluas skema warna, tombol tambahan, panel, aksi terminal, entri di beranda dan peluncur, serta tugas latar belakang melalui plugin; dependensi terpasang otomatis dan kredensial plugin dienkripsi di perangkat. Asisten AI terminal mendukung percakapan berkelanjutan melalui API yang kompatibel dengan OpenAI atau Anthropic.
+- **Akses jarak jauh dan MCP**: Kelola lingkungan, sesi, dan pengaturan dari peramban yang dipasangkan di jaringan lokal yang sama, dan izinkan klien AI lain terhubung melalui MCP. Templat izin membatasi apa yang boleh dilakukan masing-masing, dan perintah menunggu konfirmasi di ponsel.
 - **Antarmuka multibahasa**: Mandarin Sederhana, Inggris, Prancis, Indonesia, Jepang, dan Korea.
 
 ## Instalasi dan persyaratan

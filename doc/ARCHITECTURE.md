@@ -53,9 +53,9 @@ gradle/, gradlew     Gradle Wrapper
 | `environment` | 环境与会话的模型、备份检查结果与导出任务类型；`data/` 后端接口与真实实现（`RealEnvironmentBackend`）、运行方式探测、环境记录、Termux 与 rootfs 安装器、备份探测/导入/导出、会话启动描述、系统文件提供器（DocumentsProvider）；`ui/` 环境的名称与标志、首页、详情、创建、安装进度、多选栏、确认框 |
 | `terminal` | 终端页与 termlib 终端界面、按会话持有传输与 AI 的 `TerminalWorkspace`、让 AI 操作会话的 `TerminalAgent`、输入区上方的 AI 栏；`data/` 是本地伪终端 `PtyProcess`（JNI `libztpty.so`）、进程级会话宿主 `SessionHost`/`RealSessions` 与前台服务 `TerminalSessionService` |
 | `ai` | AI 设置、确认方式、AI 的步骤与回答等模型；`data/` 设置存储、API 密钥封存、真实后端（`RealAi`/`AiApi`/`AiHttp`）、连接测试；`ui/` 设置页、终端里布置任务的面板 |
-| `access` | 外部访问（MCP 服务与远程访问）的权限模型：功能区与档位、作用范围、权限模板（内置三个与用户模板）、服务权限（引用模板或修改副本）；`data/` 模板、MCP 服务与令牌、远程访问配置与已配对浏览器的存储，密钥材料经 Android Keystore 封存。尚无 `ui/`，全部配置只存本机、不参与同步 |
+| `access` | 外部访问（MCP 服务与远程访问）的权限模型：功能区与档位、作用范围、权限模板（内置三个与用户模板）、服务权限（引用模板或修改副本）；`data/` 模板、MCP 服务与令牌、远程访问配置与已配对浏览器的存储，密钥材料经 Android Keystore 封存；`ui/` 是 MCP、远程访问与权限模板的设置页和命令确认对话框。全部配置只存本机、不参与同步 |
 | `remote` | 远程网页访问的传输无关核心：浏览器配对（六位配对码与一次性凭据）、证书（设备上生成自签名证书、私钥封存，PEM/PKCS#12 导入与校验）、TLS 材料与配对/工具入口/WebSocket 附加的请求处理器；`data/` 存配对管理、证书编解码与导入、自签名证书构建、TLS 密钥材料与请求处理。HTTP/HTTPS 服务与 WebSocket 收发在 `server` 包，接口规格见 [remote-access.md](remote-access.md) |
-| `mcp` | MCP 服务的协议层与工具目录：JSON-RPC 2.0 与 Streamable HTTP 的请求/应答模型（2026-07-28 版：无会话、`server/discover`、`Mcp-Method`/`Mcp-Name` 头校验、进度走 SSE）、39 个内置工具的定义、按权限过滤与 `tools/call` 的目标解析、命令确认门；`data/` 是各功能区的操作接口（环境、会话、文件、SSH、插件、同步、运行配置、设置）与请求处理器，供 `app` 层接真实后端。HTTP 监听在 `server` 包 |
+| `mcp` | MCP 服务的协议层与工具目录：JSON-RPC 2.0 与 Streamable HTTP 的请求/应答模型（2026-07-28 版：无会话、`server/discover`、`Mcp-Method`/`Mcp-Name` 头校验、进度走 SSE）、39 个内置工具的定义、按权限过滤与 `tools/call` 的目标解析、命令确认门；`data/` 是各功能区的操作接口（环境、会话、文件、SSH、插件、同步、配置方案、设置）与请求处理器，供 `app` 层接真实后端。HTTP 监听在 `server` 包 |
 | `server` | 本地网络服务：MCP 端点与远程网页访问共用的 HTTP/1.1 与 WebSocket（RFC 6455）收发（不引第三方网络库）、按 LAN 地址逐个绑定与重绑的监听器、LAN 地址发现、`/mcp/{段}` 与 `/api/*` 两条路由、终端 WebSocket 泵与状态 StateFlow；`data/` 存协议编解码、监听与路由、编排 `AccessServer`，包根是状态类型与 MCP 协议处理器的接缝 |
 | `ssh` | 主机、认证方式、密钥、连接回调与连接的模型；`data/` 真实主机的后端与会话托管（cbssh 连接、事件驱动的认证流、断线重连）、密钥存储；`ui/` 主机行与编辑框、认证、密钥页 |
 | `plugins` | 插件模型、清单与脚本协议的类型；`entry/` 插件入口点的目标类型、解析与判定（固定快捷方式、首页条目、开机目标共用）；`data/` 插件目录与安装状态、`plugin.json` 解析、`.ztplugin` 安装包的校验与安装、清单插件包下载、脚本调用、入口点存储与固定快捷方式的失效处理、开机目标的调度与运行记录；`ui/` 市场与详情。市场列表由清单条目（`catalog` 的 `PluginItem`）与已安装插件（`InstalledPlugin`）在 `app` 层合并为 `PluginEntry` 展示 |
@@ -100,7 +100,7 @@ flowchart TD
 
 **后端**：`EnvironmentBackend` 只有真实实现 `RealEnvironmentBackend`（进程级单例 `EnvironmentListing`），SSH 主机经 cbssh 真实连接（`ssh/data/RealSshBackend` 与 `SshSessionHost`），AI 助手由 `ai/data/RealAi` 发送真实请求，同步由 `sync/data/SyncService` 提供真实实现（WebDAV、Workers、SFTP 三种传输）。
 
-与进程同寿命、生命周期长于 ViewModel 的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本地会话 `RealSessions`、SSH 会话 `SshSessions`、插件宿主 `PluginHosts` 与任务调度 `PluginTasks`、插件入口点的存储与快捷方式对账 `PluginEntryStore`/`PluginEntryShortcuts`/`PluginEntryHome`、开机目标 `PluginBoot`、同步服务 `SyncServices` 与外观行为设置 `AppSettings` 等；SSH 主机、密钥、同步配置与同步密钥的存储也各有一个进程级共享实例（`SshHostStore.shared`、`SshKeyStore.shared`、`LocalSyncSettings.shared`、`AndroidSyncSecrets.shared`）。`PrototypeViewModel` 按 `Context` 各取一次并持有引用；`ZeroTermuxApp` 与页面只从 ViewModel 读状态、调函数，不直接访问这些单例。
+与进程同寿命、生命周期长于 ViewModel 的宿主是进程级单例：环境后端 `EnvironmentListing`、Termux 与 rootfs 安装器 `TermuxInstalls`/`RootfsInstalls`、运行方式探测 `RuntimeProbes`、本机会话 `RealSessions`、SSH 会话 `SshSessions`、插件宿主 `PluginHosts` 与任务调度 `PluginTasks`、插件入口点的存储与快捷方式对账 `PluginEntryStore`/`PluginEntryShortcuts`/`PluginEntryHome`、开机目标 `PluginBoot`、同步服务 `SyncServices` 与外观行为设置 `AppSettings` 等；SSH 主机、密钥、同步配置与同步密钥的存储也各有一个进程级共享实例（`SshHostStore.shared`、`SshKeyStore.shared`、`LocalSyncSettings.shared`、`AndroidSyncSecrets.shared`）。`PrototypeViewModel` 按 `Context` 各取一次并持有引用；`ZeroTermuxApp` 与页面只从 ViewModel 读状态、调函数，不直接访问这些单例。
 
 ## 约束
 
