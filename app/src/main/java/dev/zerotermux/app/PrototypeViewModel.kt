@@ -594,6 +594,11 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      * environment set picked on the catalog page once the plugin lands. The outcome
      * publishes through [pluginImportResult] so a rotation cannot cancel it.
      */
+    /** A new package reached the confirm page; the previous install's busy state ends here. */
+    fun stagePluginImport() {
+        pluginImportBusyState.value = false
+    }
+
     fun confirmPluginImport(path: String, installScope: Set<Long>?) {
         pluginImportBusyState.value = true
         viewModelScope.launch {
@@ -604,7 +609,9 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
                 // The staged copy is single-use; the sweep in copyPluginPackage covers crashes.
                 file.delete()
             }
-            pluginImportBusyState.value = false
+            // A finished install stays busy: the page leaves on the result, and freeing the
+            // button first showed "Install" clickable for a frame or two before it went.
+            if (result !is PluginImportResult.Installed) pluginImportBusyState.value = false
             // A null result means a dependency install failed first; pluginDepsProgress
             // carries which one and why, and the confirm page stays on it.
             if (result != null) {

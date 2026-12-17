@@ -373,6 +373,7 @@ internal fun ZeroTermuxApp(
         val state = ready.second
         model.pluginDownloads.consume(ready.first)
         pendingPluginScope = state.installScope?.toList()
+        model.stagePluginImport()
         pendingPluginImport = state.file.absolutePath
         nav.page = Page.PluginImport
     }
@@ -804,6 +805,7 @@ internal fun ZeroTermuxApp(
         when (val result = pluginPickResult) {
             is PluginPickResult.Ready -> {
                 model.pluginPickResult.value = null
+                model.stagePluginImport()
                 pendingPluginImport = result.file.absolutePath
                 nav.page = Page.PluginImport
             }
