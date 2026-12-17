@@ -7,6 +7,7 @@ import android.util.Log
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.data.CloneCheck
 import dev.zerotermux.environment.data.EnvironmentListing
+import dev.zerotermux.files.data.SuFileSystemCheck
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -98,6 +99,15 @@ class NativeChecksInstrumentation : Instrumentation() {
                 ),
                 "clone checks passed",
                 "clone checks failed",
+            )
+            "sufiles" -> finishChecks(
+                listOfNotNull(
+                    runCatching { SuFileSystemCheck.run(targetContext) }
+                        .onFailure { Log.e(TAG, "sufiles check failed", it) }
+                        .exceptionOrNull(),
+                ),
+                "sufiles checks passed",
+                "sufiles checks failed",
             )
             else -> finishChecks(
                 listOfNotNull(
