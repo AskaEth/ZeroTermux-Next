@@ -1839,8 +1839,12 @@ function isLocalNetworkHost(host) {
     const octets = ipv4.slice(1).map(Number);
     if (octets.some((n) => n > 255)) return false;
     const [a, b] = octets;
-    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+    // 100.64.0.0/10 is carrier-grade NAT, where Tailscale and similar overlay networks address peers.
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) ||
+      (a === 100 && b >= 64 && b <= 127);
   }
+  // Suffixes reserved for local or private networks, Tailscale MagicDNS included; mirrors the app.
+  if ([".local", ".home.arpa", ".lan", ".internal", ".ts.net"].some((s) => host.endsWith(s) && host.length > s.length)) return true;
   if (!host.includes(":")) return false;
   const lower = host.toLowerCase();
   return lower === "::1" || lower === "0:0:0:0:0:0:0:1" || /^f[cd][0-9a-f]{2}:/.test(lower) || /^fe[89ab][0-9a-f]:/.test(lower);
