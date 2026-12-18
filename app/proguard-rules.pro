@@ -36,3 +36,8 @@
 -keepclasseswithmembernames class org.connectbot.terminal.TerminalNative {
     native <methods>;
 }
+
+# zstd-jni's native code reads and writes the stream classes' fields (srcPos, dstPos and the rest)
+# by name through JNI. Renaming any of them aborts the process on the first compressed write, which
+# is what exporting an environment does first, so the whole package keeps its names and members.
+-keep class com.github.luben.zstd.** { *; }
