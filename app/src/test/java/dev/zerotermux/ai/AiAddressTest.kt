@@ -24,6 +24,18 @@ class AiAddressTest {
         assertTrue(isValidAiAddress("http://172.16.0.1/v1"))
         assertTrue(isValidAiAddress("http://172.31.255.254/v1"))
         assertTrue(isValidAiAddress("http://169.254.1.1/v1"))
+        // Carrier-grade NAT, where Tailscale peers live, and names reserved for private networks.
+        assertTrue(isValidAiAddress("http://100.86.45.18:16384"))
+        assertTrue(isValidAiAddress("http://100.127.255.254/v1"))
+        assertFalse(isValidAiAddress("http://100.128.0.1/v1"))
+        assertFalse(isValidAiAddress("http://100.63.255.255/v1"))
+        assertTrue(isValidAiAddress("http://gpu-box.tailnet-abc.ts.net:11434/v1"))
+        assertTrue(isValidAiAddress("http://llm.local:8080/v1"))
+        assertTrue(isValidAiAddress("http://llm.home.arpa/v1"))
+        assertTrue(isValidAiAddress("http://llm.lan/v1"))
+        assertTrue(isValidAiAddress("http://llm.internal/v1"))
+        assertFalse(isValidAiAddress("http://ts.net/v1"))
+        assertFalse(isValidAiAddress("http://evil-ts.net/v1"))
         assertTrue(isValidAiAddress("http://[fd12:3456::1]:11434/v1"))
         assertTrue(isValidAiAddress("http://[fe80::1]/v1"))
     }
@@ -34,9 +46,8 @@ class AiAddressTest {
         assertFalse(isValidAiAddress("http://172.32.0.1/v1"))
         assertFalse(isValidAiAddress("http://11.0.0.1/v1"))
         assertFalse(isValidAiAddress("http://[2001:db8::1]/v1"))
-        // Names can resolve anywhere, so none but localhost may use http.
+        // Public names can resolve anywhere: only localhost and private-network suffixes may use http.
         assertFalse(isValidAiAddress("http://example.com/v1"))
-        assertFalse(isValidAiAddress("http://nas.local/v1"))
         assertFalse(isValidAiAddress("http://localhost.evil.com/v1"))
         assertFalse(isValidAiAddress("http://192.168.1.10.evil.com/v1"))
     }

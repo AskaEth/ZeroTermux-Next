@@ -673,7 +673,7 @@
     <string name="ssh_continue">Lanjutkan</string>
     <string name="ai_format_openai_body">Untuk layanan yang memakai format kompatibel OpenAI, termasuk server model lokal.</string>
     <string name="ai_format_anthropic_body">Untuk layanan yang memakai format kompatibel Anthropic.</string>
-    <string name="ai_address_invalid">Gunakan https://, atau http:// hanya untuk localhost atau alamat IP di jaringan lokal Anda.</string>
+    <string name="ai_address_invalid">Gunakan https://, atau http:// hanya untuk localhost atau alamat di jaringan lokal atau pribadi seperti Tailscale.</string>
     <string name="ai_key_saved">Disimpan</string>
     <string name="ai_show_key">Tampilkan kunci API</string>
     <string name="ai_hide_key">Sembunyikan kunci API</string>

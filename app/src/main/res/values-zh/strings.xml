@@ -746,7 +746,7 @@
     <string name="ssh_unlock">解锁</string>
     <string name="ssh_continue">继续</string>
     <string name="ai_format_openai_body">适用于采用 OpenAI 兼容格式的服务，包括本地模型服务。</string>
-    <string name="ai_format_anthropic_body">适用于采用 Anthropic 兼容格式的服务。</string>    <string name="ai_address_invalid">请使用 https://；http:// 仅允许 localhost 或局域网内的 IP 地址。</string>
+    <string name="ai_format_anthropic_body">适用于采用 Anthropic 兼容格式的服务。</string>    <string name="ai_address_invalid">请使用 https://；http:// 仅允许 localhost、局域网与 Tailscale 等内网的地址。</string>
     <string name="ai_key_saved">已保存</string>
     <string name="ai_show_key">显示 API 密钥</string>
     <string name="ai_hide_key">隐藏 API 密钥</string>

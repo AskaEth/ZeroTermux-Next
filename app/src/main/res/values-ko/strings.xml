@@ -673,7 +673,7 @@
     <string name="ssh_continue">계속</string>
     <string name="ai_format_openai_body">OpenAI 호환 형식을 쓰는 서비스용입니다. 로컬 모델 서버도 포함됩니다.</string>
     <string name="ai_format_anthropic_body">Anthropic 호환 형식을 쓰는 서비스용입니다.</string>
-    <string name="ai_address_invalid">https://를 사용하세요. http://는 localhost 또는 로컬 네트워크의 IP 주소에만 사용할 수 있습니다.</string>
+    <string name="ai_address_invalid">https://를 사용하세요. http://는 localhost 또는 로컬 네트워크나 Tailscale 같은 사설 네트워크의 주소에만 사용할 수 있습니다.</string>
     <string name="ai_key_saved">저장됨</string>
     <string name="ai_show_key">API 키 표시</string>
     <string name="ai_hide_key">API 키 숨기기</string>

@@ -160,10 +160,13 @@ internal sealed interface AiCheck {
 }
 
 /**
- * An https base address with a host. Plain http is allowed only for `localhost` and for IP
- * literals in loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7) or link-local ranges,
- * where self-hosted model servers usually listen: the traffic stays on networks the user runs.
- * Names other than localhost are refused over http because they can resolve anywhere.
+ * An https base address with a host. Plain http is allowed only where self-hosted model servers
+ * usually listen, on networks the user runs: `localhost`; IP literals in loopback, private
+ * (10/8, 172.16/12, 192.168/16, fc00::/7), link-local (169.254/16, fe80::/10) or carrier-grade
+ * NAT (100.64/10, where Tailscale and similar overlay networks hand out addresses) ranges; and
+ * names under suffixes reserved for local or private networks (.local mDNS, .home.arpa, .lan,
+ * .internal, and Tailscale MagicDNS .ts.net). Other names are refused over http because they
+ * can resolve anywhere.
  */
 internal fun isValidAiAddress(address: String): Boolean {
     val uri = try {
@@ -175,12 +178,18 @@ internal fun isValidAiAddress(address: String): Boolean {
     if (host.isNullOrEmpty()) return false
     return when (uri.scheme?.lowercase()) {
         "https" -> true
-        "http" -> host == "localhost" || isLocalNetworkLiteral(host)
+        "http" -> host == "localhost" || isLocalNetworkLiteral(host) || isLocalNetworkName(host)
         else -> false
     }
 }
 
 private val IPV4_LITERAL = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+
+/** Suffixes reserved for local or private networks; a name under one stays off the public Internet. */
+private val LOCAL_NETWORK_SUFFIXES = listOf(".local", ".home.arpa", ".lan", ".internal", ".ts.net")
+
+private fun isLocalNetworkName(host: String): Boolean =
+    LOCAL_NETWORK_SUFFIXES.any { suffix -> host.endsWith(suffix) && host.length > suffix.length }
 
 /** Whether [host] is an IP literal on this device or a local network; never resolves a name. */
 private fun isLocalNetworkLiteral(host: String): Boolean {
@@ -192,6 +201,9 @@ private fun isLocalNetworkLiteral(host: String): Boolean {
         return false
     }
     if (address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress) return true
+    // Carrier-grade NAT (100.64.0.0/10): Tailscale and other overlay networks address peers here.
+    val bytes = address.address
+    if (address is java.net.Inet4Address && (bytes[0].toInt() and 0xFF) == 100 && (bytes[1].toInt() and 0xC0) == 64) return true
     // IPv6 unique local addresses (fc00::/7) are the private range InetAddress does not name.
     return address is Inet6Address && (address.address[0].toInt() and 0xFE) == 0xFC
 }
