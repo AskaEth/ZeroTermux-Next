@@ -24,4 +24,10 @@ internal data class McpRuntimeProfile(
     val cpuLimitPercent: Int?,
     val hostname: String?,
     val readOnlyRoot: Boolean,
+    /**
+     * Reported, never saved: false while PRoot or chroot-ng cannot read the phone's storage
+     * because "All files access" is not granted. The phone storage switch and binds from
+     * storage are then left out of launches, and editors do not offer them.
+     */
+    val sharedStorageReadable: Boolean = true,
 )

@@ -331,6 +331,7 @@ internal fun McpRuntimeProfile.toJson(): JSONObject = JSONObject()
     .put("cpuLimitPercent", cpuLimitPercent)
     .put("hostname", hostname)
     .put("readOnlyRoot", readOnlyRoot)
+    .put("sharedStorageReadable", sharedStorageReadable)
 
 internal fun McpAppSettings.toJson(): JSONObject = JSONObject()
     .put("appearanceMode", appearanceMode)

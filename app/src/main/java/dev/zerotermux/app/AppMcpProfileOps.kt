@@ -6,6 +6,8 @@ import dev.zerotermux.environment.ROOTFS_RUNTIMES
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.data.EnvironmentListing
+import dev.zerotermux.environment.data.canReadSharedStorage
+import dev.zerotermux.environment.sharedStorageNeedsGrant
 import dev.zerotermux.environment.data.RuntimeProfileStore
 import dev.zerotermux.environment.data.RuntimeProfiles
 import dev.zerotermux.environment.data.deleteRuntimeProfile
@@ -33,6 +35,8 @@ import dev.zerotermux.mcp.data.McpProfileOps
 internal class AppMcpProfileOps(
     private val store: RuntimeProfileStore,
     private val forgetProfile: (String) -> Unit = {},
+    /** Whether the app may read the phone's shared storage now ("All files access"). */
+    private val storageGranted: () -> Boolean = { true },
 ) : McpProfileOps {
 
     override suspend fun list(): McpOpResult<List<McpRuntimeProfile>> =
@@ -149,6 +153,7 @@ internal class AppMcpProfileOps(
         cpuLimitPercent = cpuLimitPercent,
         hostname = hostname,
         readOnlyRoot = readOnlyRoot,
+        sharedStorageReadable = !runtime.sharedStorageNeedsGrant || storageGranted(),
     )
 
     private fun RuntimeKind.toMcpRuntime(): McpRuntime = when (this) {
@@ -166,6 +171,7 @@ internal class AppMcpProfileOps(
             return AppMcpProfileOps(
                 store = RuntimeProfiles.store(app),
                 forgetProfile = EnvironmentListing.backend(app)::forgetProfile,
+                storageGranted = { canReadSharedStorage(app) },
             )
         }
     }
