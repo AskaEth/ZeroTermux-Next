@@ -1137,6 +1137,22 @@
     <string name="files_root_failed_title">상위 단계를 열 수 없습니다</string>
     <string name="files_root_refused_body">루트 권한을 받지 못했습니다. /sdcard 위의 파일은 루트 권한이 있어야 열 수 있습니다.</string>
     <string name="files_open_root">휴대전화 전체 파일 열기</string>
+    <string name="update_check">업데이트 확인</string>
+    <string name="update_checking">확인 중</string>
+    <string name="update_up_to_date">최신 버전입니다.</string>
+    <string name="update_check_failed">확인할 수 없습니다. 나중에 다시 시도하세요.</string>
+    <string name="update_available">버전 %1$s을(를) 사용할 수 있습니다</string>
+    <string name="update_download">다운로드</string>
+    <string name="update_downloading">새 버전 다운로드 중</string>
+    <string name="update_ready">새 버전을 다운로드했습니다</string>
+    <string name="update_install">설치</string>
+    <string name="update_failed">다운로드가 완료되지 않았습니다</string>
+    <string name="update_retry">다시 다운로드</string>
+    <string name="update_failure_unreachable">연결할 수 없습니다. 네트워크를 확인하세요.</string>
+    <string name="update_failure_no_progress">다운로드가 진행되지 않습니다. 네트워크를 확인하세요.</string>
+    <string name="update_failure_verify">다운로드한 파일이 일치하지 않아 삭제했습니다.</string>
+    <string name="update_failure_space">저장 공간이 부족합니다.</string>
+    <string name="update_failure_failed">다운로드에 실패했습니다.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>

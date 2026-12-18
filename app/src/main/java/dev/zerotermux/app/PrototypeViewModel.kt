@@ -205,6 +205,8 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
         networkState = updateDownloadMonitor.state,
     )
     val appUpdate: StateFlow<AppUpdate> = appUpdateManager.state
+    /** Builds without a download site never check, so the About page shows no update row. */
+    val updatesConfigured: Boolean = DownloadSite.all(application).isNotEmpty()
 
     fun checkForUpdate() {
         appUpdateManager.checkForUpdate()

@@ -1,5 +1,6 @@
 package dev.zerotermux.app
 
+import dev.zerotermux.update.AppUpdate
 import dev.zerotermux.settings.ui.rememberPermissionStates
 import dev.zerotermux.common.facts
 import dev.zerotermux.access.PairingCode
@@ -217,6 +218,7 @@ internal fun SettingsRoute(
             },
             onRemoteAccess = { nav.page = Page.RemoteAccess },
             onAbout = { nav.page = Page.About },
+            newVersion = (model.appUpdate.collectAsStateWithLifecycle().value as? AppUpdate.Available)?.release?.versionName,
             onDebug = { nav.page = Page.Debug }.takeIf { isDebugBuild },
             modifier = modifier,
         )
@@ -474,6 +476,7 @@ internal fun SettingsRoute(
             )
         }
         Page.About -> AboutPage(
+            update = if (model.updatesConfigured) { { AppUpdateRow(model) } } else null,
             onLicenses = { nav.page = Page.Licenses },
             onCommunity = {
                 nav.communityFromReport = false

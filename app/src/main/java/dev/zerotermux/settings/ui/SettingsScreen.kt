@@ -96,6 +96,8 @@ internal fun SettingsPage(
     remoteAccessSummary: String,
     onRemoteAccess: () -> Unit,
     onAbout: () -> Unit,
+    /** The version a found update would install; the About row then says so instead of the version. */
+    newVersion: String? = null,
     onDebug: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -163,7 +165,9 @@ internal fun SettingsPage(
                 if (onDebug != null) AppActionRow(label = stringResource(R.string.debug_tools), onClick = onDebug)
                 AppActionRow(
                     label = stringResource(R.string.about),
-                    value = stringResource(R.string.version_name, BuildConfig.VERSION_NAME),
+                    value = newVersion?.let { stringResource(R.string.update_available, it) }
+                        ?: stringResource(R.string.version_name, BuildConfig.VERSION_NAME),
+                    valueColor = if (newVersion != null) MaterialTheme.colorScheme.primary else null,
                     onClick = onAbout,
                 )
             }
