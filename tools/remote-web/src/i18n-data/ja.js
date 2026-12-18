@@ -75,7 +75,7 @@ export default {
   "ai_address": "ベース URL",
   "ai_address_hint_anthropic": "https://service.example",
   "ai_address_hint_openai": "https://service.example/v1",
-  "ai_address_invalid": "https:// を使用してください。http:// は localhost またはローカルネットワーク内の IP アドレスのみ利用できます。",
+  "ai_address_invalid": "https:// を使用してください。http:// は localhost、またはローカルネットワークや Tailscale などのプライベートネットワーク上のアドレスにのみ使用できます。",
   "ai_agent_ask": "AI がこのコマンドを実行しようとしています",
   "ai_agent_done": "完了",
   "ai_agent_not_at_prompt": "セッションはシェルプロンプトにありません。",

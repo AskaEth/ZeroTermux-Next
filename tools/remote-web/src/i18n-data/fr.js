@@ -75,7 +75,7 @@ export default {
   "ai_address": "URL de base",
   "ai_address_hint_anthropic": "https://service.example",
   "ai_address_hint_openai": "https://service.example/v1",
-  "ai_address_invalid": "Utilisez https://, ou http:// uniquement pour localhost ou une adresse IP de votre réseau local.",
+  "ai_address_invalid": "Utilisez https://, ou http:// uniquement pour localhost ou une adresse d’un réseau local ou privé comme Tailscale.",
   "ai_agent_ask": "L'IA veut exécuter cette commande",
   "ai_agent_done": "Terminé",
   "ai_agent_not_at_prompt": "La session n'est pas sur une invite de commande.",

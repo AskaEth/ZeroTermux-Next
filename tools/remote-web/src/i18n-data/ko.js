@@ -75,7 +75,7 @@ export default {
   "ai_address": "기본 URL",
   "ai_address_hint_anthropic": "https://service.example",
   "ai_address_hint_openai": "https://service.example/v1",
-  "ai_address_invalid": "https://를 사용하세요. http://는 localhost 또는 로컬 네트워크의 IP 주소에만 사용할 수 있습니다.",
+  "ai_address_invalid": "https://를 사용하세요. http://는 localhost 또는 로컬 네트워크나 Tailscale 같은 사설 네트워크의 주소에만 사용할 수 있습니다.",
   "ai_agent_ask": "AI가 이 명령을 실행하려고 합니다",
   "ai_agent_done": "완료",
   "ai_agent_not_at_prompt": "세션이 셸 프롬프트에 있지 않습니다.",

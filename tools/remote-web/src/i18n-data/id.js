@@ -75,7 +75,7 @@ export default {
   "ai_address": "URL dasar",
   "ai_address_hint_anthropic": "https://service.example",
   "ai_address_hint_openai": "https://service.example/v1",
-  "ai_address_invalid": "Gunakan https://, atau http:// hanya untuk localhost atau alamat IP di jaringan lokal Anda.",
+  "ai_address_invalid": "Gunakan https://, atau http:// hanya untuk localhost atau alamat di jaringan lokal atau pribadi seperti Tailscale.",
   "ai_agent_ask": "AI ingin menjalankan perintah ini",
   "ai_agent_done": "Selesai",
   "ai_agent_not_at_prompt": "Sesi tidak berada di prompt shell.",

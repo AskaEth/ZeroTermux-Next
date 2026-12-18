@@ -75,7 +75,7 @@ export default {
   "ai_address": "接口地址",
   "ai_address_hint_anthropic": "https://服务地址",
   "ai_address_hint_openai": "https://服务地址/v1",
-  "ai_address_invalid": "请使用 https://；http:// 仅允许 localhost 或局域网内的 IP 地址。",
+  "ai_address_invalid": "请使用 https://；http:// 仅允许 localhost、局域网与 Tailscale 等内网的地址。",
   "ai_agent_ask": "AI 要运行这条命令",
   "ai_agent_done": "完成",
   "ai_agent_not_at_prompt": "会话当前不在命令提示符处。",
