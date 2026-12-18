@@ -1330,4 +1330,20 @@
     <string name="files_root_failed_title">Cannot open the level above</string>
     <string name="files_root_refused_body">Root access was not granted. Above /sdcard the phone’s files can only be opened with root.</string>
     <string name="files_open_root">Open the whole phone’s files</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking</string>
+    <string name="update_up_to_date">This is the latest version.</string>
+    <string name="update_check_failed">Could not check. Try again later.</string>
+    <string name="update_available">Version %1$s is available</string>
+    <string name="update_download">Download</string>
+    <string name="update_downloading">Downloading the new version</string>
+    <string name="update_ready">The new version is downloaded</string>
+    <string name="update_install">Install</string>
+    <string name="update_failed">The download did not finish</string>
+    <string name="update_retry">Download again</string>
+    <string name="update_failure_unreachable">Could not connect. Check the network.</string>
+    <string name="update_failure_no_progress">The download stopped making progress. Check the network.</string>
+    <string name="update_failure_verify">The downloaded file did not match and was deleted.</string>
+    <string name="update_failure_space">There is not enough storage space.</string>
+    <string name="update_failure_failed">The download failed.</string>
 </resources>

@@ -49,6 +49,7 @@ import dev.zerotermux.files.data.sharedFilesFrom
 
 class MainActivity : ComponentActivity() {
     private var handlingBackKey = false
+    private var wasPaused = false
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -196,11 +197,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.foreground = true
+        val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
+        model.pluginHostUi.foreground = true
         AppForeground.set(true)
+        if (wasPaused) {
+            wasPaused = false
+            model.catalogRepository.refresh()
+        }
     }
 
     override fun onPause() {
+        wasPaused = true
         ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.foreground = false
         AppForeground.set(false)
         super.onPause()

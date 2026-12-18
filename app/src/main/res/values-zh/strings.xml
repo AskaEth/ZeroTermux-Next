@@ -1262,4 +1262,20 @@
     <string name="files_root_failed_title">无法打开上一级</string>
     <string name="files_root_refused_body">没有获得 root 授权。/sdcard 以上的文件只有获得 root 后才能打开。</string>
     <string name="files_open_root">打开整台手机的文件</string>
+    <string name="update_check">检查更新</string>
+    <string name="update_checking">正在检查</string>
+    <string name="update_up_to_date">已是最新版本。</string>
+    <string name="update_check_failed">无法检查，请稍后再试。</string>
+    <string name="update_available">有新版本 %1$s</string>
+    <string name="update_download">下载</string>
+    <string name="update_downloading">正在下载新版本</string>
+    <string name="update_ready">新版本已下载</string>
+    <string name="update_install">安装</string>
+    <string name="update_failed">下载没有完成</string>
+    <string name="update_retry">重新下载</string>
+    <string name="update_failure_unreachable">无法连接，请检查网络。</string>
+    <string name="update_failure_no_progress">下载没有进展，请检查网络。</string>
+    <string name="update_failure_verify">下载的文件校验不符，已删除。</string>
+    <string name="update_failure_space">存储空间不足。</string>
+    <string name="update_failure_failed">下载失败。</string>
 </resources>

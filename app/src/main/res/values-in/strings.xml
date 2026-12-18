@@ -1137,6 +1137,22 @@
     <string name="files_root_failed_title">Tidak dapat membuka tingkat di atasnya</string>
     <string name="files_root_refused_body">Akses root tidak diberikan. File ponsel di atas /sdcard hanya dapat dibuka dengan root.</string>
     <string name="files_open_root">Buka semua file di ponsel</string>
+    <string name="update_check">Periksa pembaruan</string>
+    <string name="update_checking">Memeriksa</string>
+    <string name="update_up_to_date">Ini adalah versi terbaru.</string>
+    <string name="update_check_failed">Tidak dapat memeriksa. Coba lagi nanti.</string>
+    <string name="update_available">Versi %1$s tersedia</string>
+    <string name="update_download">Unduh</string>
+    <string name="update_downloading">Mengunduh versi baru</string>
+    <string name="update_ready">Versi baru sudah diunduh</string>
+    <string name="update_install">Instal</string>
+    <string name="update_failed">Unduhan tidak selesai</string>
+    <string name="update_retry">Unduh lagi</string>
+    <string name="update_failure_unreachable">Tidak dapat terhubung. Periksa jaringan.</string>
+    <string name="update_failure_no_progress">Unduhan tidak berlanjut. Periksa jaringan.</string>
+    <string name="update_failure_verify">File yang diunduh tidak cocok dan telah dihapus.</string>
+    <string name="update_failure_space">Ruang penyimpanan tidak cukup.</string>
+    <string name="update_failure_failed">Unduhan gagal.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

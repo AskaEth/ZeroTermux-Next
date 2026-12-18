@@ -8,6 +8,7 @@ import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.data.CloneCheck
 import dev.zerotermux.environment.data.EnvironmentListing
 import dev.zerotermux.files.data.SuFileSystemCheck
+import dev.zerotermux.update.data.AppUpdateCheck
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -108,6 +109,15 @@ class NativeChecksInstrumentation : Instrumentation() {
                 ),
                 "sufiles checks passed",
                 "sufiles checks failed",
+            )
+            "appupdate" -> finishChecks(
+                listOfNotNull(
+                    runCatching { AppUpdateCheck.run(targetContext) }
+                        .onFailure { Log.e(TAG, "appupdate check failed", it) }
+                        .exceptionOrNull(),
+                ),
+                "appupdate checks passed",
+                "appupdate checks failed",
             )
             else -> finishChecks(
                 listOfNotNull(

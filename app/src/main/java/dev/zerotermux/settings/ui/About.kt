@@ -56,7 +56,13 @@ private fun LicenseText.resolved(): String {
 private fun linkDetail(url: String): String = url.removePrefix("https://").removePrefix("http://")
 
 @Composable
-internal fun AboutPage(onLicenses: () -> Unit, onCommunity: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AboutPage(
+    onLicenses: () -> Unit,
+    onCommunity: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** The update row, built where the update state lives; null in builds that never check. */
+    update: (@Composable () -> Unit)? = null,
+) {
     val context = LocalContext.current
     CenteredList(modifier) {
         item(key = "identity") {
@@ -82,6 +88,9 @@ internal fun AboutPage(onLicenses: () -> Unit, onCommunity: () -> Unit, modifier
                     )
                 }
             }
+        }
+        if (update != null) {
+            item(key = "update") { RowGroup(title = null) { update() } }
         }
         item(key = "summary") {
             Text(
