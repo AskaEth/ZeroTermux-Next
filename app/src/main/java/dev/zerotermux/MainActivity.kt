@@ -119,10 +119,13 @@ class MainActivity : ComponentActivity() {
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
         model.pluginHostUi.attach(this)
         request?.let { model.shortcutRequest.value = it }
-        PluginFileOpen.from(intent)?.let { model.pluginOpenRequest.value = it }
-        // A rotation recreates the activity with the same intent; the share it carried was
-        // already taken, and may already have been sent.
-        if (savedInstanceState == null) sharedFilesFrom(this, intent)?.let { model.shareRequest.value = it }
+        // A rotation recreates the activity with the same intent: the package to install or the
+        // files shared with it were taken the first time, and may already have been handled.
+        // Shortcuts and plugin entries hand over one-time tokens and need no such guard.
+        if (savedInstanceState == null) {
+            PluginFileOpen.from(intent)?.let { model.pluginOpenRequest.value = it }
+            sharedFilesFrom(this, intent)?.let { model.shareRequest.value = it }
+        }
         consumePluginEntry(intent)
         // The pinned-shortcut reconciler and the home-entry resolver collect process-wide
         // state; starting them here covers launches that never open those surfaces.
