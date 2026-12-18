@@ -67,6 +67,7 @@ The source root package is `dev.zerotermux`, which contains only `MainActivity`.
 | `files` | File management: models for locations, entries, failure kinds and transfer progress; `data/` one file-tree interface with three implementations (local files, files through su, SFTP), copying and moving across trees, files received from the system share sheet; `ui/` the two-pane Files page and the “Send to” page |
 | `repair` | Repair mode page |
 | `runtime` | Runtime engine launch descriptions (`RootfsEngine`, `LaunchSpec`, `RuntimePaths`, `ChrootOptions`); `data/` PRoot, chroot-ng and ruri launch arguments (ruri runs through su, with a stop command and a /proc/mounts umount check), /proc substitute file contents and bindings; recognition of original ZeroTermux backup packages and ELF architecture detection, verifying and unpacking the Termux bootstrap |
+| `update` | In-app update state model `AppUpdate`; `data/` compares catalog release versions, downloads the APK into the cache directory via the shared downloader, verifies size and SHA-256, and hands the package to the system installer through `FileProvider` or opens the unknown-app-sources settings page |
 
 ## How the code fits together
 
@@ -131,6 +132,7 @@ Hosts that live as long as the process — longer than the ViewModel — are pro
    | `ssh` | `environment`†, `terminal`† |
    | `sync` | `settings`†, `ssh`† |
    | `terminal` | `ai`†, `environment`†, `plugins`†, `runtime`, `ssh`† |
+   | `update` | `catalog`, `download` |
 
 5. Interface text is obtained only through `stringResource` and `pluralStringResource` in `common/TextWrapping.kt`; Compose's same-named functions appear only in that file.
 6. `SharedPreferences` appears only in the `data/` packages and `PrototypeViewModel.kt`.

@@ -331,4 +331,34 @@ class CatalogRepositoryTest {
         val garbage = ByteArray(64) { random.nextInt(256).toByte() }
         assertTrue(!CatalogStore.verifySignature(bytes, Base64.getEncoder().encodeToString(garbage), publicKey))
     }
+
+    @Test
+    fun refreshAwaitReturnsNullWhenFetchFailsEvenWithCache() = runBlocking {
+        val cachedBytes = catalogBytes("cached", generatedAt = 1_700_000_000)
+        assertTrue(CatalogStore.writeCache(cacheDir, cachedBytes, sign(cachedBytes), publicKey))
+
+        var failFetch = true
+        val freshBytes = catalogBytes("fresh", generatedAt = 1_700_000_100)
+        val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = {
+                if (failFetch) null else freshBytes to sign(freshBytes)
+            },
+            dispatcher = Dispatchers.Unconfined,
+        )
+
+        // Initial silent fetch failed, so cache stays Ready.
+        assertTrue(repository.state.value is CatalogState.Ready)
+        assertNull(repository.refreshAwait())
+        assertTrue(repository.state.value is CatalogState.Ready)
+
+        failFetch = false
+        val fresh = repository.refreshAwait()
+        assertEquals(listOf("fresh"), fresh?.items?.filterIsInstance<RootfsItem>()?.map { it.id })
+    }
 }

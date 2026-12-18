@@ -10,6 +10,7 @@ import dev.zerotermux.download.data.SiteSelector
 import dev.zerotermux.download.data.SiteSelector.Fetch
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -63,14 +64,35 @@ internal class CatalogRepository(
 
     /** Re-runs the fetch; a verified cache is shown while the network answer is pending. */
     fun refresh() {
-        job?.cancel()
-        job = scope.launch { load() }
+        launchLoad()
     }
 
-    private suspend fun load() {
+    /**
+     * Re-runs the fetch and suspends until the network attempt finishes, returning the freshly
+     * verified [Catalog] or `null` when unconfigured, unreachable, or signature verification fails.
+     */
+    suspend fun refreshAwait(): Catalog? {
+        val result = CompletableDeferred<Catalog?>()
+        launchLoad(result)
+        return result.await()
+    }
+
+    private fun launchLoad(completion: CompletableDeferred<Catalog?>? = null) {
+        job?.cancel()
+        job = scope.launch {
+            var fresh: Catalog? = null
+            try {
+                fresh = load()
+            } finally {
+                completion?.complete(fresh)
+            }
+        }
+    }
+
+    private suspend fun load(): Catalog? {
         if (sites.isEmpty()) {
             _state.value = CatalogState.Unconfigured
-            return
+            return null
         }
         val (cached, recordedBaseline) = withContext(dispatcher) {
             migrateBaselineIfNeeded()
@@ -103,9 +125,11 @@ internal class CatalogRepository(
                 }
             }
             _state.value = CatalogState.Ready(fresh.catalog, cachedAt = null)
+            return fresh.catalog
         } else if (_state.value !is CatalogState.Ready) {
             _state.value = CatalogState.Unreachable
         }
+        return null
         // else: keep showing the verified cache; its timestamp tells the user how old it is.
     }
 

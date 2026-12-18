@@ -67,6 +67,7 @@ gradle/, gradlew     Gradle Wrapper
 | `files` | 文件管理：位置、条目、失败种类与传输进度的模型；`data/` 统一的文件树接口与三种实现（本机文件、经 su 的文件、SFTP）、跨树的复制与移动、系统分享收到的文件；`ui/` 双栏文件页与“发送到”页 |
 | `repair` | 修复模式页 |
 | `runtime` | 运行引擎的启动描述（`RootfsEngine`、`LaunchSpec`、`RuntimePaths`、`ChrootOptions`）；`data/` PRoot、chroot-ng 与 ruri 的启动参数（ruri 经 su 调用，另有停止命令与 /proc/mounts 卸载检查）、/proc 替代文件的内容与绑定；原版 ZeroTermux 备份包的识别与 ELF 架构判断、Termux 初始文件包的校验与解包 |
+| `update` | 应用内更新状态模型 `AppUpdate`；`data/` 比较清单中的版本、经下载器下载到缓存目录并核对大小与 SHA-256、通过 `FileProvider` 拉起系统安装或打开未知来源应用授权页 |
 
 ## 代码如何配合
 
@@ -131,6 +132,7 @@ flowchart TD
    | `ssh` | `environment`†、`terminal`† |
    | `sync` | `settings`†、`ssh`† |
    | `terminal` | `ai`†、`environment`†、`plugins`†、`runtime`、`ssh`† |
+   | `update` | `catalog`、`download` |
 
 5. 界面文字只通过 `common/TextWrapping.kt` 的 `stringResource` 和 `pluralStringResource` 取得，Compose 自带的同名函数只在该文件中出现。
 6. `SharedPreferences` 只出现在各 `data/` 包和 `PrototypeViewModel.kt`。

@@ -3,4 +3,7 @@
     <files-path
         name="plugin_data"
         path="plugin-data/" />
+    <cache-path
+        name="app_update"
+        path="app-update/" />
 </paths>

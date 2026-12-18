@@ -40,6 +40,7 @@ private val ALLOWED_EDGES: Map<String, Set<String>> = mapOf(
     "ssh" to setOf("environment", "terminal"),
     "sync" to setOf("settings", "ssh"),
     "terminal" to setOf("ai", "environment", "plugins", "runtime", "ssh"),
+    "update" to setOf("catalog", "download"),
 )
 
 private data class ParsedSource(
