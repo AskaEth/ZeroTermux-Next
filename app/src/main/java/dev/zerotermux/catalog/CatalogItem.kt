@@ -130,6 +130,25 @@ internal data class RootfsItem(
 ) : CatalogItem
 
 /**
+ * An app release advertised in the top-level `app` field of catalog.json. Missing or malformed
+ * fields make [dev.zerotermux.catalog.data.CatalogStore.parse] treat it as absent rather than
+ * rejecting the rest of the catalog.
+ */
+internal data class AppRelease(
+    val versionName: String,
+    val versionCode: Long,
+    /** Path relative to the download site root (no leading slash), or a full https URL. */
+    val url: String,
+    val sizeBytes: Long,
+    /** SHA-256 of the APK file, lowercase hex. */
+    val sha256: String,
+    /** Publication time in Unix epoch seconds. */
+    val publishedAt: Long,
+    /** Optional release notes keyed by language tag (`zh`, `en`). */
+    val notes: LocalizedText? = null,
+)
+
+/**
  * The parsed catalog.json: when it was generated, the items that passed validation, and the
  * entries that did not with the reason each was rejected. A broken signature, broken JSON, a
  * schema other than 1, or a missing or invalid generatedAt fails the whole catalog before
@@ -141,6 +160,7 @@ internal data class Catalog(
     val generatedAt: Long,
     val items: List<CatalogItem>,
     val skipped: List<SkippedItem>,
+    val app: AppRelease? = null,
 )
 
 /** A catalog entry that failed validation; [position] is its slot in the items array. */

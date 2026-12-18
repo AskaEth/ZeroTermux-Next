@@ -16,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import dev.zerotermux.BuildConfig
+import dev.zerotermux.catalog.AppRelease
 import dev.zerotermux.catalog.BootstrapItem
 import dev.zerotermux.catalog.Catalog
 import dev.zerotermux.catalog.CatalogChunks
@@ -181,7 +182,8 @@ internal object CatalogStore {
             }
             parseItem(item, position, skipped)?.let { parsed += it }
         }
-        return Catalog(schema = 1, generatedAt = generatedAt, items = parsed, skipped = skipped)
+        val app = parseAppRelease(root.opt("app"))
+        return Catalog(schema = 1, generatedAt = generatedAt, items = parsed, skipped = skipped, app = app)
     }
 
     /**
@@ -292,6 +294,36 @@ internal object CatalogStore {
             val current = installed[item.id] ?: return@filter false
             compareVersions(item.version, current) > 0
         }
+
+    /**
+     * Parses the optional top-level `app` entry. Missing or invalid fields return null so the app
+     * treats it as having no update while keeping the rest of the catalog usable.
+     */
+    private fun parseAppRelease(value: Any?): AppRelease? {
+        val obj = value as? JSONObject ?: return null
+        val versionName = obj.nonBlank("versionName") ?: return null
+        val versionCode = jsonLong(obj.opt("versionCode"))?.takeIf { it > 0 } ?: return null
+        val url = obj.nonBlank("url")?.takeIf(::isCatalogUrl) ?: return null
+        val sizeBytes = jsonLong(obj.opt("sizeBytes"))?.takeIf { it > 0 } ?: return null
+        val sha256 = (obj.opt("sha256") as? String)?.trim()?.lowercase()
+            ?.takeIf { SHA256_HEX.matches(it) } ?: return null
+        val publishedAt = jsonLong(obj.opt("publishedAt"))?.takeIf { it >= 0 } ?: return null
+        val notesRaw = obj.opt("notes")
+        val notes = if (notesRaw == null || notesRaw == JSONObject.NULL) {
+            null
+        } else {
+            readCatalogText(obj, "notes") ?: return null
+        }
+        return AppRelease(
+            versionName = versionName,
+            versionCode = versionCode,
+            url = url,
+            sizeBytes = sizeBytes,
+            sha256 = sha256,
+            publishedAt = publishedAt,
+            notes = notes,
+        )
+    }
 
     private fun parseItem(item: JSONObject, position: Int, skipped: MutableList<SkippedItem>): CatalogItem? {
         val reject: (String) -> CatalogItem? = { reason ->

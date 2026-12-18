@@ -529,4 +529,102 @@ class CatalogTest {
         // produce no update.
         assertEquals(listOf("dev.example.a", "dev.example.f"), updates.map { it.id })
     }
+
+    private fun baseAppObject(): JSONObject = JSONObject()
+        .put("versionName", "1.1.0")
+        .put("versionCode", 10)
+        .put("url", "app/zerotermux-1.1.0.apk")
+        .put("sizeBytes", 12_345_678L)
+        .put("sha256", "F".repeat(64))
+        .put("publishedAt", 1700000100L)
+        .put("notes", JSONObject().put("zh", "修复若干问题").put("en", "Bug fixes"))
+
+    private fun catalogBytesWithApp(app: Any?): ByteArray = JSONObject()
+        .put("schema", 1)
+        .put("generatedAt", 1700000000L)
+        .put("items", JSONArray())
+        .apply { if (app != null) put("app", app) }
+        .toString()
+        .toByteArray()
+
+    @Test
+    fun parsesCompleteAppReleaseAndCachesWithSignature() {
+        val bytes = catalogBytesWithApp(baseAppObject())
+        val parsed = parse(bytes)!!
+        val app = parsed.app!!
+        assertEquals("1.1.0", app.versionName)
+        assertEquals(10L, app.versionCode)
+        assertEquals("app/zerotermux-1.1.0.apk", app.url)
+        assertEquals(12_345_678L, app.sizeBytes)
+        assertEquals("f".repeat(64), app.sha256)
+        assertEquals(1700000100L, app.publishedAt)
+        assertEquals(LocalizedText(mapOf("zh" to "修复若干问题", "en" to "Bug fixes")), app.notes)
+
+        val dir = temporaryFolder.newFolder("app-cache")
+        val signature = sign(bytes)
+        assertTrue(CatalogStore.writeCache(dir, bytes, signature, publicKeyBase64))
+        val cached = CatalogStore.readCache(dir, publicKeyBase64)!!
+        assertEquals(app, cached.catalog.app)
+    }
+
+    @Test
+    fun parsesAppReleaseWithoutOptionalNotes() {
+        val appJson = baseAppObject().apply { remove("notes") }
+        val app = parse(catalogBytesWithApp(appJson))!!.app!!
+        assertNull(app.notes)
+    }
+
+    @Test
+    fun rejectsMalformedOrIncompleteAppReleaseWithoutFailingCatalog() {
+        assertNull(parse(catalogBytesWithApp(null))!!.app)
+        assertNull(parse(catalogBytesWithApp("not-an-object"))!!.app)
+
+        listOf("versionName", "versionCode", "url", "sizeBytes", "sha256", "publishedAt").forEach { key ->
+            val missing = baseAppObject().apply { remove(key) }
+            assertNull("missing $key should clear app", parse(catalogBytesWithApp(missing))!!.app)
+        }
+
+        val wrongTypes = listOf(
+            baseAppObject().put("versionName", 123),
+            baseAppObject().put("versionName", "   "),
+            baseAppObject().put("versionCode", "10"),
+            baseAppObject().put("versionCode", 10.5),
+            baseAppObject().put("versionCode", 0),
+            baseAppObject().put("sizeBytes", "123"),
+            baseAppObject().put("sizeBytes", 0),
+            baseAppObject().put("sizeBytes", -1),
+            baseAppObject().put("sha256", "abc"),
+            baseAppObject().put("sha256", "g".repeat(64)),
+            baseAppObject().put("publishedAt", -1),
+            baseAppObject().put("publishedAt", "now"),
+            baseAppObject().put("notes", "plain text"),
+            baseAppObject().put("notes", JSONObject().put("zh", "仅中文")),
+            baseAppObject().put("notes", JSONObject().put("en", "only english")),
+        )
+        wrongTypes.forEach { bad ->
+            assertNull(parse(catalogBytesWithApp(bad))!!.app)
+        }
+    }
+
+    @Test
+    fun rejectsDisallowedAppReleaseUrls() {
+        val badUrls = listOf(
+            "http://example.com/app.apk",
+            "/leading/slash.apk",
+            "ftp://example.com/app.apk",
+            "https://example.com",
+            "https://example.com/",
+            "//example.com/app.apk",
+            "   ",
+        )
+        badUrls.forEach { badUrl ->
+            val obj = baseAppObject().put("url", badUrl)
+            assertNull("bad url $badUrl should be rejected", parse(catalogBytesWithApp(obj))!!.app)
+        }
+        val httpsObj = baseAppObject().put("url", "https://cdn.example.com/releases/app.apk")
+        assertEquals(
+            "https://cdn.example.com/releases/app.apk",
+            parse(catalogBytesWithApp(httpsObj))!!.app?.url,
+        )
+    }
 }
