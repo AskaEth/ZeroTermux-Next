@@ -19,6 +19,7 @@ internal enum class Page {
     About, Licenses, LicenseDetail, Ai, Details, Terminal, SshTerminal, Creation, PluginHome, PluginDetail, PluginImport,
     RuntimeProfiles, RuntimeProfileDetail, TerminalSettings, ProblemReport, Community, Appearance, TerminalColors,
     AccessTemplates, AccessTemplateDetail, Mcp, McpService, McpServicePermission, RemoteAccess, RemoteAccessPermission,
+    Files, SendTo,
 }
 
 /** Identifies one screen; a change of key is a page transition, anything else updates in place. */
@@ -68,6 +69,10 @@ internal class AppNavigation(startPage: Destination) {
     var templateOrigin by mutableStateOf<Page?>(null)
     /** A runtime profile opened from creation or details goes back there instead of to Settings > Runtime configurations. */
     var runtimeProfileOrigin by mutableStateOf<Page?>(null)
+    /** The SSH host the Files page shows; null when it shows the environment in [environmentId]. */
+    var filesHostId by mutableStateOf<String?>(null)
+    /** Files opened from environment details goes back to the details. */
+    var filesFromDetails by mutableStateOf(false)
 
     private fun Page.parent(): Page? = when (this) {
         Page.SshKeyDetail -> Page.SshKeys
@@ -87,6 +92,7 @@ internal class AppNavigation(startPage: Destination) {
         Page.PluginDetail -> if (pluginDetailFromHome) Page.PluginHome else Page.Details.takeIf { pluginFromDetails }
         Page.PluginHome -> Page.Details.takeIf { pluginFromDetails }
         Page.ProblemReport -> reportOrigin?.takeIf { it != Page.ProblemReport }
+        Page.Files -> Page.Details.takeIf { filesFromDetails }
         else -> null
     }
 
@@ -121,6 +127,7 @@ internal class AppNavigation(startPage: Destination) {
             if (current == Page.Community) communityFromReport = false
             if (current == Page.AccessTemplateDetail) templateOrigin = null
             if (current == Page.RuntimeProfileDetail) runtimeProfileOrigin = null
+            if (current == Page.Files) filesFromDetails = false
             page = parent
             return
         }
@@ -138,6 +145,8 @@ internal class AppNavigation(startPage: Destination) {
                 licenseId = null
                 createFor = null
                 reportOrigin = null
+                filesHostId = null
+                filesFromDetails = false
             }
         }
     }
@@ -176,6 +185,8 @@ internal class AppNavigation(startPage: Destination) {
         communityFromReport = false
         templateOrigin = null
         runtimeProfileOrigin = null
+        filesHostId = null
+        filesFromDetails = false
     }
 
     companion object {
@@ -187,6 +198,7 @@ internal class AppNavigation(startPage: Destination) {
                     it.pluginFromDetails, it.reportOrigin?.name, it.communityFromReport, it.accessTemplateId,
                     it.mcpServiceId, it.pluginDetailFromHome, it.templateOrigin?.name,
                     it.runtimeProfileId, it.runtimeProfileRuntime?.name, it.runtimeProfileOrigin?.name,
+                    it.filesHostId, it.filesFromDetails,
                 )
             },
             restore = { saved ->
@@ -211,6 +223,8 @@ internal class AppNavigation(startPage: Destination) {
                     runtimeProfileId = saved[18] as String?
                     runtimeProfileRuntime = (saved[19] as String?)?.let(RuntimeKind::valueOf)
                     runtimeProfileOrigin = (saved[20] as String?)?.let(Page::valueOf)
+                    filesHostId = saved[21] as String?
+                    filesFromDetails = saved[22] as Boolean
                 }
             },
         )

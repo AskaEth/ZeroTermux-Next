@@ -1394,7 +1394,21 @@ function parsePositiveInt(text, min, max = Infinity) {
   return { valid: true, value };
 }
 
-function openBindDialog(onAdd) {
+// The spellings Android gives the phone's shared storage; mirrors isSharedStoragePath in the app.
+const SHARED_STORAGE_ROOTS = ["/sdcard", "/storage/emulated", "/storage/self", "/mnt/sdcard"];
+
+function isSharedStoragePath(path) {
+  const parts = [];
+  for (const segment of path.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") parts.pop();
+    else parts.push(segment);
+  }
+  const normalized = "/" + parts.join("/");
+  return SHARED_STORAGE_ROOTS.some((root) => normalized === root || normalized.startsWith(`${root}/`));
+}
+
+function openBindDialog(onAdd, storageUsable) {
   let host = "";
   let guest = "";
   let readOnly = false;
@@ -1406,9 +1420,15 @@ function openBindDialog(onAdd) {
     const showErr = trimmed.length > 0 && !isValidBindGuest(trimmed);
     guestHelp.textContent = showErr ? t("profile_bind_guest_invalid") : "";
   };
+  // A directory in the phone's storage would be bound but unreadable without the grant.
+  const hostUnreadable = () => !storageUsable && isSharedStoragePath(host.trim());
+  const hostHelp = h("span", { class: "field-help is-error" });
+  const syncHostHelp = () => {
+    hostHelp.textContent = hostUnreadable() ? t("profile_bind_host_needs_storage") : "";
+  };
   const syncAdd = () => {
     if (!addButton) return;
-    addButton.disabled = !(host.trim().startsWith("/") && isValidBindGuest(guest.trim()));
+    addButton.disabled = !(host.trim().startsWith("/") && isValidBindGuest(guest.trim()) && !hostUnreadable());
   };
 
   dialog({
@@ -1417,8 +1437,8 @@ function openBindDialog(onAdd) {
       field({ label: t("profile_bind_host") }, textInput({
         value: host,
         placeholder: "/sdcard/Projects",
-        onInput: (v) => { host = v; syncAdd(); },
-      })),
+        onInput: (v) => { host = v; syncHostHelp(); syncAdd(); },
+      }), hostHelp),
       field({ label: t("profile_bind_guest") }, textInput({
         value: guest,
         placeholder: "/root/projects",
@@ -1470,6 +1490,9 @@ function openProfileEditor(initial, { isNew, usedBy, editable, deletable }) {
 
   const chroot = draft.runtime === "chroot";
   const proot = draft.runtime === "proot";
+  // Without "All files access" PRoot and chroot-ng cannot read the phone's storage, so its switch
+  // and the binds from it do not appear, as on the phone; the saved values stay in the payload.
+  const storageUsable = initial.sharedStorageReadable !== false;
 
   const validation = () => {
     const dnsServers = parseDnsServers(dnsText);
@@ -1520,7 +1543,7 @@ function openProfileEditor(initial, { isNew, usedBy, editable, deletable }) {
   const hostnameSlot = h("div");
 
   const renderBinds = () => {
-    const rows = draft.binds.map((bind, index) => actionRow({
+    const rows = draft.binds.map((bind, index) => (!storageUsable && isSharedStoragePath(bind.host)) ? null : actionRow({
       label: bind.guest,
       supporting: facts(bind.host, bind.readOnly ? t("profile_bind_read_only") : null),
       trailing: editable
@@ -1538,7 +1561,7 @@ function openProfileEditor(initial, { isNew, usedBy, editable, deletable }) {
         onClick: () => openBindDialog((newBind) => {
           draft.binds.push(newBind);
           renderBinds();
-        }),
+        }, storageUsable),
       }));
     }
     bindsGroup.replaceChildren(...rows.filter(Boolean));
@@ -1563,15 +1586,17 @@ function openProfileEditor(initial, { isNew, usedBy, editable, deletable }) {
 
   const buildBody = (close) => {
     closeDialog = close;
-    const switches = [
-      switchRow({
-        label: t("profile_storage"),
-        supporting: t("profile_storage_body"),
-        checked: draft.sharedStorage,
-        disabled: !editable,
-        onChange: (v) => { draft.sharedStorage = v; },
-      }),
-    ];
+    const switches = storageUsable
+      ? [
+          switchRow({
+            label: t("profile_storage"),
+            supporting: t("profile_storage_body"),
+            checked: draft.sharedStorage,
+            disabled: !editable,
+            onChange: (v) => { draft.sharedStorage = v; },
+          }),
+        ]
+      : [];
     if (proot) {
       switches.push(switchRow({
         label: t("profile_fake_root"),
@@ -1618,7 +1643,7 @@ function openProfileEditor(initial, { isNew, usedBy, editable, deletable }) {
             onInput: (v) => { draft.name = v; syncSave(); },
           })),
       usedBy > 1 ? h("p", { class: "zt-dialog-text", text: tp("runtime_profile_shared", usedBy, usedBy) }) : null,
-      h("div", { class: "zt-row-group" }, switches),
+      switches.length > 0 ? h("div", { class: "zt-row-group" }, switches) : null,
       groupHeading(t("profile_binds")),
       bindsGroup,
       field({ label: t("profile_dns") }, textInput({

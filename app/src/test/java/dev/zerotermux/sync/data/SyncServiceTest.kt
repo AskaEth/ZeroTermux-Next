@@ -11,6 +11,8 @@ import dev.zerotermux.ssh.SshKeyType
 import dev.zerotermux.ssh.data.PreferencesKeyValueStorage
 import dev.zerotermux.ssh.data.PrivateKeySealer
 import dev.zerotermux.ssh.data.SshClientSession
+import dev.zerotermux.ssh.data.SshDirectoryEntry
+import dev.zerotermux.ssh.data.SshFileAttributes
 import dev.zerotermux.ssh.data.SshFileStore
 import dev.zerotermux.ssh.data.SshKeyStore
 import dev.zerotermux.sync.SyncAppConfig
@@ -227,6 +229,36 @@ class SyncServiceTest {
 
         override suspend fun realpath(path: String): String =
             if (path == ".") "/home" else path
+
+        override suspend fun list(directory: String): List<SshDirectoryEntry> =
+            throw UnsupportedOperationException()
+
+        override suspend fun lstat(path: String): SshFileAttributes? =
+            throw UnsupportedOperationException()
+
+        override suspend fun statAttributes(path: String): SshFileAttributes? =
+            throw UnsupportedOperationException()
+
+        override suspend fun readlink(path: String): String =
+            throw UnsupportedOperationException()
+
+        override suspend fun symlink(path: String, target: String) =
+            throw UnsupportedOperationException()
+
+        override suspend fun mkdir(path: String) =
+            throw UnsupportedOperationException()
+
+        override suspend fun rmdir(path: String) =
+            throw UnsupportedOperationException()
+
+        override suspend fun setExecutable(path: String, executable: Boolean) =
+            throw UnsupportedOperationException()
+
+        override suspend fun read(path: String, sink: suspend (ByteArray, Int) -> Unit): Long =
+            throw UnsupportedOperationException()
+
+        override suspend fun write(path: String, source: suspend (suspend (ByteArray, Int) -> Unit) -> Unit) =
+            throw UnsupportedOperationException()
     }
 
     private class FailingSession : SshClientSession {

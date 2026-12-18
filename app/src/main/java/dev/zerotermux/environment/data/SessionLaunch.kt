@@ -1,8 +1,15 @@
 package dev.zerotermux.environment.data
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Environment
+import androidx.core.content.ContextCompat
 import dev.zerotermux.environment.Distribution
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.environment.isSharedStoragePath
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.ChrootOptions
@@ -103,6 +110,7 @@ internal fun sessionLaunch(
     rootfsDir: String,
     homeDir: String,
     shell: String,
+    sharedStorageReadable: Boolean = true,
 ): LaunchSpec {
     require(shell.startsWith("/")) { "shell must be an absolute guest path: $shell" }
     require(homeDir.startsWith("/")) { "homeDir must be an absolute guest path: $homeDir" }
@@ -117,7 +125,7 @@ internal fun sessionLaunch(
         RuntimeKind.Avf -> error("AVF environments have no session launch yet")
         RuntimeKind.Plugin -> error("plugin runtimes build their launch in environmentLaunchSpec")
         RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot ->
-            rootfsSession(environment, profile, paths, rootfsDir, homeDir, shell)
+            rootfsSession(environment, profile, paths, rootfsDir, homeDir, shell, sharedStorageReadable)
     }
 }
 
@@ -141,11 +149,13 @@ internal fun environmentLaunchSpec(
     paths: RuntimePaths,
     environment: LinuxEnvironment,
     profile: RuntimeProfile?,
+    sharedStorageReadable: Boolean = true,
 ): LaunchSpec? = when (environment.runtime) {
     RuntimeKind.Termux -> sessionLaunch(
         environment, null, paths,
         rootfsDir = "", homeDir = "/",
         shell = termuxLoginShell(filesDir, environment.id),
+        sharedStorageReadable = sharedStorageReadable,
     )
     RuntimeKind.PRoot, RuntimeKind.ChrootNg, RuntimeKind.Chroot -> {
         val rootfs = environmentRootfsDir(filesDir, environment)
@@ -162,6 +172,7 @@ internal fun environmentLaunchSpec(
             rootfsDir = rootfs.path,
             homeDir = if (profile?.fakeRoot == false) "/" else "/root",
             shell = rootfsLoginShell(rootfs, rootfsSessionUid(environment.runtime, profile?.fakeRoot)),
+            sharedStorageReadable = sharedStorageReadable,
         ).let { spec ->
             if (environment.runtime == RuntimeKind.PRoot) spec.withLink2SymlinkDir(rootfs) else spec
         }
@@ -284,6 +295,7 @@ private fun rootfsSession(
     rootfsDir: String,
     homeDir: String,
     shell: String,
+    sharedStorageReadable: Boolean,
 ): LaunchSpec {
     val p = requireProfile(profile, environment)
     require(rootfsDir.startsWith("/")) { "rootfsDir must be an absolute host path: $rootfsDir" }
@@ -300,7 +312,7 @@ private fun rootfsSession(
             args = guestArgs,
             extraEnv = guestEnv,
             fakeRoot = p.fakeRoot,
-            binds = sessionBinds(p, rootfsDir) + ztBind,
+            binds = sessionBinds(p, rootfsDir, sharedStorageReadable) + ztBind,
             workDir = homeDir,
         )
         RuntimeKind.ChrootNg -> ChrootNgLaunch.rootfsLaunch(
@@ -312,7 +324,7 @@ private fun rootfsSession(
             // chroot-ng's -u is its standard mode; the profile's fakeRoot
             // setting belongs to PRoot alone.
             fakeRoot = true,
-            binds = sessionBinds(p, rootfsDir) + ztBind,
+            binds = sessionBinds(p, rootfsDir, sharedStorageReadable) + ztBind,
             workDir = homeDir,
         )
         RuntimeKind.Chroot -> ChrootLaunch.launch(
@@ -382,10 +394,32 @@ internal fun requireProfile(profile: RuntimeProfile?, environment: LinuxEnvironm
     return profile
 }
 
+/**
+ * Whether the app may read the phone's shared storage now. PRoot and chroot-ng run with the
+ * app's own uid, so without this grant a /sdcard or shared-storage bind is an unreadable stub
+ * inside the guest.
+ */
+internal fun canReadSharedStorage(context: Context): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Environment.isExternalStorageManager()
+    } else {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
 /** The binds PRoot and chroot-ng share: extra directories, shared storage, resolv.conf. */
-private fun sessionBinds(profile: RuntimeProfile, rootfsDir: String): List<ChrootBind> {
-    val binds = profile.binds.map { ChrootBind(it.host, it.guest, it.readOnly) }.toMutableList()
-    if (profile.sharedStorage) binds += ChrootBind("/sdcard", "/sdcard")
+private fun sessionBinds(
+    profile: RuntimeProfile,
+    rootfsDir: String,
+    sharedStorageReadable: Boolean,
+): List<ChrootBind> {
+    // Without the grant the phone's storage is unreadable to the app's uid: such binds would
+    // only show empty stubs, so they stay out until it is granted. The profile keeps them.
+    val binds = profile.binds
+        .filter { sharedStorageReadable || !isSharedStoragePath(it.host) }
+        .map { ChrootBind(it.host, it.guest, it.readOnly) }
+        .toMutableList()
+    if (profile.sharedStorage && sharedStorageReadable) binds += ChrootBind("/sdcard", "/sdcard")
     if (profile.dns.isNotEmpty()) {
         binds += ChrootBind(ChrootLaunch.resolvConfPath(rootfsDir), "/etc/resolv.conf")
     }

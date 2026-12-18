@@ -64,6 +64,7 @@ gradle/, gradlew     Gradle Wrapper
 | `sync` | 同步方式与配置；`data/` 本地保存、配置与私钥加密、同步引擎与 WebDAV、Workers、SFTP 三种传输；`ui/` 设置页 |
 | `report` | 问题报告的模型、组装与脱敏、各失败面的草稿类型；`data/` 崩溃报告的本机保存、上传与崩溃处理；`ui/` 报告预览与发送页 |
 | `settings` | 外观、导航（含底栏页签 `Destination`）、权限、语言的设置模型；`data/` 权限提醒、语言存储、开源许可清单与文本读取；`ui/` 设置首页、权限、关于与开源许可、调试工具 |
+| `files` | 文件管理：位置、条目、失败种类与传输进度的模型；`data/` 统一的文件树接口与三种实现（本机文件、经 su 的文件、SFTP）、跨树的复制与移动、系统分享收到的文件；`ui/` 双栏文件页与“发送到”页 |
 | `repair` | 修复模式页 |
 | `runtime` | 运行引擎的启动描述（`RootfsEngine`、`LaunchSpec`、`RuntimePaths`、`ChrootOptions`）；`data/` PRoot、chroot-ng 与 ruri 的启动参数（ruri 经 su 调用，另有停止命令与 /proc/mounts 卸载检查）、/proc 替代文件的内容与绑定；原版 ZeroTermux 备份包的识别与 ELF 架构判断、Termux 初始文件包的校验与解包 |
 
@@ -118,6 +119,7 @@ flowchart TD
    | `catalog` | `download`、`environment`†、`plugins`† |
    | `download` | 无 |
    | `environment` | `catalog`†、`download`、`plugins`†、`report`†、`runtime`、`settings`†、`ssh`†、`terminal`† |
+   | `files` | `environment`、`runtime`、`ssh` |
    | `mcp` | `access` |
    | `plugins` | `download`、`environment`†、`runtime`、`sync`† |
    | `remote` | `access` |

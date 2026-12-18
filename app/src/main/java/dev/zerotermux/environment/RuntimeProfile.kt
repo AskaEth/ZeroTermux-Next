@@ -41,6 +41,33 @@ internal data class RuntimeProfile(
 
 internal fun defaultProfileId(runtime: RuntimeKind): String = "default-${runtime.name}"
 
+/**
+ * Whether this runtime reads the phone's shared storage as the app, which only works once
+ * "All files access" is granted. chroot runs as root and reaches it regardless.
+ */
+internal val RuntimeKind.sharedStorageNeedsGrant: Boolean
+    get() = this == RuntimeKind.PRoot || this == RuntimeKind.ChrootNg
+
+/**
+ * Whether a host path lies in the phone's shared storage under one of the spellings Android
+ * gives it, so a runtime running as the app can read it only with "All files access". "." and
+ * ".." segments are folded first, so a path cannot step into storage unnoticed.
+ */
+internal fun isSharedStoragePath(path: String): Boolean {
+    val parts = ArrayList<String>()
+    for (segment in path.split('/')) {
+        when (segment) {
+            "", "." -> Unit
+            ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex)
+            else -> parts.add(segment)
+        }
+    }
+    val normalized = "/" + parts.joinToString("/")
+    return SHARED_STORAGE_ROOTS.any { root -> normalized == root || normalized.startsWith("$root/") }
+}
+
+private val SHARED_STORAGE_ROOTS = listOf("/sdcard", "/storage/emulated", "/storage/self", "/mnt/sdcard")
+
 /** The profile an environment uses: the one it refers to, or its runtime's default. */
 internal fun List<RuntimeProfile>.profileFor(environment: LinuxEnvironment): RuntimeProfile? =
     firstOrNull { it.id == environment.profileId && it.runtime == environment.runtime }

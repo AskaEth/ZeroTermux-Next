@@ -1,5 +1,7 @@
 package dev.zerotermux.terminal
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -128,24 +130,29 @@ internal fun AiChatSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                SectionHeading(
+                // The title keeps its own width on one line; the model name takes what is left and
+                // is cut, so a long name or a large font never squeezes the title into a column.
+                Text(
                     stringResource(R.string.ai_assistant),
                     style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.semantics { heading() }.padding(end = 8.dp),
                 )
                 ContextChip(chat) { showUsage = true }
-                // Before the first message there is no conversation to switch; the model shows as text.
-                if (chat == null) {
-                    Text(
-                        defaultModel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 180.dp),
-                    )
-                } else {
-                    ModelButton(chat.model ?: defaultModel, loadModels, enabled = !busy, onSwitchModel)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    // Before the first message there is no conversation to switch; the model shows as text.
+                    if (chat == null) {
+                        Text(
+                            defaultModel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        ModelButton(chat.model ?: defaultModel, loadModels, enabled = !busy, onSwitchModel)
+                    }
                 }
             }
             if (entries.isEmpty()) {
@@ -433,7 +440,7 @@ private fun ModelButton(
             enabled = enabled && loadModels != null,
             modifier = Modifier.heightIn(min = 48.dp),
         ) {
-            Text(model, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+            Text(model, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             AppIcon(R.drawable.ic_expand_more, modifier = Modifier.padding(start = 4.dp).size(INLINE_ICON_SIZE))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

@@ -42,6 +42,17 @@ class ChatStreamTest {
     }
 
     @Test
+    fun openAiNullContentAddsNoText() {
+        val stream = openAiStream(
+            """{"choices":[{"delta":{"role":"assistant","content":null}}]}""",
+            """{"choices":[{"delta":{"content":null,"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"run_command","arguments":"{}"}}]}}]}""",
+            """{"choices":[{"delta":{"content":null},"finish_reason":"tool_calls"}]}""",
+            "[DONE]",
+        )
+        assertEquals("", stream.result().text)
+    }
+
+    @Test
     fun openAiToolCallFragmentsReassemble() {
         val stream = openAiStream(
             """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"run_command","arguments":""}}]}}]}""",

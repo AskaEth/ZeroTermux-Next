@@ -45,7 +45,8 @@ export function levelAtLeast(have, need) {
 //   keyId, autoSync, keySyncEnabled, webdavPasswordSet, webdavPasswordUnreadable,
 //   workersTokenSet, workersTokenUnreadable }  (secrets are write-only via configureSync)
 // RuntimeProfile { id, runtime, name, builtIn, sharedStorage, binds, dns, fakeRoot,
-//   isolate, memoryLimitMb, cpuLimitPercent, hostname, readOnlyRoot }
+//   isolate, memoryLimitMb, cpuLimitPercent, hostname, readOnlyRoot,
+//   sharedStorageReadable (reported only: false while PRoot/chroot-ng lack "All files access") }
 //   saveProfile(profile) -> RuntimeProfile (generates id when omitted or blank);
 //   deleteProfile(profileId) -> void (custom only; resets environments to default)
 // AppSettings = the McpAppSettings fields (appearanceMode, appearanceColor, startPage,

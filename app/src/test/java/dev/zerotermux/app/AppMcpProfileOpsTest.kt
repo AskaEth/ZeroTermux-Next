@@ -73,6 +73,17 @@ class AppMcpProfileOpsTest {
     }
 
     @Test
+    fun `list reports phone storage unreadable only for runtimes that run as the app`() = runBlocking {
+        val denied = ok(AppMcpProfileOps(store, storageGranted = { false }).list())
+        assertEquals(
+            mapOf("proot" to false, "chroot-ng" to false, "chroot" to true),
+            denied.associate { it.runtime to it.sharedStorageReadable },
+        )
+        val granted = ok(AppMcpProfileOps(store, storageGranted = { true }).list())
+        assertTrue(granted.all { it.sharedStorageReadable })
+    }
+
+    @Test
     fun `save creates custom profile with fresh id when blank`() = runBlocking {
         val returned = ok(
             ops.save(

@@ -1309,7 +1309,7 @@ internal object McpToolCatalog {
         McpTool(
             name = "profiles/list",
             title = "List runtime profiles",
-            description = "Lists the runtime profiles environments can run under.",
+            description = "Lists the runtime profiles environments can run under. sharedStorageReadable is false while a PRoot or chroot-ng profile cannot read the phone's storage (All files access not granted): its sharedStorage switch and binds from phone storage are then left out of launches.",
             zone = AccessZone.RuntimeProfiles,
             level = AccessLevel.ReadOnly,
             inputSchema = schema(emptyList()),

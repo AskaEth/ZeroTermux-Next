@@ -29,6 +29,7 @@ private val ALLOWED_EDGES: Map<String, Set<String>> = mapOf(
     "environment" to setOf(
         "catalog", "download", "plugins", "report", "runtime", "settings", "ssh", "terminal",
     ),
+    "files" to setOf("environment", "runtime", "ssh"),
     "mcp" to setOf("access"),
     "plugins" to setOf("download", "environment", "runtime", "sync"),
     "remote" to setOf("access"),

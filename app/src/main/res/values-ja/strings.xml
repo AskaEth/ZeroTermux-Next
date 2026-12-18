@@ -543,7 +543,7 @@
     <string name="permission_battery">バッテリー最適化の除外</string>
     <string name="permission_battery_purpose">システムがバックグラウンドの実行中の環境を終了しないようにします。</string>
     <string name="permission_storage">すべてのファイルへのアクセス</string>
-    <string name="permission_storage_purpose">環境がスマートフォン内のファイル（ダウンロードフォルダなど）を読み書きできるようにします。</string>
+    <string name="permission_storage_purpose">環境と「ファイル」がスマートフォン内のファイル（ダウンロードフォルダなど）を読み書きできるようにします。</string>
     <string name="permission_granted">許可済み</string>
     <string name="go_to_settings">設定を開く</string>
     <string name="do_not_remind">今後表示しない</string>
@@ -1080,6 +1080,63 @@
     <string name="mcp_progress_checking_backup">バックアップを確認しています</string>
     <string name="mcp_progress_downloading_plugin">%1$s をダウンロードしています</string>
     <string name="mcp_progress_running_plugin_action">%1$s を実行しています</string>
+    <string name="files">ファイル</string>
+    <string name="files_phone">スマートフォンのストレージ</string>
+    <string name="files_new_folder">新しいフォルダ</string>
+    <string name="files_folder_name">フォルダ名</string>
+    <string name="files_create">作成</string>
+    <string name="files_rename">名前を変更</string>
+    <string name="files_name">名前</string>
+    <string name="files_copy">コピー</string>
+    <string name="files_move">移動</string>
+    <string name="files_empty">このフォルダは空です</string>
+    <string name="files_mount_point">マウントポイント</string>
+    <string name="files_link_to">%1$s へのリンク</string>
+    <string name="files_storage_body">このスマートフォンのファイルをここに表示するには、「すべてのファイルへのアクセス」を許可してください。</string>
+    <string name="files_not_connected">未接続</string>
+    <string name="files_list_failed">このフォルダを開けませんでした</string>
+    <string name="files_name_invalid">名前に空文字、「/」、および「.」や「..」は使えません。</string>
+    <string name="files_failure_not_found">ファイルまたはフォルダはすでに存在しません。</string>
+    <string name="files_failure_exists">同じ名前のファイルまたはフォルダがすでに存在します。</string>
+    <string name="files_failure_permission">ここを読み書きする権限がありません。</string>
+    <string name="files_failure_mount_point">ここはマウントポイントであるか、マウントポイントを含むため変更できません。</string>
+    <string name="files_failure_no_space">空き容量が不足しています。</string>
+    <string name="files_failure_into_itself">フォルダをそれ自身の中にコピーまたは移動することはできません。</string>
+    <string name="files_failure_connection">ホストへの接続が切断されました。</string>
+    <string name="files_failure_unavailable">この環境のファイルはこのデバイス上にありません。</string>
+    <string name="files_failure_busy">この環境はエクスポート中または複製中です。完了後に再試行してください。</string>
+    <string name="files_failure_failed">操作を完了できませんでした。</string>
+    <string name="files_job_copying">コピー中</string>
+    <string name="files_job_moving">移動中</string>
+    <string name="files_job_deleting">削除中</string>
+    <string name="files_job_sending">送信中</string>
+    <string name="files_job_counting">ファイルを数えています</string>
+    <string name="files_job_items">%1$d / %2$d 項目</string>
+    <string name="files_job_bytes">%1$s / %2$s</string>
+    <string name="files_failed_copy">コピーできませんでした</string>
+    <string name="files_failed_move">移動できませんでした</string>
+    <string name="files_failed_delete">削除できませんでした</string>
+    <string name="files_failed_new_folder">フォルダを作成できませんでした</string>
+    <string name="files_failed_rename">名前を変更できませんでした</string>
+    <string name="files_failed_send">送信できませんでした</string>
+    <string name="files_failed_item">「%1$s」：%2$s</string>
+    <string name="files_conflict_title">「%1$s」はすでに存在します</string>
+    <string name="files_conflict_file">置き換えると、保存先のファイルが上書きされます。</string>
+    <string name="files_conflict_folder">置き換えると、保存先のフォルダに内容が統合され、同名のファイルは上書きされます。</string>
+    <string name="files_skip">スキップ</string>
+    <string name="files_replace">置き換え</string>
+    <string name="files_delete_one_title">「%1$s」を削除しますか？</string>
+    <string name="files_delete_body">この操作は元に戻せません。</string>
+    <string name="files_delete_body_root">root として削除されます。この操作は元に戻せません。</string>
+    <string name="share_send_to">送信先</string>
+    <string name="share_send_here">ここに送信</string>
+    <string name="share_sent_title">送信済み</string>
+    <string name="share_no_targets_title">送信先がありません</string>
+    <string name="share_no_targets_body">先に Linux 環境をインストールするか、SSH ホストを追加してください。</string>
+    <string name="profile_bind_host_needs_storage">スマートフォンのストレージ内のディレクトリには「すべてのファイルへのアクセス」が必要です。</string>
+    <string name="files_root_failed_title">上の階層を開けません</string>
+    <string name="files_root_refused_body">root 権限が許可されませんでした。/sdcard より上のファイルは root 権限がある場合のみ開けます。</string>
+    <string name="files_open_root">スマートフォン全体のファイルを開く</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">この環境には開いているターミナルセッションが %1$d 個あります。停止するとすべて終了します。</item>
     </plurals>
@@ -1193,5 +1250,17 @@
     </plurals>
     <plurals name="mcp_clients_online">
         <item quantity="other">%1$d 台のクライアントが接続中</item>
+    </plurals>
+    <plurals name="files_done_before_failure">
+        <item quantity="other">これまでに %d 項目が完了しました。</item>
+    </plurals>
+    <plurals name="files_delete_title">
+        <item quantity="other">%d 項目を削除しますか？</item>
+    </plurals>
+    <plurals name="share_file_count">
+        <item quantity="other">%d 個のファイル</item>
+    </plurals>
+    <plurals name="share_sent_body">
+        <item quantity="other">%1$d 個のファイルを %2$s に送信しました。</item>
     </plurals>
 </resources>

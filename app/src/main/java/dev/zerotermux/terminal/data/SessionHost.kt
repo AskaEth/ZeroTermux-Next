@@ -9,6 +9,7 @@ import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.ExportGate
 import dev.zerotermux.environment.data.ImportSessionGuard
+import dev.zerotermux.environment.data.canReadSharedStorage
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.runtime.data.findSuPath
@@ -292,7 +293,13 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         profile: RuntimeProfile?,
     ): LaunchSpec? = synchronized(this) {
         overrides[session.id]?.spec
-    } ?: environmentLaunchSpec(appContext.filesDir, suPaths(), environment, profile)
+    } ?: environmentLaunchSpec(
+        appContext.filesDir,
+        suPaths(),
+        environment,
+        profile,
+        sharedStorageReadable = canReadSharedStorage(appContext),
+    )
 
     private companion object {
         const val TAG = "SessionHost"

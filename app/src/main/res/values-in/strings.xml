@@ -543,7 +543,7 @@
     <string name="permission_battery">Penggunaan baterai tanpa batasan</string>
     <string name="permission_battery_purpose">Mencegah sistem menghentikan lingkungan yang berjalan di latar belakang.</string>
     <string name="permission_storage">Akses semua file</string>
-    <string name="permission_storage_purpose">Memungkinkan lingkungan membaca dan menulis file di ponsel, misalnya folder Unduhan.</string>
+    <string name="permission_storage_purpose">Memungkinkan lingkungan dan File membaca dan menulis file di ponsel, misalnya folder Unduhan.</string>
     <string name="permission_granted">Diizinkan</string>
     <string name="go_to_settings">Buka setelan</string>
     <string name="do_not_remind">Jangan ingatkan lagi</string>
@@ -1080,6 +1080,63 @@
     <string name="mcp_progress_checking_backup">Memeriksa cadangan</string>
     <string name="mcp_progress_downloading_plugin">Mengunduh %1$s</string>
     <string name="mcp_progress_running_plugin_action">Menjalankan %1$s</string>
+    <string name="files">File</string>
+    <string name="files_phone">Penyimpanan ponsel</string>
+    <string name="files_new_folder">Folder baru</string>
+    <string name="files_folder_name">Nama folder</string>
+    <string name="files_create">Buat</string>
+    <string name="files_rename">Ubah nama</string>
+    <string name="files_name">Nama</string>
+    <string name="files_copy">Salin</string>
+    <string name="files_move">Pindahkan</string>
+    <string name="files_empty">Folder ini kosong</string>
+    <string name="files_mount_point">Titik mount</string>
+    <string name="files_link_to">Tautan ke %1$s</string>
+    <string name="files_storage_body">Berikan “Akses semua file” untuk menampilkan file di ponsel ini di sini.</string>
+    <string name="files_not_connected">Tidak terhubung</string>
+    <string name="files_list_failed">Folder ini tidak dapat dibuka</string>
+    <string name="files_name_invalid">Nama tidak boleh kosong, berisi “/”, atau berupa “.” maupun “..”.</string>
+    <string name="files_failure_not_found">File atau folder sudah tidak ada.</string>
+    <string name="files_failure_exists">File atau folder dengan nama ini sudah ada.</string>
+    <string name="files_failure_permission">Tidak ada izin untuk membaca atau menulis di sini.</string>
+    <string name="files_failure_mount_point">Lokasi ini adalah titik mount atau berisi titik mount, sehingga tidak dapat diubah.</string>
+    <string name="files_failure_no_space">Ruang penyimpanan tidak cukup.</string>
+    <string name="files_failure_into_itself">Folder tidak dapat disalin atau dipindahkan ke dalam dirinya sendiri.</string>
+    <string name="files_failure_connection">Koneksi ke host terputus.</string>
+    <string name="files_failure_unavailable">File lingkungan ini tidak berada di perangkat ini.</string>
+    <string name="files_failure_busy">Lingkungan ini sedang diekspor atau diklon. Coba lagi setelah selesai.</string>
+    <string name="files_failure_failed">Operasi tidak selesai.</string>
+    <string name="files_job_copying">Menyalin</string>
+    <string name="files_job_moving">Memindahkan</string>
+    <string name="files_job_deleting">Menghapus</string>
+    <string name="files_job_sending">Mengirim</string>
+    <string name="files_job_counting">Menghitung file</string>
+    <string name="files_job_items">%1$d dari %2$d item</string>
+    <string name="files_job_bytes">%1$s dari %2$s</string>
+    <string name="files_failed_copy">Tidak dapat menyalin</string>
+    <string name="files_failed_move">Tidak dapat memindahkan</string>
+    <string name="files_failed_delete">Tidak dapat menghapus</string>
+    <string name="files_failed_new_folder">Tidak dapat membuat folder</string>
+    <string name="files_failed_rename">Tidak dapat mengubah nama</string>
+    <string name="files_failed_send">Tidak dapat mengirim</string>
+    <string name="files_failed_item">“%1$s”: %2$s</string>
+    <string name="files_conflict_title">“%1$s” sudah ada</string>
+    <string name="files_conflict_file">Mengganti akan menimpa file di lokasi tujuan.</string>
+    <string name="files_conflict_folder">Mengganti akan menggabungkan isi ke dalam folder tujuan dan menimpa file yang namanya sama.</string>
+    <string name="files_skip">Lewati</string>
+    <string name="files_replace">Ganti</string>
+    <string name="files_delete_one_title">Hapus “%1$s”?</string>
+    <string name="files_delete_body">Tindakan ini tidak dapat dibatalkan.</string>
+    <string name="files_delete_body_root">Item dihapus sebagai root. Tindakan ini tidak dapat dibatalkan.</string>
+    <string name="share_send_to">Kirim ke</string>
+    <string name="share_send_here">Kirim ke sini</string>
+    <string name="share_sent_title">Terkirim</string>
+    <string name="share_no_targets_title">Tidak ada tujuan pengiriman</string>
+    <string name="share_no_targets_body">Pasang lingkungan Linux atau tambahkan host SSH terlebih dahulu.</string>
+    <string name="profile_bind_host_needs_storage">Direktori di penyimpanan ponsel memerlukan “Akses semua file”.</string>
+    <string name="files_root_failed_title">Tidak dapat membuka tingkat di atasnya</string>
+    <string name="files_root_refused_body">Akses root tidak diberikan. File ponsel di atas /sdcard hanya dapat dibuka dengan root.</string>
+    <string name="files_open_root">Buka semua file di ponsel</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>
@@ -1193,5 +1250,17 @@
     </plurals>
     <plurals name="mcp_clients_online">
         <item quantity="other">%1$d klien terhubung</item>
+    </plurals>
+    <plurals name="files_done_before_failure">
+        <item quantity="other">%d item telah selesai sebelum ini.</item>
+    </plurals>
+    <plurals name="files_delete_title">
+        <item quantity="other">Hapus %d item?</item>
+    </plurals>
+    <plurals name="share_file_count">
+        <item quantity="other">%d file</item>
+    </plurals>
+    <plurals name="share_sent_body">
+        <item quantity="other">%1$d file dikirim ke %2$s.</item>
     </plurals>
 </resources>

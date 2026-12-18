@@ -192,7 +192,7 @@ internal object AiApi {
         failureKind(format, status, error)
 
     private fun failureKind(format: AiFormat, status: Int, error: JSONObject?): AiFailure {
-        val kind = (error?.optString("type") ?: error?.optString("code").orEmpty()).lowercase()
+        val kind = (error?.text("type") ?: error?.text("code").orEmpty()).lowercase()
         return when {
             kind.contains("auth") || kind.contains("permission") || kind.contains("key") -> AiFailure.Unauthorized
             kind.contains("rate") || kind.contains("quota") || kind.contains("limit") -> AiFailure.RateLimited
@@ -217,13 +217,13 @@ internal object AiApi {
             AiFormat.OpenAi -> {
                 val choice = json.optJSONArray("choices")?.optJSONObject(0)
                     ?: throw AiHttpException(AiFailure.Malformed)
-                if (choice.optString("finish_reason") == "content_filter") {
+                if (choice.text("finish_reason") == "content_filter") {
                     throw AiHttpException(AiFailure.Rejected)
                 }
                 textParts(choice.optJSONObject("message")?.opt("content"))
             }
             AiFormat.Anthropic -> {
-                if (json.optString("stop_reason") == "refusal") {
+                if (json.text("stop_reason") == "refusal") {
                     throw AiHttpException(AiFailure.Rejected)
                 }
                 textParts(json.opt("content"))
@@ -237,8 +237,8 @@ internal object AiApi {
         is String -> content
         is JSONArray -> (0 until content.length()).mapNotNull { index ->
             content.optJSONObject(index)
-                ?.takeIf { it.optString("type") == "text" }
-                ?.optString("text")
+                ?.takeIf { it.text("type") == "text" }
+                ?.text("text")
         }.joinToString("\n").ifEmpty { null }
         else -> null
     }
@@ -248,7 +248,7 @@ internal object AiApi {
         val json = parseJsonObject(body)
         val data = json.optJSONArray("data") ?: throw AiHttpException(AiFailure.Malformed)
         return (0 until data.length()).mapNotNull {
-            data.optJSONObject(it)?.optString("id")?.takeIf(String::isNotBlank)
+            data.optJSONObject(it)?.text("id")?.takeIf(String::isNotBlank)
         }.distinct()
     }
 
@@ -262,7 +262,7 @@ internal object AiApi {
         val limits = LinkedHashMap<String, Int>()
         for (i in 0 until data.length()) {
             val model = data.optJSONObject(i) ?: continue
-            val id = model.optString("id").takeIf { it.isNotBlank() } ?: continue
+            val id = model.text("id").takeIf { it.isNotBlank() } ?: continue
             val limit = model.optInt("max_input_tokens", 0)
             if (limit > 0) limits[id] = limit
         }

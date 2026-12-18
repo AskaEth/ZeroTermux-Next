@@ -64,6 +64,7 @@ The source root package is `dev.zerotermux`, which contains only `MainActivity`.
 | `sync` | Sync methods and configuration; `data/` local persistence, configuration and key encryption, the sync engine and the WebDAV, Workers and SFTP transports; `ui/` settings page |
 | `report` | Problem-report model, assembly and sanitizing, draft types for each failure surface; `data/` local crash-report storage, upload and the crash handler; `ui/` report preview and send page |
 | `settings` | Models for appearance, navigation (including the bottom bar tab `Destination`), permissions, and language; `data/` permission reminders, language storage, license manifest and text loading; `ui/` settings home, permissions, about and open-source licenses, debug tools |
+| `files` | File management: models for locations, entries, failure kinds and transfer progress; `data/` one file-tree interface with three implementations (local files, files through su, SFTP), copying and moving across trees, files received from the system share sheet; `ui/` the two-pane Files page and the “Send to” page |
 | `repair` | Repair mode page |
 | `runtime` | Runtime engine launch descriptions (`RootfsEngine`, `LaunchSpec`, `RuntimePaths`, `ChrootOptions`); `data/` PRoot, chroot-ng and ruri launch arguments (ruri runs through su, with a stop command and a /proc/mounts umount check), /proc substitute file contents and bindings; recognition of original ZeroTermux backup packages and ELF architecture detection, verifying and unpacking the Termux bootstrap |
 
@@ -118,6 +119,7 @@ Hosts that live as long as the process — longer than the ViewModel — are pro
    | `catalog` | `download`, `environment`†, `plugins`† |
    | `download` | — |
    | `environment` | `catalog`†, `download`, `plugins`†, `report`†, `runtime`, `settings`†, `ssh`†, `terminal`† |
+   | `files` | `environment`, `runtime`, `ssh` |
    | `mcp` | `access` |
    | `plugins` | `download`, `environment`†, `runtime`, `sync`† |
    | `remote` | `access` |

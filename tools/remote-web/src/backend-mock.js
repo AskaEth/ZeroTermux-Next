@@ -2,7 +2,8 @@
 // implements the whole facade surface with realistic ZeroTermux data and
 // simulates mutations, so every page can be exercised without a phone.
 // Scenarios: normal (default), readonly (everything read-only),
-// no_env_perm / no_session_perm (zone unavailable), unpaired.
+// no_env_perm / no_session_perm (zone unavailable), unpaired, no_storage (the phone has not
+// granted "All files access", so PRoot and chroot-ng profiles cannot read its storage).
 
 import {
   LEVELS,
@@ -879,7 +880,10 @@ export function createMockBackend(scenario = "normal") {
     },
 
     async listProfiles() {
-      return clone(state.profiles);
+      return clone(state.profiles).map((profile) => ({
+        ...profile,
+        sharedStorageReadable: scenario !== "no_storage" || !["proot", "chroot-ng"].includes(profile.runtime),
+      }));
     },
 
     async saveProfile(profile) {
@@ -1452,4 +1456,4 @@ function pluginPageFor(pluginId, contributionId) {
 }
 
 export const MOCK_LEVELS = LEVELS;
-export const mockScenarioNames = ["normal", "readonly", "no_env_perm", "no_session_perm", "unpaired"];
+export const mockScenarioNames = ["normal", "readonly", "no_env_perm", "no_session_perm", "unpaired", "no_storage"];

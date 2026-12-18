@@ -127,6 +127,27 @@ internal class RealSshBackend(
     }
 
     /**
+     * A sign-in for the Files page: the same flow as a terminal's (host key, password, key
+     * fallback, questions), but the connection goes to [onConnected] for an SFTP channel
+     * instead of waiting for a terminal session. The password and the accepted key are kept
+     * the way a terminal sign-in keeps them.
+     */
+    fun beginFileAuth(host: SshHost, onConnected: (SshClientSession) -> Unit): SshAuthFlow =
+        SshConnectFlow(
+            host = host,
+            keyStore = keyStore,
+            scope = scope,
+            onTrustHostKey = { trustHostKey(host.id, it) },
+            onConnected = { session, password, key ->
+                password?.let { sessions.rememberPassword(host.id, it) }
+                key?.let { hostStore.adoptKey(host.id, it.id) }
+                onConnected(session)
+            },
+            currentHost = { hosts.value.find { it.id == host.id } ?: host },
+            connect = connectInteractive,
+        )
+
+    /**
      * The backend is going away with the view model: connections a finished sign-in produced but
      * no session ever adopted have nothing left to belong to, so they are dropped here. Live
      * sessions are process-level and deliberately untouched.

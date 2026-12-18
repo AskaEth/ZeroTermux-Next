@@ -35,6 +35,7 @@ import dev.zerotermux.environment.ManifestExport
 import dev.zerotermux.environment.ProbedBackup
 import dev.zerotermux.environment.RuntimeChecks
 import dev.zerotermux.environment.RuntimeKind
+import dev.zerotermux.files.SharedFiles
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.RuntimeProfileActions
 import dev.zerotermux.environment.RuntimeSupport
@@ -1013,6 +1014,18 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val exportJobs = EnvironmentExports.exporter(getApplication()).states
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    /** The Files page and "Send to", on the phone's storage, the environments and SSH hosts. */
+    val files = AppFiles(
+        app = getApplication(),
+        scope = viewModelScope,
+        environments = { backend.snapshot.value.environments },
+        profiles = { profiles.profiles.value },
+        ssh = ssh,
+        exportJobs = exportJobs,
+        cloneJobs = cloneJobs,
+        onShareEnded = { shareRequest.value = null },
+    )
+
     /** Cancels [environmentId]'s running export. */
     fun cancelExport(environmentId: Long) {
         EnvironmentExports.exporter(getApplication()).cancel(environmentId)
@@ -1489,12 +1502,21 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
      */
     val pluginOpenRequest = MutableStateFlow<Uri?>(null)
 
+    /**
+     * Files shared into the app via ACTION_SEND or ACTION_SEND_MULTIPLE; the UI consumes this
+     * once to ask which directory to write them to and then clears it.
+     */
+    val shareRequest = MutableStateFlow<SharedFiles?>(null)
+
     override fun onCleared() {
         // The workspace's runtimes and agents die with the view model; sessions themselves are
         // process-level and keep running, so their transports are released, not closed.
         workspace.releaseAll()
         // A sign-in that connected but was never opened would leak its connection otherwise.
         ssh.dispose()
+        // The Files page's SFTP connections and su processes belong to this view model.
+        files.closePage()
+        files.clearSendTarget()
         super.onCleared()
     }
 
