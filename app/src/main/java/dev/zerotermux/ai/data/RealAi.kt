@@ -300,7 +300,7 @@ internal class RealAi(
     /** The "write the summary" user turn, merged into a trailing user message when there is one. */
     private fun appendSummarizeRequest(format: AiFormat, messages: org.json.JSONArray) {
         val last = if (messages.length() > 0) messages.optJSONObject(messages.length() - 1) else null
-        if (last?.optString("role") == "user") {
+        if (last?.text("role") == "user") {
             when (val content = last.opt("content")) {
                 is String -> last.put("content", "$content\n\n$SUMMARIZE_REQUEST")
                 is org.json.JSONArray -> content.put(
@@ -326,9 +326,9 @@ internal class RealAi(
         } catch (e: JSONException) {
             return null
         }
-        val command = args.optString("command")
+        val command = args.text("command")
         if (!AiApi.isRunnableCommand(command)) return null
-        val purpose = args.optString("purpose").take(AiApi.MAX_PURPOSE_CHARS)
+        val purpose = args.text("purpose").take(AiApi.MAX_PURPOSE_CHARS)
         return AgentStep(
             command = command,
             purpose = AgentText.Literal(purpose.ifBlank { command }),

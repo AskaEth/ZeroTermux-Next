@@ -116,7 +116,7 @@ internal class ChatStream(private val format: AiFormat) {
                 ?.let { cacheReadTokens = it }
         }
         val choice = json.optJSONArray("choices")?.optJSONObject(0) ?: return null
-        choice.optString("finish_reason").takeIf { it.isNotEmpty() }?.let { reason ->
+        choice.text("finish_reason").takeIf { it.isNotEmpty() }?.let { reason ->
             stopReason = reason
             sawFinish = true
             if (reason == "content_filter") failure = AiFailure.Rejected
@@ -129,15 +129,15 @@ internal class ChatStream(private val format: AiFormat) {
                 val call = calls.optJSONObject(i) ?: continue
                 val index = call.optInt("index", 0)
                 val acc = openAiCalls.getOrPut(index) { OpenAiCall(index) }
-                call.optString("id").takeIf { it.isNotEmpty() }?.let { acc.id = it }
+                call.text("id").takeIf { it.isNotEmpty() }?.let { acc.id = it }
                 call.optJSONObject("function")?.let { function ->
-                    function.optString("name").takeIf { it.isNotEmpty() }?.let { acc.name = it }
-                    function.optString("arguments").takeIf { it.isNotEmpty() }
+                    function.text("name").takeIf { it.isNotEmpty() }?.let { acc.name = it }
+                    function.text("arguments").takeIf { it.isNotEmpty() }
                         ?.let { acc.arguments.append(it) }
                 }
             }
         }
-        val piece = delta.optString("content")
+        val piece = delta.text("content")
         if (piece.isNotEmpty()) {
             text.append(piece)
             return piece
@@ -165,7 +165,7 @@ internal class ChatStream(private val format: AiFormat) {
     // region Anthropic Messages ------------------------------------------------
 
     private fun acceptAnthropic(json: JSONObject): String? {
-        when (json.optString("type")) {
+        when (json.text("type")) {
             "error" -> {
                 failure = AiApi.failureForError(format, json.optJSONObject("error"))
                 return null
@@ -181,10 +181,10 @@ internal class ChatStream(private val format: AiFormat) {
             "content_block_start" -> {
                 val index = json.optInt("index", 0)
                 val block = json.optJSONObject("content_block") ?: return null
-                if (block.optString("type") == "tool_use") {
+                if (block.text("type") == "tool_use") {
                     anthropicBlocks[index] = AnthropicBlock.ToolUse(
-                        id = block.optString("id"),
-                        name = block.optString("name"),
+                        id = block.text("id"),
+                        name = block.text("name"),
                     )
                 } else {
                     // Text and other block kinds need no state: their deltas append to [text].
@@ -194,9 +194,9 @@ internal class ChatStream(private val format: AiFormat) {
             "content_block_delta" -> {
                 val index = json.optInt("index", 0)
                 val delta = json.optJSONObject("delta") ?: return null
-                when (delta.optString("type")) {
+                when (delta.text("type")) {
                     "text_delta" -> {
-                        val piece = delta.optString("text")
+                        val piece = delta.text("text")
                         if (piece.isNotEmpty()) {
                             text.append(piece)
                             return piece
@@ -204,7 +204,7 @@ internal class ChatStream(private val format: AiFormat) {
                     }
                     "input_json_delta" -> {
                         (anthropicBlocks[index] as? AnthropicBlock.ToolUse)
-                            ?.let { it.json.append(delta.optString("partial_json")) }
+                            ?.let { it.json.append(delta.text("partial_json")) }
                     }
                 }
             }
@@ -215,7 +215,7 @@ internal class ChatStream(private val format: AiFormat) {
                     usageToken(usage, "cache_creation_input_tokens")?.let { cacheWriteTokens = it }
                     usageToken(usage, "cache_read_input_tokens")?.let { cacheReadTokens = it }
                 }
-                json.optJSONObject("delta")?.optString("stop_reason")?.takeIf { it.isNotEmpty() }
+                json.optJSONObject("delta")?.text("stop_reason")?.takeIf { it.isNotEmpty() }
                     ?.let {
                         stopReason = it
                         sawFinish = true
