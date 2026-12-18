@@ -88,6 +88,8 @@ import dev.zerotermux.plugins.PluginTerminalColors
 import dev.zerotermux.plugins.PluginTerminalContext
 import dev.zerotermux.plugins.PluginUiTarget
 import dev.zerotermux.plugins.PluginUiUpdate
+import dev.zerotermux.update.AppUpdate
+import dev.zerotermux.update.data.AppUpdateManager
 import dev.zerotermux.plugins.TerminalActionContribution
 import dev.zerotermux.plugins.TerminalPluginStatus
 import dev.zerotermux.plugins.components
@@ -193,6 +195,28 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     }
     /** The download-site catalog for the creation page; empty-site builds report Unconfigured. */
     val catalogRepository = CatalogRepositories.repository(application)
+    private val updateDownloadMonitor = NetworkMonitor(application)
+    private val appUpdateManager = AppUpdateManager.create(
+        context = application,
+        scope = viewModelScope,
+        catalogState = catalogRepository.state,
+        refreshCatalog = { catalogRepository.refreshAwait() },
+        sites = DownloadSite.all(application),
+        networkState = updateDownloadMonitor.state,
+    )
+    val appUpdate: StateFlow<AppUpdate> = appUpdateManager.state
+
+    fun checkForUpdate() {
+        appUpdateManager.checkForUpdate()
+    }
+
+    fun downloadUpdate() {
+        appUpdateManager.download()
+    }
+
+    fun installUpdate() {
+        appUpdateManager.install()
+    }
     /** Rootfs download/install progress per environment id, shared with the environment backend. */
     val rootfsInstalls = RootfsInstalls.installer(application)
     /** The process-wide key store the SSH backend and the sync engine share. */
