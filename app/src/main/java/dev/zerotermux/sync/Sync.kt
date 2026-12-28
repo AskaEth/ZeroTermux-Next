@@ -27,7 +27,7 @@ internal data class SyncConfiguration(
 
 /** Deploy to Cloudflare link for the bundled sync Worker in tools/sync-worker on main. */
 internal const val WORKERS_DEPLOY_URL =
-    "https://deploy.workers.cloudflare.com/?url=https://github.com/hanxinhao000/ZeroTermux-Next/tree/main/tools/sync-worker"
+    "https://deploy.workers.cloudflare.com/?url=https://github.com/ZeroTermuxDev/ZeroTermux-Next/tree/main/tools/sync-worker"
 
 /**
  * The shortest passphrase a new key-sync passphrase may be, in characters. The synced

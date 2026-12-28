@@ -554,8 +554,8 @@ ZeroTermux 及其相关组件依据各自适用的开源许可证进行授权与
 
 项目开源许可证及第三方组件声明可通过以下渠道查阅：
 
-* 项目许可证：GNU 通用公共许可证第 3 版，https://github.com/hanxinhao000/ZeroTermux-Next/blob/main/LICENSE；
-* 第三方开源组件及许可证声明：https://github.com/hanxinhao000/ZeroTermux-Next/blob/main/THIRD_PARTY_NOTICES.md。
+* 项目许可证：GNU 通用公共许可证第 3 版，https://github.com/ZeroTermuxDev/ZeroTermux-Next/blob/main/LICENSE；
+* 第三方开源组件及许可证声明：https://github.com/ZeroTermuxDev/ZeroTermux-Next/blob/main/THIRD_PARTY_NOTICES.md。
 
 ## 第三十条　法律适用与条款可分割性
 
@@ -606,7 +606,7 @@ ZeroTermux 的项目资料、官方版本、发布说明、开源许可证及其
 官方渠道如下：
 
 * 项目官方网站：https://zerotermux.dev；
-* 官方源代码仓库：https://github.com/hanxinhao000/ZeroTermux-Next；
+* 官方源代码仓库：https://github.com/ZeroTermuxDev/ZeroTermux-Next；
 * 官方版本发布地址：https://get.zerotermux.dev；
 * 官方文档地址：https://wiki.zerotermux.dev；
 * 官方社区及联系渠道：以官方公开渠道为准；

@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "releasePage": "https://github.com/hanxinhao000/ZeroTermux-Next/releases",
+  "releasePage": "https://github.com/ZeroTermuxDev/ZeroTermux-Next/releases",
   "components": [
     {
       "id": "zerotermux-next",
       "name": "ZeroTermux-Next",
       "purpose": { "en": "This app", "zh": "本应用" },
       "license": "GPL-3.0-only",
-      "source": "https://github.com/hanxinhao000/ZeroTermux-Next",
+      "source": "https://github.com/ZeroTermuxDev/ZeroTermux-Next",
       "modified": false
     },
     {

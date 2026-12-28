@@ -554,8 +554,8 @@ Matters of open-source licensing are governed by the corresponding open-source l
 
 The project license and the notices for third-party components are available here:
 
-* Project license: GNU General Public License version 3, https://github.com/hanxinhao000/ZeroTermux-Next/blob/main/LICENSE;
-* Third-party open-source components and their license notices: https://github.com/hanxinhao000/ZeroTermux-Next/blob/main/THIRD_PARTY_NOTICES.md.
+* Project license: GNU General Public License version 3, https://github.com/ZeroTermuxDev/ZeroTermux-Next/blob/main/LICENSE;
+* Third-party open-source components and their license notices: https://github.com/ZeroTermuxDev/ZeroTermux-Next/blob/main/THIRD_PARTY_NOTICES.md.
 
 ## Article 30. Governing law and severability
 
@@ -606,7 +606,7 @@ Project materials, official versions, release notes, open-source licenses and ot
 The official channels are:
 
 * Project website: https://zerotermux.dev;
-* Official source repository: https://github.com/hanxinhao000/ZeroTermux-Next;
+* Official source repository: https://github.com/ZeroTermuxDev/ZeroTermux-Next;
 * Official release downloads: https://get.zerotermux.dev;
 * Official documentation: https://wiki.zerotermux.dev;
 * Official community and contact channels: as announced through the official public channels;

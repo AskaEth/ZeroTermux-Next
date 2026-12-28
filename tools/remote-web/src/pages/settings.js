@@ -150,7 +150,7 @@ function settingsIndexView() {
   ]);
 }
 
-const SOURCE_URL = "https://github.com/hanxinhao000/ZeroTermux-Next";
+const SOURCE_URL = "https://github.com/ZeroTermuxDev/ZeroTermux-Next";
 
 // What the web page ships besides its own code; the texts are copied into the build
 // (build.mjs copies licenses/), so each entry opens its full text.
@@ -171,7 +171,7 @@ function aboutPage() {
       h("h2", { class: "zt-about-name", text: "ZeroTermux" }),
       h("p", { class: "zt-about-summary", text: t("about_summary") })),
     h("div", { class: "zt-flat-list" },
-      linkRow(t("source_code"), "github.com/hanxinhao000/ZeroTermux-Next", SOURCE_URL),
+      linkRow(t("source_code"), "github.com/ZeroTermuxDev/ZeroTermux-Next", SOURCE_URL),
       actionRow({ label: t("open_source_licenses"), onClick: () => navigate("/settings/licenses") })),
   ]));
 }

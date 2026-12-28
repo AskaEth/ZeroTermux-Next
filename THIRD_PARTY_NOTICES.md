@@ -6,7 +6,7 @@ This application ships the third-party components listed below. Each entry gives
 
 ## Application and runtime engines / 本应用与运行引擎
 
-- **ZeroTermux-Next** — GPL-3.0-only. This app. Source: <https://github.com/hanxinhao000/ZeroTermux-Next>.
+- **ZeroTermux-Next** — GPL-3.0-only. This app. Source: <https://github.com/ZeroTermuxDev/ZeroTermux-Next>.
 - **ZeroTermux** — GPL-3.0-only. The app this one grew from. Source: <https://github.com/hanxinhao000/ZeroTermux>.
 - **Termux** — GPL-3.0-only. Terminal and package base. Source: <https://github.com/termux/termux-app>.
 - **PRoot 5.1.107.104** — GPL-2.0-only. Linux user-space emulator. License text: `licenses/GPL-2.0-only.txt`. Source: <https://github.com/termux/proot>. Modified: Built from the pinned upstream source with the project patches in upstream/patches/proot/ (shipped in the corresponding-source package). While packaging, the shared library's dependency names are rewritten (tools/upstream.py): the talloc dependency is renamed to the bundled library and the library search path is removed. Source and build scripts are on the project release page.
@@ -17,7 +17,7 @@ This application ships the third-party components listed below. Each entry gives
 - **QuickJS-ng v0.18.0** — MIT. JavaScript engine for plugin intercepts on the terminal, run in an isolated process. License text: `licenses/MIT.txt`. Source: <https://github.com/quickjs-ng/quickjs>.
 - **Termux bootstrap bootstrap-2026.12.06-r1+apt.android-7** — Varies by component. Base filesystems and package archives bundled inside the app. License text: `licenses/termux-bootstrap.txt`. Source: <https://github.com/termux/termux-packages>.
 
-- **ZeroTermux-Next** — GPL-3.0-only。本应用。 源码：<https://github.com/hanxinhao000/ZeroTermux-Next>。
+- **ZeroTermux-Next** — GPL-3.0-only。本应用。 源码：<https://github.com/ZeroTermuxDev/ZeroTermux-Next>。
 - **ZeroTermux** — GPL-3.0-only。本应用的前身。 源码：<https://github.com/hanxinhao000/ZeroTermux>。
 - **Termux** — GPL-3.0-only。终端与软件包基础。 源码：<https://github.com/termux/termux-app>。
 - **PRoot 5.1.107.104** — GPL-2.0-only。Linux 用户态模拟器。 许可证全文：`licenses/GPL-2.0-only.txt`。 源码：<https://github.com/termux/proot>。 修改说明：按固定的上游源码加 upstream/patches/proot/ 中的项目补丁编译（补丁随对应源码包分发）。打包时改写了共享库的依赖名（tools/upstream.py）：talloc 依赖改名为随包库名，并去掉库搜索路径。对应源码与构建脚本在项目发布页。

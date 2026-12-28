@@ -16,7 +16,7 @@
     }
   },
   "archive": {
-    "aarch64": "https://github.com/hanxinhao000/ZeroTermux-Next/releases/download/runtime-2026-12-08/libtalloc_2.5.0_aarch64.deb"
+    "aarch64": "https://github.com/ZeroTermuxDev/ZeroTermux-Next/releases/download/runtime-2026-12-08/libtalloc_2.5.0_aarch64.deb"
   },
   "source_archive": {
     "url": "https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz",

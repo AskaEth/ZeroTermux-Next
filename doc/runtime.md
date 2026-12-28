@@ -161,7 +161,7 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 - **WebDAV**：标准的 MKCOL/GET/PUT 与 HTTP 基本认证，只走 https；http 只在本地测试服务器上由应用内部的开关放开，用户配置拒绝它。
 - **SFTP**：复用 SSH 连接的认证流程（`ssh/` 包），含主机密钥确认、主密钥被拒后依次尝试用户其他密钥并把被接受者记为主机认证密钥的规则；文件放在用户指定的目录下，目录不存在时逐级创建。
 - **Workers**：`tools/sync-worker/` 里的最小 Cloudflare Worker，以 Bearer 令牌认证，对两个对象提供 GET/HEAD/PUT，版本与修改时间放在响应头。缺 KV 绑定、缺令牌、令牌不对分别返回 `missing_kv_binding`、`missing_token` 与 401 `unauthorized`（错误同时带 `X-Sync-Error` 头，HEAD 响应不含正文时也能读取），应用映射成各自的失败文案。应用端只依赖这组接口契约，不绑定 Cloudflare，任何实现同样协议的服务都能用。部署有三种方式：
-  - **Deploy to Cloudflare 按钮**：应用同步设置里选 Workers 时出现“部署到 Cloudflare”一行，点开即 Cloudflare 的部署页；同一链接也可以直接打开 `https://deploy.workers.cloudflare.com/?url=https://github.com/hanxinhao000/ZeroTermux-Next/tree/main/tools/sync-worker`。部署页把 `tools/sync-worker/` 子目录当作仓库根目录，按其中的 `wrangler.toml` 自动创建 KV 命名空间并绑定 `SYNC_KV`，并在部署时询问 Secret `SYNC_TOKEN` 的值：填一段长随机字符串（例如 `openssl rand -hex 32` 生成的），同一个值填入应用。仓库必须公开。
+  - **Deploy to Cloudflare 按钮**：应用同步设置里选 Workers 时出现“部署到 Cloudflare”一行，点开即 Cloudflare 的部署页；同一链接也可以直接打开 `https://deploy.workers.cloudflare.com/?url=https://github.com/ZeroTermuxDev/ZeroTermux-Next/tree/main/tools/sync-worker`。部署页把 `tools/sync-worker/` 子目录当作仓库根目录，按其中的 `wrangler.toml` 自动创建 KV 命名空间并绑定 `SYNC_KV`，并在部署时询问 Secret `SYNC_TOKEN` 的值：填一段长随机字符串（例如 `openssl rand -hex 32` 生成的），同一个值填入应用。仓库必须公开。
   - **控制台粘贴**：不需要 wrangler、npm 或构建：
     1. Cloudflare 控制台进入 Workers & Pages，点 Create，选 Hello World 模板并部署；
     2. 打开新建的 Worker，进入代码编辑器，删掉默认代码，粘贴 `worker.js` 全文，点 Deploy；

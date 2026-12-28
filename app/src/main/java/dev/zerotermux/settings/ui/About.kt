@@ -103,9 +103,9 @@ internal fun AboutPage(
             RowGroup(title = null) {
                 LinkRow(
                     stringResource(R.string.source_code),
-                    "github.com/hanxinhao000/ZeroTermux-Next",
+                    "github.com/ZeroTermuxDev/ZeroTermux-Next",
                     R.drawable.ic_open_in_new,
-                ) { context.openLink("https://github.com/hanxinhao000/ZeroTermux-Next") }
+                ) { context.openLink("https://github.com/ZeroTermuxDev/ZeroTermux-Next") }
                 LinkRow(stringResource(R.string.community_groups), null, R.drawable.ic_chevron, onClick = onCommunity)
                 LinkRow(stringResource(R.string.open_source_licenses), null, R.drawable.ic_chevron, onClick = onLicenses)
             }

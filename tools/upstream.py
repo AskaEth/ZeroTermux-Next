@@ -2121,7 +2121,7 @@ Layout:
   zerotermux-next/     this project's build scripts that turn it into the
                        shipped binaries (tools/upstream.py and this README){patches}
 {built} The full process is documented in doc/upstreams.md of the project
-repository: https://github.com/hanxinhao000/ZeroTermux-Next
+repository: https://github.com/ZeroTermuxDev/ZeroTermux-Next
 
 License: {localized(reg, 'license', 'en') or reg.get('license', '')}
 Upstream: {reg.get('source', '')}
