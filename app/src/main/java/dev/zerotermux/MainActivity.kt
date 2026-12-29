@@ -204,7 +204,8 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalSystemBarsDark provides systemBars) {
                 ZeroTermuxTheme(appearance.color, dark) {
                     val onImportLegacy = rememberLegacyImport(model.legacyMigration)
-                    LegacyMigrationHost(model.legacyMigration, onRetry = onImportLegacy)
+                        .takeIf { snapshot.recordsFailure == null }
+                    LegacyMigrationHost(model.legacyMigration, onRetry = onImportLegacy, showLocal = navigation.home.showLocal)
                     LanguageTransition {
                         AnimatedContent(
                             targetState = onboarded,

@@ -30,6 +30,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.nio.file.Files
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -42,18 +43,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** Which migration step a [LegacyMigrationState.Failed] came from, so the page can say what
+ *  actually stopped instead of one generic failure. */
+internal enum class LegacyFailureStage { Preparation, Transfer, Inspection, Submission, Records }
+
 internal sealed interface LegacyMigrationState {
     data object Idle : LegacyMigrationState
-    data class Waiting(val command: String) : LegacyMigrationState
+    /** [deadlineNanos] is the single receive window's end on the [System.nanoTime] clock; 0
+     *  until the sender command is ready. */
+    data class Waiting(val command: String, val deadlineNanos: Long = 0L) : LegacyMigrationState
     data class Receiving(val bytes: Long) : LegacyMigrationState
     data object Reading : LegacyMigrationState
     data class Review(
         val items: List<ProbedBackup>,
         val incompatible: List<ProbedBackup> = emptyList(),
+        /** Selectable rows the person kept; every item starts checked so a rebuilt page does
+         *  not have to reselect. */
+        val checked: Set<Int> = items.indices.toSet(),
     ) : LegacyMigrationState
     data object Importing : LegacyMigrationState
     data object Expired : LegacyMigrationState
-    data class Failed(val reason: BackupInspection) : LegacyMigrationState
+    data class Failed(val reason: BackupInspection, val stage: LegacyFailureStage) : LegacyMigrationState
     data class Submitted(val count: Int, val failed: Int) : LegacyMigrationState
 }
 
@@ -107,8 +117,21 @@ internal class LegacyMigrationController(
         s is LegacyMigrationState.Waiting || s is LegacyMigrationState.Receiving ||
             s is LegacyMigrationState.Reading || s is LegacyMigrationState.Importing
 
-    /** The old ZeroTermux and Termux share com.termux; only a launchable package can run the transfer. */
-    internal fun sourceAvailable(): Boolean = sourceProbe()
+    /** The old ZeroTermux and Termux share com.termux; only a launchable package can run the
+     *  transfer, and frozen environment records leave nothing to import into anyway. */
+    internal fun sourceAvailable(): Boolean =
+        backend.snapshot.value.recordsFailure == null && sourceProbe()
+
+    /** Seconds left on a waiting command's single receive window, rounded up; 0 once the
+     *  deadline has passed. Shares [LegacyTransfer.ACCEPT_TIMEOUT_MS] with the socket listener
+     *  so the countdown and the real timeout expire together. */
+    internal fun remainingSeconds(waiting: LegacyMigrationState.Waiting): Int {
+        val left = waiting.deadlineNanos - System.nanoTime()
+        if (left <= 0L) return 0
+        return ((left + 999_999_999L) / 1_000_000_000L)
+            .coerceAtMost(Int.MAX_VALUE.toLong())
+            .toInt()
+    }
 
     /** Returns true only when the transfer was accepted; busy, closed or missing sources return false. */
     fun start(): Boolean {
@@ -124,25 +147,48 @@ internal class LegacyMigrationController(
             currentWorkDir = workDir
             mutableState.value = LegacyMigrationState.Waiting("")
         }
-        serviceContext?.let { LegacyTransferActivity.begin(it, ::dismiss) }
+        serviceContext?.let { LegacyTransferActivity.begin(it) { expireReceive(workDir) } }
         val job = scope.launch(ioDispatcher) {
+            // Failures are attributed to the phase they happened in; the stage only moves
+            // forward through Preparation -> Transfer -> Inspection.
+            var stage = LegacyFailureStage.Preparation
+            var waitDeadlineNanos = 0L
+            var receivingNotified = false
             try {
                 initialCleanup.join()
                 previousDir?.let { deleteTree(it.toPath()) }
                 if (!workDir.mkdirs()) throw IOException("Cannot create migration staging directory")
                 val archive = File(workDir, "source.tar")
                 val outputDir = File(workDir, "split").apply { mkdirs() }
+                stage = LegacyFailureStage.Transfer
                 receiveArchive(
                     archive,
-                    { cmd -> updateIfOwned(workDir, LegacyMigrationState.Waiting(cmd)) },
-                    { bytes -> updateIfOwned(workDir, LegacyMigrationState.Receiving(bytes)) },
+                    { cmd ->
+                        if (waitDeadlineNanos == 0L) {
+                            waitDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS
+                                .toNanos(LegacyTransfer.ACCEPT_TIMEOUT_MS)
+                        }
+                        updateIfOwned(workDir, LegacyMigrationState.Waiting(cmd, waitDeadlineNanos))
+                    },
+                    { bytes ->
+                        val owned = updateIfOwned(workDir, LegacyMigrationState.Receiving(bytes))
+                        if (owned && !receivingNotified) {
+                            receivingNotified = true
+                            if (serviceContext != null) LegacyTransferActivity.receiving()
+                        }
+                    },
                 )
+                stage = LegacyFailureStage.Inspection
                 if (!updateIfOwned(workDir, LegacyMigrationState.Reading)) {
                     deleteTree(workDir.toPath())
                     return@launch
                 }
+                if (serviceContext != null) LegacyTransferActivity.reading()
                 if (!archive.isFile || archive.length() == 0L) {
-                    finishReceiveFailure(workDir, LegacyMigrationState.Failed(BackupInspection.Unreadable))
+                    finishReceiveFailure(
+                        workDir,
+                        LegacyMigrationState.Failed(BackupInspection.Unreadable, LegacyFailureStage.Inspection),
+                    )
                     return@launch
                 }
                 val rawItems = splitArchive(archive, outputDir, archProbe())
@@ -151,7 +197,10 @@ internal class LegacyMigrationController(
                 val importable = rawItems.filter { isImportable(it.inspection) }
                 rawItems.forEach { if (!isImportable(it.inspection)) it.file.delete() }
                 if (importable.isEmpty()) {
-                    finishReceiveFailure(workDir, LegacyMigrationState.Failed(failureReason(rawItems)))
+                    finishReceiveFailure(
+                        workDir,
+                        LegacyMigrationState.Failed(failureReason(rawItems), LegacyFailureStage.Inspection),
+                    )
                     return@launch
                 }
                 val incompatible = rawItems.filter { it.inspection is BackupInspection.ArchMismatch }
@@ -164,14 +213,20 @@ internal class LegacyMigrationController(
             } catch (_: SocketTimeoutException) {
                 finishReceiveFailure(workDir, LegacyMigrationState.Expired)
             } catch (_: LegacySpaceException) {
-                finishReceiveFailure(workDir, LegacyMigrationState.Failed(BackupInspection.NoSpace))
+                finishReceiveFailure(
+                    workDir,
+                    LegacyMigrationState.Failed(BackupInspection.NoSpace, stage),
+                )
             } catch (_: IllegalArgumentException) {
-                finishReceiveFailure(workDir, LegacyMigrationState.Failed(BackupInspection.Unsupported))
+                finishReceiveFailure(
+                    workDir,
+                    LegacyMigrationState.Failed(BackupInspection.Unsupported, stage),
+                )
             } catch (e: IOException) {
                 val reason = if (LegacyTransfer.mapWriteException(e) is LegacySpaceException) {
                     BackupInspection.NoSpace
                 } else BackupInspection.Unreadable
-                finishReceiveFailure(workDir, LegacyMigrationState.Failed(reason))
+                finishReceiveFailure(workDir, LegacyMigrationState.Failed(reason, stage))
             }
         }
         job.invokeOnCompletion {
@@ -192,6 +247,18 @@ internal class LegacyMigrationController(
         }
     }
 
+    /** Toggles one review row; out-of-range indices and non-Review states are ignored, and the
+     *  checked set belongs to this batch only — the next transfer starts fully checked again. */
+    fun setChecked(index: Int, selected: Boolean) {
+        synchronized(lock) {
+            val current = mutableState.value as? LegacyMigrationState.Review ?: return
+            if (index !in current.items.indices) return
+            mutableState.value = current.copy(
+                checked = if (selected) current.checked + index else current.checked - index,
+            )
+        }
+    }
+
     fun importSelected(indices: Set<Int>) {
         val review: LegacyMigrationState.Review
         val workDir: File?
@@ -201,6 +268,12 @@ internal class LegacyMigrationController(
             val current = mutableState.value as? LegacyMigrationState.Review ?: return
             selectedIndices = indices.filter { it in current.items.indices }.distinct().sorted()
             if (selectedIndices.isEmpty()) return
+            // Frozen records reject the whole submission before any environment is created;
+            // the source app being gone does not block an already received Review.
+            if (backend.snapshot.value.recordsFailure != null) {
+                failForRecords(currentWorkDir)
+                return
+            }
             review = current
             workDir = currentWorkDir
             mutableState.value = LegacyMigrationState.Importing
@@ -214,10 +287,18 @@ internal class LegacyMigrationController(
                 .toMutableSet()
             var succeeded = 0
             var failed = 0
+            var recordsBlocked = false
             try {
                 for (idx in selectedIndices) {
                     currentCoroutineContext().ensureActive()
-                    if (importItem(review.items[idx], pickedDir, takenNames)) succeeded++ else failed++
+                    when (importItem(review.items[idx], pickedDir, takenNames)) {
+                        ImportOutcome.Created -> succeeded++
+                        ImportOutcome.Failed -> failed++
+                        ImportOutcome.RecordsBlocked -> {
+                            failed++
+                            recordsBlocked = true
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 workDir?.let(::releaseWorkDir)
@@ -227,7 +308,14 @@ internal class LegacyMigrationController(
             synchronized(lock) {
                 if (!closed && currentWorkDir == workDir) {
                     currentWorkDir = null
-                    mutableState.value = LegacyMigrationState.Submitted(count = succeeded, failed = failed)
+                    mutableState.value = if (succeeded == 0) {
+                        LegacyMigrationState.Failed(
+                            BackupInspection.Unreadable,
+                            if (recordsBlocked) LegacyFailureStage.Records else LegacyFailureStage.Submission,
+                        )
+                    } else {
+                        LegacyMigrationState.Submitted(count = succeeded, failed = failed)
+                    }
                 }
             }
         }
@@ -238,6 +326,43 @@ internal class LegacyMigrationController(
 
     /** Losing the source app must never discard a transfer that already has a sender. */
     fun dismissIfWaiting() = dismissMatching { it is LegacyMigrationState.Waiting }
+
+    /** The foreground service's dataSync budget ended the receive window: expire only the
+     *  transfer [workDir] still owns. A Review or later state belongs to a finished receive —
+     *  the split files are needed for import — and a stale callback must never clear a newer
+     *  transfer's workDir. */
+    private fun expireReceive(workDir: File) {
+        val jobToCancel: Job?
+        synchronized(lock) {
+            if (closed || currentWorkDir != workDir) return
+            when (mutableState.value) {
+                is LegacyMigrationState.Waiting,
+                is LegacyMigrationState.Receiving,
+                is LegacyMigrationState.Reading -> Unit
+                else -> return
+            }
+            jobToCancel = activeJob
+            activeJob = null
+            currentWorkDir = null
+            mutableState.value = LegacyMigrationState.Expired
+        }
+        jobToCancel?.cancel()
+        scope.launch(ioDispatcher) {
+            jobToCancel?.join()
+            deleteTree(workDir.toPath())
+        }
+    }
+
+    /** Frozen environment records cannot take new environments; fail the pending submission
+     *  and drop the received split files. Caller holds [lock]. */
+    private fun failForRecords(workDir: File?) {
+        currentWorkDir = null
+        mutableState.value = LegacyMigrationState.Failed(
+            BackupInspection.Unreadable,
+            LegacyFailureStage.Records,
+        )
+        workDir?.let { dir -> scope.launch(ioDispatcher) { deleteTree(dir.toPath()) } }
+    }
 
     private fun dismissMatching(shouldDismiss: (LegacyMigrationState) -> Boolean) {
         val jobToCancel: Job?
@@ -274,15 +399,17 @@ internal class LegacyMigrationController(
         dirToClean?.let { deleteTree(it.toPath()) }
     }
 
+    private enum class ImportOutcome { Created, Failed, RecordsBlocked }
+
     private suspend fun importItem(
         item: ProbedBackup,
         pickedDir: File,
         takenNames: MutableSet<String>,
-    ): Boolean {
+    ): ImportOutcome {
         val inspection = item.inspection
         if (!isImportable(inspection) || !item.file.isFile) {
             item.file.delete()
-            return false
+            return ImportOutcome.Failed
         }
         val target = File(pickedDir, "legacy-${UUID.randomUUID()}.tar")
         var handedOff = false
@@ -302,12 +429,17 @@ internal class LegacyMigrationController(
                     Distribution.Termux, uniqueName, RuntimeKind.Termux,
                     null, null, null, null,
                 )
-                else -> return false.also { target.delete() }
+                else -> return ImportOutcome.Failed.also { target.delete() }
+            }
+            // Records may have frozen after the submission check; never create into them.
+            if (backend.snapshot.value.recordsFailure != null) {
+                target.delete()
+                return ImportOutcome.RecordsBlocked
             }
             val res = backend.createEnvironment(RegionCallOrigin.Person, request)
             if (res !is EnvironmentCreation.Created) {
                 target.delete()
-                return false
+                return ImportOutcome.Failed
             }
             createdEnv = true
             if (inspection is BackupInspection.TermuxEnv) {
@@ -315,22 +447,22 @@ internal class LegacyMigrationController(
                 claimedTermuxId = res.id
                 termuxImporter(res.id, target, compressionDetector(target), inspection.entryPrefix)
             }
-            return true
+            return ImportOutcome.Created
         } catch (e: CancellationException) {
             if (!createdEnv) target.delete()
             throw e
         } catch (e: IOException) {
             Log.w(TAG, "failed to stage legacy item", e)
             cleanupFailedHandoff(target, claimedTermuxId, createdEnv)
-            return false
+            return ImportOutcome.Failed
         } catch (e: IllegalStateException) {
             Log.w(TAG, "environment creation rejected", e)
             cleanupFailedHandoff(target, claimedTermuxId, createdEnv)
-            return false
+            return ImportOutcome.Failed
         } catch (e: IllegalArgumentException) {
             Log.w(TAG, "invalid legacy item", e)
             cleanupFailedHandoff(target, claimedTermuxId, createdEnv)
-            return false
+            return ImportOutcome.Failed
         } finally {
             if (handedOff) PickedBackups.endHandoff(target)
             if (item.file.exists()) item.file.delete()

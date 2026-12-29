@@ -19,6 +19,7 @@ import dev.zerotermux.environment.CloneJob
 import dev.zerotermux.environment.ExportJob
 import dev.zerotermux.environment.RootfsInstall
 import dev.zerotermux.environment.label
+import dev.zerotermux.settings.data.AppLanguages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -94,8 +95,8 @@ internal class RootfsInstallService : Service() {
                     cloneStates = c.second,
                 )
             }
-            combine(baseActivity, LegacyTransferActivity.active) { activity, legacyTransferActive ->
-                activity.copy(legacyTransferActive = legacyTransferActive)
+            combine(baseActivity, LegacyTransferActivity.stage) { activity, legacyStage ->
+                activity.copy(legacyTransferStage = legacyStage)
             }.collectLatest { show(it) }
         }
     }
@@ -164,7 +165,7 @@ internal class RootfsInstallService : Service() {
             exportStates = exporter.states.value,
             cloneActive = cloner.activeJobs.value > 0,
             cloneStates = cloner.states.value,
-            legacyTransferActive = LegacyTransferActivity.active.value,
+            legacyTransferStage = LegacyTransferActivity.stage.value,
         )
     }
 
@@ -249,8 +250,16 @@ internal class RootfsInstallService : Service() {
             }
             return Triple(cloneRunning.key, "clone", text)
         }
-        if (activity.legacyTransferActive) {
-            return Triple(null, "legacy_transfer", getString(R.string.install_phase_read))
+        val legacyStage = activity.legacyTransferStage
+        if (legacyStage != null) {
+            val res = when (legacyStage) {
+                LegacyTransferStage.Waiting -> R.string.import_legacy_notification_waiting
+                LegacyTransferStage.Receiving -> R.string.import_legacy_notification_receiving
+                LegacyTransferStage.Reading -> R.string.import_legacy_notification_reading
+            }
+            // A Service skips attachBaseContext, so on pre-13 getString() would resolve
+            // the system language; wrap applies the app's language pick.
+            return Triple(null, "legacy_transfer:$legacyStage", AppLanguages.wrap(this).getString(res))
         }
         // A job is running but has not published its phase yet.
         return Triple(null, "pending", getString(R.string.install_phase_download))
@@ -314,11 +323,11 @@ internal class RootfsInstallService : Service() {
         val exportStates: Map<Long, ExportJob> = emptyMap(),
         val cloneActive: Boolean = false,
         val cloneStates: Map<Long, CloneJob> = emptyMap(),
-        val legacyTransferActive: Boolean = false,
+        val legacyTransferStage: LegacyTransferStage? = null,
     ) {
         val anyActive: Boolean
             get() = rootfsActive || termuxActive || importActive || exportActive || cloneActive ||
-                legacyTransferActive
+                legacyTransferStage != null
     }
 
     private companion object {
@@ -328,6 +337,9 @@ internal class RootfsInstallService : Service() {
     }
 }
 
+/** The stage a legacy transfer reports to the install notification, in pipeline order. */
+internal enum class LegacyTransferStage { Waiting, Receiving, Reading }
+
 /**
  * Tracks an in-progress legacy ZeroTermux migration transfer so [RootfsInstallService] keeps the
  * process in the `dataSync` foreground state while the user switches to the old app and this
@@ -336,16 +348,15 @@ internal class RootfsInstallService : Service() {
 internal object LegacyTransferActivity {
     private const val TAG = "LegacyTransferActivity"
 
-    private val _active = MutableStateFlow(false)
-    val active: StateFlow<Boolean> = _active
+    private val _stage = MutableStateFlow<LegacyTransferStage?>(null)
+
+    /** Null while no transfer runs; otherwise the stage the service notification shows. */
+    val stage: StateFlow<LegacyTransferStage?> = _stage
 
     private var onTimeoutCallback: (() -> Unit)? = null
 
     fun begin(context: Context, onTimeout: () -> Unit) {
-        synchronized(this) {
-            onTimeoutCallback = onTimeout
-            _active.value = true
-        }
+        activate(onTimeout)
         val app = context.applicationContext
         try {
             ContextCompat.startForegroundService(
@@ -357,10 +368,33 @@ internal object LegacyTransferActivity {
         }
     }
 
+    /** The state half of [begin], split out so JVM tests can drive it without a Context. */
+    internal fun activate(onTimeout: () -> Unit) {
+        synchronized(this) {
+            onTimeoutCallback = onTimeout
+            _stage.value = LegacyTransferStage.Waiting
+        }
+    }
+
+    fun receiving() = advance(LegacyTransferStage.Receiving)
+
+    fun reading() = advance(LegacyTransferStage.Reading)
+
+    // Progress can arrive after end(); only a live transfer may advance, and only forward,
+    // so a late callback can neither revive the notification nor regress the shown stage.
+    private fun advance(next: LegacyTransferStage) {
+        synchronized(this) {
+            val current = _stage.value
+            if (current != null && next.ordinal > current.ordinal) {
+                _stage.value = next
+            }
+        }
+    }
+
     fun end() {
         synchronized(this) {
             onTimeoutCallback = null
-            _active.value = false
+            _stage.value = null
         }
     }
 
@@ -368,7 +402,7 @@ internal object LegacyTransferActivity {
         val callback = synchronized(this) {
             val cb = onTimeoutCallback
             onTimeoutCallback = null
-            _active.value = false
+            _stage.value = null
             cb
         }
         callback?.invoke()

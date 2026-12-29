@@ -38,7 +38,8 @@ internal class LegacySpaceException(
 internal object LegacyTransfer {
 
     private const val TOKEN_BYTES = 16
-    private const val ACCEPT_TIMEOUT_MS = 5 * 60 * 1000L
+    /** The single window a sender has to connect; the migration page's countdown shares it. */
+    internal const val ACCEPT_TIMEOUT_MS = 5 * 60 * 1000L
     private const val HANDSHAKE_TIMEOUT_MS = 5_000
     private const val STREAM_TIMEOUT_MS = 30_000
     private const val MAX_HANDSHAKE_LINE_BYTES = 128

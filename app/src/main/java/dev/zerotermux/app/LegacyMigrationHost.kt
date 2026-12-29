@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import dev.zerotermux.common.stringResource
 import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.label
+import kotlinx.coroutines.delay
 
 /** One action for all three entry points, including when the source changes in split screen. */
 @Composable
@@ -83,11 +85,21 @@ internal fun rememberLegacyImport(controller: LegacyMigrationController): (() ->
 }
 
 @Composable
-internal fun LegacyMigrationHost(controller: LegacyMigrationController, onRetry: (() -> Boolean)?) {
+internal fun LegacyMigrationHost(
+    controller: LegacyMigrationController,
+    onRetry: (() -> Boolean)?,
+    showLocal: Boolean,
+) {
     val state by controller.state.collectAsStateWithLifecycle()
     if (state == LegacyMigrationState.Idle) return
-    val review = state as? LegacyMigrationState.Review
-    var checked by remember(review) { mutableStateOf(review?.items?.indices?.toSet().orEmpty()) }
+    val waiting = state as? LegacyMigrationState.Waiting
+    val remaining by produceState(0, waiting) {
+        value = if (waiting == null || waiting.command.isEmpty()) 0 else controller.remainingSeconds(waiting)
+        while (waiting != null && value > 0) {
+            delay(1_000)
+            value = controller.remainingSeconds(waiting)
+        }
+    }
     val title = stringResource(R.string.import_legacy_title)
     val copy = rememberCopyConfirmation(LocalContext.current)
     val importing = state == LegacyMigrationState.Importing
@@ -104,7 +116,15 @@ internal fun LegacyMigrationHost(controller: LegacyMigrationController, onRetry:
                 ) {
                     when (page) {
                         LegacyMigrationState.Idle -> Unit
-                        is LegacyMigrationState.Waiting -> Text(stringResource(R.string.import_legacy_steps))
+                        is LegacyMigrationState.Waiting -> {
+                            if (page.command.isEmpty()) {
+                                Text(stringResource(R.string.import_legacy_preparing))
+                            } else {
+                                Text(stringResource(R.string.import_legacy_steps))
+                                val clock = "${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}"
+                                Text(stringResource(R.string.import_legacy_remaining, keepTogether(clock)))
+                            }
+                        }
                         is LegacyMigrationState.Receiving -> {
                             Text(stringResource(R.string.import_legacy_receiving, formatBytes(page.bytes)))
                             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -129,10 +149,10 @@ internal fun LegacyMigrationHost(controller: LegacyMigrationController, onRetry:
                                     else stringResource(R.string.termux_default_environment)
                                 CheckRow(
                                     label = keepTogether(name),
-                                    checked = index in checked,
+                                    checked = index in page.checked,
                                     supporting = facts(kind.takeIf { it != name }, formatBytes(item.file.length())),
                                 ) { selected ->
-                                    checked = if (selected) checked + index else checked - index
+                                    controller.setChecked(index, selected)
                                 }
                             }
                             page.incompatible.forEach { item ->
@@ -150,18 +170,19 @@ internal fun LegacyMigrationHost(controller: LegacyMigrationController, onRetry:
                             }
                         }
                         LegacyMigrationState.Expired -> Text(stringResource(R.string.import_legacy_expired))
-                        is LegacyMigrationState.Failed -> Text(when (val reason = page.reason) {
-                            BackupInspection.NoSpace -> stringResource(R.string.import_no_space)
-                            is BackupInspection.ArchMismatch -> stringResource(
-                                R.string.import_arch_mismatch, reason.packageArch.name.lowercase(),
-                                reason.deviceArch.name.lowercase(),
-                            )
-                            BackupInspection.Unsupported -> stringResource(R.string.unsupported_import)
-                            else -> stringResource(R.string.import_legacy_failed)
-                        })
+                        is LegacyMigrationState.Failed -> Text(migrationFailureText(page))
                         is LegacyMigrationState.Submitted -> {
                             Text(
-                                stringResource(R.string.import_legacy_submitted, page.count),
+                                if (showLocal) {
+                                    stringResource(R.string.import_legacy_submitted, page.count)
+                                } else {
+                                    stringResource(
+                                        R.string.import_legacy_submitted_hidden,
+                                        page.count,
+                                        keepTogether(stringResource(R.string.show_local_environments)),
+                                        keepTogether(stringResource(R.string.home_display)),
+                                    )
+                                },
                                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             )
                             if (page.failed > 0) Text(stringResource(R.string.import_legacy_skipped, page.failed))
@@ -174,20 +195,24 @@ internal fun LegacyMigrationHost(controller: LegacyMigrationController, onRetry:
             StateSwap(state, contentKey = { it::class }) { page ->
                 when (page) {
                     is LegacyMigrationState.Waiting -> ActionTextButton(
-                        enabled = page.command.isNotEmpty(),
-                        onClick = { copy.copy(title, page.command, item = "migration", sensitive = true) },
+                        enabled = page.command.isNotEmpty() && remaining > 0,
+                        onClick = {
+                            if (controller.state.value === page && controller.remainingSeconds(page) > 0) {
+                                copy.copy(title, page.command, item = "migration", sensitive = true)
+                            }
+                        },
                     ) {
                         StateSwap(copy.copied != null) { copied ->
                             Text(stringResource(if (copied) R.string.copied else R.string.import_legacy_copy))
                         }
                     }
-                    is LegacyMigrationState.Review -> Reveal(visible = checked.isNotEmpty()) {
-                        ActionTextButton(onClick = { controller.importSelected(checked) }) {
+                    is LegacyMigrationState.Review -> Reveal(visible = page.checked.isNotEmpty()) {
+                        ActionTextButton(onClick = { controller.importSelected(page.checked) }) {
                             Text(stringResource(R.string.start_import))
                         }
                     }
                     is LegacyMigrationState.Failed, LegacyMigrationState.Expired ->
-                        Reveal(visible = onRetry != null) {
+                        Reveal(visible = onRetry != null && page.canRetryTransfer()) {
                             ActionTextButton(onClick = { onRetry?.invoke() }) { Text(stringResource(R.string.retry)) }
                         }
                     is LegacyMigrationState.Submitted ->
@@ -198,8 +223,39 @@ internal fun LegacyMigrationHost(controller: LegacyMigrationController, onRetry:
         },
         dismissButton = {
             Reveal(visible = !importing && state !is LegacyMigrationState.Submitted) {
-                ActionTextButton(onClick = controller::dismiss) { Text(stringResource(R.string.cancel)) }
+                ActionTextButton(onClick = controller::dismiss) {
+                    StateSwap(state is LegacyMigrationState.Failed || state == LegacyMigrationState.Expired) { ended ->
+                        Text(stringResource(if (ended) R.string.close else R.string.cancel))
+                    }
+                }
             }
+        },
+    )
+}
+
+internal fun LegacyMigrationState.canRetryTransfer(): Boolean = when (this) {
+    LegacyMigrationState.Expired -> true
+    is LegacyMigrationState.Failed -> stage != LegacyFailureStage.Records &&
+        stage != LegacyFailureStage.Submission &&
+        reason !is BackupInspection.ArchMismatch && reason != BackupInspection.Unsupported
+    else -> false
+}
+
+@Composable
+private fun migrationFailureText(failure: LegacyMigrationState.Failed): String = when (val reason = failure.reason) {
+    BackupInspection.NoSpace -> stringResource(R.string.import_legacy_no_space)
+    is BackupInspection.ArchMismatch -> stringResource(
+        R.string.import_arch_mismatch, reason.packageArch.name.lowercase(), reason.deviceArch.name.lowercase(),
+    )
+    else -> stringResource(
+        when (failure.stage) {
+            LegacyFailureStage.Preparation -> R.string.import_legacy_prepare_failed
+            LegacyFailureStage.Transfer -> R.string.import_legacy_failed
+            LegacyFailureStage.Inspection -> if (reason == BackupInspection.Unsupported) {
+                R.string.import_legacy_unrecognized
+            } else R.string.import_legacy_inspection_failed
+            LegacyFailureStage.Submission -> R.string.import_legacy_not_queued
+            LegacyFailureStage.Records -> R.string.import_legacy_records_failed
         },
     )
 }
