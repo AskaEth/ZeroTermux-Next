@@ -765,6 +765,78 @@ class FullBackupTreeTest {
         assertFalse(DataSwap(listOf(root)).hasJournal())
     }
 
+    @Test
+    fun `an import that cancels after writing root data aborts the su sink without finishing`() {
+        val staging = temp.newFolder("abort-staging").toPath()
+        val pkg = packageOf(
+            manifest(suRoots = listOf("data/files/environments/5/rootfs"), dataBytes = 100),
+            listOf(
+                dir("data/files/environments/5/rootfs"),
+                fileEntry("data/files/environments/5/rootfs/etc-issue", "root"),
+                fileEntry("data/files/plain.txt", "plain"),
+            ),
+        )
+        val sink = FakeSuSink()
+        var entries = 0
+        try {
+            importer.restore(
+                ByteArrayInputStream(pkg), passphrase,
+                dataStaging = staging, externalStaging = null,
+                su = FakeSuSinkFactory(sink),
+                attributes = HostTreeAttributes,
+                checks = RestoreChecks {},
+                dataReserved = emptySet(), externalReserved = emptySet(),
+                onProgress = {},
+                isCancelled = { ++entries >= 4 },
+            )
+            fail("expected cancellation")
+        } catch (_: CancellationException) {
+            // Expected: cancelling mid-restore must abort the su archive instead of committing it.
+        }
+        assertTrue(sink.aborted)
+        assertFalse(sink.finished)
+    }
+
+    @Test
+    fun `a corrupted journal or leftover old directory stops the switch without overwriting live data`() {
+        val liveBad = temp.newFolder("bad-journal").toPath()
+        val rootBad = SwapRoot(liveBad)
+        Files.createDirectories(liveBad.resolve("files"))
+        Files.write(liveBad.resolve("files/keep.txt"), "keep".toByteArray())
+        Files.createDirectories(rootBad.staging.resolve("files"))
+        Files.write(rootBad.staging.resolve("files/new.txt"), "new".toByteArray())
+        Files.createDirectories(rootBad.control)
+        Files.write(rootBad.control.resolve(DataSwap.JOURNAL), "{".toByteArray())
+
+        try {
+            DataSwap(listOf(rootBad)).run()
+            fail("expected IOException for unreadable journal")
+        } catch (_: IOException) {
+            // Expected: a truncated journal cannot run and must leave live and staging intact.
+        }
+        assertEquals("keep", String(Files.readAllBytes(liveBad.resolve("files/keep.txt"))))
+        assertEquals("new", String(Files.readAllBytes(rootBad.staging.resolve("files/new.txt"))))
+
+        val liveConflict = temp.newFolder("old-conflict").toPath()
+        val rootConflict = SwapRoot(liveConflict)
+        Files.createDirectories(liveConflict.resolve("files"))
+        Files.write(liveConflict.resolve("files/keep.txt"), "keep".toByteArray())
+        Files.createDirectories(rootConflict.staging.resolve("files"))
+        Files.write(rootConflict.staging.resolve("files/new.txt"), "new".toByteArray())
+        val swap = DataSwap(listOf(rootConflict))
+        swap.writeJournal()
+        Files.createDirectories(rootConflict.old.resolve("files"))
+
+        try {
+            swap.run()
+            fail("expected IOException when old directory already exists")
+        } catch (_: IOException) {
+            // Expected: refuse to overwrite an existing backup in old/.
+        }
+        assertEquals("keep", String(Files.readAllBytes(liveConflict.resolve("files/keep.txt"))))
+        assertEquals("new", String(Files.readAllBytes(rootConflict.staging.resolve("files/new.txt"))))
+    }
+
     // ---- helpers -------------------------------------------------------------
 
     private fun manifest(
@@ -853,6 +925,7 @@ class FullBackupTreeTest {
     private class FakeSuSink : SuArchiveSink {
         val bytes = ByteArrayOutputStream()
         var finished = false
+        var aborted = false
         val names: List<String>
             get() = TarArchiveInputStream(ByteArrayInputStream(bytes.toByteArray())).let { tar ->
                 generateSequence { tar.nextEntry }.map { it.name.removeSuffix("/") }.toList()
@@ -862,7 +935,9 @@ class FullBackupTreeTest {
             finished = true
         }
 
-        override fun abort() = Unit
+        override fun abort() {
+            aborted = true
+        }
     }
 
     private class FakeSuSinkFactory(private val sink: FakeSuSink) : SuArchiveSinkFactory {
