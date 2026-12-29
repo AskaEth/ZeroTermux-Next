@@ -9,6 +9,8 @@ import org.connectbot.terminal.TerminalDecorationRule
 import org.connectbot.terminal.TerminalDecorationStyle
 import org.connectbot.terminal.TerminalDecorations
 import org.connectbot.terminal.TerminalLine
+import org.connectbot.terminal.TerminalTextMatcher
+import org.connectbot.terminal.ViewportDecorations
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -45,8 +47,11 @@ class TermlibDecorationsTest {
         TerminalDecorationRule.Pattern(id, DecorationPattern.compile(regex), style, clickable)
 
     /** Columns of [row] each match covers, as one string per cell: '.' for none, else the rule id's first letter. */
-    private fun cover(decorations: TerminalDecorations, lines: List<TerminalLine>): List<String> {
-        val viewport = decorations.decorate(lines)
+    private fun cover(decorations: TerminalDecorations, lines: List<TerminalLine>): List<String> =
+        cover(decorations.decorate(lines), lines)
+
+    /** The same coverage map for an already-built [viewport]. */
+    private fun cover(viewport: ViewportDecorations, lines: List<TerminalLine>): List<String> {
         return lines.indices.map { row ->
             val decorated = viewport.row(row)
             (0 until lines[row].cells.size).joinToString("") { col ->
@@ -167,5 +172,73 @@ class TermlibDecorationsTest {
         val width = TerminalDecorations.MAX_MATCHES_PER_LINE + 10
         val viewport = rules.decorate(listOf(line("a".repeat(width), width = width)))
         assertEquals(TerminalDecorations.MAX_MATCHES_PER_LINE, viewport.matches.size)
+    }
+
+    @Test
+    fun `unchanged lines replay cached spans when the viewport scrolls`() {
+        var scans = 0
+        val inner = DecorationPattern.compile("error")
+        val matcher = TerminalTextMatcher { text, from -> scans++; inner.find(text, from) }
+        val rules = TerminalDecorations.of(
+            listOf(TerminalDecorationRule.Pattern("err", matcher, red, clickable = true)),
+        )
+        val hitA = line("error kept a", width = 14)
+        val plain = line("plain text", width = 14)
+        val hitC = line("error kept c", width = 14)
+        val warm = rules.decorate(listOf(hitA, plain, hitC))
+        assertEquals(TerminalDecorationClick("err", "error"), warm.clickAt(0, 1))
+        scans = 0
+        var ticks = 0
+        // The window moved one row down: the kept lines are the same cell instances.
+        val scrolled = rules.decorate(
+            listOf(plain, hitC, line("error new", width = 14)),
+            clock = { ticks++; 0L },
+        )
+        // Only the new line's text was matched; the kept lines came from the line cache, which
+        // never consults the match budget.
+        assertEquals(2, scans)
+        assertEquals(2, ticks)
+        assertNull(scrolled.row(0))
+        assertEquals(red, scrolled.row(1)?.styleAt(1))
+        assertEquals(TerminalDecorationClick("err", "error"), scrolled.clickAt(2, 1))
+    }
+
+    @Test
+    fun `the same cells regrouped by soft wraps are matched again`() {
+        var scans = 0
+        val inner = DecorationPattern.compile("foobar")
+        val matcher = TerminalTextMatcher { text, from -> scans++; inner.find(text, from) }
+        val rules = TerminalDecorations.of(listOf(TerminalDecorationRule.Pattern("join", matcher, red)))
+        // One PackedCells instance behind two row wrappers; only softWrapped differs.
+        val packed = line("foo", width = 3).cells
+        val tail = line("bar", width = 3)
+        val wrapped = TerminalLine(row = 0, cells = packed, softWrapped = true)
+        val joined = rules.decorate(listOf(wrapped, tail))
+        assertEquals(listOf("jjj", "jjj"), cover(joined, listOf(wrapped, tail)))
+        scans = 0
+        val hard = TerminalLine(row = 0, cells = packed, softWrapped = false)
+        val split = rules.decorate(listOf(hard, tail))
+        assertEquals(listOf("...", "..."), cover(split, listOf(hard, tail)))
+        // "foo" and "bar" were scanned once each; the joined line's entry was not reused.
+        assertEquals(2, scans)
+    }
+
+    @Test
+    fun `changed rows are matched again and clicks report the new text`() {
+        var scans = 0
+        val inner = DecorationPattern.compile("error|failure")
+        val matcher = TerminalTextMatcher { text, from -> scans++; inner.find(text, from) }
+        val rules = TerminalDecorations.of(
+            listOf(TerminalDecorationRule.Pattern("msg", matcher, red, clickable = true)),
+        )
+        val stable = line("stable row", width = 14)
+        val before = rules.decorate(listOf(line("an error here", width = 14), stable))
+        assertEquals(TerminalDecorationClick("msg", "error"), before.clickAt(0, 3))
+        scans = 0
+        val after = rules.decorate(listOf(line("a failure here", width = 14), stable))
+        assertEquals(TerminalDecorationClick("msg", "failure"), after.clickAt(0, 3))
+        assertNull(after.row(1))
+        // Only the changed row's text was matched; the unchanged row replayed its entry.
+        assertEquals(2, scans)
     }
 }

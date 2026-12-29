@@ -278,10 +278,10 @@ index 23c9c21..7cdfad7 100644
                          }
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalDecorations.kt b/lib/src/main/java/org/connectbot/terminal/TerminalDecorations.kt
 new file mode 100644
-index 0000000..6db758d
+index 0000000..409b49c
 --- /dev/null
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalDecorations.kt
-@@ -0,0 +1,431 @@
+@@ -0,0 +1,559 @@
 +/*
 + * ConnectBot Terminal
 + * Copyright 2026 ZeroTermux-Next contributors
@@ -391,6 +391,8 @@ index 0000000..6db758d
 +    private val matchCache = object : LinkedHashMap<String, IntArray>(64, 0.75f, true) {
 +        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, IntArray>?): Boolean = size > CACHED_LINES
 +    }
++    private val lineCache = LinkedHashMap<LineKey, LineEntry>(64, 0.75f, true)
++    private var cachedLineCost = 0
 +
 +    internal val isEmpty: Boolean get() = rules.isEmpty()
 +
@@ -409,6 +411,13 @@ index 0000000..6db758d
 +
 +        /** Logical lines whose matches stay cached, a few screens' worth. */
 +        private const val CACHED_LINES = 512
++
++        /**
++         * Retained size all cached lines may total, in characters of match text, span ints and
++         * one unit per match: a full cache of ordinary lines stays well under it, while long
++         * lines with dense matches cannot pin unbounded strings and span arrays.
++         */
++        private const val MAX_CACHED_LINE_COST = 128 * 1024
 +
 +        val None = TerminalDecorations(emptyList())
 +
@@ -454,25 +463,53 @@ index 0000000..6db758d
 +
 +    /** Adds the pattern matches of rows [first]..[last]; false when they were left for a later frame. */
 +    private fun decoratePatterns(builder: ViewportBuilder, first: Int, last: Int, budget: MatchBudget): Boolean {
++        val key = LineKey(builder.lines, first, last)
++        val entry = lineCache[key]
++        if (entry != null) {
++            entry.replay(builder, first)
++            return true
++        }
 +        val text = LogicalLineText(builder.lines, first, last, scratch)
-+        if (text.value.isEmpty()) return true
++        if (text.value.isEmpty()) {
++            rememberLine(key, LineEntry.EMPTY)
++            return true
++        }
 +        val found = matchCache[text.value] ?: if (budget.allowsAnother()) {
 +            matchAll(text.value).also { matchCache[text.value] = it }
 +        } else {
 +            return false
 +        }
++        val matches = ArrayList<DecorationMatch>(found.size / 3)
++        val spans = IntBuf()
 +        var i = 0
 +        while (i < found.size) {
 +            val rule = rules[found[i]] as TerminalDecorationRule.Pattern
-+            builder.addMatch(found[i], rule, text, found[i + 1], found[i + 2])
++            matches += builder.addMatch(found[i], rule, text, found[i + 1], found[i + 2], spans)
 +            i += 3
 +        }
++        rememberLine(key, LineEntry(matches, spans.toIntArray()))
 +        return true
++    }
++
++    /**
++     * Retains [entry] under [key], evicting the least recently used lines once the cache holds
++     * more than [CACHED_LINES] lines or [MAX_CACHED_LINE_COST] retained units. An entry too big
++     * to ever fit is drawn but not kept, so one dense line cannot crowd out the rest.
++     */
++    private fun rememberLine(key: LineKey, entry: LineEntry) {
++        if (entry.cost > MAX_CACHED_LINE_COST) return
++        val replaced = lineCache.put(key, entry)
++        cachedLineCost += entry.cost - (replaced?.cost ?: 0)
++        val eldest = lineCache.entries.iterator()
++        while ((lineCache.size > CACHED_LINES || cachedLineCost > MAX_CACHED_LINE_COST) && eldest.hasNext()) {
++            cachedLineCost -= eldest.next().value.cost
++            eldest.remove()
++        }
 +    }
 +
 +    /** Every pattern rule's matches in [text], as (rule, start, end) triples in rule order. */
 +    private fun matchAll(text: String): IntArray {
-+        val out = ArrayList<Int>()
++        val out = IntBuf()
 +        for (index in rules.indices) {
 +            val rule = rules[index] as? TerminalDecorationRule.Pattern ?: continue
 +            var from = 0
@@ -485,9 +522,9 @@ index 0000000..6db758d
 +                    from = start + 1
 +                    continue
 +                }
-+                out += index
-+                out += start
-+                out += end
++                out.add(index)
++                out.add(start)
++                out.add(end)
 +                count++
 +                from = end
 +            }
@@ -512,6 +549,21 @@ index 0000000..6db758d
 +    }
 +}
 +
++/** Growable int storage that never boxes; [array] may be replaced as it grows. */
++private class IntBuf {
++    var array = IntArray(64)
++        private set
++    var size = 0
++        private set
++
++    fun add(value: Int) {
++        if (size == array.size) array = array.copyOf(array.size * 2)
++        array[size++] = value
++    }
++
++    fun toIntArray(): IntArray = array.copyOf(size)
++}
++
 +/**
 + * The text of rows [first]..[last] as one string. Built from the cells rather than
 + * [TerminalLine.columnText], which repeats a wide character in its continuation column and so
@@ -520,6 +572,9 @@ index 0000000..6db758d
 + */
 +internal class LogicalLineText(private val lines: List<TerminalLine>, private val first: Int, private val last: Int, scratch: StringBuilder) {
 +    val value: String
++
++    /** The first row's index in the viewport's line list; recorded match spans are relative to it. */
++    val baseRow: Int get() = first
 +    private var rows: IntArray? = null
 +    private var columns: IntArray? = null
 +
@@ -619,7 +674,7 @@ index 0000000..6db758d
 +    private val markerRules = IntArray(lines.size) { Int.MAX_VALUE }
 +
 +    /** Claims cells [start, end) of [row] for the latest match unless an earlier rule holds them. */
-+    private fun paint(row: Int, start: Int, end: Int) {
++    fun paint(row: Int, start: Int, end: Int) {
 +        val width = lines[row].cells.size
 +        val target = cells[row] ?: IntArray(width).also { cells[row] = it }
 +        val id = matches.size
@@ -630,8 +685,23 @@ index 0000000..6db758d
 +        }
 +    }
 +
-+    fun addMatch(ruleIndex: Int, rule: TerminalDecorationRule.Pattern, text: LogicalLineText, start: Int, end: Int) {
-+        matches += DecorationMatch(ruleIndex, rule.id, rule.style, rule.clickable, text.value.substring(start, end))
++    /**
++     * Draws [start, end) of [text] for [rule] and records the painted spans into [spanSink]: a
++     * segment count, then that many (row offset, first column, end column) triples.
++     */
++    fun addMatch(
++        ruleIndex: Int,
++        rule: TerminalDecorationRule.Pattern,
++        text: LogicalLineText,
++        start: Int,
++        end: Int,
++        spanSink: IntBuf,
++    ): DecorationMatch {
++        val match = DecorationMatch(ruleIndex, rule.id, rule.style, rule.clickable, text.value.substring(start, end))
++        matches += match
++        val countAt = spanSink.size
++        spanSink.add(0)
++        var segments = 0
 +        var index = start
 +        while (index < end) {
 +            val row = text.row(index)
@@ -639,9 +709,21 @@ index 0000000..6db758d
 +            var lastIndex = index
 +            while (lastIndex + 1 < end && text.row(lastIndex + 1) == row) lastIndex++
 +            val lastCol = text.column(lastIndex)
-+            paint(row, first, lastCol + lines[row].cells.width(lastCol).coerceAtLeast(1))
++            val endCol = lastCol + lines[row].cells.width(lastCol).coerceAtLeast(1)
++            paint(row, first, endCol)
++            spanSink.add(row - text.baseRow)
++            spanSink.add(first)
++            spanSink.add(endCol)
++            segments++
 +            index = lastIndex + 1
 +        }
++        spanSink.array[countAt] = segments
++        return match
++    }
++
++    /** A match a cached logical line already worked out; its spans are replayed by the caller. */
++    fun addMatch(match: DecorationMatch) {
++        matches += match
 +    }
 +
 +    fun addLinks(row: Int, ruleIndex: Int, rule: TerminalDecorationRule.Osc8Links) {
@@ -668,6 +750,52 @@ index 0000000..6db758d
 +            if (cells[row] == null && marker == null) null else RowDecorations(viewport, cells[row], marker ?: Color.Unspecified)
 +        }
 +        return viewport
++    }
++}
++
++/**
++ * Rows of one logical line by cell identity. PackedCells instances are immutable and the emulator
++ * reuses them while a row is unchanged, so the same instances in the same order always give the
++ * same text, the same character-to-cell map and the same matches.
++ */
++private class LineKey(lines: List<TerminalLine>, first: Int, last: Int) {
++    private val cells = Array(last - first + 1) { lines[first + it].cells }
++    private val hash = cells.fold(0) { acc, cell -> 31 * acc + System.identityHashCode(cell) }
++
++    override fun equals(other: Any?): Boolean =
++        other is LineKey && cells.size == other.cells.size &&
++            cells.indices.all { cells[it] === other.cells[it] }
++
++    override fun hashCode(): Int = hash
++}
++
++/**
++ * What one logical line draws, worked out once per set of cell instances: the matches in rule
++ * order and, flattened into [spans], per match a segment count followed by that many
++ * (row offset, first column, end column) triples paint() needs. Rows scroll, so spans keep
++ * the row's offset inside the logical line and replay adds the current one.
++ */
++private class LineEntry(
++    val matches: List<DecorationMatch>,
++    val spans: IntArray,
++) {
++    /** What the entry costs the cache: match text, one unit per match and the span ints. */
++    val cost = matches.sumOf { it.text.length + 1 } + spans.size
++
++    fun replay(builder: ViewportBuilder, baseRow: Int) {
++        var at = 0
++        for (match in matches) {
++            builder.addMatch(match)
++            val segments = spans[at++]
++            for (segment in 0 until segments) {
++                builder.paint(baseRow + spans[at], spans[at + 1], spans[at + 2])
++                at += 3
++            }
++        }
++    }
++
++    companion object {
++        val EMPTY = LineEntry(emptyList(), IntArray(0))
 +    }
 +}
 +
