@@ -16,7 +16,6 @@ import dev.zerotermux.environment.data.environmentLaunchSpec
 import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.LaunchSpec
-import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.environment.SessionStart
 import dev.zerotermux.environment.data.sessionStartDefaults
 import dev.zerotermux.plugins.PluginSessionContext
@@ -56,17 +55,24 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * A session gets its process on first [transport] call and keeps it until [close] or
  * [retain] drops it; the process's own exit only marks the transport ended, the record
- * stays so the tab can show it. Environments without real files return null and the caller
- * attaches an already-ended transport — the boundary is the files on disk, not a flag.
+ * stays so the tab can show it. A close request kills the shell at once, but the process's
+ * liveness bookkeeping — and with it the environment's protection against file-replacing
+ * jobs — is released only when [TerminalTransport.exitStatus] reports the reap. Environments
+ * without real files return null and the caller attaches an already-ended transport — the
+ * boundary is the files on disk, not a flag.
  */
-internal class SessionHost(context: Context) : ImportSessionGuard {
+internal class SessionHost(
+    private val filesDir: File,
+    private val filesPresent: (LinuxEnvironment) -> Boolean,
+    private val specFor: (TerminalSession, LinuxEnvironment, RuntimeProfile?, SessionStart?) -> LaunchSpec?,
+    private val defaultsFor: (LinuxEnvironment, RuntimeProfile?) -> SessionStart?,
+    private val spawnProcess: (LaunchSpec, TerminalSize) -> SpawnedProcess,
+    private val startService: () -> Unit,
+    private val exitWaitMs: Long = EXIT_WAIT_MS,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) : ImportSessionGuard {
 
-    private val appContext = context.applicationContext
-    private val paths: RuntimePaths = runtimePaths(appContext)
-    // su is re-resolved per launch, not taken from the cached paths: KernelSU's su
-    // appears only for authorized uids and that answer can change while the app runs.
-    private fun suPaths(): RuntimePaths = paths.copy(suPath = findSuPath())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val outputObservers = SessionOutputObservers(this, scope)
 
     @Volatile
     var onSessionOpened: ((sessionId: Long, environmentId: Long) -> Unit)? = null
@@ -99,8 +105,6 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     @Volatile
     private var programs: PluginPrograms? = null
 
-    private val outputObservers = SessionOutputObservers(this, scope)
-
     /**
      * Sessions the person opened, in the app or on the remote web page, with what
      * `session.close@1` tells about them: only these go through the session regions.
@@ -114,7 +118,15 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     private val streamHubs = mutableMapOf<Long, SessionStreams>()
     private val sessions = mutableMapOf<Long, TerminalTransport>()
     /** Sessions whose process is still alive; an exited one keeps its tab but not the service. */
-    private val live = mutableMapOf<Long, PtyProcess>()
+    private val live = mutableMapOf<Long, SpawnedProcess>()
+    /**
+     * Sessions whose close was requested while their process has not been reaped. Their
+     * liveness bookkeeping — [live], [liveEnvironments], the running count — is released
+     * only when [TerminalTransport.exitStatus] reports the exit, so a backup, clone or
+     * restart still sees the environment as live while the child is dying; a timeout in
+     * [closeAndWait] never releases it early.
+     */
+    private val ending = mutableSetOf<Long>()
     /** The environment each live process belongs to; file-replacing jobs read it first. */
     private val liveEnvironments = mutableMapOf<Long, Long>()
     /** The environment record each live process was launched with, for the stream links' session records. */
@@ -150,7 +162,8 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     /** A retained tab whose shell has stopped, including one stopped before its first attach. */
     @Synchronized
     fun isStopped(sessionId: Long): Boolean =
-        sessionId in sessions && (sessionId !in live || exitCode(sessionId) != null)
+        sessionId in sessions &&
+            (sessionId in ending || sessionId !in live || exitCode(sessionId) != null)
 
     /**
      * The guest directory a new Termux session opened from [sessionId] starts in: where that
@@ -158,7 +171,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
      * directory is outside the environment's binds.
      */
     @Synchronized
-    fun startDirectoryFrom(sessionId: Long): String? = live[sessionId]?.guestWorkingDirectory()
+    fun startDirectoryFrom(sessionId: Long): String? = live[sessionId]?.guestWorkingDirectory?.invoke()
 
     /** Pins [override]'s spec to [sessionId]; it applies to the session's first launch. */
     @Synchronized
@@ -169,8 +182,10 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     /**
      * Starts the session's process without handing out the transport — the environment
      * backend's "start" path, which must have a real process before it may say Running.
-     * An exited process is replaced by a fresh one. False when the environment has no files
-     * or the launch itself failed.
+     * An exited process is replaced by a fresh one — but only once its child has been
+     * reaped; a same-id spawn while the old one is still booked as live is refused, so
+     * the dying child's bookkeeping is never orphaned. False when the environment has no
+     * files, the launch itself failed, or that reap is still pending.
      */
     @Synchronized
     fun ensure(
@@ -189,7 +204,11 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             if (!isStopped(session.id)) return true
             stop(session.id)
         }
-        if (!environmentFilesPresent(appContext.filesDir, environment)) return false
+        // The session's previous child may still be awaiting reap; a same-id spawn now
+        // would overwrite its bookkeeping and free the environment while it lives on.
+        // The caller retries once the exit watcher releases it.
+        if (session.id in live) return false
+        if (!filesPresent(environment)) return false
         // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a
         // spawn — the backend turns false into the environment's failed state, not a crash.
         val spec = try {
@@ -200,13 +219,13 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
             return false
         } ?: return false
         onEnvironmentActive?.invoke(environment)
-        val process = try {
-            PtyProcess.start(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
+        val spawned = try {
+            spawnProcess(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
         } catch (e: IOException) {
             onLaunchFailure(spec.executable, e)
             return false
         }
-        register(session.id, process, environment)
+        register(session.id, spawned, environment)
         return true
     }
 
@@ -236,18 +255,21 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         profile: RuntimeProfile?,
         start: SessionStart?,
     ): TerminalTransport? {
-        if (!environmentFilesPresent(appContext.filesDir, environment)) return null
+        // The same reap rule as ensure(): while the session's previous child is still
+        // booked as live, a new spawn would orphan its exit bookkeeping.
+        if (session.id in live) return FailedTransport
+        if (!filesPresent(environment)) return null
         // Building the spec writes the session's DNS and /proc stand-ins, so it fails like a spawn.
-        val process = try {
+        val spawned = try {
             val spec = launchSpec(session, environment, profile, start) ?: return null
             onEnvironmentActive?.invoke(environment)
-            PtyProcess.start(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
+            spawnProcess(spec, TerminalSize(INITIAL_COLUMNS, INITIAL_ROWS))
         } catch (e: Exception) {
             Log.w(TAG, "session ${session.id} could not start its process", e)
             return FailedTransport
         }
-        register(session.id, process, environment)
-        return process
+        register(session.id, spawned, environment)
+        return spawned.transport
     }
 
     /**
@@ -291,7 +313,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         origin: RegionCallOrigin,
     ): TerminalTransport? {
         try {
-            val defaults = withContext(Dispatchers.IO) { sessionStartDefaults(paths, environment, profile) }
+            val defaults = withContext(Dispatchers.IO) { defaultsFor(environment, profile) }
                 ?: return withContext(Dispatchers.IO) { transport(session, environment, profile) }
             // Programs that rewrite or observe streams come up now, so their links see the first byte.
             programs?.let {
@@ -393,23 +415,21 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     fun transport(sessionId: Long): ObservableTransport? = sessions[sessionId] as? ObservableTransport
 
     /** Books a fresh process as the session's live one and arms its exit watcher. */
-    private fun register(sessionId: Long, process: PtyProcess, environment: LinuxEnvironment) {
+    private fun register(sessionId: Long, spawned: SpawnedProcess, environment: LinuxEnvironment) {
         val environmentId = environment.id
-        sessions[sessionId] = process
-        live[sessionId] = process
+        sessions[sessionId] = spawned.transport
+        live[sessionId] = spawned
         liveEnvironments[sessionId] = environmentId
         liveRecords[sessionId] = environment
+        ending.remove(sessionId)
         _runningCount.value = live.size
         _changes.value++
         // The service exists exactly while a live process does; it stops itself at zero.
-        ContextCompat.startForegroundService(
-            appContext,
-            Intent(appContext, TerminalSessionService::class.java),
-        )
+        startService()
         scope.launch {
-            process.exitStatus.first { it != null }
+            spawned.transport.exitStatus.first { it != null }
             synchronized(this@SessionHost) {
-                if (live[sessionId] === process) markStopped(sessionId)
+                if (live[sessionId] === spawned) markStopped(sessionId)
             }
         }
         onSessionOpened?.invoke(sessionId, environmentId)
@@ -432,8 +452,9 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     /** Ends the shell and keeps its transport so opening the old tab cannot spawn a shell. */
     @Synchronized
     fun stop(sessionId: Long) {
-        sessions.getOrPut(sessionId) { FailedTransport }.close()
-        markStopped(sessionId)
+        val transport = sessions.getOrPut(sessionId) { FailedTransport }
+        transport.close()
+        requestStop(sessionId)
     }
 
     /** Ends the session's process, if it has one; the tab may already be gone. */
@@ -456,13 +477,23 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     /**
      * Ends the session's process and suspends until it has been reaped, so a caller about to
      * delete the environment's files knows nothing still writes into them. False when the
-     * process did not exit within [EXIT_WAIT_MS].
+     * process did not exit within [exitWaitMs] — the environment stays protected until the
+     * exit watcher sees it go, so a retry or a later natural exit still releases it.
      */
     suspend fun closeAndWait(sessionId: Long): Boolean {
-        val process = synchronized(this) { detach(sessionId) } ?: return true
-        process.close()
-        return withTimeoutOrNull(EXIT_WAIT_MS) {
-            process.exitStatus.first { it != null }
+        // The session entry may already be gone — or hold a transport that was never the
+        // child, like the FailedTransport stop() plants — while the real process still
+        // awaits reaping, so the wait runs on the live process the exit watcher holds.
+        // Detach and that read share one lock: a same-id respawn booked between two locks
+        // would hand this call the new process to close. The read ignores detach's result,
+        // so a concurrent closeAndWait that already detached still waits on the same child.
+        val transport = synchronized(this) {
+            detach(sessionId)
+            live[sessionId]?.transport
+        } ?: return true
+        transport.close()
+        return withTimeoutOrNull(exitWaitMs) {
+            transport.exitStatus.first { it != null }
             true
         } ?: false
     }
@@ -485,11 +516,27 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     /** Removes the session's process bookkeeping without closing it; the caller holds the lock. */
     private fun detach(sessionId: Long): TerminalTransport? {
         val process = sessions.remove(sessionId) ?: return null
-        markStopped(sessionId)
+        requestStop(sessionId)
         return process
     }
 
+    /**
+     * The session's close was requested. Its override ends now — a respawn must not inherit
+     * the pinned spec — and [ending] marks it stopped while its process is still being
+     * reaped; [markStopped] releases the liveness bookkeeping when
+     * [TerminalTransport.exitStatus] reports the exit. Only the child booked in [live]
+     * holds that protection: the [FailedTransport] stop() plants on an already-detached
+     * session reports ended at once and must not free a process that is still dying.
+     */
+    private fun requestStop(sessionId: Long) {
+        overrides.remove(sessionId)?.onEnd?.invoke()
+        ending += sessionId
+        val process = live[sessionId]
+        if (process == null || process.transport.exitStatus.value != null) markStopped(sessionId)
+    }
+
     private fun markStopped(sessionId: Long) {
+        ending.remove(sessionId)
         overrides.remove(sessionId)?.onEnd?.invoke()
         liveEnvironments.remove(sessionId)
         liveRecords.remove(sessionId)
@@ -516,7 +563,7 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
     fun retainForSessions(
         sessions: List<TerminalSession>,
         environments: List<LinuxEnvironment>,
-    ) = retain(realSessionIds(sessions, environments, appContext.filesDir))
+    ) = retain(realSessionIds(sessions, environments, filesDir))
 
     /** Drops every process — the service calls this only if it is being torn down. */
     @Synchronized
@@ -536,30 +583,74 @@ internal class SessionHost(context: Context) : ImportSessionGuard {
         start: SessionStart? = null,
     ): LaunchSpec? = synchronized(this) {
         overrides[session.id]?.spec
-    } ?: environmentLaunchSpec(
-        appContext.filesDir,
-        suPaths(),
-        environment,
-        profile,
-        sharedStorageReadable = canReadSharedStorage(appContext),
-        rootManager = detectRootManager(appContext),
-        start = start,
-        startDirectory = session.workingDirectory,
-    )
+    } ?: specFor(session, environment, profile, start)
 
-    private companion object {
-        const val TAG = "SessionHost"
+    companion object {
+        /**
+         * The production host over [context]: real pty spawns and launch specs built from the
+         * app's files. su is re-resolved per launch, not taken from the cached paths:
+         * KernelSU's su appears only for authorized uids and that answer can change while
+         * the app runs.
+         */
+        fun create(context: Context): SessionHost {
+            val app = context.applicationContext
+            val paths = runtimePaths(app)
+            return SessionHost(
+                filesDir = app.filesDir,
+                filesPresent = { environmentFilesPresent(app.filesDir, it) },
+                specFor = { session, environment, profile, start ->
+                    environmentLaunchSpec(
+                        app.filesDir,
+                        paths.copy(suPath = findSuPath()),
+                        environment,
+                        profile,
+                        sharedStorageReadable = canReadSharedStorage(app),
+                        rootManager = detectRootManager(app),
+                        start = start,
+                        startDirectory = session.workingDirectory,
+                    )
+                },
+                defaultsFor = { environment, profile -> sessionStartDefaults(paths, environment, profile) },
+                spawnProcess = { spec, size -> SpawnedProcess.start(spec, size) },
+                startService = {
+                    ContextCompat.startForegroundService(
+                        app,
+                        Intent(app, TerminalSessionService::class.java),
+                    )
+                },
+            )
+        }
+
+        private const val TAG = "SessionHost"
         // The surface reports the real size right after attach; these only cover the gap.
-        const val INITIAL_COLUMNS = 80
-        const val INITIAL_ROWS = 24
-        const val EXIT_WAIT_MS = 10_000L
+        private const val INITIAL_COLUMNS = 80
+        private const val INITIAL_ROWS = 24
+        private const val EXIT_WAIT_MS = 10_000L
         /** How long an open waits for stream programs to come up, at least; a cold PRoot start takes about this. */
-        const val OPEN_ACTIVATION_MS = 2_000L
-        val STREAM_REGIONS = listOf(RegionContracts.SessionInput.id, RegionContracts.SessionOutput.id)
+        private const val OPEN_ACTIVATION_MS = 2_000L
+        private val STREAM_REGIONS = listOf(RegionContracts.SessionInput.id, RegionContracts.SessionOutput.id)
     }
 
     /** What `session.close@1` tells about a session the person opened. */
     private class OpenedSession(val environment: LinuxEnvironment, val origin: RegionCallOrigin, val title: String?)
+}
+
+/**
+ * A spawned session process as the host tracks it: the transport the tab attaches, the pid
+ * /proc run stats read, and the guest-directory probe a session opened from it inherits.
+ */
+internal class SpawnedProcess(
+    val transport: TerminalTransport,
+    val pid: Int,
+    val guestWorkingDirectory: () -> String? = { null },
+) {
+    companion object {
+        /** The real pty spawn; tests substitute [SessionHost]'s `spawnProcess` instead. */
+        fun start(spec: LaunchSpec, size: TerminalSize): SpawnedProcess {
+            val process = PtyProcess.start(spec, size)
+            return SpawnedProcess(process, process.pid, process::guestWorkingDirectory)
+        }
+    }
 }
 
 /**
@@ -602,7 +693,7 @@ internal object RealSessions {
     private var instance: SessionHost? = null
 
     fun host(context: Context): SessionHost = instance ?: synchronized(this) {
-        instance ?: SessionHost(context.applicationContext).also { instance = it }
+        instance ?: SessionHost.create(context.applicationContext).also { instance = it }
     }
 
     /** A transport that reports the session ended at once, for environments that cannot run. */
