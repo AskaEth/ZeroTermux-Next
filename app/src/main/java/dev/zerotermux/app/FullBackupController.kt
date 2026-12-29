@@ -94,7 +94,7 @@ internal class FullBackupController private constructor(private val app: Applica
     private fun busy() = state.value is FullBackupState.Exporting ||
         state.value is FullBackupState.ImportReading ||
         state.value is FullBackupState.Importing ||
-        state.value is FullBackupState.ImportDone
+        state.value is FullBackupState.Restarting
 
     // ---- export ----------------------------------------------------------------
 
@@ -367,7 +367,7 @@ internal class FullBackupController private constructor(private val app: Applica
             FullBackupStartup.handoff(app, secretsJson, restored.manifest.hasSecrets)
             swap.writeJournal()
             committed = true
-            mutableState.value = FullBackupState.ImportDone
+            mutableState.value = FullBackupState.Restarting
             restartSoon()
         } catch (e: CancellationException) {
             discardUncommitted(roots, swap, committed)
@@ -383,7 +383,7 @@ internal class FullBackupController private constructor(private val app: Applica
         } finally {
             secretsJson?.fill(0)
             // The restart is pending after a finished import, and the gate stays shut until the process ends.
-            if (state.value !is FullBackupState.ImportDone) release(held)
+            if (state.value !is FullBackupState.Restarting) release(held)
         }
     }
 

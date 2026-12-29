@@ -1445,9 +1445,13 @@
     <string name="full_backup_importing">Importation des données</string>
     <string name="full_backup_stage_unpacking">Décompression du paquet</string>
     <string name="full_backup_stage_verifying">Vérification des données</string>
-    <string name="full_backup_stage_switching">Passage aux données importées</string>
     <string name="full_backup_import_done">Données remplacées</string>
-    <string name="full_backup_import_done_hint">Redémarrage de l\'application.</string>
+    <string name="full_backup_stage_switching">Préparation du redémarrage</string>
+    <string name="full_backup_restarting">Redémarrage de l’application</string>
+    <string name="full_backup_restarting_hint">Les données importées seront utilisées après le redémarrage.</string>
+    <string name="full_backup_incomplete">Restauration des données inachevée</string>
+    <string name="full_backup_incomplete_hint">Si vous quittez l’application, la restauration reprendra à la prochaine ouverture.</string>
+    <string name="full_backup_retry_restore">Réessayer la restauration</string>
     <string name="full_backup_import_failed">Échec de l\'importation</string>
     <string name="full_backup_unchanged">Vos données actuelles n\'ont pas été modifiées.</string>
     <string name="full_backup_error_not_package">Ce fichier n\'est pas un paquet de données complet. Choisissez un fichier créé avec « %1$s ».</string>

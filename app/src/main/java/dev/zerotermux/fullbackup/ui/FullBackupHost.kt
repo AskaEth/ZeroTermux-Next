@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,16 +72,20 @@ internal fun FullBackupHost(
         fullBackupItems(onExport = { asking = true }, onImport = actions.onPickPackage)
     }
     if (asking || state !is FullBackupState.Idle) {
-        FullBackupDialog(
-            // Null stands for the passphrase prompt, which comes before any state of its own.
-            shown = if (asking) null else state,
-            actions = actions,
-            onExportAsked = { passphrase ->
-                asking = false
-                actions.onExport(passphrase)
-            },
-            onExportCanceled = { asking = false },
-        )
+        // The password editor owns the dialog's input connection. Retire that window
+        // when reading starts so its keyboard cannot cover the confirmation actions.
+        key(state is FullBackupState.ImportPassphrase) {
+            FullBackupDialog(
+                // Null stands for the passphrase prompt, which comes before any state of its own.
+                shown = if (asking) null else state,
+                actions = actions,
+                onExportAsked = { passphrase ->
+                    asking = false
+                    actions.onExport(passphrase)
+                },
+                onExportCanceled = { asking = false },
+            )
+        }
     }
 }
 
@@ -93,7 +98,7 @@ internal fun takesReaderFocus(panel: FullBackupState?): Boolean = when (panel) {
     is FullBackupState.Exported, is FullBackupState.ExportFailed,
     is FullBackupState.ImportConfirm, is FullBackupState.ImportFailed -> true
     null, is FullBackupState.Idle, is FullBackupState.Exporting, is FullBackupState.ImportPassphrase,
-    is FullBackupState.ImportReading, is FullBackupState.Importing, is FullBackupState.ImportDone -> false
+    is FullBackupState.ImportReading, is FullBackupState.Importing, is FullBackupState.Restarting -> false
 }
 
 /** What a dialog panel is keyed by: the prompt, or the kind of state, so progress updates do not re-animate. */
@@ -189,7 +194,7 @@ private fun titleText(panel: FullBackupState?): String {
         is FullBackupState.ImportReading -> R.string.full_backup_reading
         is FullBackupState.ImportConfirm -> R.string.full_backup_confirm_title
         is FullBackupState.Importing -> R.string.full_backup_importing
-        is FullBackupState.ImportDone -> R.string.full_backup_import_done
+        is FullBackupState.Restarting -> R.string.full_backup_restarting
         is FullBackupState.ImportFailed -> R.string.full_backup_import_failed
     }
     return stringResource(res)
@@ -300,9 +305,9 @@ private fun Body(
             )
             Progress(panel.progress)
         }
-        is FullBackupState.ImportDone -> {
+        is FullBackupState.Restarting -> {
             Text(
-                stringResource(R.string.full_backup_import_done_hint),
+                stringResource(R.string.full_backup_restarting_hint),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
             Progress(null)
@@ -338,10 +343,10 @@ private fun ConfirmButton(
         ) { Text(stringResource(R.string.full_backup_open_package)) }
         is FullBackupState.ImportConfirm ->
             ActionTextButton(onClick = actions.onConfirmImport) { Text(stringResource(R.string.full_backup_replace)) }
-        // Past this point the old data is already being swapped out, so there is nothing to cancel.
+        // The final stage commits the switch for the next process and cannot be cancelled.
         is FullBackupState.Importing ->
             if (panel.stage != FullBackupImportStage.Switching) CancelRunning(panel.cancelling, actions.onCancel)
-        is FullBackupState.ImportReading, is FullBackupState.ImportDone -> Unit
+        is FullBackupState.ImportReading, is FullBackupState.Restarting -> Unit
     }
 }
 
@@ -391,5 +396,22 @@ private fun PassphraseField(
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = imeAction),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
+    )
+}
+
+@Composable
+internal fun RestorePendingDialog(onRetry: () -> Unit, onExit: () -> Unit) {
+    AppDialog(
+        onDismissRequest = {},
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
+        title = { Text(stringResource(R.string.full_backup_incomplete)) },
+        text = { Text(stringResource(R.string.full_backup_incomplete_hint)) },
+        confirmButton = {
+            ActionTextButton(onClick = onRetry) { Text(stringResource(R.string.full_backup_retry_restore)) }
+        },
+        dismissButton = {
+            ActionTextButton(onClick = onExit) { Text(stringResource(R.string.onboarding_exit)) }
+        },
     )
 }

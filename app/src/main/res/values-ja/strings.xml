@@ -1445,9 +1445,13 @@
     <string name="full_backup_importing">データをインポート中</string>
     <string name="full_backup_stage_unpacking">パッケージを展開中</string>
     <string name="full_backup_stage_verifying">データを検証中</string>
-    <string name="full_backup_stage_switching">インポートしたデータに切り替え中</string>
     <string name="full_backup_import_done">データを置き換えました</string>
-    <string name="full_backup_import_done_hint">アプリを再起動しています。</string>
+    <string name="full_backup_stage_switching">再起動の準備中</string>
+    <string name="full_backup_restarting">アプリを再起動しています</string>
+    <string name="full_backup_restarting_hint">再起動後にインポートしたデータに切り替わります。</string>
+    <string name="full_backup_incomplete">データの復元が完了していません</string>
+    <string name="full_backup_incomplete_hint">終了すると、次回アプリを開いたときに復元を再開します。</string>
+    <string name="full_backup_retry_restore">復元を再試行</string>
     <string name="full_backup_import_failed">インポートに失敗しました</string>
     <string name="full_backup_unchanged">現在のデータは変更されていません。</string>
     <string name="full_backup_error_not_package">このファイルは完全なデータパッケージではありません。「%1$s」で作成したファイルを選んでください。</string>

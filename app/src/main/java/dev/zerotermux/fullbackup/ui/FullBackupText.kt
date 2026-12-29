@@ -42,7 +42,7 @@ internal val FullBackupState.isBusy: Boolean
     get() = this is FullBackupState.Exporting ||
         this is FullBackupState.ImportReading ||
         this is FullBackupState.Importing ||
-        this is FullBackupState.ImportDone
+        this is FullBackupState.Restarting
 
 /**
  * A size as people read it: bytes below 1 KB, one decimal below 10 of a unit so small

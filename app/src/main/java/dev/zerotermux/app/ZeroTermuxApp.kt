@@ -28,6 +28,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +48,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.R
 import dev.zerotermux.access.BuiltInAccessTemplate
@@ -1463,6 +1468,9 @@ internal fun ZeroTermuxApp(
                 val showSideRail = useSideRail && key.page == null
                 val layoutDirection = LocalLayoutDirection.current
                 Scaffold(
+                snackbarHost = {
+                    if (key.page == null) RestoreCompletionNotice()
+                },
                 contentWindowInsets = WindowInsets.appSystemBars,
                 topBar = {
                     AppTopBar(
@@ -2458,3 +2466,17 @@ private fun MarketCardButton(
 
 /** What the home page's bottom bar shows: the tabs or one of the two selection bars. */
 private enum class BottomBar { Tabs, EnvironmentSelection, SessionSelection }
+
+/** A service can start the process before there is a visible home screen. */
+@Composable
+private fun RestoreCompletionNotice() {
+    val host = remember { SnackbarHostState() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val message = stringResource(R.string.full_backup_import_done)
+    LaunchedEffect(lifecycle, message) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (FullBackupStartup.consumeCompletedRestore()) host.showSnackbar(message)
+        }
+    }
+    SnackbarHost(host)
+}

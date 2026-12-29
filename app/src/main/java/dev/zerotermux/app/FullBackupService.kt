@@ -72,4 +72,4 @@ internal class FullBackupService : Service() {
 private fun FullBackupState.running(): Boolean = this is FullBackupState.Exporting ||
     this is FullBackupState.ImportReading ||
     this is FullBackupState.Importing ||
-    this is FullBackupState.ImportDone
+    this is FullBackupState.Restarting

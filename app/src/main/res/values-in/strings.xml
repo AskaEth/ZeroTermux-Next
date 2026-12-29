@@ -1445,9 +1445,13 @@
     <string name="full_backup_importing">Mengimpor data</string>
     <string name="full_backup_stage_unpacking">Mengekstrak paket</string>
     <string name="full_backup_stage_verifying">Memverifikasi data</string>
-    <string name="full_backup_stage_switching">Beralih ke data yang diimpor</string>
     <string name="full_backup_import_done">Data telah diganti</string>
-    <string name="full_backup_import_done_hint">Memulai ulang aplikasi.</string>
+    <string name="full_backup_stage_switching">Menyiapkan mulai ulang</string>
+    <string name="full_backup_restarting">Memulai ulang aplikasi</string>
+    <string name="full_backup_restarting_hint">Aplikasi akan menggunakan data yang diimpor setelah dimulai ulang.</string>
+    <string name="full_backup_incomplete">Pemulihan data belum selesai</string>
+    <string name="full_backup_incomplete_hint">Jika Anda keluar, pemulihan akan dilanjutkan saat aplikasi dibuka kembali.</string>
+    <string name="full_backup_retry_restore">Coba pulihkan lagi</string>
     <string name="full_backup_import_failed">Impor gagal</string>
     <string name="full_backup_unchanged">Data Anda saat ini tidak diubah.</string>
     <string name="full_backup_error_not_package">Berkas ini bukan paket data lengkap. Pilih berkas yang dibuat dengan “%1$s”.</string>

@@ -47,7 +47,7 @@ class FullBackupAccessibilityTest {
             FullBackupState.ImportPassphrase(wrong = true),
             FullBackupState.ImportReading,
             FullBackupState.Importing(FullBackupImportStage.Unpacking, progress = null, cancelling = false),
-            FullBackupState.ImportDone,
+            FullBackupState.Restarting,
         )
         keeping.forEach { assertFalse("$it", takesReaderFocus(it)) }
         assertEquals(8, keeping.size)

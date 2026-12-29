@@ -17,6 +17,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.GeneralSecurityException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -40,6 +41,9 @@ internal object FullBackupStartup {
     /** The scratch cleanup [finish] scheduled; [awaitCleanup] joins it before imports reuse the directories. */
     @Volatile
     private var cleanupThread: Thread? = null
+
+    /** Arms once the journal is gone after a completed switch; [consumeCompletedRestore] hands it out once. */
+    private val completedRestore = AtomicBoolean(false)
 
     /**
      * Step one, from `attachBaseContext`, before anything else in the process: with a journal the
@@ -76,7 +80,9 @@ internal object FullBackupStartup {
                 // the next start. The secrets are rebound only when this process finished the
                 // switch: rebinding into a half-switched tree would seal them under data the
                 // journal is about to replace, and the handoff file must survive for the retry.
-                if (switched && rebindSecrets(context, control.resolve(SECRETS_FILE).toFile())) swap.complete()
+                completeRestore(swap, switched) {
+                    rebindSecrets(context, control.resolve(SECRETS_FILE).toFile())
+                }
             } else {
                 Files.deleteIfExists(control.resolve(SECRETS_FILE))
             }
@@ -92,6 +98,28 @@ internal object FullBackupStartup {
             cleanupThread = thread
         }
     }
+
+    /**
+     * Ends the journal once this process finished the switch and the secrets are sealed again,
+     * and only then arms the one-shot announcement [consumeCompletedRestore] hands out. While
+     * the switch is still owed, the secrets fail to rebind or the journal cannot be removed it
+     * stays for the next start and nothing is announced; a removal failure propagates so the
+     * caller's logging and retry handling still see it. Returns whether the journal is gone.
+     */
+    internal fun completeRestore(swap: DataSwap, switched: Boolean, rebindSecrets: () -> Boolean): Boolean {
+        if (!swap.hasJournal() || !switched || !rebindSecrets()) return false
+        swap.complete()
+        completedRestore.set(true)
+        return true
+    }
+
+    /**
+     * The home page's single claim on a finished restore: true once after [completeRestore]
+     * removed the journal, so a recomposition or a second visit does not announce it again.
+     * An ordinary start, a journal still owed its switch or secrets and a removal that failed
+     * all leave it false.
+     */
+    internal fun consumeCompletedRestore(): Boolean = completedRestore.getAndSet(false)
 
     /**
      * Blocks until the scratch cleanup [finish] scheduled has run, so an import cannot
@@ -139,12 +167,19 @@ internal object FullBackupStartup {
         } catch (e: GeneralSecurityException) {
             Log.w(TAG, "the handed-off secrets cannot be opened", e)
             return false
+        } catch (e: IllegalArgumentException) {
+            // A blob too short to be a sealed secret, e.g. a write the last process did not finish.
+            Log.w(TAG, "the handed-off secrets cannot be opened", e)
+            return false
         }
         try {
             val result = FullBackupSecrets.rebind(context, plain)
             Log.i(TAG, "secrets sealed again: ${result.rebound} placed, ${result.missing} missing, ${result.changed} changed")
         } catch (e: SecretsDocumentException) {
             Log.w(TAG, "the handed-off secrets are not a secrets document", e)
+            return false
+        } catch (e: GeneralSecurityException) {
+            Log.w(TAG, "the handed-off secrets cannot be sealed again", e)
             return false
         } finally {
             plain.fill(0)

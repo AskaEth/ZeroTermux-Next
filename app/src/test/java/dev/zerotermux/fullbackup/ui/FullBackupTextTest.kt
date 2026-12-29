@@ -91,7 +91,7 @@ class FullBackupTextTest {
             FullBackupState.ImportReading,
             FullBackupState.Importing(FullBackupImportStage.Unpacking, 0.1f, false),
             FullBackupState.Importing(FullBackupImportStage.Switching, null, false),
-            FullBackupState.ImportDone,
+            FullBackupState.Restarting,
         )
         busy.forEach { assertTrue("$it", it.isBusy) }
     }

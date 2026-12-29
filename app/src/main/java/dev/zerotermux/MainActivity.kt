@@ -38,6 +38,9 @@ import dev.zerotermux.app.ShortcutAction
 import dev.zerotermux.app.ShortcutHandoff
 import dev.zerotermux.app.ShortcutRequest
 import dev.zerotermux.app.ZeroTermuxApp
+import dev.zerotermux.app.ZeroTermuxApplication
+import dev.zerotermux.common.ThemeColor
+import dev.zerotermux.fullbackup.ui.RestorePendingDialog
 import dev.zerotermux.common.CrashGuard
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.plugins.data.PluginEntryHome
@@ -51,6 +54,7 @@ import dev.zerotermux.app.LanguageTransition
 import dev.zerotermux.files.data.sharedFilesFrom
 
 class MainActivity : ComponentActivity() {
+    private val restorePending get() = (application as ZeroTermuxApplication).restorePending
     private var handlingBackKey = false
     private var wasPaused = false
 
@@ -87,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (restorePending) return
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
         // A repair launch on a warm start cannot rebuild the backends; the plugin
         // store toggles at runtime instead, driven by the app layer.
@@ -118,6 +123,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The regular view model opens stores that may still belong to different backups.
+        if (restorePending) {
+            val app = application as ZeroTermuxApplication
+            setContent {
+                ZeroTermuxTheme(ThemeColor.System, isSystemInDarkTheme()) {
+                    RestorePendingDialog(
+                        onRetry = { app.retryRestore(this) },
+                        onExit = { app.exitRestore(this) },
+                    )
+                }
+            }
+            return
+        }
         // Startup is guarded from before the backends exist until the loaded plugins have
         // been drawn, the effect below; CrashGuard.beginStartup says where it ends.
         CrashGuard.beginStartup()
@@ -218,6 +236,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (restorePending) return
         val model = ViewModelProvider(this)[PrototypeViewModel::class.java]
         model.pluginHostUi.foreground = true
         AppForeground.set(true)
@@ -228,20 +247,22 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        wasPaused = true
-        ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.foreground = false
-        AppForeground.set(false)
+        if (!restorePending) {
+            wasPaused = true
+            ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.foreground = false
+            AppForeground.set(false)
+        }
         super.onPause()
     }
 
     override fun onStop() {
         // Nothing is drawn behind a stopped activity, and a kill in the background is ordinary.
-        CrashGuard.endStartup()
+        if (!restorePending) CrashGuard.endStartup()
         super.onStop()
     }
 
     override fun onDestroy() {
-        ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.detach()
+        if (!restorePending) ViewModelProvider(this)[PrototypeViewModel::class.java].pluginHostUi.detach()
         super.onDestroy()
     }
 }

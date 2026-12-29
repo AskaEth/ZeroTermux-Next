@@ -1656,9 +1656,13 @@
     <string name="full_backup_importing">Importing data</string>
     <string name="full_backup_stage_unpacking">Unpacking the package</string>
     <string name="full_backup_stage_verifying">Verifying the data</string>
-    <string name="full_backup_stage_switching">Switching to the imported data</string>
     <string name="full_backup_import_done">Data replaced</string>
-    <string name="full_backup_import_done_hint">Restarting the app.</string>
+    <string name="full_backup_stage_switching">Preparing to restart</string>
+    <string name="full_backup_restarting">Restarting the app</string>
+    <string name="full_backup_restarting_hint">The app will switch to the imported data after restarting.</string>
+    <string name="full_backup_incomplete">Data restore incomplete</string>
+    <string name="full_backup_incomplete_hint">If you exit, the restore will resume the next time you open the app.</string>
+    <string name="full_backup_retry_restore">Retry restore</string>
     <string name="full_backup_import_failed">Import failed</string>
     <string name="full_backup_unchanged">Your current data was not changed.</string>
     <string name="full_backup_error_not_package">This file is not a full data package. Pick a file made with “%1$s”.</string>

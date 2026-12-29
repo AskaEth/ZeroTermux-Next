@@ -84,8 +84,8 @@ internal sealed interface FullBackupState {
         val cancelling: Boolean,
     ) : FullBackupState
 
-    /** The data is replaced and the app restarts to load it. */
-    data object ImportDone : FullBackupState
+    /** The journal is committed. The next process still has to switch the data. */
+    data object Restarting : FullBackupState
 
     data class ImportFailed(val error: FullBackupError) : FullBackupState
 }
