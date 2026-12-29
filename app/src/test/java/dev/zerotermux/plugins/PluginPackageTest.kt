@@ -4,6 +4,9 @@ import dev.zerotermux.plugins.data.ManifestResult
 import dev.zerotermux.plugins.data.PluginIntegrity
 import dev.zerotermux.plugins.data.PluginPackages
 import dev.zerotermux.plugins.data.PluginPackages.PackageResult
+import dev.zerotermux.plugins.region.RegionBehavior
+import dev.zerotermux.plugins.region.RegionId
+import dev.zerotermux.plugins.region.RegionOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -918,5 +921,55 @@ class PluginPackageTest {
         val result = PluginPackages.packDirectory(folder, File(temporaryFolder.root, "linked.ztplugin"))
 
         assertEquals(PackageResult.SymbolicLink("leak.txt"), result)
+    }
+
+    @Test
+    fun inspectChecksSchema3ProgramAndInterceptScripts() {
+        val manifest = testManifest(
+            contributions = PluginContributions(
+                program = ProgramContribution("bin/main.sh"),
+                pages = listOf(
+                    PageContribution(
+                        id = "main",
+                        title = LocalizedText(mapOf("en" to "Main")),
+                        file = "pages/main.json",
+                        script = "",
+                        program = true,
+                    ),
+                ),
+            ),
+        ).copy(
+            schema = 3,
+            minAppVersion = SCHEMA3_MIN_APP_VERSION,
+            intercepts = listOf(
+                InterceptDeclaration(
+                    region = RegionId("environment.start", 1),
+                    may = setOf(RegionBehavior.Observe),
+                    order = RegionOrder.Normal,
+                    experimental = false,
+                    script = "hooks/start.sh",
+                    phases = listOf(InterceptPhase.After),
+                ),
+            ),
+        )
+        // A program-backed page needs no script file, while program and intercept scripts must exist.
+        val complete = validZip(
+            "pages/main.json" to validPage.toByteArray(),
+            "bin/main.sh" to "#!/bin/sh\n".toByteArray(),
+            "hooks/start.sh" to "#!/bin/sh\n".toByteArray(),
+        )
+        assertTrue(PluginPackages.inspect(complete, parseAs(manifest)) is PackageResult.Success)
+
+        val missingProgram = validZip(
+            "pages/main.json" to validPage.toByteArray(),
+            "hooks/start.sh" to "#!/bin/sh\n".toByteArray(),
+        )
+        assertEquals(PackageResult.MissingFile("bin/main.sh"), PluginPackages.inspect(missingProgram, parseAs(manifest)))
+
+        val missingIntercept = validZip(
+            "pages/main.json" to validPage.toByteArray(),
+            "bin/main.sh" to "#!/bin/sh\n".toByteArray(),
+        )
+        assertEquals(PackageResult.MissingFile("hooks/start.sh"), PluginPackages.inspect(missingIntercept, parseAs(manifest)))
     }
 }

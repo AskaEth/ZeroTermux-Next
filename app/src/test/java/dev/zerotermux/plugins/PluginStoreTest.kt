@@ -1068,4 +1068,45 @@ class PluginStoreTest {
         assertNull(decodeKeyLayout("""{"rows":[]}"""))
         assertNull(decodeKeyLayout("""[["""))
     }
+
+    @Test
+    fun schema3InstallUpdateAndRollbackToSchema2() = runBlocking {
+        val store = newStore()
+        val v1 = pluginZip("1.0.0")
+        assertTrue(store.importPackage(v1) is PluginImportResult.Installed)
+        assertEquals(2, store.plugins.value.single().manifest.schema)
+
+        val schema3Manifest = """
+            {"schema":3,"id":"dev.example.test","version":"2.0.0","minAppVersion":$SCHEMA3_MIN_APP_VERSION,
+             "name":{"en":"Test 2.0.0"},"summary":{"en":"Test plugin"},
+             "description":{"en":"A test plugin"},"developer":"Tester","license":"MIT",
+             "source":"https://example.com/test",
+             "intercepts":[{"region":"environment.start@1","may":["observe"],"script":"hooks/start.sh","phases":["after"]}],
+             "contributes":{"program":{"script":"bin/main.sh"}}}
+        """.trimIndent()
+        val v2 = File(temporaryFolder.root, "plugin-v3.ztplugin")
+        ZipOutputStream(v2.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("plugin.json"))
+            zip.write(schema3Manifest.toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("bin/main.sh"))
+            zip.write("#!/bin/sh\n".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("hooks/start.sh"))
+            zip.write("#!/bin/sh\n".toByteArray())
+            zip.closeEntry()
+        }
+
+        assertTrue(store.importPackage(v2) is PluginImportResult.Installed)
+        val updated = store.plugins.value.single()
+        assertEquals("2.0.0", updated.manifest.version)
+        assertEquals(3, updated.manifest.schema)
+        assertEquals("1.0.0", updated.previousVersion)
+        assertTrue(updated.enabled)
+
+        assertTrue(store.rollback("dev.example.test"))
+        val rolledBack = store.plugins.value.single()
+        assertEquals("1.0.0", rolledBack.manifest.version)
+        assertEquals(2, rolledBack.manifest.schema)
+    }
 }
