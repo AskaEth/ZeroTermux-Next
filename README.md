@@ -32,7 +32,7 @@ English · [简体中文](doc/readme/README.zh.md) · [Français](doc/readme/REA
 
 ## Installation and requirements
 
-Currently under development. No official release yet. 正在开发，尚未发布正式版。
+Version 1.0.0 is the latest stable release; development continues. 1.0.0 为最新正式版，开发仍在继续。
 
 - **Android**: 8.0 (API 26) or higher
 - **Architectures**: `arm64-v8a`
