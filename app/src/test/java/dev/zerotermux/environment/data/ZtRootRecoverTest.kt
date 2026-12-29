@@ -7,6 +7,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -73,6 +74,36 @@ class ZtRootRecoverTest {
         File(it, "etc").mkdirs()
     }
 
+    /** The first of [paths] that is an executable file, or null. */
+    private fun executable(vararg paths: String): String? = paths.firstOrNull { File(it).canExecute() }
+
+    /**
+     * `unshare` arguments that run [script] in a private user+mount namespace as the
+     * mapped root; [params] become the positional parameters ($1, $2, ...; "sh" is $0).
+     */
+    private fun unshareArgs(unshare: String, script: String, vararg params: String) =
+        listOf(
+            unshare, "--user", "--map-root-user", "--mount", "--propagation", "private",
+            "--kill-child", "/bin/sh", "-c", script, "sh",
+        ) + params
+
+    /**
+     * [ZtRootHost.run] always prepends the `ztroot` binary, so it cannot launch probes
+     * like `unshare`; this runs [args] directly with the same cleared environment.
+     */
+    private fun runProcess(args: List<String>, environment: Map<String, String> = emptyMap()): ZtRootHost.Result {
+        val process = ProcessBuilder(args).apply {
+            environment().clear()
+            environment().putAll(environment)
+        }.start()
+        process.outputStream.close()
+        val errors = StringBuilder()
+        val errorReader = Thread { errors.append(process.errorStream.bufferedReader().readText()) }.also { it.start() }
+        val stdout = process.inputStream.readBytes()
+        errorReader.join()
+        return ZtRootHost.Result(process.waitFor(), stdout, errors.toString())
+    }
+
     @Test
     fun killsOnlyTheProcessesRootedAtTheDirectory() {
         val rootfs = rootfs()
@@ -91,6 +122,62 @@ class ZtRootRecoverTest {
     }
 
     @Test
+    fun killsAProcessRootedThroughAnAliasOfTheDirectory() {
+        val rootfs = rootfs()
+        val inside = sleeper()
+        // The link text is not the canonical path — /proc/<pid>/root reads as "/"
+        // for a pivot_root'ed process — so only the directory identity can match.
+        val alias = File(temporaryFolder.root, "rootfs-alias")
+        ZtRootFixtures.symlink(alias, rootfs.canonicalPath)
+        val result = recover(rootfs, mountinfo(line(1, "/")), proc(inside.pid to alias.path))
+        assertEquals(result.stderr, 0, result.exitCode)
+        assertTrue(result.text.startsWith("KILLED 1\n"))
+        assertTrue(inside.process.waitFor(10, TimeUnit.SECONDS))
+        assertEquals(137, inside.process.exitValue())
+    }
+
+    @Test
+    fun leavesProcessesRootedElsewhereAlone() {
+        val rootfs = rootfs()
+        val host = sleeper()
+        val viaHostAlias = sleeper()
+        val nested = sleeper()
+        val other = sleeper()
+        // An alias that resolves to the host's "/" is not the directory either.
+        val hostAlias = File(temporaryFolder.root, "host-root-alias")
+        ZtRootFixtures.symlink(hostAlias, "/")
+        val result = recover(
+            rootfs,
+            mountinfo(line(1, "/")),
+            proc(
+                host.pid to "/",
+                viaHostAlias.pid to hostAlias.path,
+                nested.pid to "${rootfs.canonicalPath}/etc",
+                other.pid to temporaryFolder.newFolder("elsewhere").canonicalPath,
+            ),
+        )
+        assertEquals(result.stderr, 0, result.exitCode)
+        assertTrue(result.text.startsWith("KILLED 0\n"))
+        listOf(host, viaHostAlias, nested, other).forEach {
+            assertEquals("still alive", false, it.process.waitFor(300, TimeUnit.MILLISECONDS))
+        }
+    }
+
+    @Test
+    fun leavesVanishedProcessesAlone() {
+        val rootfs = rootfs()
+        val procDir = proc()
+        // Both died between the directory listing and the stat: a dangling root
+        // link and a pid directory with no root entry at all.
+        File(procDir, "400000").mkdirs()
+        ZtRootFixtures.symlink(File(procDir, "400000/root"), File(procDir, "gone").path)
+        File(procDir, "400001").mkdirs()
+        val result = recover(rootfs, mountinfo(line(1, "/")), procDir)
+        assertEquals(result.stderr, 0, result.exitCode)
+        assertEquals("KILLED 0\nUNMOUNTED 0\nCLEARED\n", result.text)
+    }
+
+    @Test
     fun removesTheTrackingFilesAndNothingElse() {
         val rootfs = rootfs()
         val result = recover(rootfs, mountinfo(line(1, "/")), proc())
@@ -105,6 +192,14 @@ class ZtRootRecoverTest {
     fun missingTrackingFilesAreFine() {
         val rootfs = temporaryFolder.newFolder("bare")
         assertEquals(0, recover(rootfs, mountinfo(), proc()).exitCode)
+    }
+
+    @Test
+    fun aMissingDirectoryStillChangesNothing() {
+        val missing = File(temporaryFolder.root, "missing")
+        val result = recover(missing, mountinfo(line(1, "/")), proc())
+        assertEquals(result.stderr, 0, result.exitCode)
+        assertEquals("KILLED 0\nUNMOUNTED 0\nCLEARED\n", result.text)
     }
 
     @Test
@@ -224,5 +319,66 @@ class ZtRootRecoverTest {
         assertEquals(1, ZtRootHost.run(listOf("recover", "/")).exitCode)
         assertEquals(1, ZtRootHost.run(listOf("recover", "relative")).exitCode)
         assertEquals(2, ZtRootHost.run(listOf("recover")).exitCode)
+    }
+
+    @Test
+    fun refusesAnAliasOfTheHostRoot() {
+        // realpath() sees through the alias to "/", which the mount-root check refuses.
+        val alias = File(temporaryFolder.root, "host-root")
+        ZtRootFixtures.symlink(alias, "/")
+        val result = recover(alias, mountinfo(line(1, "/")), proc())
+        assertEquals(1, result.exitCode)
+        assertEquals("check-path", ZtRootFixtures.error(result.stderr).step)
+        assertEquals("", result.text)
+    }
+
+    @Test
+    fun refusesABindMountOfTheHostRoot() {
+        val unshare = executable("/usr/bin/unshare", "/bin/unshare")
+        val mount = executable("/usr/bin/mount", "/bin/mount")
+        assumeTrue(
+            "unshare, mount and sh are required",
+            unshare != null && mount != null && File("/bin/sh").canExecute(),
+        )
+        val unshareBin = unshare!!
+        val mountBin = mount!!
+        val bind = temporaryFolder.newFolder("host-root")
+        // A throwaway namespace probes whether this host allows unprivileged bind mounts.
+        // The bind must be recursive: with locked submounts under "/", a plain
+        // `mount --bind` fails inside a user namespace while --rbind succeeds.
+        val probe = runProcess(unshareArgs(unshareBin, "\"$mountBin\" --rbind / \"\$1\"", bind.path))
+        val probeError = probe.stderr.lowercase()
+        val denied = probe.exitCode != 0 &&
+            ("operation not permitted" in probeError || "permission denied" in probeError)
+        // Only missing namespace permission may skip; any other probe failure is a
+        // defect in the test itself and fails on the exit-code check below.
+        assumeFalse("unprivileged bind mounts are unavailable: ${probe.stderr.trim()}", denied)
+        assertEquals("unshare probe failed: ${probe.stderr.trim()}", 0, probe.exitCode)
+        val inside = sleeper()
+        val info = mountinfo(line(1, "/"), line(2, "${bind.canonicalPath}/proc", "proc"))
+        val log = temporaryFolder.newFile("umount.log")
+        // The bind has the same (st_dev, st_ino) as "/", so the fake pid "rooted" at "/"
+        // would match the kill sweep and the fixture mount would be detached if the
+        // check failed; killing stays on this sleeper, never on a real host process.
+        val result = runProcess(
+            unshareArgs(
+                unshareBin,
+                "\"$mountBin\" --rbind / \"\$1\" && exec \"\$2\" recover \"\$1\"",
+                bind.path, ZtRootHost.program().path,
+            ),
+            environment = mapOf(
+                "ZTROOT_MOUNTINFO_FILE" to info.path,
+                "ZTROOT_PROC_DIR" to proc(inside.pid to "/").path,
+                "ZTROOT_UMOUNT2_LOG" to log.path,
+            ),
+        )
+        assertEquals(result.stderr, 1, result.exitCode)
+        val error = ZtRootFixtures.error(result.stderr)
+        assertEquals("check-root", error.step)
+        assertEquals("EINVAL", error.errno)
+        assertEquals(bind.canonicalPath, error.subject)
+        assertEquals("", result.text)
+        assertEquals("no mount was touched", "", log.readText())
+        assertEquals("still alive", false, inside.process.waitFor(300, TimeUnit.MILLISECONDS))
     }
 }

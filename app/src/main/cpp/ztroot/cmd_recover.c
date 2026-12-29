@@ -4,9 +4,14 @@
  * Finishes what `ruri -U` could not, as root, in the mount namespace it runs in (the
  * caller uses su --mount-master): a corrupt .rurienv stops ruri before it touches
  * anything, and ruri's own sweep only knows the canonical spelling of the directory.
+ * DIRECTORY that is the host's "/" — a bind mount of it realpath() cannot tell apart —
+ * is refused before the first step: its identity would match every host process and
+ * the host's own marker names. A DIRECTORY that does not exist still changes nothing.
  *
- *   1. kills every process whose /proc/<pid>/root is DIRECTORY (the check ruri's own
- *      fallback uses; the cgroup path needs the container id the corrupt file lacks);
+ *   1. kills every process whose /proc/<pid>/root is DIRECTORY, by the same
+ *      (st_dev, st_ino) identity ruri's own fallback compares: pivot_root()
+ *      makes readlink answer "/" there, so the link text cannot be trusted
+ *      (the cgroup path needs the container id the corrupt file lacks);
  *   2. detaches every mount at or under DIRECTORY, deepest first, by the mount table's
  *      reverse order, with umount2(MNT_DETACH) only, never MNT_FORCE: force runs the
  *      superblock's umount_begin, which on FUSE aborts the connection (sdcardfs and
@@ -76,29 +81,74 @@ static const char *mountinfo_file(void)
 	return "/proc/self/mountinfo";
 }
 
+/*
+ * Whether two stat results name the same file: the (st_dev, st_ino) pair a pivot_root()
+ * and a bind mount both preserve.
+ */
+static int same_identity(const struct stat *a, const struct stat *b)
+{
+	return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+/*
+ * Whether the /proc/<pid>/root magic link resolves to the directory [root_st] stats.
+ * A process that pivot_root()ed into the directory reads as "/" on the link, so only
+ * the device and inode pair identifies it; a process rooted at the host's "/" or
+ * anywhere else has a different pair and is left alone.
+ */
+static int same_root(const char *proc_root, const struct stat *root_st)
+{
+	struct stat st;
+
+	return stat(proc_root, &st) == 0 && same_identity(&st, root_st);
+}
+
+/*
+ * Fails closed unless DIRECTORY's identity is confirmable and is not the host's "/":
+ * every step below acts by that identity or below it, and "/" would take the whole
+ * host down with it. A DIRECTORY that does not exist keeps the no-op convention —
+ * each step already treats ENOENT as nothing to do.
+ */
+static void check_target_root(const char *root)
+{
+	struct stat root_st, host_st;
+
+	if (stat(root, &root_st) != 0) {
+		if (errno == ENOENT)
+			return;
+		ztroot_fail("recover", "check-root", root);
+	}
+	if (stat("/", &host_st) != 0)
+		ztroot_fail("recover", "check-root", "/");
+	if (same_identity(&root_st, &host_st))
+		ztroot_fail_errno("recover", "check-root", root, EINVAL);
+}
+
 static unsigned long kill_rooted(const char *root)
 {
 	const char *proc = proc_directory();
+	struct stat root_st;
 	DIR *dir = opendir(proc);
 	struct dirent *entry;
 	unsigned long killed = 0;
 
 	if (dir == NULL)
 		ztroot_fail("recover", "read-proc", proc);
+	/* Without the directory's own identity no process can be confirmed; kill nothing. */
+	if (stat(root, &root_st) != 0) {
+		closedir(dir);
+		return 0;
+	}
 	while ((entry = readdir(dir)) != NULL) {
-		char link[PATH_MAX], target[PATH_MAX];
+		char link[PATH_MAX];
 		char *end;
 		long pid = strtol(entry->d_name, &end, 10);
-		ssize_t size;
 
 		if (*end != '\0' || end == entry->d_name || pid <= 0 || pid == getpid())
 			continue;
-		snprintf(link, sizeof(link), "%s/%s/root", proc, entry->d_name);
-		size = readlink(link, target, sizeof(target) - 1);
-		if (size < 0)
-			continue;
-		target[size] = '\0';
-		if (strcmp(target, root) != 0)
+		if (snprintf(link, sizeof(link), "%s/%s/root", proc, entry->d_name) >= (int)sizeof(link))
+			ztroot_fail_errno("recover", "build-path", proc, ENAMETOOLONG);
+		if (!same_root(link, &root_st))
 			continue;
 		if (kill((pid_t)pid, SIGKILL) != 0 && errno != ESRCH)
 			ztroot_fail("recover", "kill", link);
@@ -298,6 +348,7 @@ int cmd_recover(int argc, char **argv)
 		return 2;
 	}
 	root = ztroot_mount_root("recover", argv[1]);
+	check_target_root(root);
 	killed = kill_rooted(root);
 	subject[0] = '\0';
 	for (int sweep = 0; sweep < MAX_SWEEPS; sweep++) {
