@@ -325,6 +325,28 @@ class FullBackupTreeTest {
         }
     }
 
+    @Test
+    fun `restored files carry their bytes at every depth`() {
+        unixOnly()
+        val deep = ByteArray(150 * 1024) { (it % 251).toByte() }
+        val bytes = ByteArrayOutputStream()
+        writer.write(
+            sequenceOf(
+                dir("d"),
+                dir("d/e"),
+                fileEntry("top", "top"),
+                blob("d/mid", "mid".toByteArray()),
+                blob("d/e/deep", deep),
+            ),
+            bytes, passphrase, iterations = 1000,
+        )
+        val out = temp.newFolder("filebytes").toPath()
+        FullBackupReader("1.1.1").restore(ByteArrayInputStream(bytes.toByteArray()), passphrase, out, HostTreeAttributes)
+        assertEquals("top", String(Files.readAllBytes(out.resolve("top"))))
+        assertEquals("mid", String(Files.readAllBytes(out.resolve("d/mid"))))
+        assertArrayEquals(deep, Files.readAllBytes(out.resolve("d/e/deep")))
+    }
+
     // ---- su tar --------------------------------------------------------------
 
     @Test

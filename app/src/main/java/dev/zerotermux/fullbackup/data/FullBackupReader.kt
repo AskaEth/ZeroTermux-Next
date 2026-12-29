@@ -13,6 +13,8 @@ import dev.zerotermux.fullbackup.readFullBackupPrefix
 import dev.zerotermux.fullbackup.truncated
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -154,8 +156,14 @@ internal class TreeRestorer(private val root: Path, private val attributes: Tree
             }
             TarFormat.TYPE_FILE -> {
                 try {
-                    Files.newOutputStream(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE).use {
-                        tar.copyContent(header.size, it)
+                    FileChannel.open(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE).use { channel ->
+                        Channels.newOutputStream(channel).use {
+                            tar.copyContent(header.size, it)
+                            // Closing the stream closes the channel, so the sync runs inside
+                            // it: the swap can commit while these bytes are still only in
+                            // memory, and a hard stop must not find the file restored as zeros.
+                            channel.force(true)
+                        }
                     }
                 } catch (e: FileAlreadyExistsException) {
                     throw FullBackupException(FullBackupFailure.Damaged, "the package lists $path twice", cause = e)
