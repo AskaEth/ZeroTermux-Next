@@ -3,7 +3,6 @@ package dev.zerotermux.environment.data
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 /**
  * Environment ids whose backup export is running. A session or plugin script
@@ -13,19 +12,32 @@ import kotlinx.coroutines.flow.update
  * script — refuses while the id is registered. The exporter registers the id
  * for its whole run, plan through pack, and removes it in a finally; every
  * exportable runtime registers, so a hit always means a pack is in flight.
+ * An export and a clone pack can hold the same id at once, so holds are
+ * counted: the first finisher must not release the other's hold.
  */
 internal object ExportGate {
+    private val holds = HashMap<Long, Int>()
     private val ids = MutableStateFlow<Set<Long>>(emptySet())
 
     /** The environments being packed right now; the program host stops and holds their programs. */
     val exportingIds: StateFlow<Set<Long>> = ids.asStateFlow()
 
+    @Synchronized
     fun begin(id: Long) {
-        ids.update { it + id }
+        val count = (holds[id] ?: 0) + 1
+        holds[id] = count
+        if (count == 1) ids.value = ids.value + id
     }
 
+    @Synchronized
     fun end(id: Long) {
-        ids.update { it - id }
+        val count = holds[id] ?: return
+        if (count > 1) {
+            holds[id] = count - 1
+        } else {
+            holds.remove(id)
+            ids.value = ids.value - id
+        }
     }
 
     fun exporting(id: Long): Boolean = id in ids.value
