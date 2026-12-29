@@ -232,6 +232,7 @@ import kotlinx.coroutines.withContext
 
 internal class PrototypeViewModel(application: Application) : AndroidViewModel(application) {
     val backend: EnvironmentBackend = EnvironmentListing.backend(application)
+    val legacyMigration = LegacyMigrationController(application, backend, viewModelScope)
 
     init {
         // Installs only resume once the app is really in front: the backend may have been
@@ -1966,6 +1967,7 @@ internal class PrototypeViewModel(application: Application) : AndroidViewModel(a
     val shareRequest = MutableStateFlow<SharedFiles?>(null)
 
     override fun onCleared() {
+        legacyMigration.close()
         // The workspace's runtimes and agents die with the view model; sessions themselves are
         // process-level and keep running, so their transports are released, not closed.
         workspace.releaseAll()

@@ -97,6 +97,8 @@ getpid 与启动进程两项的差距在测量误差范围内。PRoot 每个需�
 
 ## 备份的导入与导出
 
+从原版 ZeroTermux 或 Termux 迁移时，Next 只监听本机回环地址的随机端口。用户在旧终端执行一次性命令，双方确认本次传输后，旧端用 Bash 和 tar 发送当前环境的 usr、home 及可选的系统信息。连接等待五分钟。取消、超时、写入失败或缺少发送完成标记时放弃本次传输。接收端在应用私有目录暂存归档，扫描并拆分后删除原归档。拆分期间需同时容纳原归档和各子包。识别到的 HOME 内发行版及 usr/var/lib/proot-distro/installed-rootfs 下的发行版各自独立导入为 PRoot 环境，剩余文件可选为 Termux 兼容环境。每项创建新记录，原应用的数据保留。旧版有多套环境时，在旧版逐一切换后分别迁移。
+
 原版 ZeroTermux 的备份包，就是原版应用在 Termux 里执行的这条命令的产物：`tar -zcvf <xinhao/data>/<yyyy_MM_dd_HH_mm_ss>.tar.gz /data/data/com.termux/files`（`.tar.bz2` 用 `-jcvf`，`.tar.xz` 用 `-Jcvf`；`.tar.Z` 在当前源码里已被注释掉）。它是对整个 files 目录打的一份普通 GNU tar，没有任何排除项；去掉了开头的斜杠，也没有 `./`，成员名是 `data/data/com.termux/files/…`（`usr`、`home`，以及应用自己放在里面的 `apps/`、`Aria/`、`menu/` 等；打开过容器页面之后还有 `xinhao_system.infoJson`，它是 Gson 写的 `{"systemName","dir","time"}`，现行版本的 `time` 是 `yyyy-MM-dd HH:mm:ss`，2026-05 之前没有这个字段）。没打开过容器页面的设备上做的包没有这个信息文件。文件放在共享存储的 `xinhao/data/`。恢复时只列出以 `tar.gz`、`tar.bz2`、`tar.xz` 结尾的文件，按对应的 `tar -xzvf`、`-xjf`、`-xvJf` 解到新建的容器目录，只留下 `home` 和 `usr`，其余的 `data/` 删掉；发行版常常嵌在 `home` 里，由包里的 PRoot 启动脚本运行。依据的源码：github.com/hanxinhao000/ZeroTermux，提交 85d84648（发布 ZeroTermux-0.118.3.64），文件 `BackViewModel.kt`、`XinhaoStoragePath.kt`（`getShellBackup`、`getShellRestore`）、`RestoreViewModel.kt`、`FileIOUtils.kt`（`isPacketFormat`）、`CreateSystemUtils.java`。
 
 - 导入识别五种格式：

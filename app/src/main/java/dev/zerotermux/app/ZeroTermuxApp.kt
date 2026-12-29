@@ -2034,6 +2034,7 @@ internal fun ZeroTermuxApp(
                             showAdd = showAdd,
                             onShowAdd = { showAdd = it },
                             onCreate = { nav.page = Page.Creation },
+                            onImportLegacy = model.legacyMigration::start,
                             recommended = recommendedPackage,
                             onInstallRecommended = { pkg ->
                                 nav.createFor = pkg.distribution

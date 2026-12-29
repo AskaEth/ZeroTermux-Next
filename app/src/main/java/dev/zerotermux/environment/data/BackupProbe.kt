@@ -94,7 +94,7 @@ internal object BackupProbe {
      * the caller logs it and reads the file as unidentifiable; null only marks a compression
      * name this probe does not read.
      */
-    private fun tarStream(file: File, compression: String): TarArchiveInputStream? {
+    internal fun tarStream(file: File, compression: String): TarArchiveInputStream? {
         val raw = FileInputStream(file).buffered()
         val inflated = try {
             when (compression) {

@@ -5,11 +5,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.app.ServiceCompat
 import dev.zerotermux.R
 import dev.zerotermux.environment.CloneJob
@@ -20,6 +23,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -75,7 +80,7 @@ internal class RootfsInstallService : Service() {
             val importActivity = combine(imports.activeJobs, imports.states) { jobs, states -> jobs to states }
             val exportActivity = combine(exporter.activeJobs, exporter.states) { jobs, states -> jobs to states }
             val cloneActivity = combine(cloner.activeJobs, cloner.states) { jobs, states -> jobs to states }
-            combine(rootfsActivity, termuxActivity, importActivity, exportActivity, cloneActivity) { r, t, i, e, c ->
+            val baseActivity = combine(rootfsActivity, termuxActivity, importActivity, exportActivity, cloneActivity) { r, t, i, e, c ->
                 InstallActivity(
                     rootfsActive = r.first > 0,
                     rootfsStates = r.second,
@@ -88,6 +93,9 @@ internal class RootfsInstallService : Service() {
                     cloneActive = c.first > 0,
                     cloneStates = c.second,
                 )
+            }
+            combine(baseActivity, LegacyTransferActivity.active) { activity, legacyTransferActive ->
+                activity.copy(legacyTransferActive = legacyTransferActive)
             }.collectLatest { show(it) }
         }
     }
@@ -95,13 +103,23 @@ internal class RootfsInstallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
         // startForegroundService gives a few seconds; post a placeholder now, the collector refines it.
-        val (envId, _, text) = describe(currentActivity())
+        val activity = currentActivity()
+        val (envId, _, text) = describe(activity)
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
             notification(envId, text),
             foregroundType,
         )
+        // If begin() and end() completed before onStartCommand ran, stop immediately after
+        // satisfying startForeground so the service is never left running.
+        if (!activity.anyActive) {
+            ServiceCompat.stopForeground(
+                this,
+                ServiceCompat.STOP_FOREGROUND_REMOVE,
+            )
+            stopSelf(startId)
+        }
         return START_NOT_STICKY
     }
 
@@ -120,6 +138,7 @@ internal class RootfsInstallService : Service() {
         exporter.activeIds().forEach(exporter::cancel)
         val cloner = EnvironmentClones.cloner(this)
         cloner.activeIds().forEach(cloner::cancel)
+        LegacyTransferActivity.onServiceTimeout()
         stopSelf(startId)
     }
 
@@ -145,6 +164,7 @@ internal class RootfsInstallService : Service() {
             exportStates = exporter.states.value,
             cloneActive = cloner.activeJobs.value > 0,
             cloneStates = cloner.states.value,
+            legacyTransferActive = LegacyTransferActivity.active.value,
         )
     }
 
@@ -229,6 +249,9 @@ internal class RootfsInstallService : Service() {
             }
             return Triple(cloneRunning.key, "clone", text)
         }
+        if (activity.legacyTransferActive) {
+            return Triple(null, "legacy_transfer", getString(R.string.install_phase_read))
+        }
         // A job is running but has not published its phase yet.
         return Triple(null, "pending", getString(R.string.install_phase_download))
     }
@@ -291,14 +314,63 @@ internal class RootfsInstallService : Service() {
         val exportStates: Map<Long, ExportJob> = emptyMap(),
         val cloneActive: Boolean = false,
         val cloneStates: Map<Long, CloneJob> = emptyMap(),
+        val legacyTransferActive: Boolean = false,
     ) {
         val anyActive: Boolean
-            get() = rootfsActive || termuxActive || importActive || exportActive || cloneActive
+            get() = rootfsActive || termuxActive || importActive || exportActive || cloneActive ||
+                legacyTransferActive
     }
 
     private companion object {
         const val CHANNEL_ID = "rootfs_installs"
         const val NOTIFICATION_ID = 2
         const val NOTIFY_INTERVAL_MS = 1_000L
+    }
+}
+
+/**
+ * Tracks an in-progress legacy ZeroTermux migration transfer so [RootfsInstallService] keeps the
+ * process in the `dataSync` foreground state while the user switches to the old app and this
+ * app receives and unpacks the incoming data in the background.
+ */
+internal object LegacyTransferActivity {
+    private const val TAG = "LegacyTransferActivity"
+
+    private val _active = MutableStateFlow(false)
+    val active: StateFlow<Boolean> = _active
+
+    private var onTimeoutCallback: (() -> Unit)? = null
+
+    fun begin(context: Context, onTimeout: () -> Unit) {
+        synchronized(this) {
+            onTimeoutCallback = onTimeout
+            _active.value = true
+        }
+        val app = context.applicationContext
+        try {
+            ContextCompat.startForegroundService(
+                app,
+                Intent(app, RootfsInstallService::class.java),
+            )
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "legacy transfer service start refused", e)
+        }
+    }
+
+    fun end() {
+        synchronized(this) {
+            onTimeoutCallback = null
+            _active.value = false
+        }
+    }
+
+    internal fun onServiceTimeout() {
+        val callback = synchronized(this) {
+            val cb = onTimeoutCallback
+            onTimeoutCallback = null
+            _active.value = false
+            cb
+        }
+        callback?.invoke()
     }
 }

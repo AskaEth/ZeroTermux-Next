@@ -300,6 +300,17 @@
     <string name="catalog_empty_title">Aucune distribution disponible</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Partagé par %1$s</string>
+    <string name="import_legacy_title">Importer depuis ZeroTermux</string>
+    <string name="import_legacy_steps">Copiez la commande à usage unique et exécutez-la dans les cinq minutes dans votre ancien terminal ZeroTermux ou Termux. Revenez ici pour choisir les environnements à importer.\n\nLe transfert de l’environnement actif et des fichiers privés de votre dossier personnel reste sur cet appareil. Arrêtez d’abord les programmes qui écrivent des fichiers.</string>
+    <string name="import_legacy_copy">Copier la commande</string>
+    <string name="import_legacy_receiving">%1$s reçus</string>
+    <string name="import_legacy_scanning">Recherche des distributions…</string>
+    <string name="import_legacy_starting">Ajout des environnements…</string>
+    <string name="import_legacy_review">Choisissez les environnements à importer. Chaque distribution apparaîtra séparément sur l’accueil.</string>
+    <string name="import_legacy_expired">Délai dépassé. Copiez une nouvelle commande et exécutez-la dans votre ancien terminal.</string>
+    <string name="import_legacy_failed">Lecture impossible. Vérifiez le résultat dans votre ancien terminal et réessayez.</string>
+    <string name="import_legacy_submitted">Environnements en attente d’importation : %1$d. Suivez la progression sur l’accueil.</string>
+    <string name="import_legacy_skipped">Environnements non ajoutés : %1$d.</string>
     <string name="from_local">Importer depuis un fichier</string>
     <string name="termux_default_environment">Termux compatible</string>
     <string name="confirm_environment">Confirmer l\'environnement</string>

@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.heading
 import dev.zerotermux.common.keepWordsTogether
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppActionRow
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SectionHeading
@@ -97,6 +98,7 @@ internal fun Onboarding(
     home: HomeDisplaySettings,
     onHome: (HomeDisplaySettings) -> Unit,
     onFinish: () -> Unit,
+    onImportLegacy: () -> Unit,
 ) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     var reading by rememberSaveable { mutableStateOf(false) }
@@ -132,7 +134,7 @@ internal fun Onboarding(
                     OnboardingStep.Welcome -> Welcome()
                     OnboardingStep.Statement -> Statement(onRead = { reading = true })
                     OnboardingStep.Personalize -> Personalize(appearance, dark, onAppearance, home, onHome)
-                    OnboardingStep.Permissions -> Permissions()
+                    OnboardingStep.Permissions -> Permissions(onImportLegacy)
                 }
             }
             StepDots(index)
@@ -351,11 +353,12 @@ private fun Personalize(
 }
 
 @Composable
-private fun Permissions() {
+private fun Permissions(onImportLegacy: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp)) {
             StepTitle(stringResource(R.string.permissions))
         }
+        AppActionRow(stringResource(R.string.import_legacy_title), onImportLegacy, icon = R.drawable.ic_file_import)
         PermissionsPage(
             states = rememberPermissionStates(),
             onGrant = rememberPermissionRequester(),

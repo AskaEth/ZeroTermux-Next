@@ -3,6 +3,7 @@ package dev.zerotermux.common
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.PersistableBundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,8 +25,14 @@ internal class CopyConfirmation(private val context: Context) {
     internal var copyToken by mutableIntStateOf(0)
         private set
 
-    fun copy(label: String, text: String, item: String = text) {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
+    fun copy(label: String, text: String, item: String = text, sensitive: Boolean = false) {
+        val clip = ClipData.newPlainText(label, text)
+        if (sensitive) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
         copied = item
         copyToken++
     }

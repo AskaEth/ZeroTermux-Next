@@ -334,6 +334,17 @@
     <string name="catalog_empty_title">No distributions available</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Shared by %1$s</string>
+    <string name="import_legacy_title">Import from ZeroTermux</string>
+    <string name="import_legacy_steps">Copy the one-time command and run it in the old ZeroTermux or Termux terminal within five minutes. Return here to choose what to import.\n\nThe current environment, including private files in the home directory, is transferred only on this device. Stop programs that are writing files first.</string>
+    <string name="import_legacy_copy">Copy transfer command</string>
+    <string name="import_legacy_receiving">Received %1$s</string>
+    <string name="import_legacy_scanning">Looking for Linux distributions…</string>
+    <string name="import_legacy_starting">Adding the selected environments…</string>
+    <string name="import_legacy_review">Choose what to import. Each Linux distribution will appear as a separate environment.</string>
+    <string name="import_legacy_expired">The transfer timed out. Get a new command and run it in the original terminal.</string>
+    <string name="import_legacy_failed">Could not read the environment. Check the transfer result in the original terminal and try again.</string>
+    <string name="import_legacy_submitted">Environments added to the import queue: %1$d. Check progress on the home screen.</string>
+    <string name="import_legacy_skipped">Could not add %1$d of the selected environments.</string>
     <string name="from_local">Import from a file</string>
     <string name="termux_default_environment">Termux-compatible</string>
     <string name="confirm_environment">Confirm environment</string>

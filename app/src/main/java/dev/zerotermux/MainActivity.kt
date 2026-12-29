@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.zerotermux.common.PAGE_TRANSITION_MS
 import dev.zerotermux.app.AccessServers
+import dev.zerotermux.app.LegacyMigrationHost
 import dev.zerotermux.app.Onboarding
 import dev.zerotermux.app.PluginFileOpen
 import dev.zerotermux.app.entryInvalidReasonRes
@@ -183,6 +184,7 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalSystemBarsDark provides systemBars) {
                 ZeroTermuxTheme(appearance.color, dark) {
+                    LegacyMigrationHost(model.legacyMigration)
                     LanguageTransition {
                         AnimatedContent(
                             targetState = onboarded,
@@ -204,6 +206,7 @@ class MainActivity : ComponentActivity() {
                                     home = navigation.home,
                                     onHome = { model.setNavigation(navigation.copy(home = it)) },
                                     onFinish = model::finishOnboarding,
+                                    onImportLegacy = model.legacyMigration::start,
                                 )
                             }
                         }

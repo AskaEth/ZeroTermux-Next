@@ -558,6 +558,8 @@ internal class FullBackupController private constructor(private val app: Applica
             "lib", "code_cache", SwapRoot.CONTROL_NAME,
             // Names the export documents still being written; restored, it would delete the package it came from.
             "files/pending-export-documents",
+            // A pending transfer can contain environments the user has not selected.
+            "files/legacy-migration",
         )
         val EXTERNAL_RESERVED: Set<String> = setOf(SwapRoot.CONTROL_NAME)
 

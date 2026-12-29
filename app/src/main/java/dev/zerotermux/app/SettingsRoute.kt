@@ -2,6 +2,8 @@ package dev.zerotermux.app
 
 import dev.zerotermux.update.AppUpdate
 import dev.zerotermux.settings.ui.rememberPermissionStates
+import dev.zerotermux.common.AppActionRow
+import dev.zerotermux.common.RowGroup
 import dev.zerotermux.common.facts
 import dev.zerotermux.access.PairingCode
 import dev.zerotermux.server.AccessListenerError
@@ -638,7 +640,18 @@ internal fun SettingsRoute(
                     onAutoSyncChanged = model.sync::setAutoSyncEnabled,
                     onAuthComplete = model.syncService::clearAuthRequest,
                     onAuthClose = model.syncService::clearAuthRequest,
-                    extraItems = fullBackupItems,
+                    extraItems = {
+                        item(key = "legacy-import") {
+                            RowGroup(null) {
+                                AppActionRow(
+                                    stringResource(R.string.import_legacy_title),
+                                    model.legacyMigration::start,
+                                    icon = R.drawable.ic_file_import,
+                                )
+                            }
+                        }
+                        fullBackupItems()
+                    },
                     modifier = pageModifier,
                 )
             }

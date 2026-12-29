@@ -342,10 +342,10 @@ private fun rootfsEntry(
     return EmbeddedRootfs(archivePath, id, versionId, prettyName, fromScript)
 }
 
-private data class OsReleaseFields(val id: String?, val versionId: String?, val prettyName: String?)
+internal data class OsReleaseFields(val id: String?, val versionId: String?, val prettyName: String?)
 
 /** Reads the three os-release fields the import screen shows; unrecognized content yields nulls. */
-private fun parseOsRelease(text: String): OsReleaseFields {
+internal fun parseOsRelease(text: String): OsReleaseFields {
     var id: String? = null
     var versionId: String? = null
     var prettyName: String? = null
