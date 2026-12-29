@@ -221,7 +221,7 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
                     modifier = Modifier.fieldError(error).fillMaxWidth(),
                     label = { Text(stringResource(R.string.ssh_passphrase_label)) },
                     isError = error != null,
-                    supportingText = { FieldSupportingText(error) },
+                    supportingText = { FieldSupportingText(error, announcedByField = true) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

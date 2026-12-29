@@ -100,7 +100,7 @@ internal fun ColorPickerDialog(title: String, initial: Int, onDismiss: () -> Uni
                         label = { Text(stringResource(R.string.color_hex)) },
                         singleLine = true,
                         isError = hexReason != null,
-                        supportingText = { FieldSupportingText(hexReason) },
+                        supportingText = { FieldSupportingText(hexReason, announcedByField = true) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                         modifier = Modifier.fieldError(hexReason).weight(1f),
                     )

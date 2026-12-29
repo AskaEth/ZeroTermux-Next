@@ -398,7 +398,7 @@ private fun SecretField(
         modifier = Modifier.fieldError(error).fillMaxWidth(),
         label = { Text(label) },
         isError = error != null,
-        supportingText = { FieldSupportingText(error) },
+        supportingText = { FieldSupportingText(error, announcedByField = true) },
         keyboardOptions = KeyboardOptions(
             keyboardType = if (hidden) KeyboardType.Password else KeyboardType.Text,
             imeAction = if (last) ImeAction.Done else ImeAction.Next,

@@ -156,14 +156,14 @@ internal fun SshHostDialog(
                 // Both fields can be invalid at once, and the port is too narrow for its explanation.
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     ProvideTextStyle(MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.error)) {
-                        FieldSupportingText(listOfNotNull(addressReason, portReason).joinToString("\n").ifEmpty { null })
+                        FieldSupportingText(listOfNotNull(addressReason, portReason).joinToString("\n").ifEmpty { null }, announcedByField = true)
                     }
                 }
                 OutlinedTextField(username, { username = it },
                     modifier = Modifier.fieldError(userReason).fillMaxWidth(),
                     label = { Text(stringResource(R.string.ssh_username)) },
                     singleLine = true, isError = userReason != null,
-                    supportingText = { FieldSupportingText(userReason) },
+                    supportingText = { FieldSupportingText(userReason, announcedByField = true) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
                         autoCorrectEnabled = false, imeAction = ImeAction.Next))
                 if (duplicate) {
