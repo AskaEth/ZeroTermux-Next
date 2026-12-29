@@ -3,6 +3,7 @@ package dev.zerotermux.plugins.data.program
 import dev.zerotermux.environment.EnvironmentStatus
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.data.ExportGate
 import dev.zerotermux.plugins.InstalledPlugin
 import dev.zerotermux.plugins.PluginCapability
 import dev.zerotermux.plugins.PluginKind
@@ -24,6 +25,7 @@ import dev.zerotermux.runtime.data.ProcessOutputDrain
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -68,6 +70,8 @@ internal class SpawnedProgram(
     private val scope: CoroutineScope,
     private val ledger: ProgramLedger?,
     private val key: ProgramKey,
+    /** The export gate's writer hold, taken before the spawn; released once the process is gone. */
+    private val writeHold: ExportGate.WriteHold? = null,
 ) : ProgramProcess {
     private val stderr = OutputBuffer(PluginScriptProtocol.STDERR_TAIL_BYTES, keepTail = true)
     private val terminated = AtomicBoolean(false)
@@ -91,6 +95,7 @@ internal class SpawnedProgram(
             outDrain?.finish()
             errDrain?.finish()
             spawned.pid?.let { ledger?.remove(it) }
+            writeHold?.close()
             onEnded(code)
         }
     }
@@ -111,11 +116,17 @@ internal class SpawnedProgram(
 
     override suspend fun terminate(): IOException? {
         if (!terminated.compareAndSet(false, true)) return null
-        return PluginScriptRunner.PersistentScriptCall(
+        val error = PluginScriptRunner.PersistentScriptCall(
             spawned,
             MutableSharedFlow(),
             MutableSharedFlow(),
         ).close()
+        // close() bounds its kill waits, but a process it could not confirm dead may
+        // still be writing: the hold stays until the waitFor watcher in start() sees
+        // the exit, and a kill that never lands leaves awaitWrites to time the export
+        // out instead of letting tar read a live tree.
+        if (!spawned.process.isAlive) writeHold?.close()
+        return error
     }
 }
 
@@ -179,8 +190,23 @@ internal class RuntimeProgramLauncher(
             "ZT_ROOT" to if (info.root) "1" else "0",
         )
         val spec = runtime.scriptSpec(plugin, environment, profile, script, variables) ?: return null
-        val spawned = PluginScriptRunner.spawn(spec)
-        val process = SpawnedProgram(spawned, scope, ledger, ProgramKey(plugin.id, environment.id))
+        // The writer hold and the spawn are one step against ExportGate.begin: an export
+        // that lands while the spec was being built refuses the process here instead of
+        // letting it write into the tree tar has started reading.
+        val writeHold = ExportGate.tryBeginWrite(environment.id) ?: return null
+        val spawned = try {
+            PluginScriptRunner.spawn(spec)
+        } catch (e: CancellationException) {
+            writeHold.close()
+            throw e
+        } catch (e: IOException) {
+            writeHold.close()
+            throw e
+        } catch (e: RuntimeException) {
+            writeHold.close()
+            throw e
+        }
+        val process = SpawnedProgram(spawned, scope, ledger, ProgramKey(plugin.id, environment.id), writeHold)
         return ProgramLaunch(process, initializeParams(plugin, environment, request, reason, mode))
     }
 

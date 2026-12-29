@@ -22,9 +22,11 @@ import dev.zerotermux.sync.SyncMethod
 import dev.zerotermux.sync.SyncOutcome
 import dev.zerotermux.terminal.TerminalSize
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -174,6 +176,41 @@ class SyncServiceTest {
         concurrentWriteDone.await()
         service.status.first { !it.running && it.outcome == SyncOutcome.Synced }
         assertEquals(listOf("import-start", "import-end", "concurrent-write"), events)
+    }
+
+    @Test(timeout = 30_000)
+    fun `onForegrounded skips the automatic sync while a backup holds the gate`() = runSyncTest {
+        val key = keys.generateKey("sync test", SshKeyType.EcdsaP384, passphrase = null)
+        settings.save(
+            config.copy(
+                authentication = SshAuthentication(SshAuthMethod.Key, key.id),
+                hostKey = HostKey("ecdsa-sha2-nistp384", "test-pinned-host-key"),
+            ),
+        )
+        settings.setAutoSyncEnabled(true)
+        val connections = AtomicInteger(0)
+        val service = service(this) { _, _ ->
+            connections.incrementAndGet()
+            WorkingSession(FakeSshFileStore())
+        }
+
+        // The same holds FullBackupController takes for a whole export or import run.
+        SyncBackupGate.holdForBackup()
+        try {
+            service.onForegrounded()
+            // The skipped check returns without opening the destination; give the launched
+            // coroutine every chance to run before asserting it stayed out.
+            delay(300)
+            assertEquals(0, connections.get())
+            assertFalse(service.status.value.running)
+        } finally {
+            SyncBackupGate.releaseBackup()
+        }
+
+        // The next return to the foreground asks again and the run goes through.
+        service.onForegrounded()
+        service.status.first { !it.running && it.outcome != null }
+        assertEquals(1, connections.get())
     }
 
     private fun service(

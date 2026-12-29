@@ -115,6 +115,13 @@ internal class PluginPrograms(
     private var known = emptyMap<String, Any>()
     private var exporting = emptySet<Long>()
 
+    /**
+     * Environments whose export shutdown already ran. awaitWrites' drain and the
+     * exportingIds collector below both reach for it, so one pack stops each
+     * environment's programs once; a mark clears when the last hold on the id ends.
+     */
+    private val exportStops = ConcurrentHashMap.newKeySet<Long>()
+
     private val api: HostProgramApi = HostProgramApi(
         scope = scope,
         contextOf = ::contextOf,
@@ -326,6 +333,12 @@ internal class PluginPrograms(
         PluginHosts.programExports = exports
         PluginHosts.programs = this
         store.programCleanup = ::onUninstalled
+        // ExportGate.awaitWrites drains through here: an export hold stops every
+        // program instance of the packed environments before tar reads a byte, the
+        // same shutdown the exportingIds collector below still performs as a fallback.
+        ExportGate.addWriteDrain { ids ->
+            for (id in ids) stopForExport(id)
+        }
         scope.launch {
             withContext(Dispatchers.IO) { ledger.killLeftovers() }
             launch { store.plugins.collect { onPlugins(it) } }
@@ -452,15 +465,24 @@ internal class PluginPrograms(
         val began = now - exporting
         val ended = exporting - now
         exporting = now
-        for (id in began) instances.onExportBegan(id)
+        for (id in began) stopForExport(id)
         if (ended.isNotEmpty()) {
             instances.onExportEnded()
             for (id in ended) {
+                exportStops.remove(id)
                 if (environmentOf(id)?.status == EnvironmentStatus.Running) {
                     scope.launch { instances.onEnvironmentStarted(id) }
                 }
             }
         }
+    }
+
+    /** The export-began shutdown for [id], once per pack however many paths ask. */
+    private suspend fun stopForExport(id: Long) {
+        // A mark can only outlive its export when the ids flow conflated a whole
+        // pack away; dropping non-exporting strays keeps the next pack's stop honest.
+        exportStops.removeAll { !ExportGate.exporting(it) }
+        if (exportStops.add(id)) instances.onExportBegan(id)
     }
 
     /** Plugins changed or were enabled: programs that start with an environment that already runs start now. */

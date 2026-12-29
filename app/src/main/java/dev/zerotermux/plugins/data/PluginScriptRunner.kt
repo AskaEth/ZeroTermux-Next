@@ -518,9 +518,14 @@ internal object PluginScriptRunner {
         private val onCloseHooks = CopyOnWriteArrayList<() -> Unit>()
         private val closedHooksRan = AtomicBoolean(false)
 
-        /** Registers a cleanup callback run once when the process finishes or [close] runs. */
+        /**
+         * Registers a cleanup callback run once the process has ended or [close] ran —
+         * at once when that already happened. Hooks must be idempotent: a hook registered
+         * while the call finishes can also be in the snapshot [runCloseHooks] iterates.
+         */
         internal fun addOnClose(hook: () -> Unit) {
             onCloseHooks.add(hook)
+            if (closedHooksRan.get()) hook()
         }
 
         private fun runCloseHooks() {
@@ -579,7 +584,31 @@ internal object PluginScriptRunner {
         @Volatile
         private var cancelStartedNanos = 0L
 
-        private val done: Deferred<BackgroundScriptResult> = backgroundScope.async { finish() }
+        private val onCloseHooks = CopyOnWriteArrayList<() -> Unit>()
+        private val closedHooksRan = AtomicBoolean(false)
+
+        private val done: Deferred<BackgroundScriptResult> = backgroundScope.async {
+            try {
+                finish()
+            } finally {
+                runCloseHooks()
+            }
+        }
+
+        private fun runCloseHooks() {
+            if (!closedHooksRan.compareAndSet(false, true)) return
+            onCloseHooks.forEach { it() }
+        }
+
+        /**
+         * Runs [hook] once the process has ended and its pipes drained — at once when
+         * that already happened. Hooks must be idempotent: a hook registered while the
+         * run finishes can also be in the snapshot [runCloseHooks] iterates.
+         */
+        internal fun addOnClose(hook: () -> Unit) {
+            onCloseHooks.add(hook)
+            if (closedHooksRan.get()) hook()
+        }
 
         suspend fun await(): BackgroundScriptResult = done.await()
 

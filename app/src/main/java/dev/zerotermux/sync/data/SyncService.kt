@@ -180,11 +180,13 @@ internal class SyncService(
      * The app returned to the foreground: the engine decides whether the automatic check's
      * conditions hold. Nothing is scheduled for the background. Repair mode skips it: the
      * configuration being repaired is not one to upload, and the next return after the
-     * session checks again.
+     * session checks again. A full data package being written or restored skips it as
+     * well: the run's bookkeeping writes would land in the tree the package reads or is
+     * about to replace, and the next return to the foreground asks again.
      */
     fun onForegrounded() {
         if (RepairMode.requested) return
-        scope.launch { engine.autoSync() }
+        scope.launch { SyncBackupGate.tryAutoSync { engine.autoSync() } }
     }
 
     fun restoreRemote() {

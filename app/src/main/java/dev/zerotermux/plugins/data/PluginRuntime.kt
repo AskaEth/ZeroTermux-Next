@@ -6,6 +6,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.OsReleaseInfo
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
+import dev.zerotermux.environment.data.ExportGate
 import dev.zerotermux.environment.data.canReadSharedStorage
 import dev.zerotermux.environment.data.environmentFilesPresent
 import dev.zerotermux.environment.data.environmentLaunchSpec
@@ -303,12 +304,21 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             val timeout = timeoutMs
                 ?: PluginScriptProtocol.defaultTimeoutMs(kind)
                 ?: error("plugin call $kind has no timeout")
-            when (
-                val result = PluginScriptRunner.run(
+            // A one-shot script writes into the environment's tree like a program does:
+            // it may not start into a pack, and an in-flight one is what awaitWrites waits out.
+            val writeHold = ExportGate.tryBeginWrite(environment.id) ?: run {
+                runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = "exporting") }
+                return PluginCallResult.Failed(kind = null, message = null)
+            }
+            val result = try {
+                PluginScriptRunner.run(
                     spec, requestJson, timeout,
                     onEvent = onEvent, onUi = onUi,
                 )
-            ) {
+            } finally {
+                writeHold.close()
+            }
+            when (result) {
                 is PluginScriptResult.Responded -> {
                     val response = result.response
                     // The refusal is computed only when the response asks for a change;
@@ -661,7 +671,20 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = "unsupported") }
             return PluginRuntimeCall.Unsupported
         }
+        // Visible to the catch blocks: the hold must release on every exit that is
+        // not the call's own end (the Ready paths hang it on the call instead).
+        var writeHold: ExportGate.WriteHold? = null
+        var readyCall: PluginScriptRunner.PersistentScriptCall? = null
         return try {
+            // The supervisor writes into the environment's tree for its whole life,
+            // like a resident program: it may not start into a pack, and an export
+            // waits it out through awaitWrites.
+            val hold = ExportGate.tryBeginWrite(environment.id) ?: run {
+                channel?.close()
+                runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = "exporting") }
+                return PluginRuntimeCall.Failed(kind = null, message = null)
+            }
+            writeHold = hold
             when (
                 val result = PluginScriptRunner.runPersistent(
                     spec, requestJson, responseTimeoutMs,
@@ -670,6 +693,12 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
                 )
             ) {
                 is PluginScriptRunner.PersistentScriptResult.Ready -> {
+                    // The hold rides the call's own end — exit watcher or owner close —
+                    // so it can never release while the supervisor may still write.
+                    readyCall = result.call
+                    result.call.addOnClose { hold.close() }
+                    writeHold = null
+                    if (!result.call.alive) hold.close()
                     val refusal = result.response.environment
                         ?.let { environmentChangeRefusal(plugin, environment) }
                     if (refusal != null) {
@@ -706,6 +735,9 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
                     }
                 }
                 is PluginScriptRunner.PersistentScriptResult.Failed -> {
+                    // runPersistent already killed the process on every failure path.
+                    hold.close()
+                    writeHold = null
                     channel?.close()
                     logScriptFailure(plugin, kind, result.failure)
                     val msg = result.failure.response?.error?.takeIf { it.isNotBlank() }
@@ -725,16 +757,34 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
                 }
             }
         } catch (e: CancellationException) {
-            channel?.close()
-            runCall?.let { runRecords?.end(it, PluginRunOutcome.Cancelled) }
+            // A ready call owns its hold through the close hooks; closing it kills the
+            // supervisor first, so the hold never frees while the process may write.
+            // close() itself can rethrow the cancellation — the rest still runs.
+            try {
+                readyCall?.close()
+            } finally {
+                writeHold?.close()
+                channel?.close()
+                runCall?.let { runRecords?.end(it, PluginRunOutcome.Cancelled) }
+            }
             throw e
         } catch (e: IOException) {
-            channel?.close()
-            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
+            try {
+                readyCall?.close()
+            } finally {
+                writeHold?.close()
+                channel?.close()
+                runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
+            }
             PluginRuntimeCall.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
-            channel?.close()
-            runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
+            try {
+                readyCall?.close()
+            } finally {
+                writeHold?.close()
+                channel?.close()
+                runCall?.let { runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
+            }
             PluginRuntimeCall.Failed(kind = null, message = null)
         }
     }
@@ -779,18 +829,47 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             channel?.close()
             return null
         }
+        var writeHold: ExportGate.WriteHold? = null
+        var residentCall: PluginScriptRunner.PersistentScriptCall? = null
         return try {
+            // A resident script writes into the environment's tree for its whole
+            // life: same gate as the other writers — no start into a pack.
+            val hold = ExportGate.tryBeginWrite(environment.id)
+            if (hold == null) {
+                channel?.close()
+                return null
+            }
+            writeHold = hold
             val call = PluginScriptRunner.startResident(spec, requestJson, onLine = onLine)
+            residentCall = call
+            call.addOnClose { hold.close() }
+            writeHold = null
+            if (!call.alive) hold.close()
             channel?.let { opened -> call.addOnClose { opened.close() } }
             call
         } catch (e: CancellationException) {
-            channel?.close()
+            try {
+                residentCall?.close()
+            } finally {
+                writeHold?.close()
+                channel?.close()
+            }
             throw e
         } catch (e: IOException) {
-            channel?.close()
+            try {
+                residentCall?.close()
+            } finally {
+                writeHold?.close()
+                channel?.close()
+            }
             null
         } catch (e: RuntimeException) {
-            channel?.close()
+            try {
+                residentCall?.close()
+            } finally {
+                writeHold?.close()
+                channel?.close()
+            }
             null
         }
     }

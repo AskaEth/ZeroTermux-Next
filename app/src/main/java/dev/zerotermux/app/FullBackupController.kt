@@ -42,6 +42,7 @@ import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ZtRoot
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.ssh.data.AndroidKeyStoreSealer
+import dev.zerotermux.sync.data.SyncBackupGate
 import dev.zerotermux.terminal.data.RealSessions
 import java.io.File
 import java.io.FileNotFoundException
@@ -116,7 +117,7 @@ internal class FullBackupController private constructor(private val app: Applica
         job = scope.launch { runExport(destination, pass) }
     }
 
-    private fun runExport(destination: Uri, pass: String) {
+    private suspend fun runExport(destination: Uri, pass: String) {
         FullBackupKeepAlive.start(app)
         val held = holdEnvironments()
         PendingExportDocuments.track(app, destination)
@@ -126,6 +127,11 @@ internal class FullBackupController private constructor(private val app: Applica
         try {
             val running = runningCount()
             if (running > 0) throw Stop(FullBackupError.EnvironmentsRunning(running))
+            if (cancelled) throw CancellationException("the export was cancelled")
+            // Plugin writers drain before the plan's first tree read; the holds above
+            // already refuse new ones, so nothing slips in behind this wait.
+            ExportGate.awaitWrites(held)
+            if (cancelled) throw CancellationException("the export was cancelled")
             val secrets = FullBackupSecrets.export(app)
             try {
                 val sources = sources(contents, secrets.json.takeIf { secrets.count > 0 })
@@ -282,7 +288,7 @@ internal class FullBackupController private constructor(private val app: Applica
         job = scope.launch { runImport(uri, pass) }
     }
 
-    private fun runImport(uri: Uri, pass: String) {
+    private suspend fun runImport(uri: Uri, pass: String) {
         FullBackupKeepAlive.start(app)
         val held = holdEnvironments()
         val dataRoot = dataRoot()
@@ -311,6 +317,7 @@ internal class FullBackupController private constructor(private val app: Applica
                 mutableState.value = FullBackupState.ImportFailed(FullBackupError.Storage)
                 return
             }
+            if (cancelled) throw CancellationException("the import was cancelled")
             // A crashed earlier import may have left scratch behind; start from nothing,
             // and refuse rather than reuse a directory the cleanup could not remove.
             if (clearScratch(roots).isNotEmpty()) {
@@ -319,6 +326,10 @@ internal class FullBackupController private constructor(private val app: Applica
             }
             Files.createDirectories(dataRoot.staging)
             externalRoot?.let { Files.createDirectories(it.staging) }
+            // Plugin writers drain before the restore unpacks beside the trees they write;
+            // the holds above already refuse new ones.
+            ExportGate.awaitWrites(held)
+            if (cancelled) throw CancellationException("the import was cancelled")
             var expected = 1L
             val checks = object : RestoreChecks {
                 override fun check(manifest: FullBackupManifest) {
@@ -431,18 +442,51 @@ internal class FullBackupController private constructor(private val app: Applica
         mutableState.value = FullBackupState.Idle
     }
 
-    private fun holdEnvironments(): Set<Long> {
-        val ids = EnvironmentListing.backend(app).snapshot.value.environments.map { it.id }.toSet()
-        RealSessions.host(app).blockEnvironments(ids)
-        ExportGate.beginExclusive()
-        ids.forEach(ExportGate::begin)
-        return ids
+    private suspend fun holdEnvironments(): Set<Long> {
+        val sessions = RealSessions.host(app)
+        // An automatic sync writes bookkeeping under the same data root this run reads or
+        // replaces; it finishes first or does not start until release() runs. The wait is
+        // bounded — an automatic run never waits on a person — and the keep-alive service
+        // started before this call already holds the process for it.
+        SyncBackupGate.holdForBackup()
+        var ids: Set<Long>? = null
+        var blocked = false
+        var exclusive = false
+        var complete = false
+        val begun = mutableSetOf<Long>()
+        try {
+            val snapshot = EnvironmentListing.backend(app).snapshot.value.environments.map { it.id }.toSet()
+            ids = snapshot
+            sessions.blockEnvironments(snapshot)
+            blocked = true
+            ExportGate.beginExclusive()
+            exclusive = true
+            snapshot.forEach {
+                ExportGate.begin(it)
+                begun += it
+            }
+            complete = true
+            return snapshot
+        } finally {
+            if (!complete) {
+                // A failed hold gives back exactly what it took, in reverse; on success
+                // release() owns the same steps once the run ends.
+                begun.forEach(ExportGate::end)
+                if (exclusive) ExportGate.endExclusive()
+                if (blocked) ids?.let { sessions.unblockEnvironments(it) }
+                SyncBackupGate.releaseBackup()
+            }
+        }
     }
 
     private fun release(ids: Set<Long>) {
-        ids.forEach(ExportGate::end)
-        ExportGate.endExclusive()
-        RealSessions.host(app).unblockEnvironments(ids)
+        try {
+            ids.forEach(ExportGate::end)
+            ExportGate.endExclusive()
+            RealSessions.host(app).unblockEnvironments(ids)
+        } finally {
+            SyncBackupGate.releaseBackup()
+        }
     }
 
     /** Environments still running or holding a session; their files change under the reader. */

@@ -187,8 +187,18 @@ internal class EnvironmentExporter(
             // chroot-ng session writes into the same tree tar reads.
             ExportGate.begin(id)
             startService()
-            val ok = withContext(dispatcher) {
-                runExport(environment, displayName, openOutput, handle)
+            val ok = try {
+                withContext(dispatcher) {
+                    // Plugin writers in flight drain before the first tar byte; the hold
+                    // already refuses new ones, so nothing slips in behind this wait. A
+                    // writer that outlives the bound fails the export like any I/O failure.
+                    ExportGate.awaitWrites(setOf(id))
+                    runExport(environment, displayName, openOutput, handle)
+                }
+            } catch (e: ExportGate.WritersBusyException) {
+                Log.w(TAG, "export of environment $id refused: plugin writers did not stop", e)
+                setState(id, ExportJob.Failed(ExportJob.Reason.Io, detail = e.message))
+                false
             }
             if (!ok && !deleteOutput()) {
                 setState(id, ExportJob.Failed(ExportJob.Reason.Io))

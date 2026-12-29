@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -19,6 +20,7 @@ import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.TerminalSession
 import dev.zerotermux.environment.data.EnvironmentBackend
+import dev.zerotermux.environment.data.ExportGate
 import dev.zerotermux.environment.data.uiLocaleTag
 import dev.zerotermux.plugins.BackgroundScriptResult
 import dev.zerotermux.plugins.InstalledPlugin
@@ -79,6 +81,9 @@ internal class PluginRuns(
     private val calls = mutableMapOf<String, PluginScriptRunner.BackgroundScriptCall>()
     private val sessionIds = mutableMapOf<String, Long>()
     private val cancelled = mutableSetOf<String>()
+
+    /** Runs whose spawn is still in flight, runId to environmentId; an export drain cancels these too. */
+    private val pendingRuns = mutableMapOf<String, Long>()
     private var nextId = store.nextId()
 
     /**
@@ -90,6 +95,9 @@ internal class PluginRuns(
 
     init {
         restore()
+        // A pack of an environment this registry writes into cancels its background
+        // runs the way a person's cancel does; the writer holds then drain on their own.
+        ExportGate.addWriteDrain { ids -> cancelRunsForExport(ids) }
     }
 
     /** Starts [script] as a run of [kind]; see [PluginRunMode] for what each mode does. */
@@ -116,6 +124,8 @@ internal class PluginRuns(
                 PluginRunMode.Background -> startBackground(runId, plugin, environment, profile, kind, script, request, title, contributionId)
                 PluginRunMode.Session -> startSession(runId, plugin, environment, profile, kind, script, request, title, contributionId)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             // Launch errors are internal; the interface words the failure itself.
             PluginRunStart.Failed(kind = null, message = null)
@@ -191,6 +201,10 @@ internal class PluginRuns(
             }
             channel = opened
             specFor(plugin, environment, profile, script, request, extraEnv = hostEnv)
+        } catch (e: CancellationException) {
+            channel?.close()
+            runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Cancelled) }
+            throw e
         } catch (e: IOException) {
             channel?.close()
             runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
@@ -205,12 +219,31 @@ internal class PluginRuns(
             runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Failed, error = "unsupported") }
             return PluginRunStart.Unsupported
         }
+        // Tracked before the gate check so an export drain sees the spawning run; a
+        // drain can only run under an export hold, which then refuses the writer below.
+        synchronized(this) { pendingRuns[runId] = environment.id }
+        // Same gate the program host and one-shot scripts pass: no writer starts into
+        // a pack, and an in-flight one is what ExportGate.awaitWrites waits out.
+        val writeHold = ExportGate.tryBeginWrite(environment.id) ?: run {
+            synchronized(this) { pendingRuns.remove(runId) }
+            channel.close()
+            runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Failed, error = "exporting") }
+            return PluginRunStart.Failed(kind = null, message = null)
+        }
+        // Once the call exists the hold belongs to its close hooks: a failure below
+        // cancels the call — the hold frees when the process actually ends — instead
+        // of releasing it here while the run may still be writing.
+        var startedCall: PluginScriptRunner.BackgroundScriptCall? = null
         return try {
             val call = PluginScriptRunner.startBackground(
                 spec, requestJson,
             ) { event ->
                 onEvent(runId, event)
             }
+            // The hold tracks the process, not this awaiter: a registry going away must
+            // not free the gate while the detached run still writes.
+            call.addOnClose { writeHold.close() }
+            startedCall = call
             putRun(
                 PluginRun(
                     id = runId, pluginId = plugin.id, contributionId = contributionId,
@@ -218,7 +251,12 @@ internal class PluginRuns(
                     title = title, startedAt = System.currentTimeMillis(),
                 ),
             )
-            synchronized(this) { calls[runId] = call }
+            synchronized(this) {
+                calls[runId] = call
+                // A cancel that landed while the spawn was in flight — a person's or an
+                // export drain's — must not be lost now that the call exists.
+                if (runId in cancelled) call.cancel()
+            }
             scope.launch {
                 try {
                     when (val result = call.await()) {
@@ -301,15 +339,37 @@ internal class PluginRuns(
                 }
             }
             PluginRunStart.Started(runId)
+        } catch (e: CancellationException) {
+            startedCall?.cancel()
+            if (startedCall == null) writeHold.close()
+            channel.close()
+            runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Cancelled) }
+            throw e
         } catch (e: IOException) {
+            startedCall?.cancel()
+            if (startedCall == null) writeHold.close()
             channel.close()
             runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             PluginRunStart.Failed(kind = null, message = null)
         } catch (e: RuntimeException) {
+            startedCall?.cancel()
+            if (startedCall == null) writeHold.close()
             channel.close()
             runCall?.let { runtime.runRecords?.end(it, PluginRunOutcome.Failed, error = e.message) }
             PluginRunStart.Failed(kind = null, message = null)
+        } finally {
+            synchronized(this) { pendingRuns.remove(runId) }
         }
+    }
+
+    /** Cancels this registry's live and still-spawning background runs into [ids]. */
+    private fun cancelRunsForExport(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val targets = synchronized(this) {
+            calls.keys.filter { _runs.value[it]?.environmentId in ids } +
+                pendingRuns.filterValues { it in ids }.keys
+        }
+        targets.forEach { cancel(it) }
     }
 
     private fun onEvent(runId: String, event: PluginScriptEvent) {
@@ -359,6 +419,10 @@ internal class PluginRuns(
                 plugin, environment, profile, script, request,
                 requestFile = requestFile.name, extraEnv = hostEnv,
             )
+        } catch (e: CancellationException) {
+            channel?.close()
+            requestFile.delete()
+            throw e
         } catch (e: IOException) {
             channel?.close()
             requestFile.delete()

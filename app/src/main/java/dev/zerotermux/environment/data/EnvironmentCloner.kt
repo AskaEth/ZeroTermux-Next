@@ -307,6 +307,9 @@ internal class EnvironmentCloner(
         val packJob = async(dispatcher) {
             ExportGate.begin(srcId)
             try {
+                // Same drain the export path runs: plugin writers in flight finish or
+                // are stopped before packStream reads the source tree.
+                ExportGate.awaitWrites(setOf(srcId))
                 exporter.packStream(
                     environment = source,
                     displayName = displayName,
