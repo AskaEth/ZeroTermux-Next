@@ -300,7 +300,7 @@
     <string name="catalog_empty_title">利用できるディストリビューションがありません</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">%1$s が共有</string>
-    <string name="import_legacy_title">ZeroTermux からインポート</string>
+    <string name="import_legacy_title">旧版の ZeroTermux からインポート</string>
     <string name="import_legacy_steps">使い切りのコマンドをコピーし、5 分以内に旧版 ZeroTermux または Termux の端末で実行してください。ここに戻ると環境を選べます。\n\n現在の環境とホーム内の個人ファイルはこの端末内でのみ転送されます。ファイルを書き込むプログラムは事前に停止してください。</string>
     <string name="import_legacy_copy">コマンドをコピー</string>
     <string name="import_legacy_receiving">%1$s 受信済み</string>

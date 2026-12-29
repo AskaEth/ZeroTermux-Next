@@ -462,7 +462,7 @@ export default {
   "import_legacy_starting": "環境を追加中…",
   "import_legacy_steps": "使い切りのコマンドをコピーし、5 分以内に旧版 ZeroTermux または Termux の端末で実行してください。ここに戻ると環境を選べます。\n\n現在の環境とホーム内の個人ファイルはこの端末内でのみ転送されます。ファイルを書き込むプログラムは事前に停止してください。",
   "import_legacy_submitted": "{1} 件の環境をインポート待ちに追加しました。進行状況はホームで確認できます。",
-  "import_legacy_title": "ZeroTermux からインポート",
+  "import_legacy_title": "旧版の ZeroTermux からインポート",
   "import_no_space": "このファイルをコピーするための空き容量が足りません。",
   "import_termux_along": "このバックアップ内の Termux 環境も復元する",
   "import_unreadable": "このファイルを読み取れません。破損している可能性があります。もう一度選ぶか、別のコピーを使ってください。",

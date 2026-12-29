@@ -462,7 +462,7 @@ export default {
   "import_legacy_starting": "Ajout des environnements…",
   "import_legacy_steps": "Copiez la commande à usage unique et exécutez-la dans les cinq minutes dans votre ancien terminal ZeroTermux ou Termux. Revenez ici pour choisir les environnements à importer.\n\nLe transfert de l’environnement actif et des fichiers privés de votre dossier personnel reste sur cet appareil. Arrêtez d’abord les programmes qui écrivent des fichiers.",
   "import_legacy_submitted": "Environnements en attente d’importation : {1}. Suivez la progression sur l’accueil.",
-  "import_legacy_title": "Importer depuis ZeroTermux",
+  "import_legacy_title": "Importer depuis l’ancienne version de ZeroTermux",
   "import_no_space": "L'espace de stockage est insuffisant pour copier ce fichier.",
   "import_termux_along": "Restaurer également l'environnement Termux de cette sauvegarde",
   "import_unreadable": "Impossible de lire ce fichier. Il est peut-être endommagé ; choisissez-le à nouveau ou utilisez une autre copie.",

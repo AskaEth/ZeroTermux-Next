@@ -300,7 +300,7 @@
     <string name="catalog_empty_title">Tidak ada distribusi yang tersedia</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Dibagikan oleh %1$s</string>
-    <string name="import_legacy_title">Impor dari ZeroTermux</string>
+    <string name="import_legacy_title">Impor dari ZeroTermux versi lama</string>
     <string name="import_legacy_steps">Salin perintah sekali pakai dan jalankan di terminal ZeroTermux lama atau Termux dalam lima menit. Kembali ke sini untuk memilih lingkungan yang akan diimpor.\n\nLingkungan aktif dan berkas pribadi di direktori utama hanya ditransfer di perangkat ini. Hentikan dahulu program yang sedang menulis berkas.</string>
     <string name="import_legacy_copy">Salin perintah</string>
     <string name="import_legacy_receiving">%1$s diterima</string>

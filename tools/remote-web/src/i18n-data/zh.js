@@ -462,7 +462,7 @@ export default {
   "import_legacy_starting": "正在添加所选环境…",
   "import_legacy_steps": "复制一次性命令，五分钟内在原版 ZeroTermux 或 Termux 的终端里粘贴并运行，再回到这里选择要导入的环境。\n\n当前环境和主目录中的私人文件仅在本机传输。请先停止正在写入文件的程序。",
   "import_legacy_submitted": "已加入导入队列的环境有 {1} 个。可在首页查看进度。",
-  "import_legacy_title": "从 ZeroTermux 导入",
+  "import_legacy_title": "从此前的ZeroTermux中导入",
   "import_no_space": "存储空间不足，无法复制这个文件。",
   "import_termux_along": "同时恢复备份中的 Termux 环境",
   "import_unreadable": "无法读取这个文件，它可能已损坏。请重新选择，或换一份副本。",

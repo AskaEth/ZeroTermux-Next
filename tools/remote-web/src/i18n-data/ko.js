@@ -462,7 +462,7 @@ export default {
   "import_legacy_starting": "환경 추가 중…",
   "import_legacy_steps": "일회용 명령을 복사한 후 5분 안에 기존 ZeroTermux 또는 Termux 터미널에서 실행하세요. 여기로 돌아와 가져올 환경을 선택하세요.\n\n현재 환경과 홈 디렉터리의 개인 파일은 이 기기 안에서만 전송됩니다. 먼저 파일을 쓰는 프로그램을 중지하세요.",
   "import_legacy_submitted": "환경 {1}개를 가져오기 대기열에 추가했습니다. 홈에서 진행 상황을 확인하세요.",
-  "import_legacy_title": "ZeroTermux에서 가져오기",
+  "import_legacy_title": "이전 ZeroTermux에서 가져오기",
   "import_no_space": "이 파일을 복사할 저장 공간이 부족합니다.",
   "import_termux_along": "이 백업의 Termux 환경도 복원",
   "import_unreadable": "이 파일을 읽을 수 없습니다. 손상되었을 수 있으니 다시 선택하거나 다른 사본을 사용하세요.",

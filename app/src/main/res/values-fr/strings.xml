@@ -300,7 +300,7 @@
     <string name="catalog_empty_title">Aucune distribution disponible</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Partagé par %1$s</string>
-    <string name="import_legacy_title">Importer depuis ZeroTermux</string>
+    <string name="import_legacy_title">Importer depuis l’ancienne version de ZeroTermux</string>
     <string name="import_legacy_steps">Copiez la commande à usage unique et exécutez-la dans les cinq minutes dans votre ancien terminal ZeroTermux ou Termux. Revenez ici pour choisir les environnements à importer.\n\nLe transfert de l’environnement actif et des fichiers privés de votre dossier personnel reste sur cet appareil. Arrêtez d’abord les programmes qui écrivent des fichiers.</string>
     <string name="import_legacy_copy">Copier la commande</string>
     <string name="import_legacy_receiving">%1$s reçus</string>
