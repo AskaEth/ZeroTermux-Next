@@ -841,6 +841,39 @@ class LegacyMigrationControllerTest {
     }
 
     @Test
+    fun instantReceiveFailureStillCountsAsAcceptedStart() = runBlocking {
+        val backend = RecordingBackend()
+        // Unconfined runs the receive inline, so the failure lands before start() returns;
+        // the transfer was still accepted and must surface through state, not a false return.
+        val beforeReady = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            ioDispatcher = Dispatchers.Unconfined,
+            receiveArchive = { _, _, _ -> throw IOException("cannot bind listener") },
+        )
+        assertTrue(beforeReady.start())
+        val failedIo = awaitState<LegacyMigrationState.Failed>(beforeReady.state)
+        assertEquals(BackupInspection.Unreadable, failedIo.reason)
+        assertEquals(LegacyFailureStage.Preparation, failedIo.stage)
+
+        val afterReady = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            ioDispatcher = Dispatchers.Unconfined,
+            receiveArchive = { _, onReady, _ ->
+                onReady("cmd")
+                throw IOException("broken pipe")
+            },
+        )
+        assertTrue(afterReady.start())
+        val failedTransfer = awaitState<LegacyMigrationState.Failed>(afterReady.state)
+        assertEquals(BackupInspection.Unreadable, failedTransfer.reason)
+        assertEquals(LegacyFailureStage.Transfer, failedTransfer.stage)
+    }
+
+    @Test
     fun inspectionAndSubmissionFailuresCarryTheirStages() = runBlocking {
         val backend = RecordingBackend()
 

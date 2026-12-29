@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -137,6 +138,7 @@ internal class LegacyMigrationController(
     fun start(): Boolean {
         val workDir: File
         val previousDir: File?
+        val job: Job
         synchronized(lock) {
             if (closed || isBusy(mutableState.value) || mutableState.value is LegacyMigrationState.Review) return false
             // The source may have been uninstalled, disabled or suspended since the entry was shown.
@@ -146,92 +148,96 @@ internal class LegacyMigrationController(
             workDir = File(stagingRoot(filesDir), "run-${UUID.randomUUID()}")
             currentWorkDir = workDir
             mutableState.value = LegacyMigrationState.Waiting("")
+            // LAZY so the job is owned by activeJob before it can run: a failure quick enough
+            // to release currentWorkDir inside start() must not turn an accepted transfer into
+            // a refused one, and cancel/close/expire must reach the job from this point on.
+            job = scope.launch(ioDispatcher, start = CoroutineStart.LAZY) {
+                // Failures are attributed to the phase they happened in; the stage only moves
+                // forward through Preparation -> Transfer -> Inspection.
+                var stage = LegacyFailureStage.Preparation
+                var waitDeadlineNanos = 0L
+                var receivingNotified = false
+                try {
+                    initialCleanup.join()
+                    previousDir?.let { deleteTree(it.toPath()) }
+                    if (!workDir.mkdirs()) throw IOException("Cannot create migration staging directory")
+                    val archive = File(workDir, "source.tar")
+                    val outputDir = File(workDir, "split").apply { mkdirs() }
+                    receiveArchive(
+                        archive,
+                        { cmd ->
+                            // Until a usable command is shown the sender has nothing to run, so
+                            // failures here stay Preparation instead of asking to check a terminal.
+                            if (cmd.isNotEmpty()) stage = LegacyFailureStage.Transfer
+                            if (waitDeadlineNanos == 0L) {
+                                waitDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS
+                                    .toNanos(LegacyTransfer.ACCEPT_TIMEOUT_MS)
+                            }
+                            updateIfOwned(workDir, LegacyMigrationState.Waiting(cmd, waitDeadlineNanos))
+                        },
+                        { bytes ->
+                            stage = LegacyFailureStage.Transfer
+                            val owned = updateIfOwned(workDir, LegacyMigrationState.Receiving(bytes))
+                            if (owned && !receivingNotified) {
+                                receivingNotified = true
+                                if (serviceContext != null) LegacyTransferActivity.receiving()
+                            }
+                        },
+                    )
+                    stage = LegacyFailureStage.Inspection
+                    if (!updateIfOwned(workDir, LegacyMigrationState.Reading)) {
+                        deleteTree(workDir.toPath())
+                        return@launch
+                    }
+                    if (serviceContext != null) LegacyTransferActivity.reading()
+                    if (!archive.isFile || archive.length() == 0L) {
+                        finishReceiveFailure(
+                            workDir,
+                            LegacyMigrationState.Failed(BackupInspection.Unreadable, LegacyFailureStage.Inspection),
+                        )
+                        return@launch
+                    }
+                    val rawItems = splitArchive(archive, outputDir, archProbe())
+                    archive.delete()
+
+                    val importable = rawItems.filter { isImportable(it.inspection) }
+                    rawItems.forEach { if (!isImportable(it.inspection)) it.file.delete() }
+                    if (importable.isEmpty()) {
+                        finishReceiveFailure(
+                            workDir,
+                            LegacyMigrationState.Failed(failureReason(rawItems), LegacyFailureStage.Inspection),
+                        )
+                        return@launch
+                    }
+                    val incompatible = rawItems.filter { it.inspection is BackupInspection.ArchMismatch }
+                    if (!updateIfOwned(workDir, LegacyMigrationState.Review(importable, incompatible))) {
+                        deleteTree(workDir.toPath())
+                    }
+                } catch (e: CancellationException) {
+                    releaseWorkDir(workDir)
+                    throw e
+                } catch (_: SocketTimeoutException) {
+                    finishReceiveFailure(workDir, LegacyMigrationState.Expired)
+                } catch (_: LegacySpaceException) {
+                    finishReceiveFailure(
+                        workDir,
+                        LegacyMigrationState.Failed(BackupInspection.NoSpace, stage),
+                    )
+                } catch (_: IllegalArgumentException) {
+                    finishReceiveFailure(
+                        workDir,
+                        LegacyMigrationState.Failed(BackupInspection.Unsupported, stage),
+                    )
+                } catch (e: IOException) {
+                    val reason = if (LegacyTransfer.mapWriteException(e) is LegacySpaceException) {
+                        BackupInspection.NoSpace
+                    } else BackupInspection.Unreadable
+                    finishReceiveFailure(workDir, LegacyMigrationState.Failed(reason, stage))
+                }
+            }
+            activeJob = job
         }
         serviceContext?.let { LegacyTransferActivity.begin(it) { expireReceive(workDir) } }
-        val job = scope.launch(ioDispatcher) {
-            // Failures are attributed to the phase they happened in; the stage only moves
-            // forward through Preparation -> Transfer -> Inspection.
-            var stage = LegacyFailureStage.Preparation
-            var waitDeadlineNanos = 0L
-            var receivingNotified = false
-            try {
-                initialCleanup.join()
-                previousDir?.let { deleteTree(it.toPath()) }
-                if (!workDir.mkdirs()) throw IOException("Cannot create migration staging directory")
-                val archive = File(workDir, "source.tar")
-                val outputDir = File(workDir, "split").apply { mkdirs() }
-                receiveArchive(
-                    archive,
-                    { cmd ->
-                        // Until a usable command is shown the sender has nothing to run, so
-                        // failures here stay Preparation instead of asking to check a terminal.
-                        if (cmd.isNotEmpty()) stage = LegacyFailureStage.Transfer
-                        if (waitDeadlineNanos == 0L) {
-                            waitDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS
-                                .toNanos(LegacyTransfer.ACCEPT_TIMEOUT_MS)
-                        }
-                        updateIfOwned(workDir, LegacyMigrationState.Waiting(cmd, waitDeadlineNanos))
-                    },
-                    { bytes ->
-                        stage = LegacyFailureStage.Transfer
-                        val owned = updateIfOwned(workDir, LegacyMigrationState.Receiving(bytes))
-                        if (owned && !receivingNotified) {
-                            receivingNotified = true
-                            if (serviceContext != null) LegacyTransferActivity.receiving()
-                        }
-                    },
-                )
-                stage = LegacyFailureStage.Inspection
-                if (!updateIfOwned(workDir, LegacyMigrationState.Reading)) {
-                    deleteTree(workDir.toPath())
-                    return@launch
-                }
-                if (serviceContext != null) LegacyTransferActivity.reading()
-                if (!archive.isFile || archive.length() == 0L) {
-                    finishReceiveFailure(
-                        workDir,
-                        LegacyMigrationState.Failed(BackupInspection.Unreadable, LegacyFailureStage.Inspection),
-                    )
-                    return@launch
-                }
-                val rawItems = splitArchive(archive, outputDir, archProbe())
-                archive.delete()
-
-                val importable = rawItems.filter { isImportable(it.inspection) }
-                rawItems.forEach { if (!isImportable(it.inspection)) it.file.delete() }
-                if (importable.isEmpty()) {
-                    finishReceiveFailure(
-                        workDir,
-                        LegacyMigrationState.Failed(failureReason(rawItems), LegacyFailureStage.Inspection),
-                    )
-                    return@launch
-                }
-                val incompatible = rawItems.filter { it.inspection is BackupInspection.ArchMismatch }
-                if (!updateIfOwned(workDir, LegacyMigrationState.Review(importable, incompatible))) {
-                    deleteTree(workDir.toPath())
-                }
-            } catch (e: CancellationException) {
-                releaseWorkDir(workDir)
-                throw e
-            } catch (_: SocketTimeoutException) {
-                finishReceiveFailure(workDir, LegacyMigrationState.Expired)
-            } catch (_: LegacySpaceException) {
-                finishReceiveFailure(
-                    workDir,
-                    LegacyMigrationState.Failed(BackupInspection.NoSpace, stage),
-                )
-            } catch (_: IllegalArgumentException) {
-                finishReceiveFailure(
-                    workDir,
-                    LegacyMigrationState.Failed(BackupInspection.Unsupported, stage),
-                )
-            } catch (e: IOException) {
-                val reason = if (LegacyTransfer.mapWriteException(e) is LegacySpaceException) {
-                    BackupInspection.NoSpace
-                } else BackupInspection.Unreadable
-                finishReceiveFailure(workDir, LegacyMigrationState.Failed(reason, stage))
-            }
-        }
         job.invokeOnCompletion {
             synchronized(lock) {
                 if (serviceContext != null && (currentWorkDir == workDir || currentWorkDir == null)) {
@@ -239,15 +245,7 @@ internal class LegacyMigrationController(
                 }
             }
         }
-        return synchronized(lock) {
-            if (currentWorkDir == workDir && !closed) {
-                activeJob = job
-                true
-            } else {
-                job.cancel()
-                false
-            }
-        }
+        return job.start()
     }
 
     /** Toggles one review row; out-of-range indices and non-Review states are ignored, and the
