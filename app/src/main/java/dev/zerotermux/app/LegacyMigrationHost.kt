@@ -1,7 +1,5 @@
 package dev.zerotermux.app
 
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.material3.MaterialTheme
 import dev.zerotermux.common.Reveal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,18 +53,7 @@ internal fun LegacyMigrationHost(controller: LegacyMigrationController) {
                 ) {
                     when (page) {
                         LegacyMigrationState.Idle -> Unit
-                        is LegacyMigrationState.Waiting -> {
-                            Text(stringResource(R.string.import_legacy_steps))
-                            var expanded by remember(page.command) { mutableStateOf(false) }
-                            ActionTextButton(onClick = { expanded = !expanded }, enabled = page.command.isNotEmpty()) {
-                                StateSwap(expanded) { visible ->
-                                    Text(stringResource(if (visible) R.string.plugin_trace_hide else R.string.plugin_trace_show))
-                                }
-                            }
-                            Reveal(visible = expanded) {
-                                Text(page.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
+                        is LegacyMigrationState.Waiting -> Text(stringResource(R.string.import_legacy_steps))
                         is LegacyMigrationState.Receiving -> {
                             Text(stringResource(R.string.import_legacy_receiving, formatBytes(page.bytes)))
                             LinearProgressIndicator(Modifier.fillMaxWidth())
