@@ -788,8 +788,11 @@ internal fun FieldSupportingText(text: String?, announcedByField: Boolean = fals
     StateSwap(targetState = text, label = "field supporting") { shown ->
         // The blank only holds the line; a reader would announce it as "Space".
         // When fieldError supplies the reason, keep its visual copy out of the reading order.
-        val modifier = if (shown == null || announcedByField) Modifier.clearAndSetSemantics {} else Modifier
-        Text(shown ?: " ", modifier)
+        if (shown == null) {
+            Text(" ", Modifier.clearAndSetSemantics {})
+        } else {
+            Text(shown, if (announcedByField) Modifier.clearAndSetSemantics {} else Modifier)
+        }
     }
 }
 
