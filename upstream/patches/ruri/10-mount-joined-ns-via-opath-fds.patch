@@ -1,0 +1,420 @@
+Mount extra bind mountpoints inside the joined mount namespace via open_tree/move_mount
+
+Patch 01 applied reuse mounts through /proc/<ns_pid>/root before join_ns().
+Once the container has pivoted to a private mount namespace, /proc/<ns_pid>/root
+belongs to the container's mount namespace rather than the caller's, so host
+sources are unreachable after setns(CLONE_NEWNS) and traditional mount(2) also
+rejects /proc/self/fd/<fd> sources from another mount namespace with EINVAL.
+
+In join_ns() before setns(CLONE_NEWNS), clone only explicit BIND: sources into
+detached mounts with open_tree(AT_FDCWD, raw_source, OPEN_TREE_CLONE |
+OPEN_TREE_CLOEXEC) (following symlinks such as /sdcard and recording (st_dev,
+st_ino) and source read-only state). After setns() and fork(), check each target
+in the container's mount namespace first: if an active mountpoint already exposes
+the same (st_dev, st_ino) and read-only state, leave it untouched. Otherwise,
+without detaching any existing target, attach the detached mount with
+move_mount(..., MOVE_MOUNT_F_EMPTY_PATH), isolate it MS_REC | MS_PRIVATE, and
+apply requested MS_RDONLY/extra flags via MS_BIND | MS_REMOUNT while preserving
+the source mount's existing restriction flags. On older kernels returning ENOSYS
+from open_tree(2), existing matching binds continue to work while new binds fail
+explicitly rather than silently continuing or falling back across namespaces.
+
+diff --git a/src/chroot.c b/src/chroot.c
+index 5ef2f10..5cf93de 100644
+--- a/src/chroot.c
++++ b/src/chroot.c
+@@ -1012,23 +1012,43 @@ static void mount_mountpoints(struct RURI_CONTAINER *_Nonnull container)
+ 		privatize_mount_aliases(container);
+ 	}
+ }
+-// Mount this invocation's extra mountpoints into a running container.
+-// Used when joining an existing unshare container: its mount namespace is
+-// still reachable through /proc/<ns_pid>/root before we setns(2) into it.
+-void ruri_mount_foreign_mountpoints(struct RURI_CONTAINER *_Nonnull container)
++static void apply_join_mount_list(char *const *_Nonnull list, struct RURI_JOIN_BIND *_Nullable binds, struct RURI_JOIN_BIND *_Nullable rw_binds, struct RURI_JOIN_BIND *_Nullable ro_binds, unsigned int base_flags)
++{
++	for (int i = 0; list[i] != NULL && list[i + 1] != NULL; i += 2) {
++		const char *guest = list[i + 1];
++		char *target = (char *)ruri_malloc(strlen(guest) + 2);
++		strcpy(target, guest[0] == '/' ? "" : "/");
++		strcat(target, guest);
++		struct RURI_JOIN_BIND *bind = binds != NULL ? &binds[i / 2] : NULL;
++		if (bind == NULL || ruri_apply_join_bind(list[i], bind, target, base_flags) != 0) {
++			int saved = errno;
++			free(target);
++			ruri_close_join_binds(rw_binds, ro_binds);
++			ruri_error("{red}Error: failed to mount %s to %s: %s\n", list[i], guest, strerror(saved));
++		}
++		free(target);
++	}
++}
++// Mount this invocation's extra mountpoints inside a running container.
++// Called after setns(CLONE_NEWNS) and fork() while holding detached mount fds
++// cloned via open_tree(OPEN_TREE_CLONE) on the host.
++void ruri_mount_foreign_mountpoints(struct RURI_CONTAINER *_Nonnull container, struct RURI_JOIN_BIND *_Nullable rw_binds, struct RURI_JOIN_BIND *_Nullable ro_binds)
+ {
+ 	if (container->ns_pid <= 0) {
++		ruri_close_join_binds(rw_binds, ro_binds);
+ 		return;
+ 	}
+-	char prefix[PATH_MAX] = { '\0' };
+-	if (snprintf(prefix, sizeof(prefix), "/proc/%d/root", container->ns_pid) >= (int)sizeof(prefix)) {
+-		ruri_error("{red}Error: ns pid path is too long QwQ\n");
+-	}
+ 	// A container initialized before the propagation isolation can still
+ 	// have shared peer groups; mounts added below would replicate back to
+ 	// the host. Isolate its whole tree first — children inherit the flags.
+-	ruri_panic_on_error(mount("none", prefix, NULL, MS_REC | MS_PRIVATE, NULL), 0, "{red}Error: failed to isolate container mounts QwQ\n");
+-	mount_extra_mountpoints(container, prefix);
++	if (mount("none", "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) {
++		int saved = errno;
++		ruri_close_join_binds(rw_binds, ro_binds);
++		ruri_error("{red}Error: failed to isolate container mounts: %s\n", strerror(saved));
++	}
++	apply_join_mount_list(container->extra_mountpoint, rw_binds, rw_binds, ro_binds, 0);
++	apply_join_mount_list(container->extra_ro_mountpoint, ro_binds, rw_binds, ro_binds, MS_RDONLY);
++	ruri_close_join_binds(rw_binds, ro_binds);
+ }
+ // Copy qemu static binary.
+ static void copy_qemu_binary(struct RURI_CONTAINER *container)
+diff --git a/src/include/ruri.h b/src/include/ruri.h
+index 75c2d7c..5d693bd 100644
+--- a/src/include/ruri.h
++++ b/src/include/ruri.h
+@@ -328,8 +328,17 @@ char *ruri_container_info_to_k2v(const struct RURI_CONTAINER *_Nonnull container
+ void ruri_run_chroot_container(struct RURI_CONTAINER *_Nonnull container);
+ void ruri_run_rootless_container(struct RURI_CONTAINER *_Nonnull container);
+ void ruri_run_rootless_chroot_container(struct RURI_CONTAINER *_Nonnull container);
++struct RURI_JOIN_BIND {
++	int tree_fd;
++	bool has_stat;
++	bool src_ro;
++	struct stat src_stat;
++};
++int ruri_prepare_join_bind(const char *_Nonnull source, struct RURI_JOIN_BIND *_Nonnull bind);
++void ruri_close_join_binds(struct RURI_JOIN_BIND *_Nullable rw_binds, struct RURI_JOIN_BIND *_Nullable ro_binds);
++int ruri_apply_join_bind(const char *_Nonnull source, struct RURI_JOIN_BIND *_Nonnull bind, const char *_Nonnull target, unsigned int mountflags);
+ int ruri_trymount(const char *_Nonnull source, const char *_Nonnull target, unsigned int mountflags);
+-void ruri_mount_foreign_mountpoints(struct RURI_CONTAINER *_Nonnull container);
++void ruri_mount_foreign_mountpoints(struct RURI_CONTAINER *_Nonnull container, struct RURI_JOIN_BIND *_Nullable rw_binds, struct RURI_JOIN_BIND *_Nullable ro_binds);
+ void ruri_umount_container(const char *_Nonnull container_dir);
+ void decode_octal_escapes(const char *_Nonnull in, char *_Nonnull out, size_t out_size);
+ void ruri_read_config(struct RURI_CONTAINER *_Nonnull container, const char *_Nonnull path);
+diff --git a/src/mount.c b/src/mount.c
+index 05b086c..d3fc9a4 100644
+--- a/src/mount.c
++++ b/src/mount.c
+@@ -28,6 +28,23 @@
+  *
+  */
+ #include "include/ruri.h"
++#include <sys/statvfs.h>
++#include <sys/syscall.h>
++#ifndef OPEN_TREE_CLONE
++#define OPEN_TREE_CLONE 1
++#endif
++#ifndef OPEN_TREE_CLOEXEC
++#define OPEN_TREE_CLOEXEC O_CLOEXEC
++#endif
++#ifndef MOVE_MOUNT_F_EMPTY_PATH
++#define MOVE_MOUNT_F_EMPTY_PATH 0x00000004
++#endif
++#ifndef __NR_open_tree
++#define __NR_open_tree 428
++#endif
++#ifndef __NR_move_mount
++#define __NR_move_mount 429
++#endif
+ /*
+  * This file provides the mount functions for ruri.
+  * It's used to mount disk devices, loop devices, and dir/files.
+@@ -1036,6 +1053,212 @@ static void isolate_container_mount(const char *_Nonnull target)
+ 	 */
+ 	ruri_panic_on_error(mount("none", target, NULL, MS_REC | MS_PRIVATE, NULL), 0, "{red}Error: failed to isolate container mounts QwQ\n");
+ }
++static int sys_open_tree(int dfd, const char *_Nonnull filename, unsigned int flags)
++{
++	return (int)syscall(__NR_open_tree, dfd, filename, flags);
++}
++static int sys_move_mount(int from_dfd, const char *_Nonnull from_pathname, int to_dfd, const char *_Nonnull to_pathname, unsigned int flags)
++{
++	return (int)syscall(__NR_move_mount, from_dfd, from_pathname, to_dfd, to_pathname, flags);
++}
++static unsigned long preserve_vfs_flags(const struct statvfs *_Nonnull stv)
++{
++	unsigned long flags = 0;
++	if ((stv->f_flag & ST_RDONLY) != 0) {
++		flags |= MS_RDONLY;
++	}
++	if ((stv->f_flag & ST_NOSUID) != 0) {
++		flags |= MS_NOSUID;
++	}
++	if ((stv->f_flag & ST_NODEV) != 0) {
++		flags |= MS_NODEV;
++	}
++	if ((stv->f_flag & ST_NOEXEC) != 0) {
++		flags |= MS_NOEXEC;
++	}
++	if ((stv->f_flag & ST_NOATIME) != 0) {
++		flags |= MS_NOATIME;
++	}
++	if ((stv->f_flag & ST_NODIRATIME) != 0) {
++		flags |= MS_NODIRATIME;
++	}
++	if ((stv->f_flag & ST_RELATIME) != 0) {
++		flags |= MS_RELATIME;
++	}
++	return flags;
++}
++// Prepare a detached mount for an explicit BIND: source before entering the
++// target mount namespace. Returns -1 for non-BIND sources or open_tree errors
++// other than ENOSYS (older kernels still allow identical existing mounts).
++int ruri_prepare_join_bind(const char *_Nonnull source, struct RURI_JOIN_BIND *_Nonnull bind)
++{
++	bind->tree_fd = -1;
++	bind->has_stat = false;
++	bind->src_ro = false;
++	unsigned int flags = 0;
++	const char *raw_source = parse_mount_flags(source, &flags);
++	if ((flags & MS_BIND) == 0) {
++		errno = EINVAL;
++		return -1;
++	}
++	// Follow symlinks (e.g. /sdcard) so we record the target's (st_dev, st_ino)
++	// and clone the underlying mount tree.
++	if (stat(raw_source, &bind->src_stat) != 0) {
++		return -1;
++	}
++	bind->has_stat = true;
++	struct statvfs src_stv;
++	if (statvfs(raw_source, &src_stv) == 0) {
++		bind->src_ro = (src_stv.f_flag & ST_RDONLY) != 0;
++	}
++	int fd = sys_open_tree(AT_FDCWD, raw_source, OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC);
++	if (fd < 0) {
++		if (errno == ENOSYS) {
++			return 0;
++		}
++		return -1;
++	}
++	if (fstat(fd, &bind->src_stat) != 0) {
++		int saved = errno;
++		close(fd);
++		errno = saved;
++		return -1;
++	}
++	struct statvfs fd_stv;
++	if (fstatvfs(fd, &fd_stv) == 0) {
++		bind->src_ro = (fd_stv.f_flag & ST_RDONLY) != 0;
++	}
++	bind->tree_fd = fd;
++	return 0;
++}
++void ruri_close_join_binds(struct RURI_JOIN_BIND *_Nullable rw_binds, struct RURI_JOIN_BIND *_Nullable ro_binds)
++{
++	for (int i = 0; i <= RURI_MAX_MOUNTPOINTS / 2; i++) {
++		if (rw_binds != NULL && rw_binds[i].tree_fd >= 0) {
++			close(rw_binds[i].tree_fd);
++			rw_binds[i].tree_fd = -1;
++		}
++		if (ro_binds != NULL && ro_binds[i].tree_fd >= 0) {
++			close(ro_binds[i].tree_fd);
++			ro_binds[i].tree_fd = -1;
++		}
++	}
++}
++static bool is_same_mount_active(const char *_Nonnull target, const struct RURI_JOIN_BIND *_Nonnull bind, unsigned int mountflags_new)
++{
++	if (!bind->has_stat) {
++		return false;
++	}
++	char resolved_target[PATH_MAX] = { '\0' };
++	if (realpath(target, resolved_target) == NULL) {
++		return false;
++	}
++	FILE *fp = fopen("/proc/self/mountinfo", "r");
++	if (fp == NULL) {
++		return false;
++	}
++	char line[PATH_MAX * 2];
++	char mnt[PATH_MAX];
++	bool is_mountpoint = false;
++	while (fgets(line, sizeof(line), fp) != NULL) {
++		if (sscanf(line, "%*u %*u %*s %*s %4095s", mnt) < 1) {
++			continue;
++		}
++		char decoded[PATH_MAX];
++		decode_octal_escapes(mnt, decoded, sizeof(decoded));
++		if (strcmp(decoded, resolved_target) == 0) {
++			is_mountpoint = true;
++			break;
++		}
++	}
++	fclose(fp);
++	if (!is_mountpoint) {
++		return false;
++	}
++	struct stat target_st;
++	if (stat(resolved_target, &target_st) != 0) {
++		return false;
++	}
++	if (target_st.st_dev != bind->src_stat.st_dev || target_st.st_ino != bind->src_stat.st_ino) {
++		return false;
++	}
++	struct statvfs stv;
++	if (statvfs(resolved_target, &stv) != 0) {
++		return false;
++	}
++	bool target_ro = (stv.f_flag & ST_RDONLY) != 0;
++	bool want_ro = ((mountflags_new & MS_RDONLY) != 0) || bind->src_ro;
++	return target_ro == want_ro;
++}
++int ruri_apply_join_bind(const char *_Nonnull source, struct RURI_JOIN_BIND *_Nonnull bind, const char *_Nonnull target, unsigned int mountflags)
++{
++	unsigned int mountflags_new = mountflags;
++	parse_mount_flags(source, &mountflags_new);
++	if (is_same_mount_active(target, bind, mountflags_new)) {
++		ruri_log("{base}Mountpoint {cyan}%s{base} already matches {cyan}%s{base}, keeping it.\n", target, source);
++		if (bind->tree_fd >= 0) {
++			close(bind->tree_fd);
++			bind->tree_fd = -1;
++		}
++		return 0;
++	}
++	if (bind->tree_fd < 0) {
++		errno = ENOSYS;
++		return -1;
++	}
++	struct stat target_st;
++	if (stat(target, &target_st) != 0) {
++		if (S_ISDIR(bind->src_stat.st_mode)) {
++			if (mk_mountpoint_dir(target) != 0) {
++				return -1;
++			}
++		} else {
++			if (touch_mountpoint_file(target) != 0) {
++				return -1;
++			}
++		}
++	}
++	ruri_log("{base}Moving detached mount for {cyan}%s{base} to {cyan}%s{base}\n", source, target);
++	if (sys_move_mount(bind->tree_fd, "", AT_FDCWD, target, MOVE_MOUNT_F_EMPTY_PATH) != 0) {
++		return -1;
++	}
++	close(bind->tree_fd);
++	bind->tree_fd = -1;
++	if (mount("none", target, NULL, MS_REC | MS_PRIVATE, NULL) != 0) {
++		goto fail_detach;
++	}
++	struct statvfs stv;
++	if (statvfs(target, &stv) != 0) {
++		goto fail_detach;
++	}
++	unsigned long preserved = preserve_vfs_flags(&stv);
++	unsigned long wanted_extra = (unsigned long)(mountflags_new & ~(unsigned int)MS_BIND);
++	unsigned long final_flags = preserved | wanted_extra;
++	if ((final_flags & ~preserved) != 0) {
++		if (mount(target, target, NULL, final_flags | MS_BIND | MS_REMOUNT, NULL) != 0) {
++			goto fail_detach;
++		}
++		if ((mountflags_new & MS_RDONLY) != 0) {
++			if (statvfs(target, &stv) != 0) {
++				goto fail_detach;
++			}
++			if ((stv.f_flag & ST_RDONLY) == 0) {
++				errno = EPERM;
++				goto fail_detach;
++			}
++		}
++	}
++	return 0;
++fail_detach:
++	{
++		int saved = errno;
++		// Detach only the newly attached top mount; never MNT_FORCE so any
++		// pre-existing mount underneath stays intact.
++		umount2(target, MNT_DETACH);
++		errno = saved;
++		return -1;
++	}
++}
+ // Mount dev/dir/img to target.
+ int ruri_trymount(const char *_Nonnull source, const char *_Nonnull target, unsigned int mountflags)
+ {
+diff --git a/src/unshare.c b/src/unshare.c
+index c0b5d6b..bbb6aaf 100644
+--- a/src/unshare.c
++++ b/src/unshare.c
+@@ -209,6 +209,32 @@ static pid_t join_ns(struct RURI_CONTAINER *_Nonnull container)
+ 		}
+ 		close(i);
+ 	}
++	// Clone detached mount trees for explicit BIND: sources before entering
++	// the container's mount namespace; host paths are unreachable afterwards.
++	struct RURI_JOIN_BIND rw_binds[RURI_MAX_MOUNTPOINTS / 2 + 1];
++	struct RURI_JOIN_BIND ro_binds[RURI_MAX_MOUNTPOINTS / 2 + 1];
++	for (int i = 0; i <= RURI_MAX_MOUNTPOINTS / 2; i++) {
++		rw_binds[i].tree_fd = -1;
++		rw_binds[i].has_stat = false;
++		rw_binds[i].src_ro = false;
++		ro_binds[i].tree_fd = -1;
++		ro_binds[i].has_stat = false;
++		ro_binds[i].src_ro = false;
++	}
++	for (int i = 0; container->extra_mountpoint[i] != NULL && container->extra_mountpoint[i + 1] != NULL; i += 2) {
++		if (ruri_prepare_join_bind(container->extra_mountpoint[i], &rw_binds[i / 2]) != 0) {
++			int saved = errno;
++			ruri_close_join_binds(rw_binds, ro_binds);
++			ruri_error("{red}Error: failed to prepare bind source %s: %s\n", container->extra_mountpoint[i], strerror(saved));
++		}
++	}
++	for (int i = 0; container->extra_ro_mountpoint[i] != NULL && container->extra_ro_mountpoint[i + 1] != NULL; i += 2) {
++		if (ruri_prepare_join_bind(container->extra_ro_mountpoint[i], &ro_binds[i / 2]) != 0) {
++			int saved = errno;
++			ruri_close_join_binds(rw_binds, ro_binds);
++			ruri_error("{red}Error: failed to prepare bind source %s: %s\n", container->extra_ro_mountpoint[i], strerror(saved));
++		}
++	}
+ 	// Use setns(2) to enter existing namespaces.
+ 	char cgroup_ns_file[PATH_MAX] = { '\0' };
+ 	char ipc_ns_file[PATH_MAX] = { '\0' };
+@@ -309,9 +335,11 @@ static pid_t join_ns(struct RURI_CONTAINER *_Nonnull container)
+ 		}
+ 	}
+ 	if (setns(mount_ns_fd, CLONE_NEWNS) == -1) {
++		close(mount_ns_fd);
++		ruri_close_join_binds(rw_binds, ro_binds);
+ 		ruri_error("{red}Failed to setns mount namespace QwQ\n");
+ 	}
+-	close(ns_fd);
++	close(mount_ns_fd);
+ 	// Fork itself into namespace.
+ 	int sync_pipe[2] = { -1, -1 };
+ 	if (pipe2(sync_pipe, O_CLOEXEC) < 0) {
+@@ -319,6 +347,7 @@ static pid_t join_ns(struct RURI_CONTAINER *_Nonnull container)
+ 	}
+ 	unshare_pid = fork();
+ 	if (unshare_pid > 0) {
++		ruri_close_join_binds(rw_binds, ro_binds);
+ 		if (!ruri_flag(wait_before_exec)) {
+ 			ruri_pid_file_write(RURI_PID_FILE_PID, unshare_pid);
+ 		}
+@@ -377,6 +406,8 @@ static pid_t join_ns(struct RURI_CONTAINER *_Nonnull container)
+ 	if (*endptr != '\0') {
+ 		ruri_error("{red}Failed to parse PID from sync pipe for child process\n");
+ 	}
++	chdir("/");
++	ruri_mount_foreign_mountpoints(container, rw_binds, ro_binds);
+ 	return unshare_pid;
+ }
+ static void setup_cgroup2(int container_id)
+@@ -442,9 +473,6 @@ void ruri_run_unshare_container(struct RURI_CONTAINER *_Nonnull container)
+ 		} else {
+ 			join_cgroup2(container->container_id);
+ 		}
+-		// Apply this invocation's mounts inside the running container before
+-		// joining its namespaces; afterwards its mount table is out of reach.
+-		ruri_mount_foreign_mountpoints(container);
+ 		unshare_pid = join_ns(container);
+ 	}
+ 	ruri_log("{base}ns pid: %d\n", container->ns_pid);

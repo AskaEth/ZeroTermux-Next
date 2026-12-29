@@ -23,7 +23,7 @@ import java.io.IOException
  */
 internal object ChrootLaunch {
 
-    /** ruri's tracking file inside the container directory; immutable once a container ran. */
+    /** ruri's tracking file inside the container directory; read-only in the guest. */
     const val RURI_ENV_FILE = ".rurienv"
 
     /** The marker `ruri -U` drops at the rootfs top level once the container is unmounted. */
@@ -230,7 +230,7 @@ internal object ChrootLaunch {
             // .rurienv records env as flat k2v3 array elements with no
             // escaping: an empty element, or one holding '"', ']' or '\',
             // makes ruri reject the whole file and exit before mounting —
-            // leaving mounts and an immutable .rurienv behind. A pair ruri
+            // leaving mounts and the tracking record behind. A pair ruri
             // cannot represent stays unset rather than bricking the env.
             if (!ruriEnvRepresentable(key) || !ruriEnvRepresentable(value)) continue
             argv += listOf("-e", key, value)
@@ -342,10 +342,10 @@ internal object ChrootLaunch {
     /**
      * `su` reading [script] — shell commands ending in a newline — from stdin.
      * With [mountMaster] the spec asks su for the global mount namespace
-     * (`--mount-master`, supported by Magisk, KernelSU and APatch's apd): ruri's
-     * binds then outlive the app process, and `ruri -U` sees them from any
-     * later process. Without it the mounts live and die with the app's own
-     * namespace. The spec's whole environment is the app's own: KernelSU's
+     * (`--mount-master`, supported by Magisk, KernelSU and APatch's apd).
+     * Teardown uses that view for legacy mounts. Patched ruri creates a
+     * private namespace before making new mounts, keeping them out of the
+     * Android data cleaner's view. The spec inherits the app's environment: KernelSU's
      * su rebuilds PATH from what it inherits (an empty environment leaves it
      * only /data/adb/ksu/bin, where `sh`, `chown`, `tar` and friends do not
      * exist), and `-c` is deliberately avoided because su implementations

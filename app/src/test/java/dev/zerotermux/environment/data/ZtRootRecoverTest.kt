@@ -15,7 +15,8 @@ import org.junit.rules.TemporaryFolder
 /**
  * `ztroot recover` run for real on the host. The mount table and the process table are
  * fixtures (the program reads them from `ZTROOT_MOUNTINFO_FILE` and `ZTROOT_PROC_DIR`
- * in host builds), so nothing is unmounted; killing is real, on `sleep` children.
+ * in host builds), and `ZTROOT_UMOUNT2_LOG` turns umount2 into a fixture that records
+ * the flags and drops the mount from the table; killing is real, on `sleep` children.
  */
 class ZtRootRecoverTest {
 
@@ -56,9 +57,14 @@ class ZtRootRecoverTest {
         return dir
     }
 
-    private fun recover(rootfs: File, info: File, procDir: File) = ZtRootHost.run(
+    private fun recover(
+        rootfs: File,
+        info: File,
+        procDir: File,
+        extra: Map<String, String> = emptyMap(),
+    ) = ZtRootHost.run(
         listOf("recover", rootfs.path),
-        environment = mapOf("ZTROOT_MOUNTINFO_FILE" to info.path, "ZTROOT_PROC_DIR" to procDir.path),
+        environment = mapOf("ZTROOT_MOUNTINFO_FILE" to info.path, "ZTROOT_PROC_DIR" to procDir.path) + extra,
     )
 
     private fun rootfs(): File = temporaryFolder.newFolder("rootfs").also {
@@ -125,6 +131,61 @@ class ZtRootRecoverTest {
         assertEquals(mountPoint, error.subject)
         assertFalse("the cleanup still ran", File(rootfs, ".rurienv").exists())
         assertTrue(result.text.contains("CLEARED"))
+    }
+
+    @Test
+    fun detachesEveryMountWithDetachOnly() {
+        val rootfs = rootfs()
+        val base = rootfs.canonicalPath
+        // sdcardfs and esdfs are not "fuse"-prefixed but forward MNT_FORCE to their
+        // FUSE lower superblock, and a bind keeps the source fstype: none may see it.
+        val fstypes = listOf("proc", "tmpfs", "sdcardfs", "fuse", "fuse.sshfs", "esdfs", "ext4")
+        val points = listOf(
+            "$base/proc", "$base/proc/dev", "$base/sdcard", "$base/media",
+            "$base/ssh", "$base/esp", "$base/data",
+        )
+        val entries = points.zip(fstypes).mapIndexed { index, (point, fstype) -> line(index + 2, point, fstype) }
+        val info = mountinfo(*(listOf(line(1, "/")) + entries).toTypedArray())
+        val log = temporaryFolder.newFile("umount.log")
+        val result = recover(rootfs, info, proc(), mapOf("ZTROOT_UMOUNT2_LOG" to log.path))
+        assertEquals(result.stderr, 0, result.exitCode)
+        assertEquals("KILLED 0\nUNMOUNTED ${points.size}\nCLEARED\n", result.text)
+        // Deepest mounts go first: the table order reversed, flags MNT_DETACH (2) only.
+        val calls = log.readLines().map { it.split('\t') }
+        assertEquals(points.reversed(), calls.map { it[0] })
+        assertTrue(calls.all { it.size == 2 && it[1] == "2" })
+        assertEquals(listOf(line(1, "/")), info.readText().lines().filter { it.isNotBlank() })
+    }
+
+    @Test
+    fun aMountThatStaysIsReportedWhileTheOthersDetach() {
+        val rootfs = rootfs()
+        val base = rootfs.canonicalPath
+        val stuck = "$base/proc"
+        val gone = "$base/data"
+        val info = mountinfo(line(1, "/"), line(2, stuck, "proc"), line(3, gone, "ext4"))
+        val log = temporaryFolder.newFile("umount.log")
+        val result = recover(
+            rootfs,
+            info,
+            proc(),
+            mapOf("ZTROOT_UMOUNT2_LOG" to log.path, "ZTROOT_UMOUNT2_FAIL" to stuck),
+        )
+        assertEquals(1, result.exitCode)
+        val error = ZtRootFixtures.error(result.stderr)
+        assertEquals("umount", error.step)
+        assertEquals("EBUSY", error.errno)
+        assertEquals(stuck, error.subject)
+        assertFalse("the cleanup still ran", File(rootfs, ".rurienv").exists())
+        assertTrue(result.text.contains("CLEARED"))
+        // The good mount left the table on the first sweep; the stuck one is retried.
+        val remaining = info.readText()
+        assertFalse(remaining.contains(gone))
+        assertTrue(remaining.contains(stuck))
+        val calls = log.readLines().map { it.split('\t') }
+        assertEquals(1, calls.count { it[0] == gone })
+        assertTrue(calls.count { it[0] == stuck } > 1)
+        assertTrue(calls.all { it.size == 2 && it[1] == "2" })
     }
 
     @Test

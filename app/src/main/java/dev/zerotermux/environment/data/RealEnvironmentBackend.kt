@@ -84,6 +84,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -163,8 +164,16 @@ internal class RealEnvironmentBackend(
     private val startFailures = mutableMapOf<Long, EnvironmentFailure?>()
     /** env id → why its last delete was refused; the record stays so the card can say why. */
     private val deleteFailures = mutableMapOf<Long, EnvironmentFailure.Delete>()
-    /** env ids whose chroot start is waiting on the su request; they read Starting meanwhile. */
+    /** env ids whose chroot start is checking root access or preparing the rootfs. */
     private val startingIds = mutableSetOf<Long>()
+    /**
+     * env id → completion signal while the host's own stop teardown is running; null while
+     * only the stop plugin chain is running so a plugin callback calling back into the
+     * backend does not deadlock waiting on itself.
+     */
+    private val stoppingJobs = mutableMapOf<Long, CompletableDeferred<Unit>?>()
+    /** A rootfs must be clear of old host mounts before any session can use the private engine. */
+    private val chrootHostVerified = mutableSetOf<Long>()
     /** env ids whose chroot → PRoot/chroot-ng switch is running its su handback; they read Starting meanwhile. */
     private val runtimeSwitching = mutableSetOf<Long>()
     private val storageBytes = mutableMapOf<Long, Long>()
@@ -176,6 +185,7 @@ internal class RealEnvironmentBackend(
     private val lock = Any()
     /** Serializes deletes so a check-then-delete sequence can never interleave with a start. */
     private val deleteMutex = Mutex()
+    private val chrootPreparationMutex = Mutex()
     /** env ids whose files are being removed; start refuses them while the delete runs. */
     private val deletingIds = mutableSetOf<Long>()
     /** env id → the live `runtime.start` supervisor; its presence means the plugin runtime is up. */
@@ -314,10 +324,7 @@ internal class RealEnvironmentBackend(
         records.filter { it.runtime == RuntimeKind.Termux }
             .filter { termux.stateOf(it.id) !is TermuxInstaller.State.Failed }
             .forEach { install(it.id) }
-        // A killed process leaves ruri's mounts in the mount-master namespace with
-        // nothing left to run `ruri -U`; they would sit there — inflating size scans
-        // and tripping every mount guard — until each environment's next stop,
-        // delete or start. Foreground entry is the earliest safe sweep.
+        // Sweep legacy host mounts before a Ready session can attach after an upgrade.
         scope.launch(Dispatchers.IO) { sweepChrootResidue() }
     }
 
@@ -334,12 +341,22 @@ internal class RealEnvironmentBackend(
      * that just went live must keep its mounts.
      */
     private suspend fun sweepChrootResidue() {
-        for (record in records) {
-            val env = currentEnvironment(record.id) ?: continue
-            val busy = synchronized(lock) { startingIds + deletingIds }
-            if (chrootTeardownCandidates(listOf(env), busy).isEmpty()) continue
-            runChrootTeardown(env)
+        for (record in records.toList()) {
+            chrootPreparationMutex.withLock {
+                val env = currentEnvironment(record.id) ?: return@withLock
+                if (env.id in liveEnvironmentIds(terminals, sessions.pids())) return@withLock
+                val busy = synchronized(lock) {
+                    startingIds + stoppingJobs.keys + deletingIds + runtimeSwitching + chrootHostVerified
+                }
+                if (chrootTeardownCandidates(listOf(env), busy).isEmpty()) return@withLock
+                if (env.runtime == RuntimeKind.Chroot && !chrootRestorePending(environmentDir(env), env.runtime)) {
+                    verifyChrootHost(env)
+                } else {
+                    runChrootTeardown(env)
+                }
+            }
         }
+        refresh()
     }
 
     override fun install(id: Long) {
@@ -362,8 +379,9 @@ internal class RealEnvironmentBackend(
     override suspend fun start(id: Long) = start(id, RegionCallOrigin.Person)
 
     override suspend fun start(id: Long, origin: RegionCallOrigin) {
+        synchronized(lock) { stoppingJobs[id] }?.await()
         val env = currentEnvironment(id) ?: return
-        if (synchronized(lock) { id in deletingIds }) return
+        if (synchronized(lock) { id in deletingIds || id in stoppingJobs }) return
         // A clone mid-write is not startable yet; the tap can be retried.
         if (EnvironmentClones.current?.cloningEnvironment(id) == true) return
         // An export is packing the rootfs; a start now would write into the
@@ -389,51 +407,53 @@ internal class RealEnvironmentBackend(
             failStart(id, EnvironmentFailure.RuntimeCheck(RuntimeSupport.EnvironmentUnsupported))
             return
         }
-        // chroot asks for root here — the one place besides picking the runtime in the UI —
-        // and the environment reads Starting while the request is in flight.
-        var checkDiagnostics: SuDiagnostics? = null
-        if (env.runtime == RuntimeKind.Chroot) {
-            synchronized(lock) { startingIds += id }
+        if (!synchronized(lock) {
+                id !in deletingIds && id !in stoppingJobs && startingIds.add(id)
+            }
+        ) {
+            return
+        }
+        try {
+            if (!prepareEnvironmentStart(env)) return
+            val outcome = regionFlows.start(origin, env) { added ->
+                if (synchronized(lock) { id in deletingIds || id in stoppingJobs || id !in startingIds }) {
+                    return@start false
+                }
+                SessionAdditions.set(id, added)
+                val came = if (env.runtime == RuntimeKind.Plugin) startPluginRuntime(env) else startSession(env)
+                if (!came) SessionAdditions.clear(id)
+                came
+            }
+            if (outcome is EnvironmentStartOutcome.Blocked) {
+                failStart(id, EnvironmentFailure.BlockedByPlugin(outcome.pluginId, outcome.pluginName, outcome.reason))
+            }
+        } finally {
+            synchronized(lock) { startingIds -= id }
             refresh()
-            checkDiagnostics = probe.requestRoot()
+        }
+    }
+
+    private suspend fun prepareEnvironmentStart(env: LinuxEnvironment): Boolean {
+        val chroot = env.runtime == RuntimeKind.Chroot
+        val diagnostics = if (chroot) {
+            refresh()
+            probe.requestRoot()
+        } else {
+            null
         }
         val support = probe.environmentSupport(env)
         if (support != RuntimeSupport.Supported) {
-            synchronized(lock) { startingIds -= id }
-            failStart(
-                id,
-                EnvironmentFailure.RuntimeCheck(support, checkDiagnostics),
+            failStart(env.id, EnvironmentFailure.RuntimeCheck(support, diagnostics))
+            return false
+        }
+        synchronized(lock) { startFailures.remove(env.id) }
+        if (!chroot) return true
+        return chrootPreparationMutex.withLock {
+            prepareChrootStart(
+                verifyHost = { verifyChrootHost(env) },
+                prepareRootfs = { prepareChrootRootfs(env) },
+                onHostVerifyFailed = { failStart(env.id, EnvironmentFailure.Delete.Mounts) },
             )
-            return
-        }
-        synchronized(lock) {
-            startFailures.remove(id)
-            startingIds -= id
-        }
-        // A chroot rootfs needs its recorded owners and special mode bits restored through su
-        // once, before the first session can run with them wrong. The pass can take a while,
-        // so the environment reads Starting while it runs.
-        if (env.runtime == RuntimeKind.Chroot) {
-            synchronized(lock) { startingIds += id }
-            refresh()
-            val restored = try {
-                prepareChrootRootfs(env)
-            } finally {
-                synchronized(lock) { startingIds -= id }
-            }
-            if (!restored) {
-                refresh()
-                return
-            }
-        }
-        val outcome = regionFlows.start(origin, env) { added ->
-            SessionAdditions.set(id, added)
-            val came = if (env.runtime == RuntimeKind.Plugin) startPluginRuntime(env) else startSession(env)
-            if (!came) SessionAdditions.clear(id)
-            came
-        }
-        if (outcome is EnvironmentStartOutcome.Blocked) {
-            failStart(id, EnvironmentFailure.BlockedByPlugin(outcome.pluginId, outcome.pluginName, outcome.reason))
         }
     }
 
@@ -460,6 +480,9 @@ internal class RealEnvironmentBackend(
         if (spawned) {
             regionChains.completed(RegionContracts.EnvironmentStart.id, env)
         } else {
+            if (env.runtime == RuntimeKind.Chroot) {
+                synchronized(lock) { chrootHostVerified.remove(id) }
+            }
             failStart(
                 id,
                 if (env.runtime == RuntimeKind.Chroot) {
@@ -487,41 +510,76 @@ internal class RealEnvironmentBackend(
 
     override fun stop(id: Long, origin: RegionCallOrigin) {
         val env = currentEnvironment(id) ?: return
+        synchronized(lock) {
+            if (id in stoppingJobs) return
+            stoppingJobs[id] = null
+        }
         val envSessionIds = terminals.filter { it.environmentId == id }.map { it.id }
         scope.launch(Dispatchers.IO) {
-            // A plugin that carries out its own runtime's stop owns the teardown; the host's
-            // bookkeeping then only re-reads what is running.
-            val replaced = regionFlows.stop(origin, env) {
-                programs.beforeEnvironmentStop(id)
-                when (env.runtime) {
-                    RuntimeKind.Plugin -> {
-                        serviceManager.stopEnvironment(env)
-                        stopPluginRuntime(env)
-                        envSessionIds.forEach(sessions::close)
-                        terminals.removeAll { it.environmentId == id }
-                        synchronized(lock) { envSessionIds.forEach(runningPrograms::remove) }
-                    }
-                    // ruri -U kills the container's processes and unmounts before the su wrappers go.
-                    RuntimeKind.Chroot -> {
-                        serviceManager.stopEnvironment(env)
-                        runChrootTeardown(env)
-                        envSessionIds.forEach(sessions::stop)
-                    }
-                    else -> {
-                        serviceManager.stopEnvironment(env)
-                        envSessionIds.forEach(sessions::stop)
+            try {
+                // A plugin that carries out its own runtime's stop owns the teardown; the host's
+                // bookkeeping then only re-reads what is running.
+                val replaced = regionFlows.stop(origin, env) {
+                    val teardownDone = CompletableDeferred<Unit>()
+                    synchronized(lock) { stoppingJobs[id] = teardownDone }
+                    try {
+                        programs.beforeEnvironmentStop(id)
+                        var teardownFailure: EnvironmentFailure? = null
+                        when (env.runtime) {
+                            RuntimeKind.Plugin -> {
+                                serviceManager.stopEnvironment(env)
+                                stopPluginRuntime(env)
+                                envSessionIds.forEach(sessions::close)
+                                terminals.removeAll { it.environmentId == id }
+                                synchronized(lock) { envSessionIds.forEach(runningPrograms::remove) }
+                            }
+                            // Stop session processes before ruri -U / mount probe so a dying
+                            // container cannot mount after the probe verified empty.
+                            RuntimeKind.Chroot -> {
+                                serviceManager.stopEnvironment(env)
+                                envSessionIds.forEach(sessions::stop)
+                                val teardownOk = chrootPreparationMutex.withLock { runChrootTeardown(env) }
+                                if (!teardownOk) {
+                                    synchronized(lock) { chrootHostVerified.remove(id) }
+                                    teardownFailure = EnvironmentFailure.Delete.Mounts
+                                }
+                            }
+                            else -> {
+                                serviceManager.stopEnvironment(env)
+                                envSessionIds.forEach(sessions::stop)
+                            }
+                        }
+                        finishStop(id, teardownFailure)
+                    } finally {
+                        synchronized(lock) {
+                            if (stoppingJobs[id] === teardownDone) stoppingJobs.remove(id)
+                        }
+                        teardownDone.complete(Unit)
                     }
                 }
-                finishStop(id)
+                if (replaced) {
+                    if (env.runtime == RuntimeKind.Chroot) {
+                        synchronized(lock) { chrootHostVerified.remove(id) }
+                    }
+                    refresh()
+                }
+            } finally {
+                synchronized(lock) {
+                    if (stoppingJobs[id] == null) stoppingJobs.remove(id)
+                }
+                refresh()
             }
-            if (replaced) refresh()
         }
     }
 
-    private fun finishStop(id: Long) {
+    private fun finishStop(id: Long, failure: EnvironmentFailure? = null) {
         synchronized(lock) {
             runningSince.remove(id)
-            startFailures.remove(id)
+            if (failure != null) {
+                startFailures[id] = failure
+            } else {
+                startFailures.remove(id)
+            }
             startingIds.remove(id)
             activityState.remove(id)
             pluginRunning.remove(id)
@@ -559,7 +617,10 @@ internal class RealEnvironmentBackend(
             refresh()
             return
         }
-        synchronized(lock) { startFailures.remove(id) }
+        synchronized(lock) {
+            startFailures.remove(id)
+            chrootHostVerified.remove(id)
+        }
         when {
             env.runtime == RuntimeKind.Termux -> termux.install(id)
             env.rootfs != null -> rootfsInstaller.reset(id)
@@ -569,20 +630,14 @@ internal class RealEnvironmentBackend(
 
     override fun openSession(id: Long): Long? {
         val existing = terminalsOf(id).firstOrNull() ?: return newSession(id)
+        if (!canOpenSession(id, hasExistingSession = true)) return null
         touchSession(existing.id)
         return existing.id
     }
 
     override fun newSession(id: Long, title: String?, origin: RegionCallOrigin, fromSession: Long?): Long? {
-        if (synchronized(lock) { id in deletingIds }) return null
-        // Same export gate as start(): a session record on a Ready environment
-        // spawns through SessionHost.transport without ever passing start().
-        if (ExportGate.exporting(id)) return null
+        if (!canOpenSession(id)) return null
         val env = currentEnvironment(id) ?: return null
-        if (env.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)) return null
-        // No session record before the chroot ownership restore: SessionHost.transport
-        // spawns ruri straight from the record and never passes through start().
-        if (chrootRestorePending(environmentDir(env), env.runtime)) return null
         val now = System.currentTimeMillis()
         // Official termux-app starts a new session where the current one's shell works. Only
         // a Termux session of this environment that the caller names counts as current.
@@ -606,6 +661,21 @@ internal class RealEnvironmentBackend(
             scope.launch { observeSessionOpen(env, session, origin) }
         }
         return session.id
+    }
+
+    private fun canOpenSession(id: Long, hasExistingSession: Boolean = false): Boolean {
+        val env = currentEnvironment(id) ?: return false
+        val busy = synchronized(lock) {
+            id in deletingIds || id in stoppingJobs || id in startingIds || id in runtimeSwitching
+        }
+        return canOpenEnvironmentSession(
+            env = env,
+            envDir = environmentDir(env),
+            busy = busy,
+            exporting = ExportGate.exporting(id),
+            hostVerified = synchronized(lock) { id in chrootHostVerified },
+            hasExistingSession = hasExistingSession,
+        )
     }
 
     /**
@@ -802,7 +872,10 @@ internal class RealEnvironmentBackend(
         // changes — while an idle one's stay open and launch under the new runtime.
         if (status == EnvironmentStatus.Running) stop(id)
         // A failure recorded against the old runtime does not follow the switch.
-        synchronized(lock) { startFailures.remove(id) }
+        synchronized(lock) {
+            startFailures.remove(id)
+            chrootHostVerified.remove(id)
+        }
         // A profile belongs to one runtime, so a new runtime starts from its default profile.
         updateRecord(id) { it.copy(runtime = runtime, profileId = null, pluginRuntime = null) }
         return true
@@ -844,6 +917,7 @@ internal class RealEnvironmentBackend(
         // A clone touching any of these — as source or as the new environment — stops
         // first; its own cleanup removes the partial tree through delete() below.
         ids.forEach { EnvironmentClones.current?.cancelClone(it) }
+        ids.forEach { synchronized(lock) { stoppingJobs[it] }?.await() }
         return deleteMutex.withLock {
             synchronized(lock) { deletingIds += ids }
             sessions.blockEnvironments(ids)
@@ -878,10 +952,11 @@ internal class RealEnvironmentBackend(
             serviceManager.stopEnvironment(env)
             if (env.runtime == RuntimeKind.Plugin) stopPluginRuntimeForDelete(env)
             val sessionIds = terminals.filter { it.environmentId == env.id }.map { it.id }
+            synchronized(lock) { chrootHostVerified.remove(env.id) }
             prepareEnvironmentDelete(
                 sessionIds = sessionIds,
                 closeSession = { sessions.closeAndWait(it) },
-                teardown = { runChrootTeardown(env) },
+                teardown = { chrootPreparationMutex.withLock { runChrootTeardown(env) } },
             )?.let {
                 failures[env.id] = it
                 continue
@@ -1015,12 +1090,6 @@ internal class RealEnvironmentBackend(
     private suspend fun prepareChrootRootfs(env: LinuxEnvironment): Boolean {
         val dir = environmentDir(env)
         if (File(dir, ChrootOwnership.RESTORED_NAME).isFile) return true
-        // A crashed earlier session can leave mounts under the rootfs; the ownership pass
-        // chowns everything it walks, so leftovers are undone first — and the restore
-        // spec's own guard re-proves the mount table inside su, in the namespace the
-        // mounts live in, before the chown runs. The app's /proc/mounts cannot see
-        // that namespace's mounts, so no verdict is taken here.
-        runChrootTeardown(env)
         val rootfsDir = environmentRootfsDir(filesDir, env)
         val manifest = File(dir, ChrootOwnership.MANIFEST_NAME)
         val entries = try {
@@ -1112,6 +1181,8 @@ internal class RealEnvironmentBackend(
      * comes back as the failure the environment reports, with the record still chroot.
      */
     private suspend fun handbackChroot(id: Long, target: RuntimeKind): EnvironmentFailure? {
+        synchronized(lock) { stoppingJobs[id] }?.await()
+        synchronized(lock) { chrootHostVerified.remove(id) }
         val env = records.find { it.id == id } ?: return null
         // The record moved on — deleted, or already off chroot — before the handback ran.
         if (env.runtime != RuntimeKind.Chroot || synchronized(lock) { id in deletingIds }) {
@@ -1124,7 +1195,7 @@ internal class RealEnvironmentBackend(
         serviceManager.stopEnvironment(env)
         // ruri -U kills the container's processes and unmounts; the mounts check must
         // come back empty before chown walks the tree — the same teardown delete runs.
-        if (!runChrootTeardown(env)) {
+        if (!chrootPreparationMutex.withLock { runChrootTeardown(env) }) {
             return EnvironmentFailure.RuntimeCheck(
                 RuntimeSupport.RootFailed, ownershipDiagnostics(null),
             )
@@ -1288,8 +1359,7 @@ internal class RealEnvironmentBackend(
     }
 
     private fun buildEnvironments(now: Long): List<LinuxEnvironment> {
-        val livePids = sessions.pids()
-        val liveEnvIds = terminals.filter { it.id in livePids.keys }.map { it.environmentId }.toSet()
+        val liveEnvIds = liveEnvironmentIds(terminals, sessions.pids())
         synchronized(lock) {
             liveEnvIds.forEach { runningSince.putIfAbsent(it, now) }
             (runningSince.keys - liveEnvIds).forEach { runningSince.remove(it) }
@@ -1365,16 +1435,22 @@ internal class RealEnvironmentBackend(
 
     /**
      * Opening a Ready environment may spawn its first shell through SessionHost.transport.
-     * Restarting a retained tab or restoring chroot ownership must go through Start.
+     * Chroot must clear old host mounts and restore ownership before taking that path.
      */
     private fun installedStatus(env: LinuxEnvironment): Pair<EnvironmentStatus, EnvironmentFailure?> =
-        if (chrootRestorePending(environmentDir(env), env.runtime) ||
+        if (chrootStartPending(env) ||
             terminals.any { it.environmentId == env.id && sessions.isStopped(it.id) }
         ) {
             EnvironmentStatus.Stopped to null
         } else {
             EnvironmentStatus.Ready to null
         }
+
+    private fun chrootStartPending(env: LinuxEnvironment): Boolean = chrootStartPending(
+        environmentDir(env),
+        env.runtime,
+        hostVerified = synchronized(lock) { env.id in chrootHostVerified },
+    )
 
     // -- plugin runtimes ---------------------------------------------------
 
@@ -1869,10 +1945,22 @@ internal class RealEnvironmentBackend(
 
     // -- chroot teardown ---------------------------------------------------
 
+    // Called under chrootPreparationMutex so foreground cleanup and a first launch cannot
+    // both tear down the same rootfs. This also checks upgrades with missing tracking files.
+    private suspend fun verifyChrootHost(env: LinuxEnvironment): Boolean {
+        if (synchronized(lock) { env.id in chrootHostVerified }) return true
+        if (!runChrootTeardown(env, verifyMounts = true)) {
+            Log.w(TAG, "Could not verify that old chroot mounts were removed for environment ${env.id}")
+            return false
+        }
+        synchronized(lock) { chrootHostVerified.add(env.id) }
+        return true
+    }
+
     /**
      * Runs ruri's teardown wherever its state can exist and reports whether the
      * rootfs provably ended clean. ruri state is only possible where ruri ran:
-     * its tracking file `.rurienv` — which ruri marks immutable — or, since
+     * its tracking file `.rurienv` (immutable in older versions) or, since
      * mounts can outlive the file, the `.owners-restored` marker every
      * completed chroot start leaves behind. Records that cannot own ruri state
      * skip the su calls entirely: leaving chroot verifies the teardown first,
@@ -1890,59 +1978,53 @@ internal class RealEnvironmentBackend(
      * `.rurienv` stops `ruri -U` before it unmounts anything and its mount
      * sweep only matches the canonical spelling. Delete relies on the true to
      * allow rm -rf — mounts left under the rootfs are the accident
-     * doc/runtime.md warns about; stop and the pre-start ownership pass ignore
-     * a false and try again next time.
+     * doc/runtime.md warns about; stop may retry cleanup next time.
      */
-    private suspend fun runChrootTeardown(env: LinuxEnvironment): Boolean {
+    private suspend fun runChrootTeardown(env: LinuxEnvironment, verifyMounts: Boolean = false): Boolean {
         val dir = environmentDir(env)
         val rootfsDir = environmentRootfsDir(filesDir, env)
-        if (!rootfsDir.isDirectory) return true
-        val tracked = File(rootfsDir, ChrootLaunch.RURI_ENV_FILE).isFile
-        val started = env.runtime == RuntimeKind.Chroot &&
-            File(dir, ChrootOwnership.RESTORED_NAME).isFile
-        if (!tracked && !started) return true
-        // Ruri state exists or may exist but su cannot run the checks: the
-        // files cannot be cleaned or proven clean, so the caller must fail
-        // honestly rather than delete around the immutable .rurienv.
-        val freshPaths = suPaths()
-        if (freshPaths.suPath == null) return false
-        val rootfs = rootfsDir.path
-        if (!tracked &&
-            runLaunchSpec(
-                ChrootLaunch.teardownProbeSpec(freshPaths, rootfs),
-                TEARDOWN_TIMEOUT_MS,
-            ).ok
-        ) {
-            // A stray `.ruri_umounted` needs no handling here: ruri removes it
-            // on the next launch and exports exclude it.
-            return true
-        }
-        var clean = false
-        for (step in ChrootLaunch.teardownSteps(freshPaths, rootfs)) {
-            when (step) {
-                is ChrootTeardownStep.Stop -> {
-                    // A failed ruri -U is not the verdict — the probe below is.
-                    runLaunchSpec(step.spec, TEARDOWN_TIMEOUT_MS)
-                }
-                is ChrootTeardownStep.VerifyUnmounted -> {
-                    clean = runLaunchSpec(
-                        ChrootLaunch.teardownProbeSpec(freshPaths, step.rootfs),
-                        TEARDOWN_TIMEOUT_MS,
-                    ).ok
-                    if (!clean) {
-                        runLaunchSpec(
-                            ChrootLaunch.recoverSpec(freshPaths, step.rootfs),
-                            TEARDOWN_TIMEOUT_MS,
-                        )
-                        clean = runLaunchSpec(
-                            ChrootLaunch.teardownProbeSpec(freshPaths, step.rootfs),
-                            TEARDOWN_TIMEOUT_MS,
-                        ).ok
+        val freshPaths by lazy { suPaths() }
+        return executeChrootTeardown(
+            envDir = dir,
+            rootfsDir = rootfsDir,
+            runtime = env.runtime,
+            verifyMounts = verifyMounts,
+            hasSu = { freshPaths.suPath != null },
+            runProbe = {
+                runLaunchSpec(
+                    ChrootLaunch.teardownProbeSpec(freshPaths, rootfsDir.path),
+                    TEARDOWN_TIMEOUT_MS,
+                ).ok
+            },
+            runTeardownSteps = {
+                var clean = false
+                for (step in ChrootLaunch.teardownSteps(freshPaths, rootfsDir.path)) {
+                    when (step) {
+                        is ChrootTeardownStep.Stop -> {
+                            // A failed ruri -U is not the verdict — the probe below is.
+                            runLaunchSpec(step.spec, TEARDOWN_TIMEOUT_MS)
+                        }
+                        is ChrootTeardownStep.VerifyUnmounted -> {
+                            clean = runLaunchSpec(
+                                ChrootLaunch.teardownProbeSpec(freshPaths, step.rootfs),
+                                TEARDOWN_TIMEOUT_MS,
+                            ).ok
+                            if (!clean) {
+                                runLaunchSpec(
+                                    ChrootLaunch.recoverSpec(freshPaths, step.rootfs),
+                                    TEARDOWN_TIMEOUT_MS,
+                                )
+                                clean = runLaunchSpec(
+                                    ChrootLaunch.teardownProbeSpec(freshPaths, step.rootfs),
+                                    TEARDOWN_TIMEOUT_MS,
+                                ).ok
+                            }
+                        }
                     }
                 }
-            }
-        }
-        return clean
+                clean
+            },
+        )
     }
 
     /**
@@ -2210,15 +2292,66 @@ internal fun chrootTeardownCandidates(
 internal fun chrootRestorePending(envDir: File, runtime: RuntimeKind): Boolean =
     runtime == RuntimeKind.Chroot && !File(envDir, ChrootOwnership.RESTORED_NAME).isFile
 
+/** Existing ownership alone cannot let a Ready session bypass the first host mount check. */
+internal fun chrootStartPending(envDir: File, runtime: RuntimeKind, hostVerified: Boolean): Boolean =
+    runtime == RuntimeKind.Chroot && (!hostVerified || chrootRestorePending(envDir, runtime))
+
+internal fun liveEnvironmentIds(
+    terminals: List<TerminalSession>,
+    livePids: Map<Long, Int>,
+): Set<Long> = terminals.filter { it.id in livePids.keys }.map { it.environmentId }.toSet()
+
+internal fun canOpenEnvironmentSession(
+    env: LinuxEnvironment?,
+    envDir: File,
+    busy: Boolean,
+    exporting: Boolean,
+    hostVerified: Boolean,
+    hasExistingSession: Boolean = false,
+): Boolean {
+    if (env == null) return false
+    if (hasExistingSession && env.runtime != RuntimeKind.Chroot) return true
+    if (busy || exporting) return false
+    if (env.status !in setOf(EnvironmentStatus.Running, EnvironmentStatus.Ready)) return false
+    return !chrootStartPending(envDir, env.runtime, hostVerified)
+}
+
+internal suspend fun prepareChrootStart(
+    verifyHost: suspend () -> Boolean,
+    prepareRootfs: suspend () -> Boolean,
+    onHostVerifyFailed: () -> Unit,
+): Boolean {
+    if (!verifyHost()) {
+        onHostVerifyFailed()
+        return false
+    }
+    return prepareRootfs()
+}
+
+internal suspend fun executeChrootTeardown(
+    envDir: File,
+    rootfsDir: File,
+    runtime: RuntimeKind,
+    verifyMounts: Boolean,
+    hasSu: () -> Boolean,
+    runProbe: suspend () -> Boolean,
+    runTeardownSteps: suspend () -> Boolean,
+): Boolean {
+    if (!rootfsDir.isDirectory) return !verifyMounts
+    val tracked = File(rootfsDir, ChrootLaunch.RURI_ENV_FILE).isFile
+    val started = runtime == RuntimeKind.Chroot &&
+        File(envDir, ChrootOwnership.RESTORED_NAME).isFile
+    if (!tracked && !started && !verifyMounts) return true
+    if (!hasSu()) return false
+    if (!tracked && runProbe()) return true
+    return runTeardownSteps()
+}
+
 /**
  * Whether a plugin script may launch a session inside [environment]. A backup
  * export packing the environment refuses scripts on every runtime — their
- * writes would land inside tar's walk. Only chroot needs the rest of the
- * check: ruri's mounts live in the shared mount-master namespace and the
- * environment's own lifecycle is the only thing that tears them down, so a
- * script process on an environment that cannot own them — not running, or
- * still owed its ownership restore — leaves them behind with no one to remove
- * them, the same reason session records refuse those states.
+ * writes would land inside tar's walk. The environment owns its chroot
+ * processes and must be ready to stop them before a script can start.
  * [viaSessionRecord] marks the `run: "session"` contribution path, which
  * registers a terminal session right after its spec is built; like a terminal
  * it may use a Ready environment, which then goes live and owns the mounts.

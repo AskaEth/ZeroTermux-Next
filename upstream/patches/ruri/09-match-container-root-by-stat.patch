@@ -1,0 +1,82 @@
+Match container root by st_dev and st_ino instead of realpath
+
+In -u (unshare) mode, try_pivot_root() pivots the container's root to
+"." and detaches the old root, so realpath("/proc/<pid>/root") resolves
+to "/" from the host rather than the host path of container_dir. As a
+result, is_ruri_pid() rejected the valid ns_pid (causing ruri_read_info()
+to clear .rurienv and join_ns() / ruri -U to miss the running container)
+and is_container_process() returned false for every pivoted process.
+
+Compare stat("/proc/<pid>/root") and stat(container_dir) via st_dev and
+st_ino in both is_ruri_pid() and is_container_process(), preserving the
+mount namespace check in is_ruri_pid() and the cgroup check in
+is_container_process().
+
+diff --git a/src/ps.c b/src/ps.c
+index 7a0b1f8..27ec50a 100644
+--- a/src/ps.c
++++ b/src/ps.c
+@@ -218,17 +218,18 @@ static bool is_container_process(pid_t pid, const char *_Nonnull container_dir,
+ 		return true;
+ 	}
+ 	char path[PATH_MAX];
+-	snprintf(path, sizeof(path), "%s%d%s", "/proc/", pid, "/root");
+-	char buf[PATH_MAX];
+-	buf[0] = '\0';
+-	realpath(path, buf);
+-	if (strcmp(buf, "/") == 0) {
++	if (snprintf(path, sizeof(path), "/proc/%d/root", pid) >= (int)sizeof(path)) {
+ 		return false;
+ 	}
+-	if (strcmp(buf, container_dir) == 0) {
+-		return true;
++	struct stat proc_root_st;
++	if (stat(path, &proc_root_st) != 0) {
++		return false;
++	}
++	struct stat dir_st;
++	if (stat(container_dir, &dir_st) != 0) {
++		return false;
+ 	}
+-	return false;
++	return proc_root_st.st_dev == dir_st.st_dev && proc_root_st.st_ino == dir_st.st_ino;
+ }
+ void ruri_kill_container(struct RURI_CONTAINER *_Nonnull container)
+ {
+diff --git a/src/rurienv.c b/src/rurienv.c
+index 41967a0..28fcac9 100644
+--- a/src/rurienv.c
++++ b/src/rurienv.c
+@@ -80,24 +80,22 @@ static bool is_ruri_pid(pid_t pid, const char *_Nonnull container_dir)
+ 	free(pid_ns_mnt_realpath);
+ 	// The mount namespace check alone cannot tell our container init from any
+ 	// other namespaced process that recycled the pid: also require the process
+-	// root to be this container's directory.
++	// root to be this container's directory. Compare (st_dev, st_ino) instead of
++	// realpath(), because pivot_root() in -u mode makes realpath(/proc/<pid>/root)
++	// resolve to "/" rather than the host path of container_dir.
+ 	char proc_root[PATH_MAX] = { '\0' };
+ 	if (snprintf(proc_root, sizeof(proc_root), "/proc/%d/root", pid) >= (int)sizeof(proc_root)) {
+ 		return false;
+ 	}
+-	char *proc_root_real = realpath(proc_root, NULL);
+-	if (proc_root_real == NULL) {
++	struct stat proc_root_st;
++	if (stat(proc_root, &proc_root_st) != 0) {
+ 		return false;
+ 	}
+-	char *dir_real = realpath(container_dir, NULL);
+-	if (dir_real == NULL) {
+-		free(proc_root_real);
++	struct stat dir_st;
++	if (stat(container_dir, &dir_st) != 0) {
+ 		return false;
+ 	}
+-	bool same = strcmp(proc_root_real, dir_real) == 0;
+-	free(dir_real);
+-	free(proc_root_real);
+-	return same;
++	return proc_root_st.st_dev == dir_st.st_dev && proc_root_st.st_ino == dir_st.st_ino;
+ }
+ static bool write_all(int fd, const char *_Nonnull buf, size_t len)
+ {

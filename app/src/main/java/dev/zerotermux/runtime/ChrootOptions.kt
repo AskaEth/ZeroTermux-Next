@@ -38,9 +38,8 @@ internal data class ChrootOptions(
      */
     val sharedStorageMountPoint: String = "/sdcard",
     /**
-     * Mount-namespace isolation; on by default so container mounts stay
-     * private and [hostname] can take effect. ruri warns and continues on
-     * kernels without namespace support.
+     * Request full namespace isolation, including UTS for [hostname].
+     * A private mount namespace is mandatory even when this is false.
      */
     val unshare: Boolean = true,
     /**

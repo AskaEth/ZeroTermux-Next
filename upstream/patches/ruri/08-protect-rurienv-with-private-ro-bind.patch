@@ -1,0 +1,439 @@
+Protect .rurienv with a private read-only bind instead of immutable bit
+
+Setting FS_IMMUTABLE_FL on .rurienv prevents Android platform cleaners
+(such as pm clear) from removing the environment directory when a
+container terminates abnormally. Now that patch 07 isolates plain chroot
+into its own mount namespace as well, protect .rurienv solely via a
+mandatory read-only private bind mount inside the container's mount
+namespace while keeping the host-side file plain and removable.
+
+Write .rurienv safely (mkstemp + rename when creating or replacing a
+symlink; in-place update when already a regular file so the inode stays
+stable and active bind mounts in older sessions never detach; full write
+loop handling zero-byte writes; clear any legacy immutable flag).
+Enforce and verify the read-only mount via mount() return values,
+statvfs(ST_RDONLY), and EROFS on O_WRONLY in both plain chroot and -u
+(first launch and join_ns), aborting immediately on failure. Legacy
+immutable-bit cleanup is preserved on overwrite, stale-pid cleanup, and
+ruri -U.
+
+diff --git a/src/chroot.c b/src/chroot.c
+index cdbe13d..5ef2f10 100644
+--- a/src/chroot.c
++++ b/src/chroot.c
+@@ -1335,6 +1335,11 @@ void ruri_run_chroot_container(struct RURI_CONTAINER *_Nonnull container)
+ 				container->ns_pid = container->pid_out;
+ 				ruri_store_info(container);
+ 			}
++			// Protect .rurienv inside this private mount namespace before any
++			// read-only rootfs remount or entering the container root.
++			if (!ruri_flag(just_chroot) && !ruri_flag(no_rurienv) && !ruri_flag(rw_rurienv) && !ruri_flag(outside_rurienv)) {
++				ruri_protect_rurienv(container->container_dir);
++			}
+ 			// If `-S` option is set, bind-mount /dev/, /sys/ and /proc/ from host.
+ 			if (ruri_flag(use_host_runtime) && !ruri_flag(just_chroot)) {
+ 				mount_host_runtime(container);
+@@ -1357,6 +1362,9 @@ void ruri_run_chroot_container(struct RURI_CONTAINER *_Nonnull container)
+ 					// before the isolation existed.
+ 					privatize_mount_aliases(container);
+ 				}
++				if (!ruri_flag(just_chroot) && !ruri_flag(no_rurienv) && !ruri_flag(rw_rurienv) && !ruri_flag(outside_rurienv)) {
++					ruri_protect_rurienv(container->container_dir);
++				}
+ 			}
+ 		}
+ 	}
+@@ -1421,6 +1429,9 @@ void ruri_run_chroot_container(struct RURI_CONTAINER *_Nonnull container)
+ 	// Mount/create system runtime dir/files.
+ 	if (!ruri_flag(just_chroot)) {
+ 		init_container(container);
++		if (!ruri_flag(no_rurienv) && !ruri_flag(rw_rurienv) && !ruri_flag(outside_rurienv)) {
++			ruri_verify_guest_rurienv();
++		}
+ 	}
+ 	// Hide pid.
+ 	hidepid(container->hidepid);
+diff --git a/src/include/ruri.h b/src/include/ruri.h
+index d1cb33a..75c2d7c 100644
+--- a/src/include/ruri.h
++++ b/src/include/ruri.h
+@@ -316,6 +316,8 @@ void ruri_show_helps(void);
+ void ruri_show_examples(void);
+ void ruri_store_info(const struct RURI_CONTAINER *_Nonnull container);
+ struct RURI_CONTAINER *ruri_read_info(struct RURI_CONTAINER *_Nullable container, const char *_Nonnull container_dir);
++void ruri_protect_rurienv(const char *_Nonnull container_dir);
++void ruri_verify_guest_rurienv(void);
+ void ruri_add_to_caplist(cap_value_t *_Nonnull list, cap_value_t cap);
+ bool ruri_is_in_caplist(const cap_value_t *_Nonnull list, cap_value_t cap);
+ void ruri_del_from_caplist(cap_value_t *_Nonnull list, cap_value_t cap);
+diff --git a/src/rurienv.c b/src/rurienv.c
+index 842b0a0..41967a0 100644
+--- a/src/rurienv.c
++++ b/src/rurienv.c
+@@ -28,12 +28,13 @@
+  *
+  */
+ #include "include/ruri.h"
++#include <sys/statvfs.h>
+ /*
+  * This file provides functions to read and store .rurienv file.
+  * ${container_dir}/.rurienv file is a file that stores the runtime info of the container.
+  * It's used when running and umounting container.
+  * As we cannot trust files in the container,
+- * this file is immutable and bind-mount as readonly to itself.
++ * this file is bind-mounted as read-only inside the container's private mount namespace.
+  */
+ // Check if the running pid is ruri.
+ static bool is_ruri_pid(pid_t pid, const char *_Nonnull container_dir)
+@@ -98,6 +99,144 @@ static bool is_ruri_pid(pid_t pid, const char *_Nonnull container_dir)
+ 	free(proc_root_real);
+ 	return same;
+ }
++static bool write_all(int fd, const char *_Nonnull buf, size_t len)
++{
++	size_t off = 0;
++	while (off < len) {
++		ssize_t n = write(fd, buf + off, len - off);
++		if (n < 0) {
++			if (errno == EINTR) {
++				continue;
++			}
++			return false;
++		}
++		if (n == 0) {
++			errno = EIO;
++			return false;
++		}
++		off += (size_t)n;
++	}
++	return true;
++}
++static void ensure_regular_rurienv_if_exists(const char *_Nonnull path)
++{
++	struct stat st;
++	if (lstat(path, &st) == 0 && !S_ISREG(st.st_mode)) {
++		ruri_error("{red}Error: .rurienv is not a regular file QwQ\n");
++	}
++}
++static void clear_immutable_flag_if_regular(const char *_Nonnull path)
++{
++	struct stat st;
++	if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
++		return;
++	}
++	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
++	if (fd < 0) {
++		return;
++	}
++	int attr = 0;
++	if (ioctl(fd, FS_IOC_GETFLAGS, &attr) == 0 && (attr & FS_IMMUTABLE_FL) != 0) {
++		attr &= ~FS_IMMUTABLE_FL;
++		ioctl(fd, FS_IOC_SETFLAGS, &attr);
++	}
++	close(fd);
++}
++static void remove_rurienv_file_safe(const char *_Nonnull path)
++{
++	umount2(path, MNT_DETACH);
++	struct stat st;
++	if (lstat(path, &st) != 0) {
++		return;
++	}
++	if (S_ISLNK(st.st_mode)) {
++		unlink(path);
++		return;
++	}
++	if (S_ISREG(st.st_mode)) {
++		clear_immutable_flag_if_regular(path);
++		unlink(path);
++	}
++}
++static unsigned long preserve_mount_flags(const char *_Nonnull path)
++{
++	struct statvfs stv;
++	if (statvfs(path, &stv) != 0) {
++		ruri_error("{red}Error: failed to statvfs .rurienv: %s\n", strerror(errno));
++	}
++	unsigned long flags = 0;
++	if ((stv.f_flag & ST_NOSUID) != 0) {
++		flags |= MS_NOSUID;
++	}
++	if ((stv.f_flag & ST_NODEV) != 0) {
++		flags |= MS_NODEV;
++	}
++	if ((stv.f_flag & ST_NOEXEC) != 0) {
++		flags |= MS_NOEXEC;
++	}
++	if ((stv.f_flag & ST_NOATIME) != 0) {
++		flags |= MS_NOATIME;
++	}
++	if ((stv.f_flag & ST_NODIRATIME) != 0) {
++		flags |= MS_NODIRATIME;
++	}
++	if ((stv.f_flag & ST_RELATIME) != 0) {
++		flags |= MS_RELATIME;
++	}
++	return flags;
++}
++static void verify_ro_rurienv_at(const char *_Nonnull path)
++{
++	struct stat st;
++	if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
++		ruri_error("{red}Error: .rurienv is not a regular file QwQ\n");
++	}
++	struct statvfs stv;
++	if (statvfs(path, &stv) != 0 || (stv.f_flag & ST_RDONLY) == 0) {
++		ruri_error("{red}Error: .rurienv filesystem flags are not read-only QwQ\n");
++	}
++	int wfd = open(path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
++	if (wfd >= 0) {
++		close(wfd);
++		ruri_error("{red}Error: .rurienv is still writable in guest view QwQ\n");
++	}
++	if (errno != EROFS) {
++		ruri_error("{red}Error: unexpected write-check errno for .rurienv: %s\n", strerror(errno));
++	}
++}
++static void bind_ro_rurienv(const char *_Nonnull path)
++{
++	struct stat st;
++	if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
++		ruri_error("{red}Error: .rurienv is missing or not a regular file QwQ\n");
++	}
++	unsigned long pflags = preserve_mount_flags(path);
++	if (mount(path, path, NULL, MS_BIND, NULL) != 0) {
++		ruri_error("{red}Error: failed to bind-mount .rurienv: %s\n", strerror(errno));
++	}
++	// Make the new bind mount private before remounting read-only so it never
++	// propagates back to the parent namespace.
++	if (mount("none", path, NULL, MS_PRIVATE, NULL) != 0) {
++		ruri_error("{red}Error: failed to isolate .rurienv mount: %s\n", strerror(errno));
++	}
++	if (mount(path, path, NULL, pflags | MS_REMOUNT | MS_RDONLY | MS_BIND, NULL) != 0) {
++		ruri_error("{red}Error: failed to remount .rurienv read-only: %s\n", strerror(errno));
++	}
++	verify_ro_rurienv_at(path);
++}
++void ruri_protect_rurienv(const char *_Nonnull container_dir)
++{
++	char file[PATH_MAX] = { '\0' };
++	if (snprintf(file, sizeof(file), "%s/.rurienv", container_dir) >= (int)sizeof(file)) {
++		ruri_error("{red}Error: container directory path is too long QwQ\n");
++	}
++	ensure_regular_rurienv_if_exists(file);
++	bind_ro_rurienv(file);
++}
++void ruri_verify_guest_rurienv(void)
++{
++	verify_ro_rurienv_at("/.rurienv");
++}
+ // Get ns_pid.
+ pid_t ruri_get_ns_pid(const char *_Nonnull container_dir)
+ {
+@@ -136,6 +275,7 @@ pid_t ruri_get_ns_pid(const char *_Nonnull container_dir)
+ 		if (access(file, F_OK) != 0) {
+ 			return RURI_INIT_VALUE;
+ 		}
++		ensure_regular_rurienv_if_exists(file);
+ 		// Read .rurienv file.
+ 		buf = k2v3_open_file(file, 65536);
+ 		if (buf == NULL) {
+@@ -286,13 +426,10 @@ void ruri_store_info(const struct RURI_CONTAINER *_Nonnull container)
+ 	 * Format the runtime info of container to k2v format.
+ 	 * And store the info to container_dir/.rurienv .
+ 	 *
+-	 * How to avoid security issue?
+-	 *
+-	 * The .rurienv file is set to be immutable, but the container
+-	 * will not have cap_linux_immutable by default,
+-	 * that means the file will always be read-only
+-	 * into the container. So even if ruri have memory overflow bugs,
+-	 * it can not be exploited by modifying the .rurienv file.
++	 * The file on the host remains a plain regular file without
++	 * FS_IMMUTABLE_FL so host/platform cleaners can remove it.
++	 * Guest protection is enforced via a read-only bind mount
++	 * inside the container's private mount namespace.
+ 	 */
+ 	// Format container info.
+ 	char *info = build_container_info(container);
+@@ -304,7 +441,7 @@ void ruri_store_info(const struct RURI_CONTAINER *_Nonnull container)
+ 				free(info);
+ 				ruri_error("{red}Error: failed to truncate .rurienv file QwQ\n");
+ 			}
+-			if (write(ruri_env_fd(-1), info, strlen(info)) < 0) {
++			if (!write_all(ruri_env_fd(-1), info, strlen(info))) {
+ 				free(info);
+ 				ruri_error("{red}Error: failed to write to .rurienv file QwQ\n");
+ 			}
+@@ -320,52 +457,63 @@ void ruri_store_info(const struct RURI_CONTAINER *_Nonnull container)
+ 		free(info);
+ 		ruri_error("{red}Error: container directory path is too long QwQ\n");
+ 	}
+-	// Umount the .rurienv file.
+-	umount2(file, MNT_DETACH);
+-	int fd = open(file, O_RDONLY | O_CLOEXEC);
+-	// We know that it's not recommended to use bitwise operator on signed int.
+-	// But I found this code in man-doc:
+-	//
+-	//       int attr;
+-	//       fd = open("pathname", ...);
+-	//
+-	//       ioctl(fd, FS_IOC_GETFLAGS, &attr);  /* Place current flags
+-	//                                              in 'attr' */
+-	//       attr |= FS_NOATIME_FL;              /* Tweak returned bit mask */
+-	//       ioctl(fd, FS_IOC_SETFLAGS, &attr);  /* Update flags for inode
+-	//                                              referred to by 'fd' */
+-	// And FS_IMMUTABLE_FL (0x00000010) is also (int) by default.
+-	// So I leave the `attr` to int.
+-	int attr = 0;
+-	if (fd >= 0) {
+-		// Unset the immutable flag so that we can remove the file.
+-		ioctl(fd, FS_IOC_GETFLAGS, &attr);
+-		attr &= ~FS_IMMUTABLE_FL;
+-		ioctl(fd, FS_IOC_SETFLAGS, &attr);
+-		close(fd);
+-		remove(file);
++	struct stat st;
++	if (lstat(file, &st) == 0) {
++		if (S_ISDIR(st.st_mode)) {
++			free(info);
++			ruri_error("{red}Error: .rurienv path is a directory QwQ\n");
++		}
++		if (S_ISLNK(st.st_mode)) {
++			if (unlink(file) != 0 && errno != ENOENT) {
++				free(info);
++				ruri_error("{red}Error: failed to remove .rurienv symlink: %s\n", strerror(errno));
++			}
++		} else if (S_ISREG(st.st_mode)) {
++			// Update the existing regular file in place so its inode stays
++			// unchanged and any active read-only bind mounts in older sessions
++			// remain attached.
++			clear_immutable_flag_if_regular(file);
++			int fd = open(file, O_WRONLY | O_TRUNC | O_NOFOLLOW | O_CLOEXEC);
++			if (fd < 0) {
++				free(info);
++				ruri_error("{red}Error: failed to open .rurienv file: %s\n", strerror(errno));
++			}
++			bool write_ok = write_all(fd, info, strlen(info));
++			int close_rc = close(fd);
++			free(info);
++			if (!write_ok || close_rc != 0) {
++				ruri_error("{red}Error: failed to write to .rurienv file QwQ\n");
++			}
++			return;
++		} else {
++			free(info);
++			ruri_error("{red}Error: .rurienv is not a regular file QwQ\n");
++		}
++	} else if (errno != ENOENT) {
++		free(info);
++		ruri_error("{red}Error: failed to stat .rurienv: %s\n", strerror(errno));
+ 	}
+-	// Creat .rurienv file and open it.
+-	fd = open(file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, S_IWUSR | S_IRUSR);
++	char tmp_file[PATH_MAX] = { '\0' };
++	if (snprintf(tmp_file, sizeof(tmp_file), "%s/.rurienv.tmp.XXXXXX", container->container_dir) >= (int)sizeof(tmp_file)) {
++		free(info);
++		ruri_error("{red}Error: container directory path is too long QwQ\n");
++	}
++	int fd = mkstemp(tmp_file);
+ 	if (fd < 0) {
+ 		free(info);
+-		ruri_error("{red}Error: failed to open .rurienv file QwQ\n");
++		ruri_error("{red}Error: failed to create temp .rurienv file QwQ\n");
+ 	}
+-	// Write info to .rurienv file.
+-	if (write(fd, info, strlen(info)) < 0) {
++	bool write_ok = write_all(fd, info, strlen(info));
++	int close_rc = close(fd);
++	if (!write_ok || close_rc != 0) {
++		unlink(tmp_file);
+ 		free(info);
+ 		ruri_error("{red}Error: failed to write to .rurienv file QwQ\n");
+ 	}
+-	if (!ruri_flag(rw_rurienv)) {
+-		// Set immutable flag on .rurienv file.
+-		attr = 0;
+-		ioctl(fd, FS_IOC_GETFLAGS, &attr);
+-		attr |= FS_IMMUTABLE_FL;
+-		ioctl(fd, FS_IOC_SETFLAGS, &attr);
+-		close(fd);
+-		// Mount the .rurienv file as read-only.
+-		mount(file, file, NULL, MS_BIND | MS_REC, NULL);
+-		mount(file, file, NULL, MS_REMOUNT | MS_RDONLY | MS_BIND, NULL);
++	if (rename(tmp_file, file) != 0) {
++		unlink(tmp_file);
++		free(info);
++		ruri_error("{red}Error: failed to replace .rurienv file: %s\n", strerror(errno));
+ 	}
+ 	free(info);
+ }
+@@ -404,6 +552,7 @@ struct RURI_CONTAINER *ruri_read_info(struct RURI_CONTAINER *_Nullable container
+ 		if (snprintf(file, sizeof(file), "%s/.rurienv", container_dir) >= (int)sizeof(file)) {
+ 			ruri_error("{red}QwQ? Why we are here?\n");
+ 		}
++		ensure_regular_rurienv_if_exists(file);
+ 		// Read .rurienv file.
+ 		buf = k2v3_open_file(file, 65536);
+ 	}
+@@ -453,20 +602,9 @@ struct RURI_CONTAINER *ruri_read_info(struct RURI_CONTAINER *_Nullable container
+ 	if ((container->enable_unshare || container->rootless) && !is_ruri_pid(k2v3_get(int, "ns_pid", cache), container_dir)) {
+ 		ruri_log("{base}pid %d is not a ruri process.\n", k2v3_get(int, "ns_pid", cache));
+ 		free(buf);
+-		// Unset immutable flag of .rurienv.
++		// Remove stale .rurienv, clearing any legacy immutable flag first.
+ 		if (!ruri_flag(outside_rurienv)) {
+-			umount2(file, MNT_DETACH);
+-			int fd = open(file, O_RDONLY | O_CLOEXEC);
+-			if (fd < 0 && !ruri_flag(disable_warnings)) {
+-				ruri_warning("{yellow}Open .rurienv failed{clear}\n");
+-				return container;
+-			}
+-			int attr = 0;
+-			ioctl(fd, FS_IOC_GETFLAGS, &attr);
+-			attr &= ~FS_IMMUTABLE_FL;
+-			ioctl(fd, FS_IOC_SETFLAGS, &attr);
+-			close(fd);
+-			remove(file);
++			remove_rurienv_file_safe(file);
+ 			k2v3_free_cache(&cache);
+ 		} else {
+ 			lseek(ruri_env_fd(-1), 0, SEEK_SET);
+diff --git a/src/umount.c b/src/umount.c
+index 572c2f7..ac43bd5 100644
+--- a/src/umount.c
++++ b/src/umount.c
+@@ -151,16 +151,23 @@ void ruri_umount_container(const char *_Nonnull container_dir)
+ 		umount2(infofile, MNT_DETACH);
+ 		umount2(infofile, MNT_DETACH);
+ 		ruri_log("{base}umounting .rurienv file: %s\n", infofile);
+-		int fd = open(infofile, O_RDONLY | O_CLOEXEC);
+-		// Unset immutable flag on .rurienv.
+-		int attr = 0;
+-		if (fd >= 0) {
+-			ioctl(fd, FS_IOC_GETFLAGS, &attr);
+-			attr &= ~FS_IMMUTABLE_FL;
+-			ioctl(fd, FS_IOC_SETFLAGS, &attr);
+-			close(fd);
+-			remove(infofile);
+-			ruri_log("{base}Removed .rurienv file: %s\n", infofile);
++		struct stat info_st;
++		if (lstat(infofile, &info_st) == 0) {
++			if (S_ISLNK(info_st.st_mode)) {
++				unlink(infofile);
++				ruri_log("{base}Removed .rurienv symlink: %s\n", infofile);
++			} else if (S_ISREG(info_st.st_mode)) {
++				int fd = open(infofile, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
++				int attr = 0;
++				if (fd >= 0) {
++					ioctl(fd, FS_IOC_GETFLAGS, &attr);
++					attr &= ~FS_IMMUTABLE_FL;
++					ioctl(fd, FS_IOC_SETFLAGS, &attr);
++					close(fd);
++				}
++				remove(infofile);
++				ruri_log("{base}Removed .rurienv file: %s\n", infofile);
++			}
+ 		} else {
+ 			ruri_warning("{yellow}Warning: .rurienv does not exist\n");
+ 		}

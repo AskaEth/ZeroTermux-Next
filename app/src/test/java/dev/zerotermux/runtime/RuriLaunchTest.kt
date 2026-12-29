@@ -100,8 +100,8 @@ class RuriLaunchTest {
         // su inherits the app environment: KernelSU rebuilds PATH from it, and a
         // cleared environment would leave only /data/adb/ksu/bin on PATH.
         assertEquals(mapOf("PATH" to "/system/bin:/system/xbin"), spec.environment)
-        // --mount-master puts ruri's binds in the global mount namespace so they
-        // outlive the app process and a later ruri -U can still see them.
+        // Teardown can still see legacy host mounts. New mounts are private
+        // even without -u, as exercised by tools/test_ruri_mounts.py.
         assertEquals(listOf("--mount-master"), spec.arguments)
         assertEquals(
             "exec '$nld/libruri.so' -u " +

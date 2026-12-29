@@ -8,9 +8,12 @@
  *   1. kills every process whose /proc/<pid>/root is DIRECTORY (the check ruri's own
  *      fallback uses; the cgroup path needs the container id the corrupt file lacks);
  *   2. detaches every mount at or under DIRECTORY, deepest first, by the mount table's
- *      reverse order, with umount2(MNT_DETACH | MNT_FORCE) (fuse mounts: MNT_DETACH only,
- *      forcing them can hang), sweeping again until the table is clear, at most 8 times;
- *      the same alias spellings the guard knows (ztroot_mount_matches) are matched;
+ *      reverse order, with umount2(MNT_DETACH) only, never MNT_FORCE: force runs the
+ *      superblock's umount_begin, which on FUSE aborts the connection (sdcardfs and
+ *      esdfs forward it to their FUSE lower superblock, and a bind mount shares the
+ *      superblock), killing the host's storage session; MNT_DETACH already lazy-unmounts
+ *      a busy mount. Sweeps again until the table is clear, at most 8 times; the same
+ *      alias spellings the guard knows (ztroot_mount_matches) are matched;
  *   3. clears the immutable bit of DIRECTORY/.rurienv and removes it and
  *      DIRECTORY/.ruri_umounted (already absent is fine).
  *
@@ -43,13 +46,9 @@
 #ifndef MNT_DETACH
 #define MNT_DETACH 2
 #endif
-#ifndef MNT_FORCE
-#define MNT_FORCE 1
-#endif
 #else
 /* Only the Linux build mounts anything; the host unit tests on other systems stop here. */
 #define MNT_DETACH 2
-#define MNT_FORCE 1
 static int umount2(const char *target, int flags)
 {
 	(void)target;
@@ -128,7 +127,6 @@ static void unescape(char *field)
 
 struct mount {
 	char *point;
-	int fuse;
 };
 
 /* The mounts at or under [root], in table order. */
@@ -144,18 +142,15 @@ static size_t read_mounts(const char *root, struct mount **found)
 		ztroot_fail("recover", "read-mounts", table);
 	while (getline(&line, &capacity, file) > 0) {
 		char *save = NULL, *token;
-		int index = 0, fuse = 0, seen_dash = 0;
+		int index = 0;
 		char *point = NULL;
 
+		/* The mount point is always the fifth field; the rest is not needed. */
 		for (token = strtok_r(line, " \n", &save); token != NULL; token = strtok_r(NULL, " \n", &save)) {
-			if (index == 4)
+			if (index == 4) {
 				point = token;
-			if (seen_dash) {
-				fuse = strncmp(token, "fuse", 4) == 0;
 				break;
 			}
-			if (strcmp(token, "-") == 0 && index >= 6)
-				seen_dash = 1;
 			index++;
 		}
 		if (point == NULL)
@@ -170,7 +165,6 @@ static size_t read_mounts(const char *root, struct mount **found)
 				ztroot_fail("recover", "allocate", table);
 		}
 		(*found)[count].point = strdup(point);
-		(*found)[count].fuse = fuse;
 		if ((*found)[count].point == NULL)
 			ztroot_fail("recover", "allocate", table);
 		count++;
@@ -202,6 +196,94 @@ static void remove_marker(const char *root, const char *name, int clear)
 		ztroot_fail("recover", "unlink", path);
 }
 
+#ifdef ZTROOT_HOST_TEST
+/*
+ * A host cannot unmount a fixture mount for real, so ZTROOT_UMOUNT2_LOG turns umount2
+ * into a simulation: every call appends "<point>\t<flags>" to that file,
+ * ZTROOT_UMOUNT2_FAIL names a mount point that fails with EBUSY, and any other call
+ * drops the mount's line from the mountinfo fixture, as a lazy unmount leaves the
+ * table at once.
+ */
+static void drop_fixture_mount(const char *point)
+{
+	const char *table = mountinfo_file();
+	char tmp[PATH_MAX];
+	FILE *in, *out;
+	char *line = NULL;
+	size_t capacity = 0;
+	int read_error = 0;
+
+	in = fopen(table, "r");
+	if (in == NULL || snprintf(tmp, sizeof(tmp), "%s.tmp", table) >= (int)sizeof(tmp)) {
+		if (in != NULL)
+			fclose(in);
+		return;
+	}
+	out = fopen(tmp, "w");
+	if (out == NULL) {
+		fclose(in);
+		return;
+	}
+	while (getline(&line, &capacity, in) > 0) {
+		char *copy = strdup(line);
+		char *save = NULL, *token;
+		int index = 0, drop = 0;
+
+		if (copy == NULL) {
+			read_error = 1;
+			break;
+		}
+		for (token = strtok_r(copy, " \n", &save); token != NULL; token = strtok_r(NULL, " \n", &save)) {
+			if (index == 4) {
+				unescape(token);
+				drop = strcmp(token, point) == 0;
+				break;
+			}
+			index++;
+		}
+		if (!drop)
+			fputs(line, out);
+		free(copy);
+	}
+	read_error = read_error || ferror(in);
+	fclose(in);
+	free(line);
+	if (fclose(out) != 0 || read_error) {
+		remove(tmp);
+		return;
+	}
+	if (rename(tmp, table) != 0)
+		remove(tmp);
+}
+
+static int mock_umount2(const char *point, int flags)
+{
+	const char *log = getenv("ZTROOT_UMOUNT2_LOG");
+	const char *fail = getenv("ZTROOT_UMOUNT2_FAIL");
+	FILE *file = fopen(log, "a");
+
+	if (file == NULL)
+		ztroot_fail("recover", "log-umount", log);
+	fprintf(file, "%s\t%d\n", point, flags);
+	fclose(file);
+	if (fail != NULL && strcmp(fail, point) == 0) {
+		errno = EBUSY;
+		return -1;
+	}
+	drop_fixture_mount(point);
+	return 0;
+}
+#endif
+
+static int detach_mount(const char *point, int flags)
+{
+#ifdef ZTROOT_HOST_TEST
+	if (getenv("ZTROOT_UMOUNT2_LOG") != NULL)
+		return mock_umount2(point, flags);
+#endif
+	return umount2(point, flags);
+}
+
 int cmd_recover(int argc, char **argv)
 {
 	char *root;
@@ -226,10 +308,8 @@ int cmd_recover(int argc, char **argv)
 		/* The table lists a parent before what is mounted on it, so detach from the end. */
 		for (size_t i = count; i > 0; i--) {
 			struct mount *mount = &mounts[i - 1];
-			int status = umount2(mount->point, mount->fuse ? MNT_DETACH : (MNT_DETACH | MNT_FORCE));
+			int status = detach_mount(mount->point, MNT_DETACH);
 
-			if (status != 0 && !mount->fuse)
-				status = umount2(mount->point, MNT_DETACH);
 			if (status == 0) {
 				unmounted++;
 			} else if (errno != ENOENT && errno != EINVAL) {

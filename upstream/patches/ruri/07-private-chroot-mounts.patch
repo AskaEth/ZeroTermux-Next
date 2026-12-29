@@ -1,0 +1,48 @@
+Keep chroot binds out of the Android app-data tree
+
+su --mount-master starts in a namespace that a platform data cleaner may
+also see. MS_PRIVATE on a bind only controls propagation: it cannot hide
+the bind in the namespace that created it. Make a new mount namespace
+even for plain chroot, then stop propagation before creating any mounts.
+Do not fall back when either syscall fails. The PID, IPC, UTS and cgroup
+settings remain independent. The normal -U path stays outside this code
+so that it can still detach pre-upgrade mounts.
+
+With -u, patch 02 writes pid_out into ns_pid during the first launch to
+persist the mountpoint list. This is not a namespace join. Use first_init
+to decide whether to pivot, just like the setup path in chroot.c.
+
+diff --git a/src/ruri.c b/src/ruri.c
+--- a/src/ruri.c
++++ b/src/ruri.c
+@@ -1674,7 +1674,15 @@
+ 		// Rootless container.
+ 		ruri_run_rootless_container(container);
+ 	} else {
+-		// Common chroot container.
++		// A private mount in the caller's namespace is still visible to
++		// a cleaner in that namespace. Leave it before even the rootfs
++		// self-bind, and break propagation inherited from shared parents.
++		if (unshare(CLONE_NEWNS) != 0) {
++			ruri_error("Cannot create a private chroot mount namespace: %s\n", strerror(errno));
++		}
++		if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) {
++			ruri_error("Cannot isolate chroot mount propagation: %s\n", strerror(errno));
++		}
+ 		// Fork once, so we can watch the container process and update pid file in time.
+ 		pid_t chroot_pid = fork();
+ 		if (chroot_pid > 0) {
+diff --git a/src/chroot.c b/src/chroot.c
+--- a/src/chroot.c
++++ b/src/chroot.c
+@@ -1092,7 +1092,9 @@
+ 	 * without even mount ns, you should not enable unshare for container.
+ 	 */
+ 	ruri_log("{base}ns pid: %d\n", container->ns_pid);
+-	if (container->ns_pid > 0) {
++	// Storing created_mountpoints also sets ns_pid on the first launch.
++	// Only a successful join already has the container's root.
++	if (!container->first_init && container->ns_pid > 0) {
+ 		ruri_log("{base}Using setns(2) to change root directory.\n");
+ 		chdir("/");
+ 		return 0;

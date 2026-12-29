@@ -80,6 +80,16 @@ class ChrootOwnershipTest {
     }
 
     @Test
+    fun existingChrootCannotOpenASessionBeforeHostMountsAreVerified() {
+        val envDir = temporaryFolder.newFolder("upgraded")
+        assertTrue(chrootStartPending(envDir, RuntimeKind.Chroot, hostVerified = true))
+        File(envDir, ChrootOwnership.RESTORED_NAME).writeText("")
+        assertTrue(chrootStartPending(envDir, RuntimeKind.Chroot, hostVerified = false))
+        assertFalse(chrootStartPending(envDir, RuntimeKind.Chroot, hostVerified = true))
+        assertFalse(chrootStartPending(envDir, RuntimeKind.PRoot, hostVerified = false))
+    }
+
+    @Test
     fun restoreSpecIsOneGuardedChainInTheMountMasterNamespace() {
         val spec = ChrootOwnership.restoreSpec(
             paths(), "/data/x/rootfs", File("/data/x/.restore-owners.list"), File("/data/x/.restore-relink.list"),
