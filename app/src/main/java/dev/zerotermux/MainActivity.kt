@@ -20,6 +20,7 @@ import androidx.compose.animation.AnimatedContent
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import android.os.Bundle
 import android.view.KeyEvent
@@ -43,8 +44,6 @@ import dev.zerotermux.app.ZeroTermuxApplication
 import dev.zerotermux.common.ThemeColor
 import dev.zerotermux.fullbackup.FullBackupState
 import dev.zerotermux.fullbackup.ui.RestorePendingDialog
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import dev.zerotermux.common.CrashGuard
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.plugins.data.PluginEntryHome
@@ -188,9 +187,10 @@ class MainActivity : ComponentActivity() {
             val sync by model.sync.configuration.collectAsStateWithLifecycle()
             val onboarded by model.onboarded.collectAsStateWithLifecycle()
             // A committed restore must not become dismissible if the data page leaves composition.
-            val restartUnavailable by remember(model) {
-                model.fullBackup.state.map { it is FullBackupState.RestartUnavailable }.distinctUntilChanged()
-            }.collectAsStateWithLifecycle(model.fullBackup.state.value is FullBackupState.RestartUnavailable)
+            val backupState = model.fullBackup.state.collectAsStateWithLifecycle()
+            val restartUnavailable by remember(backupState) {
+                derivedStateOf { backupState.value is FullBackupState.RestartUnavailable }
+            }
             val dark = when (appearance.mode) {
                 ThemeMode.System -> isSystemInDarkTheme()
                 ThemeMode.Light -> false
