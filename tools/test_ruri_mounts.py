@@ -8,7 +8,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
+
+import ruri_test_helper
 
 
 GUEST = r"""
@@ -41,6 +42,7 @@ def check_parent(root):
 def check_in_namespace(engine, probe):
     require(os.getpid() == 1 and os.getuid() == 0, "expected a fresh PID and user namespace")
     require(Path("/proc/self/uid_map").read_text().split()[2:] == ["1"], "expected one mapped UID")
+    ruri_test_helper.require_isolated_net_namespace()
     files = [Path(p).read_bytes() for p in [engine, probe]]
     subprocess.run(["mount", "-t", "tmpfs", "-o", "size=32m", "tmpfs", "/tmp"], check=True)
     os.chdir("/tmp")
@@ -69,28 +71,12 @@ def check_in_namespace(engine, probe):
 
 
 def main():
-    import upstream
-
-    reg = upstream.find_registry("ruri")
-    archive = upstream.download(
-        upstream.codeload_tarball_url(upstream.github_repo(reg["source"]), reg["commit"]),
-        upstream.CACHE_DIR / ("ruri-" + reg["commit"][:12] + ".tar.gz"),
-        reg["tarball_sha256"],
+    ruri_test_helper.run_ruri_namespace_test(
+        Path(__file__),
+        GUEST,
+        prefix="zt-ruri-test-",
+        timeout=20,
     )
-    with tempfile.TemporaryDirectory(prefix="zt-ruri-test-") as tmp:
-        base = Path(tmp)
-        src = upstream.extract_git_source(archive, base / "source")
-        upstream.apply_patches("ruri", src)
-        spec = upstream.GIT_SOURCE_BUILD["ruri"]
-        binary, probe = base / "ruri", base / "probe"
-        subprocess.run(["gcc", "-static", "-O2", "-w", *["-D" + d for d in spec["defines"]],
-                        *sorted(src.glob("src/**/*.c")), "-o", binary], check=True)
-        subprocess.run(["gcc", "-static", "-x", "c", "-", "-o", probe],
-                       input=GUEST, text=True, check=True)
-        subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--pid",
-                        "--fork", "--kill-child", "--mount-proc", "--propagation", "private",
-                        sys.executable, Path(__file__).resolve(), "--inside", binary, probe],
-                       check=True, timeout=20)
 
 
 if __name__ == "__main__":

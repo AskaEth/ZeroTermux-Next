@@ -52,6 +52,12 @@ jobs:
       - name: Prepare runtime libraries
         run: python3 tools/upstream.py prepare
 
+      - name: Test ruri mount isolation
+        run: python3 tools/test_ruri_mounts.py
+
+      - name: Test ruri env protection
+        run: python3 tools/test_ruri_env_protection.py
+
       - name: Check translation tables
         run: python3 tools/i18n.py check
 
