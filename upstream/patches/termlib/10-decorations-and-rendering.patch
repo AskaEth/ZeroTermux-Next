@@ -278,10 +278,10 @@ index 23c9c21..7cdfad7 100644
                          }
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalDecorations.kt b/lib/src/main/java/org/connectbot/terminal/TerminalDecorations.kt
 new file mode 100644
-index 0000000..409b49c
+index 0000000..d4c4781
 --- /dev/null
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalDecorations.kt
-@@ -0,0 +1,559 @@
+@@ -0,0 +1,564 @@
 +/*
 + * ConnectBot Terminal
 + * Copyright 2026 ZeroTermux-Next contributors
@@ -413,9 +413,9 @@ index 0000000..409b49c
 +        private const val CACHED_LINES = 512
 +
 +        /**
-+         * Retained size all cached lines may total, in characters of match text, span ints and
-+         * one unit per match: a full cache of ordinary lines stays well under it, while long
-+         * lines with dense matches cannot pin unbounded strings and span arrays.
++         * Retained size all cached lines may total, in pinned row cells and rows, match text
++         * characters, span ints and one unit per match: long lines and dense matches cannot
++         * pin unbounded cells, strings and span arrays.
 +         */
 +        private const val MAX_CACHED_LINE_COST = 128 * 1024
 +
@@ -493,16 +493,19 @@ index 0000000..409b49c
 +
 +    /**
 +     * Retains [entry] under [key], evicting the least recently used lines once the cache holds
-+     * more than [CACHED_LINES] lines or [MAX_CACHED_LINE_COST] retained units. An entry too big
++     * more than [CACHED_LINES] lines or [MAX_CACHED_LINE_COST] retained units. A line too big
 +     * to ever fit is drawn but not kept, so one dense line cannot crowd out the rest.
 +     */
 +    private fun rememberLine(key: LineKey, entry: LineEntry) {
-+        if (entry.cost > MAX_CACHED_LINE_COST) return
++        val cost = key.cost + entry.cost
++        if (cost > MAX_CACHED_LINE_COST) return
 +        val replaced = lineCache.put(key, entry)
-+        cachedLineCost += entry.cost - (replaced?.cost ?: 0)
++        // An equal key pins the same cells and costs the same, so only the entry can differ.
++        cachedLineCost += cost - (replaced?.let { key.cost + it.cost } ?: 0)
 +        val eldest = lineCache.entries.iterator()
 +        while ((lineCache.size > CACHED_LINES || cachedLineCost > MAX_CACHED_LINE_COST) && eldest.hasNext()) {
-+            cachedLineCost -= eldest.next().value.cost
++            val evicted = eldest.next()
++            cachedLineCost -= evicted.key.cost + evicted.value.cost
 +            eldest.remove()
 +        }
 +    }
@@ -761,6 +764,8 @@ index 0000000..409b49c
 +private class LineKey(lines: List<TerminalLine>, first: Int, last: Int) {
 +    private val cells = Array(last - first + 1) { lines[first + it].cells }
 +    private val hash = cells.fold(0) { acc, cell -> 31 * acc + System.identityHashCode(cell) }
++    /** What the key pins: each referenced row's cell count plus one unit per row, empty rows included. */
++    val cost = cells.sumOf { it.size + 1 }
 +
 +    override fun equals(other: Any?): Boolean =
 +        other is LineKey && cells.size == other.cells.size &&
