@@ -20,6 +20,7 @@ import dev.zerotermux.plugins.region.RegionCallOrigin
 import dev.zerotermux.runtime.ElfArchitecture
 import java.io.File
 import java.io.IOException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -117,7 +118,10 @@ class LegacyMigrationControllerTest {
         assertTrue(observedStates.any { it is LegacyMigrationState.Receiving && it.bytes > 0L })
 
         // 仅导入第 0 项和第 2 项，验证可单选/部分选、唯一命名与独立运行时
-        controller.importSelected(setOf(0, 2))
+        controller.setChecked(review, 1, false)
+        val narrowed = awaitState<LegacyMigrationState.Review>(controller.state)
+        assertEquals(setOf(0, 2), narrowed.checked)
+        controller.importSelected(narrowed)
         val submitted = awaitState<LegacyMigrationState.Submitted>(controller.state)
         assertEquals(LegacyMigrationState.Submitted(count = 2, failed = 0), submitted)
 
@@ -135,7 +139,7 @@ class LegacyMigrationControllerTest {
         assertEquals(0, LegacyMigrationController.stagingRoot(filesDir).listFiles()?.size ?: 0)
 
         // Submitted 后再次导入或重复调用不生效
-        controller.importSelected(setOf(1))
+        controller.importSelected(narrowed)
         assertEquals(2, backend.createdRequests.size)
         PickedBackups.releaseTermux(filesDir, termuxId)
     }
@@ -267,7 +271,7 @@ class LegacyMigrationControllerTest {
 
         // 进行中重复 start 与 importSelected 均忽略
         assertFalse(controller.start())
-        controller.importSelected(setOf(0))
+        controller.importSelected(LegacyMigrationState.Review(emptyList()))
         assertEquals(
             "one-time-cmd",
             (controller.state.value as LegacyMigrationState.Waiting).command,
@@ -472,9 +476,9 @@ class LegacyMigrationControllerTest {
         val review = awaitState<LegacyMigrationState.Review>(controller.state)
         // 所有可选项默认勾选；越界下标与非 Review 状态一律忽略
         assertEquals(setOf(0, 1), review.checked)
-        controller.setChecked(0, false)
-        controller.setChecked(7, false)
-        controller.setChecked(-1, true)
+        controller.setChecked(review, 0, false)
+        controller.setChecked(review, 7, false)
+        controller.setChecked(review, -1, true)
         assertEquals(setOf(1), (controller.state.value as LegacyMigrationState.Review).checked)
 
         // 勾选属于本批传输；新一轮 Review 重新全选，旧勾选不跨传输
@@ -482,14 +486,143 @@ class LegacyMigrationControllerTest {
         assertTrue(controller.start())
         val second = awaitState<LegacyMigrationState.Review>(controller.state)
         assertEquals(setOf(0, 1), second.checked)
+        controller.setChecked(review, 0, false)
+        assertEquals(
+            setOf(0, 1),
+            (controller.state.value as LegacyMigrationState.Review).checked,
+        )
         controller.dismiss()
         assertEquals(LegacyMigrationState.Idle, controller.state.value)
+    }
+
+    @Test
+    fun staleImportCallbackAfterPartialCancelCannotCommitUncheckedItems() = runBlocking {
+        val backend = RecordingBackend()
+        val controller = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            receiveArchive = { target, onReady, _ ->
+                onReady("cmd")
+                target.writeText("archive")
+            },
+            splitArchive = { _, outputDir, _ ->
+                val a = File(outputDir, "a.tar").apply { writeText("a") }
+                val b = File(outputDir, "b.tar").apply { writeText("b") }
+                val c = File(outputDir, "c.tar").apply { writeText("c") }
+                listOf(
+                    ProbedBackup(distroInspection("Debian"), a, "a.tar"),
+                    ProbedBackup(distroInspection("Debian"), b, "b.tar"),
+                    ProbedBackup(distroInspection("Debian"), c, "c.tar"),
+                )
+            },
+        )
+
+        assertTrue(controller.start())
+        val review = awaitState<LegacyMigrationState.Review>(controller.state)
+
+        // 取消第 1 项后，取消前捕获的提交回调必须被拒绝，不能复活已取消项
+        controller.setChecked(review, 1, false)
+        val narrowed = controller.state.value as LegacyMigrationState.Review
+        assertEquals(setOf(0, 2), narrowed.checked)
+        controller.importSelected(review)
+        assertTrue(controller.state.value === narrowed)
+        assertTrue(backend.createdRequests.isEmpty())
+
+        // 当前实例提交只创建勾选项，被取消项零创建
+        controller.importSelected(narrowed)
+        val submitted = awaitState<LegacyMigrationState.Submitted>(controller.state)
+        assertEquals(LegacyMigrationState.Submitted(count = 2, failed = 0), submitted)
+        assertEquals(2, backend.createdRequests.size)
+        assertEquals(
+            listOf("Debian", "Debian (2)"),
+            backend.createdRequests.map { it.second.name },
+        )
+    }
+
+    @Test
+    fun emptyCheckedSelectionKeepsReviewWithoutSubmitting() = runBlocking {
+        val backend = RecordingBackend()
+        val controller = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            receiveArchive = { target, onReady, _ ->
+                onReady("cmd")
+                target.writeText("archive")
+            },
+            splitArchive = { _, outputDir, _ ->
+                val a = File(outputDir, "a.tar").apply { writeText("a") }
+                val b = File(outputDir, "b.tar").apply { writeText("b") }
+                listOf(
+                    ProbedBackup(distroInspection("Debian"), a, "a.tar"),
+                    ProbedBackup(distroInspection("Debian"), b, "b.tar"),
+                )
+            },
+        )
+
+        assertTrue(controller.start())
+        val review = awaitState<LegacyMigrationState.Review>(controller.state)
+        controller.setChecked(review, 0, false)
+        controller.setChecked(review, 1, false)
+        val emptied = controller.state.value as LegacyMigrationState.Review
+        assertTrue(emptied.checked.isEmpty())
+
+        // 全取消后提交不产生导入，停留在 Review 且已接收文件不被清理
+        controller.importSelected(review)
+        assertTrue(controller.state.value === emptied)
+        controller.importSelected(emptied)
+        assertTrue(controller.state.value === emptied)
+        assertTrue(backend.createdRequests.isEmpty())
+        assertTrue(review.items.all { it.file.isFile })
+    }
+
+    @Test
+    fun staleCallbacksFromIdenticalPreviousBatchAreRejected() = runBlocking {
+        val backend = RecordingBackend()
+        val sharedFile = File(filesDir, "shared-debian.tar").apply { writeText("d") }
+        val shared = ProbedBackup(distroInspection("Debian"), sharedFile, "debian.tar")
+        var receiveCalls = 0
+        val controller = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            receiveArchive = { target, onReady, _ ->
+                receiveCalls++
+                onReady("cmd-$receiveCalls")
+                target.writeText("archive")
+            },
+            splitArchive = { _, _, _ -> listOf(shared) },
+        )
+
+        assertTrue(controller.start())
+        val first = awaitState<LegacyMigrationState.Review>(controller.state)
+        controller.dismiss()
+        assertEquals(LegacyMigrationState.Idle, controller.state.value)
+
+        // 下一批内容完全相同：两个 Review 彼此 equals()，只能靠身份区分批次
+        assertTrue(controller.start())
+        val second = awaitState<LegacyMigrationState.Review>(controller.state)
+        assertEquals(first, second)
+
+        // 上一批迟到的改选与提交都被拒绝，本批不受影响
+        controller.setChecked(first, 0, false)
+        assertEquals(setOf(0), (controller.state.value as LegacyMigrationState.Review).checked)
+        controller.importSelected(first)
+        assertTrue(controller.state.value === second)
+        assertTrue(backend.createdRequests.isEmpty())
+
+        controller.importSelected(second)
+        val submitted = awaitState<LegacyMigrationState.Submitted>(controller.state)
+        assertEquals(LegacyMigrationState.Submitted(count = 1, failed = 0), submitted)
+        assertEquals(1, backend.createdRequests.size)
     }
 
     @Test
     fun waitingDeadlineIsSingleWindowSharedWithListenerTimeout() = runBlocking {
         val firstReady = CountDownLatch(1)
         val releaseSecond = CompletableDeferred<Unit>()
+        val releaseReceive = CompletableDeferred<Unit>()
         val controller = LegacyMigrationController(
             backend = RecordingBackend(),
             scope = testScope,
@@ -499,6 +632,8 @@ class LegacyMigrationControllerTest {
                 firstReady.countDown()
                 releaseSecond.await()
                 onReady("cmd-2")
+                // 挂起到测试放行，Waiting("cmd-2") 才不会被接收状态合并掉
+                releaseReceive.await()
                 target.writeText("archive")
                 onProgress(target.length())
             },
@@ -529,6 +664,7 @@ class LegacyMigrationControllerTest {
         releaseSecond.complete(Unit)
         val second = awaitWaitingCommand(controller.state, "cmd-2")
         assertEquals(first.deadlineNanos, second.deadlineNanos)
+        releaseReceive.complete(Unit)
 
         val review = awaitState<LegacyMigrationState.Review>(controller.state)
         assertEquals(1, review.items.size)
@@ -566,10 +702,10 @@ class LegacyMigrationControllerTest {
             },
         )
         assertTrue(controller.start())
-        awaitState<LegacyMigrationState.Review>(controller.state)
+        val review = awaitState<LegacyMigrationState.Review>(controller.state)
         backend.markRecordsUnreadable()
         assertFalse(controller.sourceAvailable())
-        controller.importSelected(setOf(0))
+        controller.importSelected(review)
         val failed = awaitState<LegacyMigrationState.Failed>(controller.state)
         assertEquals(BackupInspection.Unreadable, failed.reason)
         assertEquals(LegacyFailureStage.Records, failed.stage)
@@ -601,11 +737,11 @@ class LegacyMigrationControllerTest {
         )
 
         assertTrue(controller.start())
-        awaitState<LegacyMigrationState.Review>(controller.state)
+        val review = awaitState<LegacyMigrationState.Review>(controller.state)
         // 旧语义保留：来源消失只挡新传输，已收到的 Review 仍可正常提交
         probe.set(false)
         assertFalse(controller.sourceAvailable())
-        controller.importSelected(setOf(0))
+        controller.importSelected(review)
         val submitted = awaitState<LegacyMigrationState.Submitted>(controller.state)
         assertEquals(LegacyMigrationState.Submitted(count = 1, failed = 0), submitted)
         assertEquals(1, backend.createdRequests.size)
@@ -637,7 +773,7 @@ class LegacyMigrationControllerTest {
         assertTrue(controller.start())
         val review = awaitState<LegacyMigrationState.Review>(controller.state)
         assertEquals(setOf(0, 1), review.checked)
-        controller.importSelected(review.checked)
+        controller.importSelected(review)
         val submitted = awaitState<LegacyMigrationState.Submitted>(controller.state)
         assertEquals(LegacyMigrationState.Submitted(count = 1, failed = 1), submitted)
         assertEquals(1, backend.createdRequests.size)
@@ -659,6 +795,49 @@ class LegacyMigrationControllerTest {
         assertEquals(BackupInspection.Unreadable, failed.reason)
         assertEquals(LegacyFailureStage.Preparation, failed.stage)
         assertTrue(backend.createdRequests.isEmpty())
+    }
+
+    @Test
+    fun receiveFailuresBeforeReadyCommandStayInPreparation() = runBlocking {
+        val backend = RecordingBackend()
+
+        // onReady 前本机监听创建/绑定失败：尚未产生命令，不能让人查原终端
+        val ioBeforeReady = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            receiveArchive = { _, _, _ -> throw IOException("cannot bind listener") },
+        )
+        assertTrue(ioBeforeReady.start())
+        val failedIo = awaitState<LegacyMigrationState.Failed>(ioBeforeReady.state)
+        assertEquals(BackupInspection.Unreadable, failedIo.reason)
+        assertEquals(LegacyFailureStage.Preparation, failedIo.stage)
+
+        val socketBeforeReady = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            receiveArchive = { _, _, _ -> throw SocketException("address already in use") },
+        )
+        assertTrue(socketBeforeReady.start())
+        val failedSocket = awaitState<LegacyMigrationState.Failed>(socketBeforeReady.state)
+        assertEquals(BackupInspection.Unreadable, failedSocket.reason)
+        assertEquals(LegacyFailureStage.Preparation, failedSocket.stage)
+
+        // 有效命令展示后的失败仍归 Transfer
+        val socketAfterReady = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            receiveArchive = { _, onReady, _ ->
+                onReady("cmd")
+                throw SocketException("connection reset")
+            },
+        )
+        assertTrue(socketAfterReady.start())
+        val failedAfter = awaitState<LegacyMigrationState.Failed>(socketAfterReady.state)
+        assertEquals(BackupInspection.Unreadable, failedAfter.reason)
+        assertEquals(LegacyFailureStage.Transfer, failedAfter.stage)
     }
 
     @Test
@@ -698,7 +877,7 @@ class LegacyMigrationControllerTest {
         assertTrue(submitCtrl.start())
         val review = awaitState<LegacyMigrationState.Review>(submitCtrl.state)
         review.items.forEach { it.file.delete() }
-        submitCtrl.importSelected(setOf(0))
+        submitCtrl.importSelected(review)
         val failedSubmit = awaitState<LegacyMigrationState.Failed>(submitCtrl.state)
         assertEquals(BackupInspection.Unreadable, failedSubmit.reason)
         assertEquals(LegacyFailureStage.Submission, failedSubmit.stage)

@@ -160,10 +160,12 @@ internal class LegacyMigrationController(
                 if (!workDir.mkdirs()) throw IOException("Cannot create migration staging directory")
                 val archive = File(workDir, "source.tar")
                 val outputDir = File(workDir, "split").apply { mkdirs() }
-                stage = LegacyFailureStage.Transfer
                 receiveArchive(
                     archive,
                     { cmd ->
+                        // Until a usable command is shown the sender has nothing to run, so
+                        // failures here stay Preparation instead of asking to check a terminal.
+                        if (cmd.isNotEmpty()) stage = LegacyFailureStage.Transfer
                         if (waitDeadlineNanos == 0L) {
                             waitDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS
                                 .toNanos(LegacyTransfer.ACCEPT_TIMEOUT_MS)
@@ -171,6 +173,7 @@ internal class LegacyMigrationController(
                         updateIfOwned(workDir, LegacyMigrationState.Waiting(cmd, waitDeadlineNanos))
                     },
                     { bytes ->
+                        stage = LegacyFailureStage.Transfer
                         val owned = updateIfOwned(workDir, LegacyMigrationState.Receiving(bytes))
                         if (owned && !receivingNotified) {
                             receivingNotified = true
@@ -248,10 +251,15 @@ internal class LegacyMigrationController(
     }
 
     /** Toggles one review row; out-of-range indices and non-Review states are ignored, and the
-     *  checked set belongs to this batch only — the next transfer starts fully checked again. */
-    fun setChecked(index: Int, selected: Boolean) {
+     *  checked set belongs to this batch only — the next transfer starts fully checked again.
+     *  [shown] must come from the same batch: copies of one review share the
+     *  [LegacyMigrationState.Review.items] list instance while every receive filters a
+     *  fresh list, so reference identity is the batch token that keeps consecutive taps
+     *  working before recomposition; equals() cannot tell two identical batches apart. */
+    fun setChecked(shown: LegacyMigrationState.Review, index: Int, selected: Boolean) {
         synchronized(lock) {
             val current = mutableState.value as? LegacyMigrationState.Review ?: return
+            if (current.items !== shown.items) return
             if (index !in current.items.indices) return
             mutableState.value = current.copy(
                 checked = if (selected) current.checked + index else current.checked - index,
@@ -259,14 +267,21 @@ internal class LegacyMigrationController(
         }
     }
 
-    fun importSelected(indices: Set<Int>) {
+    /** Commits the checked rows of [shown]. Only the exact Review instance on screen is
+     *  accepted — a callback captured before the latest toggle, or from an earlier batch,
+     *  is rejected so it can never submit a selection the person did not see. */
+    fun importSelected(shown: LegacyMigrationState.Review) {
         val review: LegacyMigrationState.Review
         val workDir: File?
         val selectedIndices: List<Int>
         synchronized(lock) {
             if (closed) return
             val current = mutableState.value as? LegacyMigrationState.Review ?: return
-            selectedIndices = indices.filter { it in current.items.indices }.distinct().sorted()
+            if (current !== shown) return
+            selectedIndices = current.checked
+                .filter { it in current.items.indices }
+                .distinct()
+                .sorted()
             if (selectedIndices.isEmpty()) return
             // Frozen records reject the whole submission before any environment is created;
             // the source app being gone does not block an already received Review.

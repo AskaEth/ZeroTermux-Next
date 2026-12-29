@@ -152,7 +152,7 @@ internal fun LegacyMigrationHost(
                                     checked = index in page.checked,
                                     supporting = facts(kind.takeIf { it != name }, formatBytes(item.file.length())),
                                 ) { selected ->
-                                    controller.setChecked(index, selected)
+                                    controller.setChecked(page, index, selected)
                                 }
                             }
                             page.incompatible.forEach { item ->
@@ -207,7 +207,7 @@ internal fun LegacyMigrationHost(
                         }
                     }
                     is LegacyMigrationState.Review -> Reveal(visible = page.checked.isNotEmpty()) {
-                        ActionTextButton(onClick = { controller.importSelected(page.checked) }) {
+                        ActionTextButton(onClick = { controller.importSelected(page) }) {
                             Text(stringResource(R.string.start_import))
                         }
                     }
