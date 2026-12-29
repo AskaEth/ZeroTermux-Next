@@ -1033,4 +1033,47 @@ class RootfsUnpackTest {
         assertTrue(File(staging, "etc/hosts").isFile)
         assertTrue(deleteTree(staging.toPath()))
     }
+
+    @Test
+    fun symlinksWithoutParentDirectoryEntriesCreateParents() {
+        assumePosix()
+        // Archives produced by splitting or tar selection often omit parent directory entries
+        // before a symlink; both in-root relative links and outside-guestRoot host links must
+        // create missing parent directories after safety checks pass.
+        val distroArchive = tar(
+            listOf(
+                Entry("etc/os-release", link = "../usr/lib/os-release", mode = 0b111_111_111),
+                Entry("usr/lib/os-release", "ID=ubuntu\n".toByteArray()),
+            ),
+        )
+        val (distroResult, distroStaging) = unpack(distroArchive)
+        assertEquals(RootfsUnpack.Result.Success(1), distroResult)
+        assertTrue(Files.isSymbolicLink(File(distroStaging, "etc/os-release").toPath()))
+        assertEquals(
+            "../usr/lib/os-release",
+            Files.readSymbolicLink(File(distroStaging, "etc/os-release").toPath()).toString(),
+        )
+        assertEquals("ID=ubuntu\n", File(distroStaging, "etc/os-release").readText())
+
+        val prefix = "data/data/com.termux/files/"
+        val termuxArchive = tar(
+            listOf(
+                Entry("${prefix}usr/bin/sh", link = "/system/bin/sh", mode = 0b111_111_111),
+                Entry("${prefix}usr/bin/bash", "bash".toByteArray()),
+            ),
+        )
+        val termuxStaging = File(work, "staging-termux-no-parents")
+        val termuxResult = RootfsUnpack.unpack(
+            termuxArchive,
+            termuxStaging,
+            termuxStaging,
+            source("zerotermux-backup", entryPrefix = "data/data/com.termux/files"),
+            guestRoot = "/data/data/com.termux/files",
+        )
+        assertEquals(RootfsUnpack.Result.Success(1), termuxResult)
+        assertEquals(
+            "/system/bin/sh",
+            Files.readSymbolicLink(File(termuxStaging, "usr/bin/sh").toPath()).toString(),
+        )
+    }
 }

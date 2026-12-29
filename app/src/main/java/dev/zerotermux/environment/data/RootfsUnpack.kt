@@ -497,33 +497,38 @@ internal object RootfsUnpack {
         // resolves against bin/ and not against the root itself.
         val guestDir = root.relativize(link.parent).toString().replace('\\', '/')
         val guestBase = guestRoot.trimEnd('/').ifEmpty { "/" }
-        val guestPath = when {
+        val stored = when {
             guestTarget.startsWith("/") -> {
                 // The normalized absolute guest path decides prefix membership: a
                 // ".." that climbs out of the guest root lands outside it, not inside.
                 val abs = "/" + normalizeGuestPath(guestTarget.removePrefix("/"))
                 when {
-                    guestBase == "/" -> abs.removePrefix("/")
-                    abs == guestBase -> ""
-                    abs.startsWith("$guestBase/") -> abs.removePrefix("$guestBase/")
-                    else -> {
-                        Files.deleteIfExists(link)
-                        Files.createSymbolicLink(link, Paths.get(abs))
-                        return
-                    }
+                    guestBase == "/" -> resolveRelativeTarget(root, link, abs.removePrefix("/"))
+                    abs == guestBase -> resolveRelativeTarget(root, link, "")
+                    abs.startsWith("$guestBase/") ->
+                        resolveRelativeTarget(root, link, abs.removePrefix("$guestBase/"))
+                    else -> abs
                 }
             }
-            guestDir.isEmpty() -> guestTarget
-            else -> "$guestDir/$guestTarget"
+            guestDir.isEmpty() -> resolveRelativeTarget(root, link, guestTarget)
+            else -> resolveRelativeTarget(root, link, "$guestDir/$guestTarget")
         }
+        Files.createDirectories(link.parent)
+        Files.deleteIfExists(link)
+        Files.createSymbolicLink(link, Paths.get(stored))
+    }
+
+    /**
+     * Resolves [guestPath] under [root], verifies it stays inside [root], and returns the
+     * Linux-style relative target from [link]'s parent directory.
+     */
+    private fun resolveRelativeTarget(root: Path, link: Path, guestPath: String): String {
         val resolved = root.resolve(normalizeGuestPath(guestPath)).normalize()
         if (!resolved.startsWith(root)) {
             throw UnsafeArchive("symlink target resolves outside the root")
         }
-        val stored = link.parent.relativize(resolved).toString().replace('\\', '/')
+        return link.parent.relativize(resolved).toString().replace('\\', '/')
             .ifEmpty { "." }
-        Files.deleteIfExists(link)
-        Files.createSymbolicLink(link, Paths.get(stored))
     }
 
     /**
