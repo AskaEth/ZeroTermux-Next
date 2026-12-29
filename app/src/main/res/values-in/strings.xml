@@ -1481,6 +1481,8 @@
     <string name="full_backup_error_space">Ruang kosong tidak cukup. Dibutuhkan %1$s, tersedia %2$s.</string>
     <string name="full_backup_error_root">Sebagian data hanya dapat dibaca atau ditulis dengan root, dan akses root tidak tersedia. Berikan akses root lalu coba lagi.</string>
     <string name="full_backup_error_storage">Berkas tidak dapat dibaca atau ditulis. Periksa penyimpanan lalu coba lagi.</string>
+    <string name="full_backup_error_plugins_busy">Plugin masih menulis ke lingkungan. Tunggu hingga selesai, lalu coba lagi.</string>
+    <string name="full_backup_restart_unavailable">Aplikasi tidak dapat dimulai ulang. Keluar dan buka kembali aplikasi untuk melanjutkan pemulihan.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">Lingkungan ini memiliki %1$d sesi terminal yang terbuka. Menghentikannya juga mengakhiri sesi tersebut.</item>
     </plurals>

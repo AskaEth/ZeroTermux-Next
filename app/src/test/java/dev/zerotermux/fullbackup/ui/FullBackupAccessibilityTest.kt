@@ -33,6 +33,7 @@ class FullBackupAccessibilityTest {
             FullBackupState.ExportFailed(FullBackupError.Storage),
             FullBackupState.ImportConfirm(FullBackupPackageInfo("2026-12-21T00:00:00Z", "1.0.0", contents), contents),
             FullBackupState.ImportFailed(FullBackupError.Damaged),
+            FullBackupState.RestartUnavailable,
         )
         taking.forEach { assertTrue("$it", takesReaderFocus(it)) }
     }

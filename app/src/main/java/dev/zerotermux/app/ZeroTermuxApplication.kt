@@ -3,7 +3,6 @@ package dev.zerotermux.app
 import android.app.Activity
 import android.app.Application
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.os.Process
 import dev.zerotermux.common.CrashGuard
@@ -56,13 +55,14 @@ internal class ZeroTermuxApplication : Application() {
      * The finished import's own restart: a launch intent into a cleared task, then this
      * process ends so the next one runs [FullBackupStartup] before anything opens the data.
      * [Activity.recreate] cannot retry — it keeps this process and its open stores alive.
+     *
+     * @return false when the launch could not be handed to the system, so the caller can
+     * fall back to [exitRestore] instead of waiting for a restart that never comes.
      */
-    fun retryRestore(activity: Activity) {
-        val launch = activity.packageManager.getLaunchIntentForPackage(activity.packageName)
-            ?: return
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        activity.startActivity(launch)
+    fun retryRestore(activity: Activity): Boolean {
+        if (!relaunchApp(activity)) return false
         Process.killProcess(Process.myPid())
+        return true
     }
 
     /**

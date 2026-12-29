@@ -25,6 +25,7 @@ import dev.zerotermux.fullbackup.FullBackupImportStage
 import dev.zerotermux.fullbackup.FullBackupManifest
 import dev.zerotermux.fullbackup.FullBackupPackageInfo
 import dev.zerotermux.fullbackup.FullBackupState
+import dev.zerotermux.fullbackup.keepsRunHolds
 import dev.zerotermux.fullbackup.readFullBackupPrefix
 import dev.zerotermux.fullbackup.data.DataSwap
 import dev.zerotermux.fullbackup.data.FullBackupExporter
@@ -51,15 +52,18 @@ import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 
 /**
  * Drives the full data package from the page: one export or import at a time, every step a
@@ -83,10 +87,10 @@ internal class FullBackupController private constructor(private val app: Applica
         ""
     }
 
-    private var job: Job? = null
-
     @Volatile
     private var cancelled = false
+    @Volatile
+    private var cancelSignal = CompletableDeferred<Unit>()
     private var passphrase: String? = null
     private var pickedPackage: Uri? = null
 
@@ -94,7 +98,8 @@ internal class FullBackupController private constructor(private val app: Applica
     private fun busy() = state.value is FullBackupState.Exporting ||
         state.value is FullBackupState.ImportReading ||
         state.value is FullBackupState.Importing ||
-        state.value is FullBackupState.Restarting
+        state.value is FullBackupState.Restarting ||
+        state.value is FullBackupState.RestartUnavailable
 
     // ---- export ----------------------------------------------------------------
 
@@ -113,24 +118,27 @@ internal class FullBackupController private constructor(private val app: Applica
         passphrase = null
         if (destination == null || pass == null || busy()) return
         cancelled = false
+        cancelSignal = CompletableDeferred()
         mutableState.value = FullBackupState.Exporting(progress = null, cancelling = false)
-        job = scope.launch { runExport(destination, pass) }
+        scope.launch { runExport(destination, pass) }
     }
 
     private suspend fun runExport(destination: Uri, pass: String) {
         FullBackupKeepAlive.start(app)
-        val held = holdEnvironments()
+        var held: Set<Long>? = null
         PendingExportDocuments.track(app, destination)
         var failure: FullBackupError? = null
         var written = 0L
         var contents = FullBackupCounts.current(app)
         try {
+            val ids = holdEnvironments()
+            held = ids
             val running = runningCount()
             if (running > 0) throw Stop(FullBackupError.EnvironmentsRunning(running))
             if (cancelled) throw CancellationException("the export was cancelled")
             // Plugin writers drain before the plan's first tree read; the holds above
             // already refuse new ones, so nothing slips in behind this wait.
-            ExportGate.awaitWrites(held)
+            awaitBackupWrites(ids, cancelSignal) { cancelled }
             if (cancelled) throw CancellationException("the export was cancelled")
             val secrets = FullBackupSecrets.export(app)
             try {
@@ -196,7 +204,7 @@ internal class FullBackupController private constructor(private val app: Applica
             Log.w(TAG, "export failed", e)
             failure = e.toError()
         } finally {
-            release(held)
+            held?.let { release(it) }
         }
         if (failure != null) {
             discard(destination)
@@ -232,7 +240,7 @@ internal class FullBackupController private constructor(private val app: Applica
     /** The picker returned a package; its header is read now so a wrong file fails before a passphrase is asked. */
     fun pickPackage(uri: Uri?) {
         if (uri == null || busy()) return
-        job = scope.launch {
+        scope.launch {
             try {
                 app.contentResolver.openInputStream(uri)?.use { readFullBackupPrefix(it, version) }
                     ?: throw FileNotFoundException("the package cannot be opened")
@@ -252,7 +260,7 @@ internal class FullBackupController private constructor(private val app: Applica
         val uri = pickedPackage ?: return
         if (state.value !is FullBackupState.ImportPassphrase) return
         mutableState.value = FullBackupState.ImportReading
-        job = scope.launch {
+        scope.launch {
             try {
                 val inspection = app.contentResolver.openInputStream(uri)?.use { FullBackupImporter(version).inspect(it, value) }
                     ?: throw FileNotFoundException("the package cannot be opened")
@@ -284,13 +292,14 @@ internal class FullBackupController private constructor(private val app: Applica
         val pass = passphrase ?: return
         if (state.value !is FullBackupState.ImportConfirm) return
         cancelled = false
+        cancelSignal = CompletableDeferred()
         mutableState.value = FullBackupState.Importing(FullBackupImportStage.Unpacking, progress = null, cancelling = false)
-        job = scope.launch { runImport(uri, pass) }
+        scope.launch { runImport(uri, pass) }
     }
 
     private suspend fun runImport(uri: Uri, pass: String) {
         FullBackupKeepAlive.start(app)
-        val held = holdEnvironments()
+        var held: Set<Long>? = null
         val dataRoot = dataRoot()
         val externalRoot = externalRoot()
         val roots = listOfNotNull(dataRoot, externalRoot)
@@ -300,6 +309,8 @@ internal class FullBackupController private constructor(private val app: Applica
         // old and the handoff file, and no failure path may delete them again.
         var committed = false
         try {
+            val ids = holdEnvironments()
+            held = ids
             val running = runningCount()
             if (running > 0) {
                 mutableState.value = FullBackupState.ImportFailed(FullBackupError.EnvironmentsRunning(running))
@@ -328,7 +339,7 @@ internal class FullBackupController private constructor(private val app: Applica
             externalRoot?.let { Files.createDirectories(it.staging) }
             // Plugin writers drain before the restore unpacks beside the trees they write;
             // the holds above already refuse new ones.
-            ExportGate.awaitWrites(held)
+            awaitBackupWrites(ids, cancelSignal) { cancelled }
             if (cancelled) throw CancellationException("the import was cancelled")
             var expected = 1L
             val checks = object : RestoreChecks {
@@ -370,20 +381,21 @@ internal class FullBackupController private constructor(private val app: Applica
             mutableState.value = FullBackupState.Restarting
             restartSoon()
         } catch (e: CancellationException) {
-            discardUncommitted(roots, swap, committed)
+            discardUncommitted(roots, swap, committed, held)
             mutableState.value = FullBackupState.Idle
         } catch (e: FullBackupException) {
             Log.w(TAG, "import failed", e)
-            discardUncommitted(roots, swap, committed)
+            discardUncommitted(roots, swap, committed, held)
             mutableState.value = FullBackupState.ImportFailed(e.toError())
         } catch (e: IOException) {
             Log.w(TAG, "import failed", e)
-            discardUncommitted(roots, swap, committed)
+            discardUncommitted(roots, swap, committed, held)
             mutableState.value = FullBackupState.ImportFailed(e.toError())
         } finally {
             secretsJson?.fill(0)
-            // The restart is pending after a finished import, and the gate stays shut until the process ends.
-            if (state.value !is FullBackupState.Restarting) release(held)
+            // The restart is pending after a finished import — committed or unable to
+            // launch — and the gate stays shut until the process ends.
+            if (!state.value.keepsRunHolds) held?.let { release(it) }
         }
     }
 
@@ -418,11 +430,18 @@ internal class FullBackupController private constructor(private val app: Applica
         when (val current = state.value) {
             is FullBackupState.Exporting -> {
                 cancelled = true
-                mutableState.value = current.copy(cancelling = true)
+                cancelSignal.complete(Unit)
+                // The run is never job-cancelled: a launch still queued on Dispatchers.IO
+                // would end before its finally and leave this state stuck on "cancelling".
+                // The flag alone drives the cancel, and the state write lands only while
+                // the run's own state still stands — a terminal write that got there first
+                // must not be overwritten into a cancelling nothing will resolve.
+                mutableState.compareAndSet(current, current.copy(cancelling = true))
             }
             is FullBackupState.Importing -> if (current.stage != FullBackupImportStage.Switching) {
                 cancelled = true
-                mutableState.value = current.copy(cancelling = true)
+                cancelSignal.complete(Unit)
+                mutableState.compareAndSet(current, current.copy(cancelling = true))
             }
             is FullBackupState.ImportPassphrase, is FullBackupState.ImportConfirm -> forgetPackage()
             else -> Unit
@@ -444,17 +463,25 @@ internal class FullBackupController private constructor(private val app: Applica
 
     private suspend fun holdEnvironments(): Set<Long> {
         val sessions = RealSessions.host(app)
-        // An automatic sync writes bookkeeping under the same data root this run reads or
-        // replaces; it finishes first or does not start until release() runs. The wait is
-        // bounded — an automatic run never waits on a person — and the keep-alive service
-        // started before this call already holds the process for it.
-        SyncBackupGate.holdForBackup()
+        var gateHeld = false
         var ids: Set<Long>? = null
         var blocked = false
         var exclusive = false
         var complete = false
         val begun = mutableSetOf<Long>()
         try {
+            // An automatic sync writes bookkeeping under the same data root this run reads or
+            // replaces; it finishes first or does not start until release() runs. The wait is
+            // bounded — an automatic run never waits on a person — and the keep-alive service
+            // started before this call already holds the process for it. A cancelled run can
+            // be thrown out of the wait before the gate is taken, so the release below must
+            // not unlock a mutex this run never held. gateHeld is marked inside the wait,
+            // before any point a cancel can still interrupt it, so a taken mutex always
+            // reaches the release.
+            awaitOrCancel(cancelSignal) {
+                SyncBackupGate.holdForBackup()
+                gateHeld = true
+            }
             val snapshot = EnvironmentListing.backend(app).snapshot.value.environments.map { it.id }.toSet()
             ids = snapshot
             sessions.blockEnvironments(snapshot)
@@ -474,7 +501,7 @@ internal class FullBackupController private constructor(private val app: Applica
                 begun.forEach(ExportGate::end)
                 if (exclusive) ExportGate.endExclusive()
                 if (blocked) ids?.let { sessions.unblockEnvironments(it) }
-                SyncBackupGate.releaseBackup()
+                if (gateHeld) SyncBackupGate.releaseBackup()
             }
         }
     }
@@ -535,9 +562,13 @@ internal class FullBackupController private constructor(private val app: Applica
 
     private fun clearScratch(roots: List<SwapRoot>) = FullBackupStartup.clearScratch(app, roots)
 
-    /** Scratch and the handoff file go only while no journal owns them; after that the switch does. */
-    private fun discardUncommitted(roots: List<SwapRoot>, swap: DataSwap, committed: Boolean) {
-        if (committed || swap.hasJournal()) return
+    /**
+     * Scratch and the handoff file go only while no journal owns them; after that the
+     * switch does. A run that never took its holds never reached the staging either, so
+     * the directories still belong to the startup cleanup and are left alone.
+     */
+    private fun discardUncommitted(roots: List<SwapRoot>, swap: DataSwap, committed: Boolean, held: Set<Long>?) {
+        if (committed || held == null || swap.hasJournal()) return
         clearScratch(roots)
         FullBackupStartup.discardHandoff(app)
     }
@@ -546,9 +577,12 @@ internal class FullBackupController private constructor(private val app: Applica
     private fun restartSoon() {
         scope.launch {
             delay(RESTART_DELAY_MS)
-            val launch = app.packageManager.getLaunchIntentForPackage(app.packageName) ?: return@launch
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            app.startActivity(launch)
+            if (!relaunchApp(app)) {
+                // The journal still owes the switch and everything the commit took stays
+                // held; the state tells the page the restart will not come by itself.
+                mutableState.value = FullBackupState.RestartUnavailable
+                return@launch
+            }
             Process.killProcess(Process.myPid())
         }
     }
@@ -557,6 +591,7 @@ internal class FullBackupController private constructor(private val app: Applica
     private class Stop(val error: FullBackupError) : Exception()
 
     private fun Throwable.toError(): FullBackupError = when (this) {
+        is ExportGate.WritersBusyException -> FullBackupError.PluginWritersBusy
         is FullBackupSpaceException -> FullBackupError.NotEnoughSpace(needed, available)
         is FullBackupNeedsRoot, is FullBackupRestoreNeedsRoot -> FullBackupError.NeedsRoot
         is FullBackupSuException -> when {
@@ -639,6 +674,52 @@ internal class FullBackupController private constructor(private val app: Applica
         fun get(app: Application): FullBackupController = instance ?: synchronized(this) {
             instance ?: FullBackupController(app).also { instance = it }
         }
+    }
+}
+
+/**
+ * Runs [wait] in a child coroutine and cancels the child once [cancelSignal] completes.
+ * The package runs never cancel their job — every step polls the flag — so the waits
+ * that cannot see it (the sync gate's mutex, the writer drain's flow) are cancelled
+ * here instead, woken by the run's cancel signal rather than a poll. A wait that
+ * finished as the cancel landed still reports its own result: the holds it took then
+ * belong to the run's ordinary cleanup, and only a wait that truly did not finish
+ * ends in cancellation. [wait] marks whatever it holds before returning, so a cancel
+ * landing between the hold and the report still reaches that cleanup.
+ */
+internal suspend fun <T> awaitOrCancel(cancelSignal: CompletableDeferred<Unit>, wait: suspend () -> T): T =
+    coroutineScope {
+        if (cancelSignal.isCompleted) throw CancellationException("the package run was cancelled")
+        val waiting = async { wait() }
+        select<T> {
+            waiting.onAwait { it }
+            cancelSignal.onAwait {
+                waiting.cancel()
+                throw CancellationException("the package run was cancelled")
+            }
+        }
+    }
+
+/**
+ * The plugin-writer drain both package runs wait on. A writer that outlives the drain
+ * bound fails the run as [FullBackupError.PluginWritersBusy] — unless the person already
+ * cancelled, in which case the cancel wins the race and the run takes the ordinary
+ * cancel path instead of reporting a failure. A null [timeoutMs] takes
+ * [ExportGate.awaitWrites]' own bound; tests pass a short one.
+ */
+internal suspend fun awaitBackupWrites(
+    ids: Set<Long>,
+    cancelSignal: CompletableDeferred<Unit>,
+    timeoutMs: Long? = null,
+    cancelled: () -> Boolean,
+) {
+    try {
+        awaitOrCancel(cancelSignal) {
+            if (timeoutMs == null) ExportGate.awaitWrites(ids) else ExportGate.awaitWrites(ids, timeoutMs)
+        }
+    } catch (e: ExportGate.WritersBusyException) {
+        if (cancelled()) throw CancellationException("the package run was cancelled")
+        throw e
     }
 }
 

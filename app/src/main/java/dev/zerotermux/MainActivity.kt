@@ -41,7 +41,10 @@ import dev.zerotermux.app.ShortcutRequest
 import dev.zerotermux.app.ZeroTermuxApp
 import dev.zerotermux.app.ZeroTermuxApplication
 import dev.zerotermux.common.ThemeColor
+import dev.zerotermux.fullbackup.FullBackupState
 import dev.zerotermux.fullbackup.ui.RestorePendingDialog
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import dev.zerotermux.common.CrashGuard
 import dev.zerotermux.common.RepairMode
 import dev.zerotermux.plugins.data.PluginEntryHome
@@ -184,6 +187,10 @@ class MainActivity : ComponentActivity() {
             val navigation by model.navigation.collectAsStateWithLifecycle()
             val sync by model.sync.configuration.collectAsStateWithLifecycle()
             val onboarded by model.onboarded.collectAsStateWithLifecycle()
+            // A committed restore must not become dismissible if the data page leaves composition.
+            val restartUnavailable by remember(model) {
+                model.fullBackup.state.map { it is FullBackupState.RestartUnavailable }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(model.fullBackup.state.value is FullBackupState.RestartUnavailable)
             val dark = when (appearance.mode) {
                 ThemeMode.System -> isSystemInDarkTheme()
                 ThemeMode.Light -> false
@@ -203,6 +210,13 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalSystemBarsDark provides systemBars) {
                 ZeroTermuxTheme(appearance.color, dark) {
+                    if (restartUnavailable) {
+                        RestorePendingDialog(
+                            onRetry = null,
+                            onExit = { (application as ZeroTermuxApplication).exitRestore(this) },
+                        )
+                        return@ZeroTermuxTheme
+                    }
                     val onImportLegacy = rememberLegacyImport(model.legacyMigration)
                         .takeIf { snapshot.recordsFailure == null }
                     LegacyMigrationHost(model.legacyMigration, onRetry = onImportLegacy, showLocal = navigation.home.showLocal)

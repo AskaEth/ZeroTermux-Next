@@ -50,6 +50,9 @@ internal sealed interface FullBackupError {
     /** [count] environments or sessions are still running; export and import need them stopped. */
     data class EnvironmentsRunning(val count: Int) : FullBackupError
 
+    /** Plugin writers did not leave the environments' trees within the drain bound; the run failed rather than read or replace a tree still being written. */
+    data object PluginWritersBusy : FullBackupError
+
     /** The source or the destination could not be read or written. */
     data object Storage : FullBackupError
 }
@@ -87,8 +90,26 @@ internal sealed interface FullBackupState {
     /** The journal is committed. The next process still has to switch the data. */
     data object Restarting : FullBackupState
 
+    /**
+     * The switch is committed but the app could not start itself again. The journal still
+     * owes the next process the switch, so the run's holds, the handoff and the staging
+     * all stay; every request is refused and the page is offered the exit whose next
+     * launch finishes it.
+     */
+    data object RestartUnavailable : FullBackupState
+
     data class ImportFailed(val error: FullBackupError) : FullBackupState
 }
+
+/**
+ * The states where the run's environment and sync holds stay taken: the process is
+ * ending with the switch still owed to the next start ([FullBackupState.Restarting]),
+ * or it could not restart and must look ended the same way
+ * ([FullBackupState.RestartUnavailable]). Releasing early would let plugin writers and
+ * automatic sync touch trees the committed switch still owns.
+ */
+internal val FullBackupState.keepsRunHolds: Boolean
+    get() = this is FullBackupState.Restarting || this is FullBackupState.RestartUnavailable
 
 /** What the page can ask for; the app layer answers each by driving the controller. */
 internal class FullBackupActions(

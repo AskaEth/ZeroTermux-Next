@@ -40,6 +40,7 @@ import dev.zerotermux.common.FieldLabel
 import dev.zerotermux.common.FieldSupportingText
 import dev.zerotermux.common.fieldError
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.bringIntoViewOnFocus
 import dev.zerotermux.common.facts
@@ -96,7 +97,7 @@ internal fun FullBackupHost(
  */
 internal fun takesReaderFocus(panel: FullBackupState?): Boolean = when (panel) {
     is FullBackupState.Exported, is FullBackupState.ExportFailed,
-    is FullBackupState.ImportConfirm, is FullBackupState.ImportFailed -> true
+    is FullBackupState.ImportConfirm, is FullBackupState.ImportFailed, is FullBackupState.RestartUnavailable -> true
     null, is FullBackupState.Idle, is FullBackupState.Exporting, is FullBackupState.ImportPassphrase,
     is FullBackupState.ImportReading, is FullBackupState.Importing, is FullBackupState.Restarting -> false
 }
@@ -194,6 +195,7 @@ private fun titleText(panel: FullBackupState?): String {
         is FullBackupState.ImportReading -> R.string.full_backup_reading
         is FullBackupState.ImportConfirm -> R.string.full_backup_confirm_title
         is FullBackupState.Importing -> R.string.full_backup_importing
+        is FullBackupState.RestartUnavailable -> R.string.full_backup_incomplete
         is FullBackupState.Restarting -> R.string.full_backup_restarting
         is FullBackupState.ImportFailed -> R.string.full_backup_import_failed
     }
@@ -305,6 +307,7 @@ private fun Body(
             )
             Progress(panel.progress)
         }
+        is FullBackupState.RestartUnavailable -> Text(stringResource(R.string.full_backup_restart_unavailable))
         is FullBackupState.Restarting -> {
             Text(
                 stringResource(R.string.full_backup_restarting_hint),
@@ -346,7 +349,7 @@ private fun ConfirmButton(
         // The final stage commits the switch for the next process and cannot be cancelled.
         is FullBackupState.Importing ->
             if (panel.stage != FullBackupImportStage.Switching) CancelRunning(panel.cancelling, actions.onCancel)
-        is FullBackupState.ImportReading, is FullBackupState.Restarting -> Unit
+        is FullBackupState.ImportReading, is FullBackupState.Restarting, is FullBackupState.RestartUnavailable -> Unit
     }
 }
 
@@ -400,18 +403,38 @@ private fun PassphraseField(
 }
 
 @Composable
-internal fun RestorePendingDialog(onRetry: () -> Unit, onExit: () -> Unit) {
+internal fun RestorePendingDialog(onRetry: (() -> Boolean)?, onExit: () -> Unit) {
+    var unavailable by rememberSaveable { mutableStateOf(onRetry == null) }
     AppDialog(
         onDismissRequest = {},
         dismissOnBackPress = false,
         dismissOnClickOutside = false,
         title = { Text(stringResource(R.string.full_backup_incomplete)) },
-        text = { Text(stringResource(R.string.full_backup_incomplete_hint)) },
+        text = {
+            StateSwap(unavailable) { failed ->
+                Text(
+                    stringResource(
+                        if (failed) R.string.full_backup_restart_unavailable else R.string.full_backup_incomplete_hint,
+                    ),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        },
         confirmButton = {
-            ActionTextButton(onClick = onRetry) { Text(stringResource(R.string.full_backup_retry_restore)) }
+            StateSwap(unavailable) { failed ->
+                if (failed) {
+                    ActionTextButton(onClick = onExit) { Text(stringResource(R.string.onboarding_exit)) }
+                } else {
+                    ActionTextButton(onClick = { unavailable = onRetry?.invoke() != true }) {
+                        Text(stringResource(R.string.full_backup_retry_restore))
+                    }
+                }
+            }
         },
         dismissButton = {
-            ActionTextButton(onClick = onExit) { Text(stringResource(R.string.onboarding_exit)) }
+            Reveal(visible = !unavailable) {
+                ActionTextButton(onClick = onExit) { Text(stringResource(R.string.onboarding_exit)) }
+            }
         },
     )
 }

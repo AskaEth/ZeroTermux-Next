@@ -1481,6 +1481,8 @@
     <string name="full_backup_error_space">여유 공간이 부족합니다. %1$s이(가) 필요하지만 %2$s만 사용할 수 있습니다.</string>
     <string name="full_backup_error_root">일부 데이터는 root로만 읽고 쓸 수 있는데 root 권한을 사용할 수 없습니다. root 권한을 허용한 뒤 다시 시도하세요.</string>
     <string name="full_backup_error_storage">파일을 읽거나 쓸 수 없습니다. 저장소를 확인한 뒤 다시 시도하세요.</string>
+    <string name="full_backup_error_plugins_busy">플러그인이 환경에 쓰는 중입니다. 완료 후 다시 시도하세요.</string>
+    <string name="full_backup_restart_unavailable">앱을 다시 시작할 수 없습니다. 종료한 후 다시 열어 데이터 복원을 계속하세요.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="other">이 환경에는 열려 있는 터미널 세션이 %1$d개 있습니다. 중지하면 모두 종료됩니다.</item>
     </plurals>

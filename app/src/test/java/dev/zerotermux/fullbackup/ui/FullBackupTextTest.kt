@@ -92,6 +92,7 @@ class FullBackupTextTest {
             FullBackupState.Importing(FullBackupImportStage.Unpacking, 0.1f, false),
             FullBackupState.Importing(FullBackupImportStage.Switching, null, false),
             FullBackupState.Restarting,
+            FullBackupState.RestartUnavailable,
         )
         busy.forEach { assertTrue("$it", it.isBusy) }
     }
@@ -126,6 +127,7 @@ class FullBackupTextTest {
         FullBackupError.NeedsRoot,
         FullBackupError.EnvironmentsRunning(2),
         FullBackupError.Storage,
+        FullBackupError.PluginWritersBusy,
     )
 
     @Test

@@ -42,7 +42,8 @@ internal val FullBackupState.isBusy: Boolean
     get() = this is FullBackupState.Exporting ||
         this is FullBackupState.ImportReading ||
         this is FullBackupState.Importing ||
-        this is FullBackupState.Restarting
+        this is FullBackupState.Restarting ||
+        this is FullBackupState.RestartUnavailable
 
 /**
  * A size as people read it: bytes below 1 KB, one decimal below 10 of a unit so small
@@ -93,6 +94,7 @@ internal fun FullBackupError.messageRes(): Int = when (this) {
     is FullBackupError.NotEnoughSpace -> R.string.full_backup_error_space
     FullBackupError.NeedsRoot -> R.string.full_backup_error_root
     is FullBackupError.EnvironmentsRunning -> R.plurals.full_backup_error_running
+    FullBackupError.PluginWritersBusy -> R.string.full_backup_error_plugins_busy
     FullBackupError.Storage -> R.string.full_backup_error_storage
 }
 

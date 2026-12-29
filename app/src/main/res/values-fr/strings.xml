@@ -1481,6 +1481,8 @@
     <string name="full_backup_error_space">Espace libre insuffisant. %1$s sont nécessaires, %2$s sont disponibles.</string>
     <string name="full_backup_error_root">Certaines données ne se lisent ou ne s\'écrivent qu\'avec root, et l\'accès root n\'est pas disponible. Accordez l\'accès root et réessayez.</string>
     <string name="full_backup_error_storage">Impossible de lire ou d\'écrire un fichier. Vérifiez le stockage et réessayez.</string>
+    <string name="full_backup_error_plugins_busy">Un module écrit encore dans un environnement. Attendez la fin de l’écriture, puis réessayez.</string>
+    <string name="full_backup_restart_unavailable">L’application n’a pas pu redémarrer. Quittez-la et rouvrez-la pour reprendre la restauration.</string>
     <plurals name="stop_confirmation_sessions">
         <item quantity="one">Cet environnement a %1$d session de terminal ouverte. L\'arrêter y met aussi fin.</item>
         <item quantity="many">Cet environnement a %1$d sessions de terminal ouvertes. L\'arrêter y met aussi fin.</item>

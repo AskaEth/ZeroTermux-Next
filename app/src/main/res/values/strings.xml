@@ -1692,6 +1692,8 @@
     <string name="full_backup_error_space">Not enough free space. %1$s is needed and %2$s is available.</string>
     <string name="full_backup_error_root">Some data can only be read or written with root, and root access is not available. Grant root access and try again.</string>
     <string name="full_backup_error_storage">A file could not be read or written. Check the storage and try again.</string>
+    <string name="full_backup_error_plugins_busy">A plugin is still writing to an environment. Wait for it to finish, then try again.</string>
+    <string name="full_backup_restart_unavailable">The app could not restart. Exit and reopen it to continue restoring your data.</string>
     <plurals name="full_backup_error_running">
         <item quantity="one">%1$d environment is still running. Stop it first, then try again.</item>
         <item quantity="other">%1$d environments are still running. Stop them first, then try again.</item>
