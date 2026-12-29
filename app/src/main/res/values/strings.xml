@@ -1092,6 +1092,7 @@
     <string name="color_hue">Hue</string>
     <string name="color_saturation_value">Saturation and brightness</string>
     <string name="color_hex">Hex code</string>
+    <string name="color_hex_invalid">The color code must look like #RRGGBB.</string>
     <string name="use_color">Use this color</string>
     <string name="terminal_cursor_blink">Cursor blinks</string>
     <string name="terminal_cursor_blink_body">Turn off to keep the cursor steady, even when a program asks it to blink.</string>

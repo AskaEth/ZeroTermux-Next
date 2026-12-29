@@ -229,6 +229,7 @@ export default {
   "close_sessions_confirm": {"other": "Tutup {1} sesi?"},
   "collapsed": "Ditutup",
   "color_hex": "Kode heksadesimal",
+  "color_hex_invalid": "Kode warna harus berbentuk #RRGGBB.",
   "color_hue": "Rona",
   "color_saturation_value": "Saturasi dan kecerahan",
   "community_copy_number": "Salin nomor grup",

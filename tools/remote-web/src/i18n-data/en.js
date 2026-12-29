@@ -230,6 +230,7 @@ export default {
   "close_sessions_confirm": {"one": "Close {1} session?", "other": "Close {1} sessions?"},
   "collapsed": "Collapsed",
   "color_hex": "Hex code",
+  "color_hex_invalid": "The color code must look like #RRGGBB.",
   "color_hue": "Hue",
   "color_saturation_value": "Saturation and brightness",
   "community_copy_number": "Copy group number",

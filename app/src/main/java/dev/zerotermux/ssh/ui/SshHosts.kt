@@ -4,6 +4,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.Alignment
@@ -43,6 +44,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.AppDialog
+import dev.zerotermux.common.FieldSupportingText
+import dev.zerotermux.common.fieldError
 import dev.zerotermux.common.SelectionMark
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.rowBleed
@@ -118,7 +121,7 @@ internal fun SshHostDialog(
     val authentication = SshAuthentication(method, keyId)
     val endpoint = address.trim()
     val user = username.trim()
-    val portNumber = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+    val portNumber = port.toIntOrNull()?.takeIf { it in 1..65535 && port.all(Char::isDigit) }
     val validHost = endpoint.isNotEmpty() && endpoint.none { it.isWhitespace() || it == '/' || it == '@' }
     val validUser = user.isNotEmpty() && user.none { it.isWhitespace() || it == '@' }
     val duplicate = portNumber != null &&
@@ -133,20 +136,34 @@ internal fun SshHostDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // The port sits beside the address, so it is always in view and never needs a reveal step.
+                // The rules are the sync page's: the same address, port and user name are refused there.
+                val addressReason = if (address.isNotEmpty() && !validHost) stringResource(R.string.sync_host_invalid) else null
+                val portReason = if (port.isNotEmpty() && portNumber == null) stringResource(R.string.sync_port_invalid) else null
+                val userReason = if (username.isNotEmpty() && !validUser) stringResource(R.string.sync_user_invalid) else null
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(address, { address = it }, modifier = Modifier.weight(1f),
+                    OutlinedTextField(address, { address = it },
+                        modifier = Modifier.fieldError(addressReason).weight(1f),
                         label = { Text(stringResource(R.string.ssh_address), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        singleLine = true, isError = endpoint.isNotEmpty() && !validHost,
+                        singleLine = true, isError = addressReason != null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
                             autoCorrectEnabled = false, imeAction = ImeAction.Next))
-                    OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, modifier = Modifier.width(88.dp),
+                    OutlinedTextField(port, { port = it },
+                        modifier = Modifier.fieldError(portReason).width(88.dp),
                         label = { Text(stringResource(R.string.ssh_port), maxLines = 1) },
-                        singleLine = true, isError = port.isNotEmpty() && portNumber == null,
+                        singleLine = true, isError = portReason != null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next))
                 }
-                OutlinedTextField(username, { username = it }, modifier = field,
+                // Both fields can be invalid at once, and the port is too narrow for its explanation.
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    ProvideTextStyle(MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.error)) {
+                        FieldSupportingText(listOfNotNull(addressReason, portReason).joinToString("\n").ifEmpty { null })
+                    }
+                }
+                OutlinedTextField(username, { username = it },
+                    modifier = Modifier.fieldError(userReason).fillMaxWidth(),
                     label = { Text(stringResource(R.string.ssh_username)) },
-                    singleLine = true, isError = user.isNotEmpty() && !validUser,
+                    singleLine = true, isError = userReason != null,
+                    supportingText = { FieldSupportingText(userReason) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii,
                         autoCorrectEnabled = false, imeAction = ImeAction.Next))
                 if (duplicate) {

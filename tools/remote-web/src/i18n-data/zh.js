@@ -229,6 +229,7 @@ export default {
   "close_sessions_confirm": {"other": "关闭 {1} 个会话？"},
   "collapsed": "已收起",
   "color_hex": "十六进制色值",
+  "color_hex_invalid": "颜色值格式不对，应为 #RRGGBB。",
   "color_hue": "色相",
   "color_saturation_value": "饱和度与亮度",
   "community_copy_number": "复制群号",

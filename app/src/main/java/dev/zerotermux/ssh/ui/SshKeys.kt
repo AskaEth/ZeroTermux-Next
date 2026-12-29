@@ -1,6 +1,8 @@
 package dev.zerotermux.ssh.ui
 
 import dev.zerotermux.common.AppDialog
+import dev.zerotermux.common.FieldSupportingText
+import dev.zerotermux.common.fieldError
 import dev.zerotermux.common.StoredDataUnreadableNotice
 import dev.zerotermux.common.rememberCopyConfirmation
 import androidx.compose.animation.animateContentSize
@@ -159,6 +161,9 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
     val scope = rememberCoroutineScope()
     var importUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var importPassphrase by remember { mutableStateOf("") }
+    // The first prompt for an encrypted file is not an error; only a passphrase that was
+    // submitted and refused is, so the reason shows only after a refused answer.
+    var passphraseRefused by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<Int?>(null) }
 
     fun finishImport(uri: android.net.Uri, passphrase: String?) {
@@ -168,6 +173,7 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
                 KeyImportResult.WrongPassphrase -> {
                     importUri = uri
                     importPassphrase = ""
+                    passphraseRefused = passphrase != null
                 }
                 KeyImportResult.Unsupported -> actionError = R.string.ssh_key_import_unsupported
                 KeyImportResult.UnsupportedCurve -> actionError = R.string.ssh_key_import_ecdsa_only
@@ -204,16 +210,18 @@ internal fun SshKeyCreation(request: KeyRequest?, keyActions: SshKeyActions, onF
 
     val passphraseUri = importUri
     if (passphraseUri != null) {
+        val error = if (passphraseRefused) stringResource(R.string.ssh_passphrase_wrong) else null
         AppDialog(
             onDismissRequest = { importUri = null; onFinished(null) },
             title = { Text(stringResource(R.string.ssh_passphrase_prompt)) },
             text = {
                 OutlinedTextField(
                     value = importPassphrase,
-                    onValueChange = { importPassphrase = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    onValueChange = { importPassphrase = it; passphraseRefused = false },
+                    modifier = Modifier.fieldError(error).fillMaxWidth(),
                     label = { Text(stringResource(R.string.ssh_passphrase_label)) },
-                    supportingText = { Text(stringResource(R.string.ssh_passphrase_wrong)) },
+                    isError = error != null,
+                    supportingText = { FieldSupportingText(error) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

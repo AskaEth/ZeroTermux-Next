@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppDialog
+import dev.zerotermux.common.FieldSupportingText
+import dev.zerotermux.common.fieldError
 import dev.zerotermux.common.stringResource
 import dev.zerotermux.terminal.terminalColor
 import android.graphics.Color as AndroidColor
@@ -82,10 +84,11 @@ internal fun ColorPickerDialog(title: String, initial: Int, onDismiss: () -> Uni
                     fromMarks()
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val hexReason = if (HEX.matches(hex)) null else stringResource(R.string.color_hex_invalid)
                     OutlinedTextField(
                         value = hex,
                         onValueChange = { typed ->
-                            hex = typed.take(7)
+                            hex = typed
                             if (HEX.matches(typed)) {
                                 val argb = (0xFF000000 or typed.removePrefix("#").toLong(16)).toInt()
                                 val hsv = FloatArray(3).also { AndroidColor.colorToHSV(argb, it) }
@@ -96,9 +99,10 @@ internal fun ColorPickerDialog(title: String, initial: Int, onDismiss: () -> Uni
                         },
                         label = { Text(stringResource(R.string.color_hex)) },
                         singleLine = true,
-                        isError = !HEX.matches(hex),
+                        isError = hexReason != null,
+                        supportingText = { FieldSupportingText(hexReason) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fieldError(hexReason).weight(1f),
                     )
                     // The old color beside the new one, so the change is seen before it is used.
                     Column(Modifier.size(width = 56.dp, height = 56.dp).clip(RoundedCornerShape(12.dp))

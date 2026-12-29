@@ -201,6 +201,9 @@ internal fun extraKeysBackgroundFor(terminalBackground: Color): Color = if (term
 
 /** Derives the held CTRL/ALT highlight color from the active terminal foreground. */
 internal fun extraKeyActiveFor(terminalForeground: Color): Color = terminalForeground.copy(alpha = 0.18f)
+
+/** Use the standard touch target at the default scale and respect explicit Termux overrides. */
+internal fun extraKeyRowHeightFor(toolbarHeight: Float): Dp = 48.dp * toolbarHeight
 internal val TerminalTextStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)
 
 internal data class TerminalTab(
@@ -741,7 +744,7 @@ internal fun TerminalScreen(
         layoutCells + if (rowCount == 0) emptyList() else pluginCells.chunked((pluginCells.size + rowCount - 1) / rowCount)
     }
     // terminal-toolbar-height scales each row, as Termux's toolbar does.
-    val extraKeyRowHeight = 46.dp * termuxProperties.terminalToolbarHeight
+    val extraKeyRowHeight = extraKeyRowHeightFor(termuxProperties.terminalToolbarHeight)
     val extraKeysHeightDp = if (hardwareKeyboard) 0.dp else extraKeyRowHeight * extraRows.size
     // A plugin layout becomes the page's own tree; a fault in that step is the app's, so the
     // default terminal stands in and the app hears why (spec 6.3, rule 3).

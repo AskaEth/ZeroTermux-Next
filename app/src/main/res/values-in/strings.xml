@@ -956,6 +956,7 @@
     <string name="color_hue">Rona</string>
     <string name="color_saturation_value">Saturasi dan kecerahan</string>
     <string name="color_hex">Kode heksadesimal</string>
+    <string name="color_hex_invalid">Kode warna harus berbentuk #RRGGBB.</string>
     <string name="use_color">Gunakan warna ini</string>
     <string name="terminal_cursor_blink">Kursor berkedip</string>
     <string name="terminal_cursor_blink_body">Matikan agar kursor tetap menyala, bahkan saat program memintanya berkedip.</string>

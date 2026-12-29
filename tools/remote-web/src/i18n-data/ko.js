@@ -229,6 +229,7 @@ export default {
   "close_sessions_confirm": {"other": "세션 {1}개를 닫을까요?"},
   "collapsed": "접힘",
   "color_hex": "16진수 코드",
+  "color_hex_invalid": "색상 코드는 #RRGGBB 형식이어야 합니다.",
   "color_hue": "색조",
   "color_saturation_value": "채도와 밝기",
   "community_copy_number": "그룹 번호 복사",

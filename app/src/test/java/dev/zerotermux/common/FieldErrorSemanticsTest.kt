@@ -9,9 +9,6 @@ import org.junit.Test
  * under it, so every field that can be in error with a reason on screen passes that reason on.
  */
 class FieldErrorSemanticsTest {
-    /** Fields that go into error without any reason on screen, so there is nothing more to say. */
-    private val withoutReason = setOf("settings/ui/ColorPickerDialog.kt", "ssh/ui/SshHosts.kt")
-
     @Test
     fun everyFieldInErrorWithAReasonPassesItToTheReader() {
         val root = File("src/main/java/dev/zerotermux")
@@ -19,7 +16,6 @@ class FieldErrorSemanticsTest {
         val missing = root.walkTopDown()
             .filter { it.extension == "kt" }
             .filter { file -> file.readText().contains(Regex("""\bisError\s*=\s*[^\n]*[a-zA-Z!]""")) }
-            .filter { file -> file.relativeTo(root).invariantSeparatorsPath !in withoutReason }
             .filter { file -> file.readText().contains("supportingText") }
             .filter { file ->
                 val text = file.readText()

@@ -229,6 +229,7 @@ export default {
   "close_sessions_confirm": {"other": "{1} 個のセッションを閉じますか？"},
   "collapsed": "折りたたみ",
   "color_hex": "16進コード",
+  "color_hex_invalid": "色コードは #RRGGBB の形式で入力してください。",
   "color_hue": "色相",
   "color_saturation_value": "彩度と明度",
   "community_copy_number": "グループ番号をコピー",

@@ -956,6 +956,7 @@
     <string name="color_hue">色相</string>
     <string name="color_saturation_value">彩度と明度</string>
     <string name="color_hex">16進コード</string>
+    <string name="color_hex_invalid">色コードは #RRGGBB の形式で入力してください。</string>
     <string name="use_color">この色を使う</string>
     <string name="terminal_cursor_blink">カーソルの点滅</string>
     <string name="terminal_cursor_blink_body">オフにすると、プログラムが点滅を指定してもカーソルは点灯したままになります。</string>

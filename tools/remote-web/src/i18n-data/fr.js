@@ -229,6 +229,7 @@ export default {
   "close_sessions_confirm": {"many": "Fermer {1} de sessions ?", "one": "Fermer {1} session ?", "other": "Fermer {1} sessions ?"},
   "collapsed": "Réduit",
   "color_hex": "Code hexadécimal",
+  "color_hex_invalid": "Le code couleur doit ressembler à #RRGGBB.",
   "color_hue": "Teinte",
   "color_saturation_value": "Saturation et luminosité",
   "community_copy_number": "Copier le numéro du groupe",

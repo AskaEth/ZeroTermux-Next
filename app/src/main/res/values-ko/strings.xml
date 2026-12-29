@@ -956,6 +956,7 @@
     <string name="color_hue">색조</string>
     <string name="color_saturation_value">채도와 밝기</string>
     <string name="color_hex">16진수 코드</string>
+    <string name="color_hex_invalid">색상 코드는 #RRGGBB 형식이어야 합니다.</string>
     <string name="use_color">이 색 사용</string>
     <string name="terminal_cursor_blink">커서 깜박임</string>
     <string name="terminal_cursor_blink_body">끄면 프로그램이 깜박임을 요청해도 커서가 계속 표시됩니다.</string>

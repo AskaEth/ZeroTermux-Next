@@ -956,6 +956,7 @@
     <string name="color_hue">Teinte</string>
     <string name="color_saturation_value">Saturation et luminosité</string>
     <string name="color_hex">Code hexadécimal</string>
+    <string name="color_hex_invalid">Le code couleur doit ressembler à #RRGGBB.</string>
     <string name="use_color">Utiliser cette couleur</string>
     <string name="terminal_cursor_blink">Curseur clignotant</string>
     <string name="terminal_cursor_blink_body">Désactivez pour garder le curseur fixe, même quand un programme demande qu\'il clignote.</string>
