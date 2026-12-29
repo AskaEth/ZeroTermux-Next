@@ -1012,6 +1012,216 @@ class FullBackupTreeTest {
         assertEquals("e", String(Files.readAllBytes(external.resolve("files/e.txt"))))
     }
 
+    @Test
+    fun `a journal temp file that cannot be synced is never renamed into place`() {
+        val root = SwapRoot(temp.newFolder("sync-first").toPath())
+        Files.createDirectories(root.staging)
+        val swap = DataSwap(listOf(root), sync = { throw IOException("injected sync failure") })
+        try {
+            swap.writeJournal()
+            fail("expected the injected failure")
+        } catch (_: IOException) {
+            // Expected: the rename must not run on bytes that never reached storage.
+        }
+        assertFalse("no journal was committed", swap.hasJournal())
+        // The leftover temp file does not count as a journal, and a healthy write replaces it.
+        DataSwap(listOf(root)).writeJournal()
+        assertTrue(DataSwap(listOf(root)).hasJournal())
+    }
+
+    @Test
+    fun `a journal rewrite that cannot be synced leaves the standing journal whole`() {
+        val data = temp.newFolder("sd").toPath()
+        val external = temp.newFolder("se").toPath()
+        val rootData = SwapRoot(data)
+        val rootExternal = SwapRoot(external)
+        Files.createDirectories(rootData.staging.resolve("files"))
+        Files.createDirectories(rootExternal.staging.resolve("files"))
+        val swap = DataSwap(listOf(rootData, rootExternal))
+        swap.writeJournal()
+        val journal = rootData.control.resolve(DataSwap.JOURNAL)
+        val before = Files.readAllBytes(journal)
+
+        // Every part stays owed, so run() rewrites the journal; the sync fails before the rename.
+        val unsynced = DataSwap(listOf(rootData, rootExternal), sync = { throw IOException("injected sync failure") })
+        try {
+            unsynced.run(available = { false })
+            fail("expected the injected failure")
+        } catch (_: IOException) {
+            // Expected: the standing journal must not be replaced by unsynced bytes.
+        }
+        assertTrue(swap.hasJournal())
+        assertArrayEquals(before, Files.readAllBytes(journal))
+    }
+
+    @Test
+    fun `the journal rename syncs its directory before the write returns`() {
+        unixOnly()
+        val live = temp.newFolder("dirsync").toPath()
+        val root = SwapRoot(live)
+        Files.createDirectories(root.staging.resolve("files"))
+        Files.write(root.staging.resolve("files/new.txt"), "new".toByteArray())
+        val journal = root.control.resolve(DataSwap.JOURNAL)
+        val events = mutableListOf<String>()
+        val swap = DataSwap(listOf(root), syncDir = { path -> events += "dir:$path" }) { from, to ->
+            events += "move:$to"
+            DataSwap.atomicMove(from, to)
+        }
+        swap.writeJournal()
+        assertEquals(listOf("move:$journal", "dir:${root.control}"), events)
+    }
+
+    @Test
+    fun `a journal rewrite syncs its directory after the rename`() {
+        unixOnly()
+        val data = temp.newFolder("rd").toPath()
+        val external = temp.newFolder("re").toPath()
+        val rootData = SwapRoot(data)
+        val rootExternal = SwapRoot(external)
+        Files.createDirectories(rootData.staging)
+        Files.createDirectories(rootExternal.staging.resolve("files"))
+        Files.write(rootExternal.staging.resolve("files/e.txt"), "e".toByteArray())
+        val journal = rootData.control.resolve(DataSwap.JOURNAL)
+        val events = mutableListOf<String>()
+        val swap = DataSwap(listOf(rootData, rootExternal), syncDir = { path -> events += "dir:$path" }) { from, to ->
+            events += "move:$to"
+            DataSwap.atomicMove(from, to)
+        }
+        swap.writeJournal()
+        events.clear()
+        // The data root has nothing to move, so the only rename left is the journal rewrite.
+        assertFalse(swap.run(available = { it == 0 }))
+        assertEquals(listOf("move:$journal", "dir:${rootData.control}"), events)
+    }
+
+    @Test
+    fun `ending the journal deletes it before its directory is synced`() {
+        unixOnly()
+        val live = temp.newFolder("endjournal").toPath()
+        val root = SwapRoot(live)
+        Files.createDirectories(root.staging.resolve("files"))
+        Files.write(root.staging.resolve("files/new.txt"), "new".toByteArray())
+        val swap = DataSwap(listOf(root))
+        swap.writeJournal()
+        assertTrue(swap.run())
+        val journal = root.control.resolve(DataSwap.JOURNAL)
+        val ending = DataSwap(listOf(root), syncDir = {
+            assertFalse("the journal is already deleted when the directory syncs", Files.exists(journal))
+        })
+        ending.complete()
+        assertFalse(ending.hasJournal())
+    }
+
+    @Test
+    fun `a failed directory sync after the journal rename keeps the journal and staging for the next start`() {
+        unixOnly()
+        val live = temp.newFolder("dirfail").toPath()
+        val root = SwapRoot(live)
+        Files.createDirectories(live.resolve("files"))
+        Files.write(live.resolve("files/old.txt"), "old".toByteArray())
+        Files.createDirectories(root.staging.resolve("files"))
+        Files.write(root.staging.resolve("files/new.txt"), "new".toByteArray())
+        val failing = DataSwap(listOf(root), syncDir = { throw IOException("injected dir sync failure") })
+        try {
+            failing.writeJournal()
+            fail("expected the injected failure")
+        } catch (_: IOException) {
+            // Expected: the rename landed before the sync failed, so the journal stands whole.
+        }
+        assertTrue(failing.hasJournal())
+        assertEquals("new", String(Files.readAllBytes(root.staging.resolve("files/new.txt"))))
+        val retry = DataSwap(listOf(root))
+        assertTrue(retry.run())
+        retry.complete()
+        assertEquals("new", String(Files.readAllBytes(live.resolve("files/new.txt"))))
+        assertEquals("old", String(Files.readAllBytes(root.old.resolve("files/old.txt"))))
+    }
+
+    @Test
+    fun `a failed directory sync after a journal rewrite keeps the unrun parts`() {
+        unixOnly()
+        val data = temp.newFolder("rd").toPath()
+        val external = temp.newFolder("re").toPath()
+        val rootData = SwapRoot(data)
+        val rootExternal = SwapRoot(external)
+        Files.createDirectories(rootData.staging)
+        Files.createDirectories(rootExternal.staging.resolve("files"))
+        Files.write(rootExternal.staging.resolve("files/e.txt"), "e".toByteArray())
+        var dirSyncs = 0
+        val swap = DataSwap(listOf(rootData, rootExternal), syncDir = {
+            dirSyncs++
+            if (dirSyncs == 2) throw IOException("injected rewrite dir sync failure")
+        }) { from, to ->
+            DataSwap.atomicMove(from, to)
+        }
+        swap.writeJournal()
+        try {
+            swap.run(available = { it == 0 })
+            fail("expected the injected failure")
+        } catch (_: IOException) {
+            // Expected: the rewrite's rename landed before the sync failed.
+        }
+        assertTrue(swap.hasJournal())
+        // The rewritten journal owes only the external part; a healthy swap finishes it.
+        val retry = DataSwap(listOf(rootData, rootExternal))
+        assertTrue(retry.run())
+        retry.complete()
+        assertEquals("e", String(Files.readAllBytes(external.resolve("files/e.txt"))))
+    }
+
+    @Test
+    fun `a failed directory sync when ending the journal still removes it`() {
+        unixOnly()
+        val live = temp.newFolder("endfail").toPath()
+        val root = SwapRoot(live)
+        Files.createDirectories(root.staging.resolve("files"))
+        Files.write(root.staging.resolve("files/new.txt"), "new".toByteArray())
+        val swap = DataSwap(listOf(root))
+        swap.writeJournal()
+        assertTrue(swap.run())
+        val ending = DataSwap(listOf(root), syncDir = { throw IOException("injected dir sync failure") })
+        try {
+            ending.complete()
+            fail("expected the injected failure")
+        } catch (_: IOException) {
+            // Expected: the delete already happened; the failure only leaves its durability unconfirmed.
+        }
+        assertFalse(ending.hasJournal())
+    }
+
+    @Test
+    fun `a journal that parses but misses fields fails with an IOException and keeps the scene`() {
+        val live = temp.newFolder("missing-fields").toPath()
+        val root = SwapRoot(live)
+        Files.createDirectories(live.resolve("files"))
+        Files.write(live.resolve("files/keep.txt"), "keep".toByteArray())
+        Files.createDirectories(root.staging.resolve("files"))
+        Files.write(root.staging.resolve("files/new.txt"), "new".toByteArray())
+        Files.createDirectories(root.control)
+        val journal = root.control.resolve(DataSwap.JOURNAL)
+
+        // Valid JSON without "parts".
+        Files.write(journal, "{\"v\":1}".toByteArray())
+        try {
+            DataSwap(listOf(root)).run()
+            fail("expected IOException for a journal without parts")
+        } catch (_: IOException) {
+            // Expected: field access failures join the unreadable-journal protection.
+        }
+        // Valid JSON whose part misses "replace".
+        val damaged = "{\"v\":1,\"parts\":[{\"root\":0,\"remove\":[]}]}".toByteArray()
+        Files.write(journal, damaged)
+        try {
+            DataSwap(listOf(root)).run()
+            fail("expected IOException for a part without replace")
+        } catch (_: IOException) {
+        }
+
+        assertEquals("keep", String(Files.readAllBytes(live.resolve("files/keep.txt"))))
+        assertEquals("new", String(Files.readAllBytes(root.staging.resolve("files/new.txt"))))
+        assertArrayEquals(damaged, Files.readAllBytes(journal))
+    }
+
     // ---- helpers -------------------------------------------------------------
 
     private fun manifest(

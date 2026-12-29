@@ -1,6 +1,9 @@
 package dev.zerotermux.app
 
 import android.content.Context
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.environment.data.ChrootOwnership
@@ -52,7 +55,7 @@ internal object FullBackupStartup {
      */
     fun switchData(base: Context) {
         val roots = roots(base)
-        val swap = DataSwap(roots)
+        val swap = DataSwap(roots, syncDir = ::syncDir)
         try {
             if (swap.hasJournal()) {
                 val externalReady = roots.size > 1
@@ -73,7 +76,7 @@ internal object FullBackupStartup {
     fun finish(context: Context) {
         val roots = roots(context)
         val control = roots[0].control
-        val swap = DataSwap(roots)
+        val swap = DataSwap(roots, syncDir = ::syncDir)
         try {
             if (swap.hasJournal()) {
                 // The journal stays until the secrets are sealed again, so a failure retries at
@@ -138,6 +141,32 @@ internal object FullBackupStartup {
         }
     }
 
+    /**
+     * fsyncs the directory holding the journal so the rename or delete inside it survives a
+     * hard stop the way the journal's synced bytes do: a directory entry is a separate write
+     * from the file's data, and [DataSwap] cannot reach `Os` itself and stay JVM-testable.
+     * Every step surfaces as an [IOException] the callers already log and retry on.
+     */
+    internal fun syncDir(path: Path) {
+        val fd = try {
+            Os.open(path.toString(), OsConstants.O_RDONLY, 0)
+        } catch (e: ErrnoException) {
+            throw IOException("cannot open $path for syncing", e)
+        }
+        var failure: IOException? = null
+        try {
+            Os.fsync(fd)
+        } catch (e: ErrnoException) {
+            failure = IOException("cannot sync $path", e)
+        }
+        try {
+            Os.close(fd)
+        } catch (e: ErrnoException) {
+            if (failure == null) failure = IOException("cannot close $path after syncing", e)
+        }
+        failure?.let { throw it }
+    }
+
     /** Seals [secrets] with the handoff key for the next process; null when the package carried none. */
     fun handoff(context: Context, secrets: ByteArray?, expected: Boolean) {
         val file = roots(context)[0].control.resolve(SECRETS_FILE)
@@ -154,6 +183,10 @@ internal object FullBackupStartup {
             throw IOException("the secrets cannot be sealed for the restart", e)
         }
         Files.write(file, sealed)
+        // The journal written next is the commit point; a hard kill must not leave it
+        // standing while these bytes are still only in memory, or the next start cannot
+        // reopen them and the switch can never finish.
+        DataSwap.syncFile(file)
     }
 
     fun discardHandoff(context: Context) {

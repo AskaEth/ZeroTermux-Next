@@ -294,7 +294,7 @@ internal class FullBackupController private constructor(private val app: Applica
         val dataRoot = dataRoot()
         val externalRoot = externalRoot()
         val roots = listOfNotNull(dataRoot, externalRoot)
-        val swap = DataSwap(roots)
+        val swap = DataSwap(roots, syncDir = FullBackupStartup::syncDir)
         var secretsJson: ByteArray? = null
         // The journal is the point of no return: once it exists the switch owns staging,
         // old and the handoff file, and no failure path may delete them again.
