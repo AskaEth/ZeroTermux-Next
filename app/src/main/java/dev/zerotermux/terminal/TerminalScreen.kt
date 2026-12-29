@@ -64,7 +64,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -120,7 +120,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.window.Popup
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -1252,21 +1253,26 @@ private fun ExtraKey(
             else -> Text(label, style = TerminalTextStyle.copy(fontSize = 12.sp), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (popup != null) {
-            val keyHeight = with(LocalDensity.current) { keySize.height.toDp() }
-            AnimatedVisibility(
-                visible = raised,
-                modifier = Modifier.align(Alignment.TopCenter).offset(y = -keyHeight).zIndex(1f),
-                enter = fadeIn(tween(SHORT_UI_TRANSITION_MS / 2)),
-                exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
-            ) {
-                Surface(shape = PressShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Text(
-                        popup.display,
-                        style = TerminalTextStyle.copy(fontSize = 12.sp),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+            // A scrolling key strip clips its children. Show the alternate key above that viewport.
+            val visibility = remember { MutableTransitionState(false) }
+            visibility.targetState = raised
+            if (visibility.currentState || visibility.targetState || !visibility.isIdle) {
+                Popup(alignment = Alignment.TopCenter, offset = IntOffset(0, -keySize.height)) {
+                    AnimatedVisibility(
+                        visibleState = visibility,
+                        enter = fadeIn(tween(SHORT_UI_TRANSITION_MS / 2)),
+                        exit = fadeOut(tween(SHORT_UI_TRANSITION_MS)),
+                    ) {
+                        Surface(shape = PressShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Text(
+                                popup.display,
+                                style = TerminalTextStyle.copy(fontSize = 12.sp),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1798,49 +1804,55 @@ private fun ExtraKeysBar(
     Row(
         Modifier.fillMaxWidth().background(background).height(rowHeight * rows.size),
     ) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            rows.forEach { row ->
-                Row(Modifier.weight(1f).fillMaxWidth()) {
-                    row.forEach { cell ->
-                        val pluginKey = cell.pluginKey
-                        val busy = pluginKey != null && pluginKeyRunning(pluginKey)
-                        val name = cell.pressed.keys.singleOrNull()
-                        val modifier = name?.takeIf { it in ExtraKeyModifiers }
-                        val scroll = pluginKey == null && scrollPaused != null && cell.pressed.isScrollToggle
-                        val popup = if (pluginKey == null) cell.extra?.popup else null
-                        ExtraKey(
-                            label = if (allCaps) cell.label.uppercase() else cell.label,
-                            active = if (scroll) scrollPaused == true else modifier != null && modifiers?.active(modifier) == true,
-                            scrollToggle = scroll,
-                            activeBackground = activeBackground,
-                            onClick = if (pluginKey == null) {
-                                { onKey(cell.pressed) }
-                            } else {
-                                {
-                                    // Scripts and pages are not session input, so a running AI command
-                                    // or a dropped link does not block them.
-                                    if (!busy) onPluginKey(pluginKey)
-                                }
-                            },
-                            icon = cell.icon,
-                            spokenLabel = when {
-                                scroll -> stringResource(R.string.key_scroll_lock)
-                                pluginKey == null && cell.extra != null -> spokenKeyName(cell.pressed.key)
-                                else -> cell.label.ifEmpty { cell.pluginName }
-                            },
-                            busy = busy,
-                            modifierKey = modifier != null,
-                            repeatable = pluginKey == null && name != null && isRepeatableExtraKey(name),
-                            onLongClick = if (modifier != null && modifiers != null) {
-                                { modifiers.lock(modifier) }
-                            } else {
-                                null
-                            },
-                            popup = popup,
-                            onPopup = { if (popup != null) onKey(popup) },
-                            color = color,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                        )
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+            // Scroll the rows together only when equal-width keys would be too narrow.
+            val minimum = 48.dp * (rows.maxOfOrNull { it.size } ?: 0)
+            val stripScroll = rememberScrollState()
+            val strip = if (minimum > maxWidth) Modifier.horizontalScroll(stripScroll).width(minimum) else Modifier.fillMaxWidth()
+            Column(strip.fillMaxHeight()) {
+                rows.forEach { row ->
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        row.forEach { cell ->
+                            val pluginKey = cell.pluginKey
+                            val busy = pluginKey != null && pluginKeyRunning(pluginKey)
+                            val name = cell.pressed.keys.singleOrNull()
+                            val modifier = name?.takeIf { it in ExtraKeyModifiers }
+                            val scroll = pluginKey == null && scrollPaused != null && cell.pressed.isScrollToggle
+                            val popup = if (pluginKey == null) cell.extra?.popup else null
+                            ExtraKey(
+                                label = if (allCaps) cell.label.uppercase() else cell.label,
+                                active = if (scroll) scrollPaused == true else modifier != null && modifiers?.active(modifier) == true,
+                                scrollToggle = scroll,
+                                activeBackground = activeBackground,
+                                onClick = if (pluginKey == null) {
+                                    { onKey(cell.pressed) }
+                                } else {
+                                    {
+                                        // Scripts and pages are not session input, so a running AI command
+                                        // or a dropped link does not block them.
+                                        if (!busy) onPluginKey(pluginKey)
+                                    }
+                                },
+                                icon = cell.icon,
+                                spokenLabel = when {
+                                    scroll -> stringResource(R.string.key_scroll_lock)
+                                    pluginKey == null && cell.extra != null -> spokenKeyName(cell.pressed.key)
+                                    else -> cell.label.ifEmpty { cell.pluginName }
+                                },
+                                busy = busy,
+                                modifierKey = modifier != null,
+                                repeatable = pluginKey == null && name != null && isRepeatableExtraKey(name),
+                                onLongClick = if (modifier != null && modifiers != null) {
+                                    { modifiers.lock(modifier) }
+                                } else {
+                                    null
+                                },
+                                popup = popup,
+                                onPopup = { if (popup != null) onKey(popup) },
+                                color = color,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                        }
                     }
                 }
             }
