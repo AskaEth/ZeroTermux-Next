@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import dev.zerotermux.common.PAGE_TRANSITION_MS
 import dev.zerotermux.app.AccessServers
 import dev.zerotermux.app.LegacyMigrationHost
+import dev.zerotermux.app.rememberLegacyImport
 import dev.zerotermux.app.Onboarding
 import dev.zerotermux.app.PluginFileOpen
 import dev.zerotermux.app.entryInvalidReasonRes
@@ -202,7 +203,8 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalSystemBarsDark provides systemBars) {
                 ZeroTermuxTheme(appearance.color, dark) {
-                    LegacyMigrationHost(model.legacyMigration)
+                    val onImportLegacy = rememberLegacyImport(model.legacyMigration)
+                    LegacyMigrationHost(model.legacyMigration, onRetry = onImportLegacy)
                     LanguageTransition {
                         AnimatedContent(
                             targetState = onboarded,
@@ -215,7 +217,7 @@ class MainActivity : ComponentActivity() {
                             label = "first run",
                         ) { done ->
                             if (done) {
-                                ZeroTermuxApp(snapshot, ssh, appearance, navigation, sync, dark, isDebugBuild, model)
+                                ZeroTermuxApp(snapshot, ssh, appearance, navigation, sync, dark, isDebugBuild, model, onImportLegacy)
                             } else {
                                 Onboarding(
                                     appearance,
@@ -224,7 +226,7 @@ class MainActivity : ComponentActivity() {
                                     home = navigation.home,
                                     onHome = { model.setNavigation(navigation.copy(home = it)) },
                                     onFinish = model::finishOnboarding,
-                                    onImportLegacy = model.legacyMigration::start,
+                                    onImportLegacy = onImportLegacy,
                                 )
                             }
                         }

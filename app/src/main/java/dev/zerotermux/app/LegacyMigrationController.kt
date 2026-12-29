@@ -1,6 +1,8 @@
 package dev.zerotermux.app
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.util.Log
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.common.plainText
@@ -62,6 +64,7 @@ internal class LegacyMigrationController(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val distributionLabel: (Distribution) -> String = { it.name },
     private val archProbe: () -> ElfArchitecture = { ElfArchitecture.Arm64 },
+    private val sourceProbe: () -> Boolean = { true },
     private val receiveArchive: suspend (File, (String) -> Unit, (Long) -> Unit) -> Unit =
         { target, onReady, onProgress -> LegacyTransfer.receive(target, onReady, onProgress) },
     private val splitArchive: suspend (File, File, ElfArchitecture) -> List<ProbedBackup> =
@@ -77,6 +80,7 @@ internal class LegacyMigrationController(
         serviceContext = context.applicationContext,
         distributionLabel = { context.applicationContext.getString(it.label) },
         archProbe = { EnvironmentExports.deviceArchProbe(context.applicationContext) },
+        sourceProbe = { legacySourceAvailable(context.applicationContext.packageManager) },
         termuxImporter = { id, file, compression, entryPrefix ->
             BackupImportJobs.imports(context.applicationContext)
                 .importTermux(id, file, compression, entryPrefix)
@@ -103,11 +107,17 @@ internal class LegacyMigrationController(
         s is LegacyMigrationState.Waiting || s is LegacyMigrationState.Receiving ||
             s is LegacyMigrationState.Reading || s is LegacyMigrationState.Importing
 
-    fun start() {
+    /** The old ZeroTermux and Termux share com.termux; only a launchable package can run the transfer. */
+    internal fun sourceAvailable(): Boolean = sourceProbe()
+
+    /** Returns true only when the transfer was accepted; busy, closed or missing sources return false. */
+    fun start(): Boolean {
         val workDir: File
         val previousDir: File?
         synchronized(lock) {
-            if (closed || isBusy(mutableState.value) || mutableState.value is LegacyMigrationState.Review) return
+            if (closed || isBusy(mutableState.value) || mutableState.value is LegacyMigrationState.Review) return false
+            // The source may have been uninstalled, disabled or suspended since the entry was shown.
+            if (!sourceAvailable()) return false
             activeJob?.cancel()
             previousDir = currentWorkDir
             workDir = File(stagingRoot(filesDir), "run-${UUID.randomUUID()}")
@@ -171,8 +181,14 @@ internal class LegacyMigrationController(
                 }
             }
         }
-        synchronized(lock) {
-            if (currentWorkDir == workDir && !closed) activeJob = job else job.cancel()
+        return synchronized(lock) {
+            if (currentWorkDir == workDir && !closed) {
+                activeJob = job
+                true
+            } else {
+                job.cancel()
+                false
+            }
         }
     }
 
@@ -218,10 +234,16 @@ internal class LegacyMigrationController(
         synchronized(lock) { if (!closed) activeJob = job else job.cancel() }
     }
 
-    fun dismiss() {
+    fun dismiss() = dismissMatching { true }
+
+    /** Losing the source app must never discard a transfer that already has a sender. */
+    fun dismissIfWaiting() = dismissMatching { it is LegacyMigrationState.Waiting }
+
+    private fun dismissMatching(shouldDismiss: (LegacyMigrationState) -> Boolean) {
         val jobToCancel: Job?
         val dirToClean: File?
         synchronized(lock) {
+            if (!shouldDismiss(mutableState.value)) return
             jobToCancel = activeJob
             activeJob = null
             dirToClean = currentWorkDir
@@ -370,6 +392,20 @@ internal class LegacyMigrationController(
 
     internal companion object {
         private const val TAG = "LegacyMigrationCtrl"
+        const val LEGACY_PACKAGE = "com.termux"
         fun stagingRoot(filesDir: File): File = File(filesDir, "legacy-migration")
     }
+}
+
+/** A suspended package keeps its launch intent but the system refuses to run it; a removed
+ * package fails getApplicationInfo with NameNotFoundException. A force-stopped package can
+ * still be opened by hand, so FLAG_STOPPED must not reject it. */
+private fun legacySourceAvailable(pm: PackageManager): Boolean {
+    if (pm.getLaunchIntentForPackage(LegacyMigrationController.LEGACY_PACKAGE) == null) return false
+    val info = try {
+        pm.getApplicationInfo(LegacyMigrationController.LEGACY_PACKAGE, 0)
+    } catch (_: PackageManager.NameNotFoundException) {
+        return false
+    }
+    return info.flags and ApplicationInfo.FLAG_SUSPENDED == 0
 }

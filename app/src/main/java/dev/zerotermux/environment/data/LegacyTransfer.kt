@@ -85,7 +85,6 @@ internal object LegacyTransfer {
             serverSocket.reuseAddress = true
             serverSocket.bind(InetSocketAddress(loopback, 0), 4)
 
-            onProgress(0L)
             onReady(buildCommand(serverSocket.localPort, clientToken, serverToken))
 
             val client = awaitVerifiedClient(
@@ -98,6 +97,9 @@ internal object LegacyTransfer {
             )
             // Enforce one-shot transfer by closing the listener once a verified sender connects.
             closeQuietly(serverSocket)
+            // Receiving starts when a verified sender is about to be confirmed, not on the
+            // first payload byte; before that only the waiting command may be shown.
+            onProgress(0L)
 
             try {
                 client.soTimeout = streamTimeoutMs

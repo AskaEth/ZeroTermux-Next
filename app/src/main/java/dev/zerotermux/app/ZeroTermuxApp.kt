@@ -224,6 +224,7 @@ internal fun ZeroTermuxApp(
     dark: Boolean,
     isDebugBuild: Boolean,
     model: PrototypeViewModel,
+    onImportLegacy: (() -> Boolean)?,
 ) {
     // Returning from the background restores the exact page through saved state; a fresh launch
     // opens the start page, where the home offers a one-line way back to the last session.
@@ -1652,6 +1653,7 @@ internal fun ZeroTermuxApp(
                     Page.Sync, Page.SshKeys, Page.SshKeyDetail, Page.About, Page.Licenses, Page.LicenseDetail, Page.Ai,
                     Page.RuntimeProfiles, Page.RuntimeProfileDetail, Page.TerminalSettings, Page.Community, Page.Appearance, Page.TerminalColors, Page.AccessTemplates, Page.AccessTemplateDetail,
                     Page.Mcp, Page.McpService, Page.McpServicePermission, Page.RemoteAccess, Page.RemoteAccessPermission -> SettingsRoute(
+                        onImportLegacy = onImportLegacy,
                         page = key.page,
                         keyId = key.itemId,
                         nav = nav,
@@ -2042,7 +2044,7 @@ internal fun ZeroTermuxApp(
                             showAdd = showAdd,
                             onShowAdd = { showAdd = it },
                             onCreate = { nav.page = Page.Creation },
-                            onImportLegacy = model.legacyMigration::start,
+                            onImportLegacy = onImportLegacy,
                             recommended = recommendedPackage,
                             onInstallRecommended = { pkg ->
                                 nav.createFor = pkg.distribution

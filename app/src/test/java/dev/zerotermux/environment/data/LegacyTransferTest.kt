@@ -472,6 +472,47 @@ class LegacyTransferTest {
     }
 
     @Test
+    fun reportsReceivingOnlyAfterVerifiedSenderConnects() = runBlocking {
+        val target = File(temporaryFolder.newFolder("dest8"), "recv.tar")
+        val progress = CopyOnWriteArrayList<Long>()
+        val readyCommand = CompletableDeferred<String>()
+
+        val receiver = async(Dispatchers.IO) {
+            try {
+                LegacyTransfer.receive(
+                    target = target,
+                    onReady = { readyCommand.complete(it) },
+                    onProgress = { bytes -> progress += bytes },
+                    acceptTimeoutMs = 10_000,
+                    handshakeTimeoutMs = 2_000,
+                )
+            } catch (_: IOException) {
+                // 已验证的发送端在传输前断开，半包文件必须被删除。
+            }
+        }
+
+        val command = withTimeout(5_000) { readyCommand.await() }
+        // 没有已验证客户端时不得回报接收进度。
+        delay(150)
+        assertTrue("未验证连接前不应有进度回调", progress.isEmpty())
+
+        val port = extractPort(command)
+        val clientToken = extractClientToken(command)
+        Socket(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port).use { sock ->
+            sock.soTimeout = 5_000
+            sock.getOutputStream().write((clientToken + "\n").toByteArray(Charsets.US_ASCII))
+            sock.getOutputStream().flush()
+            // 读到服务端确认行即表示客户端已通过校验。
+            val line = sock.getInputStream().bufferedReader().readLine()
+            assertFalse(line.isNullOrEmpty())
+        }
+
+        withTimeout(5_000) { receiver.await() }
+        assertEquals(listOf(0L), progress.toList())
+        assertFalse("未完成传输不应保留目标文件", target.exists())
+    }
+
+    @Test
     fun mapsEnospcToLegacySpaceException() {
         val enospc = LegacyTransfer.mapWriteException(IOException("write failed: ENOSPC (No space left on device)"))
         assertTrue(enospc is LegacySpaceException)

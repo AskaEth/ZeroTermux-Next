@@ -113,7 +113,7 @@ internal fun EnvironmentHome(
     showAdd: Boolean,
     onShowAdd: (Boolean) -> Unit,
     onCreate: () -> Unit,
-    onImportLegacy: () -> Unit,
+    onImportLegacy: (() -> Boolean)?,
     /** The catalog's recommended package for the first-run card; null offers no install button. */
     recommended: CatalogRootfs?,
     onInstallRecommended: (CatalogRootfs) -> Unit,
@@ -339,7 +339,7 @@ private fun FirstRunCard(
     recommended: CatalogRootfs?,
     onInstallRecommended: (CatalogRootfs) -> Unit,
     onOtherDistribution: () -> Unit,
-    onImportLegacy: () -> Unit,
+    onImportLegacy: (() -> Boolean)?,
     onAddTermux: () -> Unit,
     onAddSsh: () -> Unit,
     catalogConfigured: Boolean,
@@ -398,8 +398,12 @@ private fun FirstRunCard(
             if (local && !catalogConfigured) {
                 AppActionRow(stringResource(R.string.from_local), onOtherDistribution, icon = R.drawable.ic_file_import)
             }
-            if (local) {
-                AppActionRow(stringResource(R.string.import_legacy_title), onImportLegacy, icon = R.drawable.ic_file_import)
+            Reveal(visible = local && onImportLegacy != null) {
+                AppActionRow(
+                    stringResource(R.string.import_legacy_title),
+                    onClick = { onImportLegacy?.invoke() },
+                    icon = R.drawable.ic_file_import,
+                )
             }
             if (ssh && !display.sshFirst) AppActionRow(stringResource(R.string.add_ssh_host), onAddSsh, icon = R.drawable.ic_add)
         }

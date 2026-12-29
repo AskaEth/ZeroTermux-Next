@@ -99,7 +99,7 @@ class RootManagerDetectionTest {
     }
 
     @Test
-    fun `manifest queries package list matches known root managers`() {
+    fun `manifest queries package list matches root managers, own plugins and migration source`() {
         val manifestFile = listOf(
             "src/main/AndroidManifest.xml",
             "app/src/main/AndroidManifest.xml",
@@ -121,13 +121,16 @@ class RootManagerDetectionTest {
             }
         }
 
-        // Root managers, plus this app's own plugin packages (dev.zerotermux.*) so that the
-        // Termux environment can read the plugins' versions. Nothing else may be declared.
-        val expectedPackages = KNOWN_ROOT_MANAGERS.map { it.packageName }.toSet()
+        // Root managers, this app's own plugin packages (dev.zerotermux.*) so that the Termux
+        // environment can read the plugins' versions, and com.termux: the old ZeroTermux and
+        // Termux share the package, so migration can tell whether the source app can open.
+        // com.termux is not a root manager. Nothing else may be declared.
+        val expectedPackages = KNOWN_ROOT_MANAGERS.map { it.packageName }.toSet() + "com.termux"
         val ownPlugins = declaredPackages.filter { it.startsWith("dev.zerotermux.") }.toSet()
         assertEquals(expectedPackages, declaredPackages - ownPlugins)
         assertTrue("the Termux:API plugin must be declared", "dev.zerotermux.api" in ownPlugins)
         assertTrue("only dev.zerotermux plugin packages may be added", ownPlugins.all { it.matches(Regex("dev\\.zerotermux\\.[a-z]+")) })
+        assertTrue("the migration source com.termux must be declared", "com.termux" in declaredPackages)
     }
 
     @Test

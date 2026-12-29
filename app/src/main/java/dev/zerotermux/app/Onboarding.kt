@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.heading
 import dev.zerotermux.common.keepWordsTogether
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.Reveal
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
@@ -100,7 +101,7 @@ internal fun Onboarding(
     home: HomeDisplaySettings,
     onHome: (HomeDisplaySettings) -> Unit,
     onFinish: () -> Unit,
-    onImportLegacy: () -> Unit,
+    onImportLegacy: (() -> Boolean)?,
 ) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     var reading by rememberSaveable { mutableStateOf(false) }
@@ -148,10 +149,12 @@ internal fun Onboarding(
             ) {
                 when (shown) {
                     OnboardingStep.Welcome -> {
-                        ActionTextButton(onClick = {
-                            importAfterStatement = true
-                            index = OnboardingStep.Statement.ordinal
-                        }) { Text(stringResource(R.string.import_legacy_title)) }
+                        Reveal(visible = onImportLegacy != null) {
+                            ActionTextButton(onClick = {
+                                importAfterStatement = true
+                                index = OnboardingStep.Statement.ordinal
+                            }) { Text(stringResource(R.string.import_legacy_title)) }
+                        }
                         Button(onClick = {
                             importAfterStatement = false
                             index = OnboardingStep.Statement.ordinal
@@ -162,9 +165,8 @@ internal fun Onboarding(
                             Text(stringResource(R.string.onboarding_exit))
                         }
                         Button(onClick = {
-                            if (importAfterStatement) {
+                            if (importAfterStatement && onImportLegacy?.invoke() == true) {
                                 onFinish()
-                                onImportLegacy()
                             } else {
                                 index = OnboardingStep.Personalize.ordinal
                             }

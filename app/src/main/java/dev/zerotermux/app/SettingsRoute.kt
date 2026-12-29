@@ -114,6 +114,7 @@ internal fun settingsTitle(page: Page): String = when (page) {
 
 @Composable
 internal fun SettingsRoute(
+    onImportLegacy: (() -> Boolean)?,
     page: Page,
     keyId: String?,
     nav: AppNavigation,
@@ -641,13 +642,15 @@ internal fun SettingsRoute(
                     onAuthComplete = model.syncService::clearAuthRequest,
                     onAuthClose = model.syncService::clearAuthRequest,
                     extraItems = {
-                        item(key = "legacy-import") {
-                            RowGroup(null) {
-                                AppActionRow(
-                                    stringResource(R.string.import_legacy_title),
-                                    model.legacyMigration::start,
-                                    icon = R.drawable.ic_file_import,
-                                )
+                        if (onImportLegacy != null) {
+                            item(key = "legacy-import") {
+                                RowGroup(null, modifier = Modifier.animateItem()) {
+                                    AppActionRow(
+                                        stringResource(R.string.import_legacy_title),
+                                        onClick = { onImportLegacy() },
+                                        icon = R.drawable.ic_file_import,
+                                    )
+                                }
                             }
                         }
                         fullBackupItems()

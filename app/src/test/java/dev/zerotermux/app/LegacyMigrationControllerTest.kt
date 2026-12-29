@@ -21,6 +21,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -103,7 +104,7 @@ class LegacyMigrationControllerTest {
             },
         )
 
-        controller.start()
+        assertTrue(controller.start())
         val review = awaitState<LegacyMigrationState.Review>(controller.state)
         // 错误架构项被拒绝且临时文件已删除，其余 3 项进入 Review
         assertEquals(3, review.items.size)
@@ -161,7 +162,7 @@ class LegacyMigrationControllerTest {
                 )
             },
         )
-        archCtrl.start()
+        assertTrue(archCtrl.start())
         val failedArch = awaitState<LegacyMigrationState.Failed>(archCtrl.state)
         assertEquals(
             BackupInspection.ArchMismatch(ElfArchitecture.X86_64, ElfArchitecture.Arm64),
@@ -179,7 +180,7 @@ class LegacyMigrationControllerTest {
                 throw SocketTimeoutException("expired")
             },
         )
-        timeoutCtrl.start()
+        assertTrue(timeoutCtrl.start())
         awaitState<LegacyMigrationState.Expired>(timeoutCtrl.state)
         assertEquals(0, LegacyMigrationController.stagingRoot(filesDir).listFiles()?.size ?: 0)
 
@@ -193,7 +194,7 @@ class LegacyMigrationControllerTest {
                 throw IOException("broken pipe")
             },
         )
-        ioCtrl.start()
+        assertTrue(ioCtrl.start())
         val failedIo = awaitState<LegacyMigrationState.Failed>(ioCtrl.state)
         assertEquals(BackupInspection.Unreadable, failedIo.reason)
         assertEquals(0, LegacyMigrationController.stagingRoot(filesDir).listFiles()?.size ?: 0)
@@ -238,13 +239,13 @@ class LegacyMigrationControllerTest {
             },
         )
 
-        controller.start()
+        assertTrue(controller.start())
         assertTrue(started.await(5, TimeUnit.SECONDS))
         val waiting = awaitState<LegacyMigrationState.Waiting>(controller.state)
         assertEquals("one-time-cmd", waiting.command)
 
         // 进行中重复 start 与 importSelected 均忽略
-        controller.start()
+        assertFalse(controller.start())
         controller.importSelected(setOf(0))
         assertEquals(LegacyMigrationState.Waiting("one-time-cmd"), controller.state.value)
 
@@ -260,7 +261,165 @@ class LegacyMigrationControllerTest {
 
         // close 后不再接受 start
         controller.close()
-        controller.start()
+        assertFalse(controller.start())
+        assertEquals(LegacyMigrationState.Idle, controller.state.value)
+    }
+
+    @Test
+    fun startWithoutLaunchableSourceStaysIdle() = runBlocking {
+        val backend = RecordingBackend()
+        var receiveCalls = 0
+        val controller = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            sourceProbe = { false },
+            receiveArchive = { _, onReady, _ ->
+                receiveCalls++
+                onReady("cmd")
+            },
+        )
+
+        assertFalse(controller.sourceAvailable())
+        assertFalse(controller.start())
+        assertFalse(controller.start())
+        assertEquals(LegacyMigrationState.Idle, controller.state.value)
+        assertEquals(0, receiveCalls)
+        assertEquals(0, LegacyMigrationController.stagingRoot(filesDir).listFiles()?.size ?: 0)
+    }
+
+    @Test
+    fun startRechecksSourceBeforeRetrying() = runBlocking {
+        val backend = RecordingBackend()
+        val probe = AtomicBoolean(true)
+        val gate = CompletableDeferred<Unit>()
+        var receiveCalls = 0
+        val controller = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            sourceProbe = { probe.get() },
+            receiveArchive = { _, onReady, _ ->
+                receiveCalls++
+                onReady("cmd-$receiveCalls")
+                if (receiveCalls == 1) throw IOException("broken pipe")
+                gate.await()
+            },
+        )
+
+        assertTrue(controller.sourceAvailable())
+        assertTrue(controller.start())
+        val failed = awaitState<LegacyMigrationState.Failed>(controller.state)
+        assertEquals(BackupInspection.Unreadable, failed.reason)
+        assertEquals(1, receiveCalls)
+
+        // 来源在重试前消失：不得新开传输，停留在上次的失败上。
+        probe.set(false)
+        assertFalse(controller.sourceAvailable())
+        assertFalse(controller.start())
+        assertEquals(failed, controller.state.value)
+        assertEquals(1, receiveCalls)
+
+        // 来源恢复后同一入口可以重试并再次接收。
+        probe.set(true)
+        assertTrue(controller.start())
+        awaitWaitingCommand(controller.state, "cmd-2")
+        assertEquals(2, receiveCalls)
+
+        controller.dismiss()
+        assertEquals(LegacyMigrationState.Idle, controller.state.value)
+    }
+
+    @Test
+    fun sourceLossDuringTransferDoesNotInterruptIt() = runBlocking {
+        val backend = RecordingBackend()
+        val probe = AtomicBoolean(true)
+        val started = CountDownLatch(1)
+        val gate = CompletableDeferred<Unit>()
+        val controller = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            sourceProbe = { probe.get() },
+            receiveArchive = { target, onReady, onProgress ->
+                onReady("cmd")
+                onProgress(1)
+                started.countDown()
+                gate.await()
+                target.writeText("archive")
+            },
+            splitArchive = { _, outputDir, _ ->
+                val item = File(outputDir, "debian.tar").apply { writeText("d") }
+                listOf(ProbedBackup(distroInspection("Debian"), item, "debian.tar"))
+            },
+        )
+
+        assertTrue(controller.start())
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        assertEquals(LegacyMigrationState.Receiving(1), controller.state.value)
+
+        // 接收途中来源消失不能丢弃已在传输的数据，被拒绝的 start 也不能改状态。
+        probe.set(false)
+        assertFalse(controller.sourceAvailable())
+        assertFalse(controller.start())
+        assertEquals(LegacyMigrationState.Receiving(1), controller.state.value)
+        gate.complete(Unit)
+
+        val review = awaitState<LegacyMigrationState.Review>(controller.state)
+        assertEquals(1, review.items.size)
+        controller.dismiss()
+        assertEquals(LegacyMigrationState.Idle, controller.state.value)
+    }
+
+    @Test
+    fun dismissIfWaitingOnlyCancelsBeforeSenderConnects() = runBlocking {
+        val backend = RecordingBackend()
+        val waitingGate = CompletableDeferred<Unit>()
+        val receivingGate = CompletableDeferred<Unit>()
+        val controller = LegacyMigrationController(
+            backend = backend,
+            scope = testScope,
+            filesDir = filesDir,
+            receiveArchive = { target, onReady, onProgress ->
+                onReady("cmd")
+                waitingGate.await()
+                onProgress(64)
+                receivingGate.await()
+                target.writeText("archive")
+            },
+            splitArchive = { _, outputDir, _ ->
+                val item = File(outputDir, "debian.tar").apply { writeText("d") }
+                listOf(ProbedBackup(distroInspection("Debian"), item, "debian.tar"))
+            },
+        )
+
+        // 发送端未连接（Waiting）时可以取消并清理暂存目录。
+        assertTrue(controller.start())
+        awaitWaitingCommand(controller.state, "cmd")
+        controller.dismissIfWaiting()
+        assertEquals(LegacyMigrationState.Idle, controller.state.value)
+        withTimeout(TEST_TIMEOUT_MS) {
+            while ((LegacyMigrationController.stagingRoot(filesDir).listFiles()?.size ?: 0) > 0) {
+                delay(20)
+            }
+        }
+
+        // 客户端已验证进入接收后，同一入口不得清掉已接收内容。
+        assertTrue(controller.start())
+        awaitWaitingCommand(controller.state, "cmd")
+        waitingGate.complete(Unit)
+        val receiving = awaitState<LegacyMigrationState.Receiving>(controller.state)
+        assertEquals(64L, receiving.bytes)
+        controller.dismissIfWaiting()
+        assertEquals(LegacyMigrationState.Receiving(64), controller.state.value)
+
+        receivingGate.complete(Unit)
+        val review = awaitState<LegacyMigrationState.Review>(controller.state)
+        assertEquals(1, review.items.size)
+        // Review 同样不在 Waiting，选择结果保持不变。
+        controller.dismissIfWaiting()
+        assertEquals(review, controller.state.value)
+        controller.dismiss()
         assertEquals(LegacyMigrationState.Idle, controller.state.value)
     }
 
@@ -277,6 +436,21 @@ class LegacyMigrationControllerTest {
         termuxOffered = false,
         createdAt = null,
     )
+
+    private suspend fun awaitWaitingCommand(
+        flow: StateFlow<LegacyMigrationState>,
+        command: String,
+    ): LegacyMigrationState.Waiting = withTimeout(TEST_TIMEOUT_MS) {
+        while (true) {
+            val value = flow.value
+            if (value is LegacyMigrationState.Waiting && value.command == command) {
+                return@withTimeout value
+            }
+            delay(15)
+        }
+        @Suppress("UNREACHABLE_CODE")
+        error("unreachable")
+    }
 
     private suspend inline fun <reified T : LegacyMigrationState> awaitState(
         flow: StateFlow<LegacyMigrationState>,

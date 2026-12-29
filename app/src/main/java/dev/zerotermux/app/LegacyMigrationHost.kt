@@ -1,5 +1,10 @@
 package dev.zerotermux.app
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PatternMatcher
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +21,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
@@ -31,8 +38,52 @@ import dev.zerotermux.environment.BackupInspection
 import dev.zerotermux.environment.formatBytes
 import dev.zerotermux.environment.label
 
+/** One action for all three entry points, including when the source changes in split screen. */
 @Composable
-internal fun LegacyMigrationHost(controller: LegacyMigrationController) {
+internal fun rememberLegacyImport(controller: LegacyMigrationController): (() -> Boolean)? {
+    val context = LocalContext.current
+    var available by remember(controller) { mutableStateOf(controller.sourceAvailable()) }
+    LifecycleResumeEffect(context, controller) {
+        fun refresh() {
+            available = controller.sourceAvailable()
+            // Once receiving has begun, the archive can finish independently of the sender.
+            if (!available) controller.dismissIfWaiting()
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_PACKAGE_REMOVED &&
+                    intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                ) return
+                refresh()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+            addDataSchemeSpecificPart(LegacyMigrationController.LEGACY_PACKAGE, PatternMatcher.PATTERN_LITERAL)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Suspension broadcasts carry a package list instead of a package URI.
+        val suspension = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGES_SUSPENDED)
+            addAction(Intent.ACTION_PACKAGES_UNSUSPENDED)
+        }
+        ContextCompat.registerReceiver(context, receiver, suspension, ContextCompat.RECEIVER_NOT_EXPORTED)
+        refresh()
+        onPauseOrDispose { context.unregisterReceiver(receiver) }
+    }
+    if (!available) return null
+    return {
+        val started = controller.start()
+        if (!started) available = controller.sourceAvailable()
+        started
+    }
+}
+
+@Composable
+internal fun LegacyMigrationHost(controller: LegacyMigrationController, onRetry: (() -> Boolean)?) {
     val state by controller.state.collectAsStateWithLifecycle()
     if (state == LegacyMigrationState.Idle) return
     val review = state as? LegacyMigrationState.Review
@@ -136,7 +187,9 @@ internal fun LegacyMigrationHost(controller: LegacyMigrationController) {
                         }
                     }
                     is LegacyMigrationState.Failed, LegacyMigrationState.Expired ->
-                        ActionTextButton(onClick = controller::start) { Text(stringResource(R.string.retry)) }
+                        Reveal(visible = onRetry != null) {
+                            ActionTextButton(onClick = { onRetry?.invoke() }) { Text(stringResource(R.string.retry)) }
+                        }
                     is LegacyMigrationState.Submitted ->
                         ActionTextButton(onClick = controller::dismiss) { Text(stringResource(R.string.close)) }
                     else -> Unit
