@@ -59,6 +59,9 @@ internal class TerminalRuntime(
      */
     private val termux: Boolean = termuxView != null
 
+    // The original and plugin-rendered views share the session's scroll policy.
+    var autoScrollDisabled by mutableStateOf(false)
+
     /** Which output the display emulator is parsing right now; see [writeDisplay]. Main thread only. */
     private enum class Feed {
         /** Output as the session wrote it, also fed to the text model. */

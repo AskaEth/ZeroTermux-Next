@@ -1,0 +1,224 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt b/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
+index a775e31..05ae25e 100644
+--- a/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
++++ b/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
+@@ -17,8 +17,13 @@ internal class ScrollbackHistory(val limit: Int) {
+     private var size = 0
+     private var published: List<TerminalLine>? = emptyList()
+ 
++    /** Cumulative net lines pushed into history since creation or the last [clear]. */
++    var totalPushed: Long = 0L
++        private set
++
+     fun append(line: TerminalLine) {
+         if (limit == 0) return
++        totalPushed++
+         val slot = (head + size) % PAGE_SIZE
+         if (pages.isEmpty() || slot == 0) pages.addLast(Page())
+         val tail = pages.last()
+@@ -58,6 +63,7 @@ internal class ScrollbackHistory(val limit: Int) {
+ 
+     fun removeLast() {
+         check(size > 0)
++        totalPushed = (totalPushed - 1L).coerceAtLeast(0L)
+         if (--size == 0) {
+             clear()
+         } else {
+@@ -76,6 +82,7 @@ internal class ScrollbackHistory(val limit: Int) {
+         pages.clear()
+         head = 0
+         size = 0
++        totalPushed = 0L
+         published = emptyList()
+     }
+ 
+diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+index f9575f7..1d3d982 100644
+--- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
++++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+@@ -392,6 +392,9 @@ private fun DrawScope.drawScrollbar(history: Int, rows: Int, scrollbackPosition:
+  *                    terminal's background color; Unspecified keeps the inverted-cell cursor.
+  * @param cursorBlinkRateMillis Interval of one blink phase while the cursor blinks.
+  * @param scrollbar Shows a scroll position bar while the view is in history; null shows none.
++ * @param autoScrollDisabled When true, freezes the viewport on its current content (even at the bottom)
++ *     when new output arrives and skips jumping to the bottom on keyboard input. Turning it back to false
++ *     jumps back to the bottom.
+  */
+ @Composable
+ fun Terminal(
+@@ -436,6 +439,7 @@ fun Terminal(
+     cursorColor: Color = Color.Unspecified,
+     cursorBlinkRateMillis: Long = CURSOR_BLINK_RATE_MS,
+     scrollbar: TerminalScrollbar? = null,
++    autoScrollDisabled: Boolean = false,
+ ) {
+     if (LocalInspectionMode.current) {
+         TerminalPreview(modifier, backgroundColor, foregroundColor)
+@@ -485,6 +489,7 @@ fun Terminal(
+         cursorColor = cursorColor,
+         cursorBlinkRateMillis = cursorBlinkRateMillis,
+         scrollbar = scrollbar,
++        autoScrollDisabled = autoScrollDisabled,
+     )
+ }
+ 
+@@ -601,6 +606,7 @@ internal fun TerminalWithAccessibility(
+     cursorColor: Color = Color.Unspecified,
+     cursorBlinkRateMillis: Long = CURSOR_BLINK_RATE_MS,
+     scrollbar: TerminalScrollbar? = null,
++    autoScrollDisabled: Boolean = false,
+ ) {
+     if (terminalEmulator !is TerminalEmulatorImpl) {
+         Box(
+@@ -625,6 +631,7 @@ internal fun TerminalWithAccessibility(
+     val currentOnHyperlinkClick by rememberUpdatedState(onHyperlinkClick)
+     val currentOnInterceptKey by rememberUpdatedState(onInterceptKey)
+     val currentKeyboardEnabled by rememberUpdatedState(keyboardEnabled)
++    val currentAutoScrollDisabled by rememberUpdatedState(autoScrollDisabled)
+ 
+     val density = LocalDensity.current
+     val haptic = LocalHapticFeedback.current
+@@ -640,7 +647,7 @@ internal fun TerminalWithAccessibility(
+     val commandEditor = remember(terminalEmulator) { ComposeMode() }
+ 
+     // Observe terminal state via StateFlow
+-    val liveScreenState = rememberTerminalScreenState(terminalEmulator)
++    val liveScreenState = rememberTerminalScreenState(terminalEmulator) { currentAutoScrollDisabled }
+     val retainedAccessibilityState = accessibilityState ?: remember(terminalEmulator) { TerminalAccessibilityState() }
+     val review = remember(terminalEmulator, retainedAccessibilityState) {
+         retainedAccessibilityState.bindTo(terminalEmulator)
+@@ -1131,6 +1138,16 @@ internal fun TerminalWithAccessibility(
+         onScrollControllerAvailable?.invoke(scrollController)
+     }
+ 
++    // Jump to bottom only on true -> false transitions of autoScrollDisabled
++    val currentScrollController by rememberUpdatedState(scrollController)
++    var wasAutoScrollDisabled by remember(screenState) { mutableStateOf(autoScrollDisabled) }
++    LaunchedEffect(screenState, autoScrollDisabled) {
++        if (wasAutoScrollDisabled && !autoScrollDisabled) {
++            currentScrollController.scrollToBottom()
++        }
++        wasAutoScrollDisabled = autoScrollDisabled
++    }
++
+     // Sync compose mode active state to ImeInputView so onCreateInputConnection returns the
+     // correct outAttrs (and restartInput is called to apply the change).
+     LaunchedEffect(composeMode.isActive, imeInputView) {
+@@ -1152,9 +1169,11 @@ internal fun TerminalWithAccessibility(
+     // Setup keyboard input callback to reset scroll position
+     LaunchedEffect(screenState, scrollOffset) {
+         keyboardHandler.onInputProcessed = {
+-            screenState.scrollToBottom()
+-            coroutineScope.launch {
+-                scrollOffset.snapTo(0f)
++            if (!currentAutoScrollDisabled) {
++                screenState.scrollToBottom()
++                coroutineScope.launch {
++                    scrollOffset.snapTo(0f)
++                }
+             }
+         }
+     }
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+index d57cb4e..1d42fba 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+@@ -1495,6 +1495,7 @@ internal class TerminalEmulatorImpl(
+             sequenceNumber = sequenceNumber++,
+             alternateScreen = isAltScreenActive,
+             hasImageAssets = hasImages,
++            scrollbackTotalPushed = scrollback.totalPushed,
+         )
+     }
+ 
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalScreenState.kt b/lib/src/main/java/org/connectbot/terminal/TerminalScreenState.kt
+index 7087033..07735bf 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalScreenState.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalScreenState.kt
+@@ -46,6 +46,12 @@ import kotlinx.coroutines.withContext
+ @Stable
+ internal class TerminalScreenState(
+     initialSnapshot: TerminalSnapshot,
++    /**
++     * Read when a snapshot at the bottom receives new scrollback lines; when it
++     * returns true, the view freezes on its current content instead of staying
++     * at the bottom. Scrolled-up positions (> 0) always follow their content.
++     */
++    private val freezeAtBottom: () -> Boolean = { false },
+ ) {
+ 
+     private var cachedSequenceNumber = -1L
+@@ -195,23 +201,29 @@ internal class TerminalScreenState(
+      * When a user is scrolled up reading history and new content arrives (or a
+      * resize / reconnect changes the scrollback size), the content at their
+      * current viewport must stay visible. That requires adjusting
+-     * [scrollbackPosition] by the delta between old and new scrollback sizes —
+-     * otherwise the visible lines shift with each update.
++     * [scrollbackPosition] by the delta between old and new scrollback cursors
++     * (using [TerminalSnapshot.effectiveScrollbackCursor] so a full bounded
++     * history still registers net growth) — otherwise the visible lines shift
++     * with each update.
+      *
+-     * A user already at the bottom ([scrollbackPosition] == 0) stays at the
+-     * bottom by definition and needs no adjustment.
++     * A user at the bottom ([scrollbackPosition] == 0) stays at the bottom
++     * unless [freezeAtBottom] holds when new scrollback lines arrive, in which
++     * case [scrollbackPosition] shifts away from 0 to keep the current view
++     * frozen on screen.
+      *
+      * @param newSnapshot The new snapshot to use
+      */
+     internal fun updateSnapshot(newSnapshot: TerminalSnapshot) {
+-        val oldScrollbackSize = snapshot.scrollback.size
++        val oldSnapshot = snapshot
+         val newScrollbackSize = newSnapshot.scrollback.size
+-        onSnapshotChanged?.invoke(snapshot, newSnapshot)
++        onSnapshotChanged?.invoke(oldSnapshot, newSnapshot)
+         snapshot = newSnapshot
+         TerminalFrameTrace.applied(newSnapshot)
++        val delta = newSnapshot.effectiveScrollbackCursor() - oldSnapshot.effectiveScrollbackCursor()
+         if (scrollbackPosition != 0) {
+-            val delta = newScrollbackSize - oldScrollbackSize
+-            scrollbackPosition = (scrollbackPosition + delta).coerceIn(0, newScrollbackSize)
++            scrollbackPosition = (scrollbackPosition + delta).coerceIn(0L, newScrollbackSize.toLong()).toInt()
++        } else if (delta > 0L && freezeAtBottom()) {
++            scrollbackPosition = delta.coerceIn(0L, newScrollbackSize.toLong()).toInt()
+         }
+     }
+ }
+@@ -222,7 +234,10 @@ internal class PreparedLine(val contextual: ShapedLine?, val drawing: ShapedLine
+ @Composable
+ internal fun rememberTerminalScreenState(
+     terminalEmulator: TerminalEmulatorImpl,
+-): TerminalScreenState = remember(terminalEmulator) { TerminalScreenState(terminalEmulator.snapshot.value) }
++    freezeAtBottom: () -> Boolean = { false },
++): TerminalScreenState = remember(terminalEmulator) {
++    TerminalScreenState(terminalEmulator.snapshot.value, freezeAtBottom)
++}
+ 
+ @Composable
+ internal fun TerminalScreenState.observeViewport(
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalSnapshot.kt b/lib/src/main/java/org/connectbot/terminal/TerminalSnapshot.kt
+index d0d5411..60c928f 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalSnapshot.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalSnapshot.kt
+@@ -66,7 +66,19 @@ internal data class TerminalSnapshot(
+     val sequenceNumber: Long,
+     val alternateScreen: Boolean = false,
+     val hasImageAssets: Boolean = false,
++    val scrollbackTotalPushed: Long = 0L,
+ ) {
++    /**
++     * Monotonic scrollback end position used for delta tracking even when a full
++     * bounded history evicts an old line for every new line appended. Falls back
++     * to [scrollback].size for synthetic snapshots that omit [scrollbackTotalPushed].
++     */
++    internal fun effectiveScrollbackCursor(): Long =
++        if (scrollbackTotalPushed > 0L || scrollback.isEmpty()) {
++            scrollbackTotalPushed
++        } else {
++            scrollback.size.toLong()
++        }
+     fun getLine(index: Int): TerminalLine = if (index < scrollback.size) {
+         scrollback[index]
+     } else {

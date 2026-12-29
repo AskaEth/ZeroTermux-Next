@@ -648,7 +648,7 @@ internal fun TerminalScreen(
                     "KEYBOARD" -> toggleKeyboard()
                     "DRAWER" -> showSessions = true
                     "PASTE" -> paste(current.key)
-                    // SCROLL (toggle the auto scroll) needs termlib support that is not in place yet.
+                    "SCROLL" -> runtime?.let { it.autoScrollDisabled = !it.autoScrollDisabled }
                 }
             } else {
                 input += name

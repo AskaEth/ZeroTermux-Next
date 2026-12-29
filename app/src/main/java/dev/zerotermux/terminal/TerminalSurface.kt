@@ -247,6 +247,7 @@ internal fun TerminalSurface(
         key(runtime, shown) {
             Terminal(
                 terminalEmulator = shown,
+                autoScrollDisabled = runtime.autoScrollDisabled,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     scaleX = pinchScale
                     scaleY = pinchScale
