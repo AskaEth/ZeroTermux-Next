@@ -1,12 +1,8 @@
 package dev.zerotermux.app
 
-import dev.zerotermux.common.Reveal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +19,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
+import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.CheckRow
+import dev.zerotermux.common.Reveal
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
@@ -42,14 +40,16 @@ internal fun LegacyMigrationHost(controller: LegacyMigrationController) {
     val title = stringResource(R.string.import_legacy_title)
     val copy = rememberCopyConfirmation(LocalContext.current)
     val importing = state == LegacyMigrationState.Importing
-    AlertDialog(
+    AppDialog(
+        dismissOnClickOutside = false,
+        dismissOnBackPress = !importing,
         onDismissRequest = { if (!importing) controller.dismiss() },
         title = { Text(title) },
         text = {
             StateSwap(state, contentKey = { it::class }) { page ->
                 Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     when (page) {
                         LegacyMigrationState.Idle -> Unit
@@ -130,9 +130,11 @@ internal fun LegacyMigrationHost(controller: LegacyMigrationController) {
                             Text(stringResource(if (copied) R.string.copied else R.string.import_legacy_copy))
                         }
                     }
-                    is LegacyMigrationState.Review -> ActionTextButton(
-                        enabled = checked.isNotEmpty(), onClick = { controller.importSelected(checked) },
-                    ) { Text(stringResource(R.string.start_import)) }
+                    is LegacyMigrationState.Review -> Reveal(visible = checked.isNotEmpty()) {
+                        ActionTextButton(onClick = { controller.importSelected(checked) }) {
+                            Text(stringResource(R.string.start_import))
+                        }
+                    }
                     is LegacyMigrationState.Failed, LegacyMigrationState.Expired ->
                         ActionTextButton(onClick = controller::start) { Text(stringResource(R.string.retry)) }
                     is LegacyMigrationState.Submitted ->

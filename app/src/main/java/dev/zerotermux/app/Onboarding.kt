@@ -62,7 +62,8 @@ import androidx.compose.ui.semantics.heading
 import dev.zerotermux.common.keepWordsTogether
 import dev.zerotermux.R
 import dev.zerotermux.common.ActionTextButton
-import dev.zerotermux.common.AppActionRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.SectionHeading
@@ -89,6 +90,7 @@ private enum class OnboardingStep { Welcome, Statement, Personalize, Permissions
  * finishing, so the statement comes back on the next launch; [onFinish] records that the
  * first run is done.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Onboarding(
     appearance: AppearanceSettings,
@@ -102,6 +104,7 @@ internal fun Onboarding(
 ) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     var reading by rememberSaveable { mutableStateOf(false) }
+    var importAfterStatement by rememberSaveable { mutableStateOf(false) }
     val step = OnboardingStep.entries[index]
     // The first run is always hosted by the main activity.
     val activity = checkNotNull(LocalActivity.current)
@@ -134,24 +137,38 @@ internal fun Onboarding(
                     OnboardingStep.Welcome -> Welcome()
                     OnboardingStep.Statement -> Statement(onRead = { reading = true })
                     OnboardingStep.Personalize -> Personalize(appearance, dark, onAppearance, home, onHome)
-                    OnboardingStep.Permissions -> Permissions(onImportLegacy)
+                    OnboardingStep.Permissions -> Permissions()
                 }
             }
             StepDots(index)
-            Row(
+            FlowRow(
                 Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 when (shown) {
-                    OnboardingStep.Welcome -> Button(onClick = { index += 1 }, elevation = null) {
-                        Text(stringResource(R.string.onboarding_next))
+                    OnboardingStep.Welcome -> {
+                        ActionTextButton(onClick = {
+                            importAfterStatement = true
+                            index = OnboardingStep.Statement.ordinal
+                        }) { Text(stringResource(R.string.import_legacy_title)) }
+                        Button(onClick = {
+                            importAfterStatement = false
+                            index = OnboardingStep.Statement.ordinal
+                        }, elevation = null) { Text(stringResource(R.string.onboarding_next)) }
                     }
                     OnboardingStep.Statement -> {
                         ActionTextButton(onClick = { activity.finish() }) {
                             Text(stringResource(R.string.onboarding_exit))
                         }
-                        Button(onClick = { index += 1 }, elevation = null) {
+                        Button(onClick = {
+                            if (importAfterStatement) {
+                                onFinish()
+                                onImportLegacy()
+                            } else {
+                                index = OnboardingStep.Personalize.ordinal
+                            }
+                        }, elevation = null) {
                             Text(stringResource(R.string.onboarding_accept))
                         }
                     }
@@ -353,12 +370,11 @@ private fun Personalize(
 }
 
 @Composable
-private fun Permissions(onImportLegacy: () -> Unit) {
+private fun Permissions() {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp)) {
             StepTitle(stringResource(R.string.permissions))
         }
-        AppActionRow(stringResource(R.string.import_legacy_title), onImportLegacy, icon = R.drawable.ic_file_import)
         PermissionsPage(
             states = rememberPermissionStates(),
             onGrant = rememberPermissionRequester(),
