@@ -837,6 +837,181 @@ class FullBackupTreeTest {
         assertEquals("new", String(Files.readAllBytes(rootConflict.staging.resolve("files/new.txt"))))
     }
 
+    // ---- scratch cleanup mount guard -------------------------------------------
+
+    @Test
+    fun `scratch cleanup keeps every root when the mount table is unreadable or untrusted`() {
+        val root = SwapRoot(temp.newFolder("unreadable").toPath())
+        assertTrue(SwapScratch.clearable(listOf(root), null).isEmpty())
+        // Empty text, blank lines and lines that are not mount entries prove nothing;
+        // reading them as "no mounts" would delete under a live mount.
+        assertTrue(SwapScratch.clearable(listOf(root), "").isEmpty())
+        assertTrue(SwapScratch.clearable(listOf(root), "  \n").isEmpty())
+        assertTrue(SwapScratch.clearable(listOf(root), "not a mounts file\n").isEmpty())
+        assertTrue(SwapScratch.clearable(listOf(root), "tmpfs\n").isEmpty())
+    }
+
+    @Test
+    fun `scratch cleanup removes scratch only when no mount sits on or under it`() {
+        unixOnly()
+        val live = temp.newFolder("clean").toPath()
+        val root = SwapRoot(live)
+        Files.createDirectories(root.staging.resolve("files"))
+        Files.createDirectories(root.old.resolve("files"))
+        val staging = root.staging.toFile().canonicalPath
+        val old = root.old.toFile().canonicalPath
+        val control = root.control.toFile().canonicalPath
+        // Mounts elsewhere do not block.
+        assertEquals(listOf(root), SwapScratch.clearable(listOf(root), "tmpfs /tmp tmpfs rw 0 0\n"))
+        // A mount on the control directory blocks the whole root, staging and old included.
+        assertTrue(SwapScratch.clearable(listOf(root), "tmpfs $control tmpfs rw 0 0\n").isEmpty())
+        // A mount under staging blocks it as well.
+        assertTrue(SwapScratch.clearable(listOf(root), "tmpfs $staging/files/x tmpfs rw 0 0\n").isEmpty())
+        // A mount on old alone blocks the whole root too: one unsafe tree keeps them all.
+        assertTrue(SwapScratch.clearable(listOf(root), "tmpfs $old tmpfs rw 0 0\n").isEmpty())
+        // A same-prefix sibling of the control directory is outside everything probed.
+        assertEquals(listOf(root), SwapScratch.clearable(listOf(root), "tmpfs $control-old/x tmpfs rw 0 0\n"))
+    }
+
+    @Test
+    fun `scratch cleanup sees mounts spelled through an alias and with octal escapes`() {
+        unixOnly()
+        val live = temp.newFolder("alias").toPath()
+        val root = SwapRoot(live)
+        val staging = root.staging.toFile().canonicalPath
+        Files.createDirectories(root.staging.resolve("files"))
+        Files.createDirectories(root.staging.resolve("my dir"))
+        // The mount table may spell the same tree through another alias of the data
+        // directory; only the tail below the package name is common to every spelling.
+        val stagingParts = staging.split('/').filter { it.isNotEmpty() }
+        val tail = stagingParts.takeLast(3).joinToString("/")
+        val aliased = "/data/user/0/$tail/files/proc"
+        assertTrue(SwapScratch.clearable(listOf(root), "fuse $aliased fuse rw 0 0\n").isEmpty())
+        // An escaped space in the mount point resolves before comparing.
+        val escaped = "$staging/my\\040dir/proc"
+        assertTrue(SwapScratch.clearable(listOf(root), "tmpfs $escaped tmpfs rw 0 0\n").isEmpty())
+    }
+
+    @Test
+    fun `scratch cleanup does not follow a staged symbolic link when probing`() {
+        unixOnly()
+        val live = temp.newFolder("linkprobe").toPath()
+        val root = SwapRoot(live)
+        Files.createDirectories(root.staging)
+        val outside = temp.newFolder("outside")
+        Files.createSymbolicLink(root.staging.resolve("link"), outside.toPath())
+        // A mount under the link's target is not under the scratch tree: the link itself
+        // is deleted as a link, so the mount must not keep the cleanup from running.
+        assertEquals(
+            listOf(root),
+            SwapScratch.clearable(listOf(root), "tmpfs ${outside.canonicalPath}/x tmpfs rw 0 0\n"),
+        )
+    }
+
+    @Test
+    fun `scratch cleanup sees an aliased mount even when the scratch directories do not exist`() {
+        unixOnly()
+        val live = temp.newFolder("noscratch").toPath()
+        val root = SwapRoot(live)
+        // Nothing under control exists yet; the table alone must keep the root, because
+        // the check never lists the directories it is about to delete.
+        val aliased = "/data/user/0/${live.fileName}/full-backup/staging/files/proc"
+        assertTrue(SwapScratch.clearable(listOf(root), "fuse $aliased fuse rw 0 0\n").isEmpty())
+        assertEquals(listOf(root), SwapScratch.clearable(listOf(root), "tmpfs /tmp tmpfs rw 0 0\n"))
+    }
+
+    @Test
+    fun `a root the mount guard kept is cleared once a later table shows no mounts`() {
+        unixOnly()
+        val live = temp.newFolder("retry").toPath()
+        val root = SwapRoot(live)
+        val control = root.control.toFile().canonicalPath
+        assertTrue(SwapScratch.clearable(listOf(root), "tmpfs $control tmpfs rw 0 0\n").isEmpty())
+        // The next cleanup pass with a clean table deletes what the earlier one kept.
+        assertEquals(listOf(root), SwapScratch.clearable(listOf(root), "tmpfs /tmp tmpfs rw 0 0\n"))
+    }
+
+    // ---- switch fault injection -------------------------------------------------
+
+    @Test
+    fun `a failed move leaves the journal whole and the next run finishes the switch`() {
+        unixOnly()
+        val live = temp.newFolder("fault").toPath()
+        val root = SwapRoot(live)
+        Files.createDirectories(live.resolve("files"))
+        Files.write(live.resolve("files/old.txt"), "old".toByteArray())
+        Files.createDirectories(root.staging.resolve("files"))
+        Files.write(root.staging.resolve("files/new.txt"), "new".toByteArray())
+        Files.createDirectories(root.staging.resolve("shared_prefs"))
+        var calls = 0
+        val failing = DataSwap(listOf(root)) { from, to ->
+            calls++
+            if (calls == 2) throw IOException("injected move failure")
+            DataSwap.atomicMove(from, to)
+        }
+        failing.writeJournal()
+        try {
+            failing.run()
+            fail("expected the injected failure")
+        } catch (_: IOException) {
+        }
+        // The journal still lists every part; a healthy swap finishes what is left.
+        val retry = DataSwap(listOf(root))
+        assertTrue(retry.run())
+        retry.complete()
+        assertEquals("new", String(Files.readAllBytes(live.resolve("files/new.txt"))))
+        assertTrue(Files.isDirectory(live.resolve("shared_prefs")))
+        assertEquals("old", String(Files.readAllBytes(root.old.resolve("files/old.txt"))))
+    }
+
+    @Test
+    fun `a failed journal write leaves no journal for the cleanup to trip on`() {
+        val root = SwapRoot(temp.newFolder("journal-fail").toPath())
+        Files.createDirectories(root.staging)
+        var calls = 0
+        val swap = DataSwap(listOf(root)) { from, to ->
+            calls++
+            if (calls == 1) throw IOException("injected journal failure")
+            DataSwap.atomicMove(from, to)
+        }
+        try {
+            swap.writeJournal()
+            fail("expected the injected failure")
+        } catch (_: IOException) {
+        }
+        assertFalse(swap.hasJournal())
+    }
+
+    @Test
+    fun `a failed journal rewrite keeps the unrun parts for the next start`() {
+        unixOnly()
+        val data = temp.newFolder("jd").toPath()
+        val external = temp.newFolder("je").toPath()
+        val rootData = SwapRoot(data)
+        val rootExternal = SwapRoot(external)
+        Files.createDirectories(rootData.staging.resolve("files"))
+        Files.createDirectories(rootExternal.staging.resolve("files"))
+        Files.write(rootExternal.staging.resolve("files/e.txt"), "e".toByteArray())
+        // Journal write is call 1, the data root's staged move is call 2, the rewrite is call 3.
+        var calls = 0
+        val swap = DataSwap(listOf(rootData, rootExternal)) { from, to ->
+            calls++
+            if (calls == 3) throw IOException("injected rewrite failure")
+            DataSwap.atomicMove(from, to)
+        }
+        swap.writeJournal()
+        try {
+            swap.run(available = { it == 0 })
+            fail("expected the injected failure")
+        } catch (_: IOException) {
+        }
+        // The rewrite never landed, so the journal still holds both parts whole.
+        val retry = DataSwap(listOf(rootData, rootExternal))
+        assertTrue(retry.run())
+        retry.complete()
+        assertEquals("e", String(Files.readAllBytes(external.resolve("files/e.txt"))))
+    }
+
     // ---- helpers -------------------------------------------------------------
 
     private fun manifest(

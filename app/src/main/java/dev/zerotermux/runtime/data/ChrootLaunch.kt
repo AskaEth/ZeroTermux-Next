@@ -1,5 +1,6 @@
 package dev.zerotermux.runtime.data
 
+import dev.zerotermux.common.MountPoints
 import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.ChrootOptions
 import dev.zerotermux.runtime.ChrootTeardownStep
@@ -262,56 +263,22 @@ internal object ChrootLaunch {
      * counts when it ends with or contains the path's [mountAnchor] tail,
      * which every spelling shares.
      */
-    fun mountsUnder(rootfs: String, mountsText: String): List<String> {
-        val matcher = mountMatcher(rootfs)
-        return parseMountPoints(mountsText)
-            .filter { matcher.relativePath(it) != null }
-    }
+    fun mountsUnder(rootfs: String, mountsText: String): List<String> =
+        MountPoints.mountsUnder(normalizeRootfs(rootfs), mountsText)
 
     /**
      * Parses `/proc/mounts` lines and returns every unescaped mount point field in file order.
      */
     fun parseMountPoints(mountsText: String): List<String> =
-        mountsText.lineSequence()
-            .mapNotNull { line ->
-                val fields = line.trim().split(WHITESPACE)
-                if (fields.size < 2) null else unescapeMountPoint(fields[1])
-            }
-            .toList()
+        MountPoints.parseMountPoints(mountsText)
 
     /**
      * Returns guest-relative display paths ("/" or "/proc", etc.) for every mount in
      * [mountsText] that sits at or under [rootfs], using the same canonical-prefix and
      * [mountAnchor] tail matching as the `ztroot guard` check.
      */
-    fun mountRelativePaths(rootfs: String, mountsText: String): Set<String> {
-        val matcher = mountMatcher(rootfs)
-        return parseMountPoints(mountsText)
-            .mapNotNullTo(LinkedHashSet()) { matcher.relativePath(it) }
-    }
-
-    private fun mountMatcher(rootfs: String): MountMatcher {
-        val root = normalizeRootfs(rootfs)
-        return MountMatcher(root, mountAnchor(root)?.let { "/$it" })
-    }
-
-    private class MountMatcher(
-        private val root: String,
-        private val anchor: String?,
-    ) {
-        private val prefix = "$root/"
-
-        fun relativePath(mountPoint: String): String? = when {
-            mountPoint == root -> "/"
-            mountPoint.startsWith(prefix) -> mountPoint.substring(root.length)
-            anchor == null -> null
-            mountPoint.endsWith(anchor) -> "/"
-            else -> {
-                val idx = mountPoint.indexOf("$anchor/")
-                if (idx >= 0) mountPoint.substring(idx + anchor.length) else null
-            }
-        }
-    }
+    fun mountRelativePaths(rootfs: String, mountsText: String): Set<String> =
+        MountPoints.mountRelativePaths(normalizeRootfs(rootfs), mountsText)
 
     /**
      * The trailing components that identify a path under every spelling
@@ -319,10 +286,7 @@ internal object ChrootLaunch {
      * through the aliases above the package directory, and only the tail below
      * them is common to all spellings. Null when the path has no usable tail.
      */
-    fun mountAnchor(path: String): String? {
-        val parts = path.split('/').filter { it.isNotEmpty() }
-        return if (parts.size < 2) null else parts.takeLast(MOUNT_ANCHOR_PARTS).joinToString("/")
-    }
+    fun mountAnchor(path: String): String? = MountPoints.mountAnchor(path)
 
     /**
      * Host file bound over /etc/resolv.conf when [ChrootOptions.dnsServers]
@@ -426,16 +390,6 @@ internal object ChrootLaunch {
             "DNS server must be a single token: '$server'"
         }
     }
-
-    private val WHITESPACE = Regex("\\s+")
-    private val OCTAL_ESCAPE = Regex("\\\\([0-7]{3})")
-    private const val MOUNT_ANCHOR_PARTS = 4
-
-    /** Resolves the \NNN octal escapes /proc/mounts uses for space, tab, newline and backslash. */
-    private fun unescapeMountPoint(field: String): String =
-        OCTAL_ESCAPE.replace(field) { match ->
-            match.groupValues[1].toInt(8).toChar().toString()
-        }
 
     private val SAFE_SHELL_ARG = Regex("[A-Za-z0-9_@%+=:,./-]+")
 

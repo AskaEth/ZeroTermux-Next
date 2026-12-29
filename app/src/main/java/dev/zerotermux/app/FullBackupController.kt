@@ -287,15 +287,36 @@ internal class FullBackupController private constructor(private val app: Applica
         val held = holdEnvironments()
         val dataRoot = dataRoot()
         val externalRoot = externalRoot()
+        val roots = listOfNotNull(dataRoot, externalRoot)
+        val swap = DataSwap(roots)
         var secretsJson: ByteArray? = null
+        // The journal is the point of no return: once it exists the switch owns staging,
+        // old and the handoff file, and no failure path may delete them again.
+        var committed = false
         try {
             val running = runningCount()
             if (running > 0) {
                 mutableState.value = FullBackupState.ImportFailed(FullBackupError.EnvironmentsRunning(running))
                 return
             }
-            // A crashed earlier import may have left staging behind; start from nothing.
-            clearScratch(listOfNotNull(dataRoot, externalRoot))
+            // An earlier import's switch is still owed; a new one would delete the staging
+            // and old trees its journal still needs, so it waits for the next start instead.
+            if (swap.hasJournal()) {
+                mutableState.value = FullBackupState.ImportFailed(FullBackupError.Storage)
+                return
+            }
+            // The startup cleanup deletes the same directories; it must be over first, and
+            // an interrupted wait leaves them unverified — refuse rather than reuse them.
+            if (!FullBackupStartup.awaitCleanup()) {
+                mutableState.value = FullBackupState.ImportFailed(FullBackupError.Storage)
+                return
+            }
+            // A crashed earlier import may have left scratch behind; start from nothing,
+            // and refuse rather than reuse a directory the cleanup could not remove.
+            if (clearScratch(roots).isNotEmpty()) {
+                mutableState.value = FullBackupState.ImportFailed(FullBackupError.Storage)
+                return
+            }
             Files.createDirectories(dataRoot.staging)
             externalRoot?.let { Files.createDirectories(it.staging) }
             var expected = 1L
@@ -333,22 +354,20 @@ internal class FullBackupController private constructor(private val app: Applica
             // The step is short; held so the page can show it before the next one replaces it.
             Thread.sleep(STAGE_VISIBLE_MS)
             FullBackupStartup.handoff(app, secretsJson, restored.manifest.hasSecrets)
-            DataSwap(listOfNotNull(dataRoot, externalRoot)).writeJournal()
+            swap.writeJournal()
+            committed = true
             mutableState.value = FullBackupState.ImportDone
             restartSoon()
         } catch (e: CancellationException) {
-            clearScratch(listOfNotNull(dataRoot, externalRoot))
-            FullBackupStartup.discardHandoff(app)
+            discardUncommitted(roots, swap, committed)
             mutableState.value = FullBackupState.Idle
         } catch (e: FullBackupException) {
             Log.w(TAG, "import failed", e)
-            clearScratch(listOfNotNull(dataRoot, externalRoot))
-            FullBackupStartup.discardHandoff(app)
+            discardUncommitted(roots, swap, committed)
             mutableState.value = FullBackupState.ImportFailed(e.toError())
         } catch (e: IOException) {
             Log.w(TAG, "import failed", e)
-            clearScratch(listOfNotNull(dataRoot, externalRoot))
-            FullBackupStartup.discardHandoff(app)
+            discardUncommitted(roots, swap, committed)
             mutableState.value = FullBackupState.ImportFailed(e.toError())
         } finally {
             secretsJson?.fill(0)
@@ -471,6 +490,13 @@ internal class FullBackupController private constructor(private val app: Applica
     )
 
     private fun clearScratch(roots: List<SwapRoot>) = FullBackupStartup.clearScratch(app, roots)
+
+    /** Scratch and the handoff file go only while no journal owns them; after that the switch does. */
+    private fun discardUncommitted(roots: List<SwapRoot>, swap: DataSwap, committed: Boolean) {
+        if (committed || swap.hasJournal()) return
+        clearScratch(roots)
+        FullBackupStartup.discardHandoff(app)
+    }
 
     /** Leaves the process after the page has shown the result, so the next start can switch the data in. */
     private fun restartSoon() {

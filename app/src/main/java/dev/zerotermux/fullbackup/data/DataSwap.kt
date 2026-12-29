@@ -35,7 +35,11 @@ internal class SwapRoot(
  * and the original data was never touched; with one the switch rolls forward, step by step, and
  * every step is safe to run again after a kill.
  */
-internal class DataSwap(private val roots: List<SwapRoot>) {
+internal class DataSwap(
+    private val roots: List<SwapRoot>,
+    /** Every rename the journal and the switch perform; tests inject failures at chosen steps. */
+    private val move: (Path, Path) -> Unit = Companion::atomicMove,
+) {
     /** Names per root: staged children replace live ones; live children the package lacks are removed. */
     fun writeJournal() {
         val array = JSONArray()
@@ -53,7 +57,7 @@ internal class DataSwap(private val roots: List<SwapRoot>) {
         Files.createDirectories(file.parent)
         val temp = file.resolveSibling("$JOURNAL.tmp")
         Files.write(temp, journal.toString().toByteArray(Charsets.UTF_8))
-        atomicMove(temp, file)
+        move(temp, file)
     }
 
     fun hasJournal(): Boolean = Files.exists(roots[0].control.resolve(JOURNAL), LinkOption.NOFOLLOW_LINKS)
@@ -94,7 +98,7 @@ internal class DataSwap(private val roots: List<SwapRoot>) {
         val rewritten = JSONObject().put("v", 1).put("parts", remaining)
         val temp = file.resolveSibling("$JOURNAL.tmp")
         Files.write(temp, rewritten.toString().toByteArray(Charsets.UTF_8))
-        atomicMove(temp, file)
+        move(temp, file)
         return false
     }
 
@@ -110,9 +114,9 @@ internal class DataSwap(private val roots: List<SwapRoot>) {
         if (exists(live)) {
             Files.createDirectories(old.parent)
             if (exists(old)) throw IOException("an earlier switch left $old behind")
-            atomicMove(live, old)
+            move(live, old)
         }
-        atomicMove(staged, live)
+        move(staged, live)
     }
 
     private fun removeChild(root: SwapRoot, name: String) {
@@ -120,7 +124,7 @@ internal class DataSwap(private val roots: List<SwapRoot>) {
         if (!exists(live)) return
         val old = root.old.resolve(name)
         Files.createDirectories(old.parent)
-        atomicMove(live, old)
+        move(live, old)
     }
 
     private fun childNames(dir: Path): Set<String> =
@@ -132,18 +136,18 @@ internal class DataSwap(private val roots: List<SwapRoot>) {
 
     private fun exists(path: Path) = Files.exists(path, LinkOption.NOFOLLOW_LINKS)
 
-    private fun atomicMove(from: Path, to: Path) {
-        try {
-            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE)
-        } catch (e: AtomicMoveNotSupportedException) {
-            throw IOException("$from and $to are on different file systems", e)
-        }
-    }
-
     private fun JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
 
     companion object {
         const val JOURNAL = "journal.json"
+
+        internal fun atomicMove(from: Path, to: Path) {
+            try {
+                Files.move(from, to, StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: AtomicMoveNotSupportedException) {
+                throw IOException("$from and $to are on different file systems", e)
+            }
+        }
 
         /** Staging and old directories are the feature's own; they go after the switch or after a failed import. */
         fun scratch(root: SwapRoot): List<Path> = listOf(root.staging, root.old)

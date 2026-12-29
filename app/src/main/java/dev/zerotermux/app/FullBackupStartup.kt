@@ -8,12 +8,14 @@ import dev.zerotermux.files.data.ProcessSuCommandRunner
 import dev.zerotermux.fullbackup.data.DataSwap
 import dev.zerotermux.fullbackup.data.SecretsDocumentException
 import dev.zerotermux.fullbackup.data.SwapRoot
+import dev.zerotermux.fullbackup.data.SwapScratch
 import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.ssh.data.AndroidKeyStoreSealer
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.security.GeneralSecurityException
 import kotlinx.coroutines.runBlocking
 
@@ -34,6 +36,10 @@ internal object FullBackupStartup {
     /** Whether the journal's parts are all switched; set by [switchData], read by [finish]. */
     @Volatile
     private var switched = false
+
+    /** The scratch cleanup [finish] scheduled; [awaitCleanup] joins it before imports reuse the directories. */
+    @Volatile
+    private var cleanupThread: Thread? = null
 
     /**
      * Step one, from `attachBaseContext`, before anything else in the process: with a journal the
@@ -66,8 +72,11 @@ internal object FullBackupStartup {
         val swap = DataSwap(roots)
         try {
             if (swap.hasJournal()) {
-                // The journal stays until the secrets are sealed again, so a failure retries at the next start.
-                if (rebindSecrets(context, control.resolve(SECRETS_FILE).toFile()) && switched) swap.complete()
+                // The journal stays until the secrets are sealed again, so a failure retries at
+                // the next start. The secrets are rebound only when this process finished the
+                // switch: rebinding into a half-switched tree would seal them under data the
+                // journal is about to replace, and the handoff file must survive for the retry.
+                if (switched && rebindSecrets(context, control.resolve(SECRETS_FILE).toFile())) swap.complete()
             } else {
                 Files.deleteIfExists(control.resolve(SECRETS_FILE))
             }
@@ -76,7 +85,28 @@ internal object FullBackupStartup {
             return
         }
         if (!swap.hasJournal()) {
-            Thread { clearScratch(context, roots) }.apply { isDaemon = true; name = "full-backup-cleanup" }.start()
+            val thread = Thread {
+                clearScratch(context, roots)
+            }.apply { isDaemon = true; name = "full-backup-cleanup" }
+            thread.start()
+            cleanupThread = thread
+        }
+    }
+
+    /**
+     * Blocks until the scratch cleanup [finish] scheduled has run, so an import cannot
+     * recreate staging while the cleanup thread is still deleting it. Returns at once
+     * when no cleanup was scheduled. An interrupted wait keeps the interrupt and reports
+     * failure: the directories were never proven free, so the import must refuse them.
+     */
+    fun awaitCleanup(): Boolean {
+        val thread = cleanupThread ?: return true
+        return try {
+            thread.join()
+            true
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
         }
     }
 
@@ -88,7 +118,14 @@ internal object FullBackupStartup {
             Files.deleteIfExists(file)
             return
         }
-        Files.write(file, AndroidKeyStoreSealer(HANDOFF_ALIAS).seal(secrets))
+        // A keystore failure must surface as an I/O error so the import's failure
+        // path still discards the scratch and the handoff file.
+        val sealed = try {
+            AndroidKeyStoreSealer(HANDOFF_ALIAS).seal(secrets)
+        } catch (e: GeneralSecurityException) {
+            throw IOException("the secrets cannot be sealed for the restart", e)
+        }
+        Files.write(file, sealed)
     }
 
     fun discardHandoff(context: Context) {
@@ -123,15 +160,37 @@ internal object FullBackupStartup {
         return listOfNotNull(data, external)
     }
 
-    /** Deletes staging and the replaced data; a root-owned tree plain deletion cannot remove goes to su. */
-    fun clearScratch(context: Context, roots: List<SwapRoot>) {
-        roots.forEach { root ->
+    /**
+     * Deletes staging and the replaced data; a root-owned tree plain deletion cannot remove goes
+     * to su. Nothing under a root is touched while a mount sits on or below its control directory
+     * ([SwapScratch]), and when the mount table cannot be read every root is kept. Returns the
+     * scratch paths an import must not reuse: what survived the delete, plus every directory of
+     * a root the mount check kept — its state is unverified even where a directory is missing.
+     */
+    fun clearScratch(context: Context, roots: List<SwapRoot>): List<Path> {
+        val mounts = readMounts()
+        val clearable = SwapScratch.clearable(roots, mounts)
+        clearable.forEach { root ->
             DataSwap.scratch(root).forEach { dir ->
                 deleteTree(dir)
                 if (Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) deleteWithSu(context, dir.toString())
             }
             root.control.toFile().listFiles { f -> f.name.startsWith("su-") }?.forEach { it.delete() }
         }
+        return roots.flatMap { root ->
+            DataSwap.scratch(root).filter { dir ->
+                root !in clearable || !Files.notExists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+            }
+        }
+    }
+
+    /** The mount table, or null when it cannot be read — cleanup then keeps everything. */
+    private fun readMounts(): String? = try {
+        File("/proc/mounts").readText()
+    } catch (e: IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
     }
 
     private fun deleteWithSu(context: Context, path: String) {
