@@ -629,6 +629,10 @@
     <string name="key_page_down">ページダウン</string>
     <string name="key_slash">スラッシュ</string>
     <string name="key_minus">マイナス</string>
+    <string name="key_scroll_lock">自動スクロールを一時停止</string>
+    <string name="key_scroll_resume">自動スクロールを再開</string>
+    <string name="key_scroll_paused">一時停止中</string>
+    <string name="key_scroll_following">出力に追従中</string>
     <string name="ssh_auth_key_compact">鍵</string>
     <string name="language">言語</string>
     <string name="language_system">システムに従う</string>

@@ -629,6 +629,10 @@
     <string name="key_page_down">페이지 아래</string>
     <string name="key_slash">슬래시</string>
     <string name="key_minus">빼기 기호</string>
+    <string name="key_scroll_lock">자동 스크롤 일시 중지</string>
+    <string name="key_scroll_resume">자동 스크롤 재개</string>
+    <string name="key_scroll_paused">일시 중지됨</string>
+    <string name="key_scroll_following">출력 따라가는 중</string>
     <string name="ssh_auth_key_compact">키</string>
     <string name="language">언어</string>
     <string name="language_system">시스템 기본값</string>

@@ -5,6 +5,9 @@ import dev.zerotermux.runtime.TermuxProperties
 import dev.zerotermux.runtime.TermuxVolumeKeys
 import dev.zerotermux.plugins.DEFAULT_TERMINAL_FONT_SIZE
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import dev.zerotermux.ai.AgentReply
 import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.ai.AiChatStatus
@@ -928,6 +931,7 @@ internal fun TerminalScreen(
                 ExtraKeysBar(
                     rows = extraRows,
                     modifiers = runtime?.modifierManager,
+                    scrollPaused = runtime?.autoScrollDisabled,
                     background = extraKeysBg,
                     activeBackground = extraKeyActiveBg,
                     color = terminalFg,
@@ -1132,6 +1136,10 @@ private val REPEATABLE_EXTRA_KEYS = setOf(
     "↑", "↓", "←", "→",
 )
 
+/** A macro may toggle scrolling alongside other actions, so it has no single switch state. */
+internal val TermuxExtraKey.isScrollToggle: Boolean
+    get() = !macro && keys.singleOrNull() == "SCROLL"
+
 /** What a screen reader says for a key: its full name, since arrows and abbreviations read poorly on their own. */
 @Composable
 private fun spokenKeyName(name: String): String = when (name) {
@@ -1162,6 +1170,7 @@ private fun ExtraKey(
     busy: Boolean = false,
     /** A modifier key: the screen reader says whether it is on. */
     modifierKey: Boolean = false,
+    scrollToggle: Boolean = false,
     repeatable: Boolean = false,
     /** A long press on a modifier locks it; null leaves a long press to nothing. */
     onLongClick: (() -> Unit)? = null,
@@ -1170,10 +1179,22 @@ private fun ExtraKey(
     onPopup: () -> Unit = {},
 ) {
     val spoken = spokenLabel ?: spokenKeyName(label)
+    val scrollStatus = if (scrollToggle) {
+        stringResource(if (active) R.string.key_scroll_paused else R.string.key_scroll_following)
+    } else null
+    val resumeLabel = if (scrollToggle && active) stringResource(R.string.key_scroll_resume) else null
+    val fill by androidx.compose.animation.animateColorAsState(
+        if (active) activeBackground else Color.Transparent,
+        tween(SHORT_UI_TRANSITION_MS), label = "extra key state",
+    )
     val pressModifier = if (repeatable) {
         Modifier.actionRepeatableRow(onClick = onClick)
     } else {
-        Modifier.actionRow(onLongClick = onLongClick, onClick = onClick)
+        Modifier.actionRow(
+            onClickLabel = if (scrollToggle) resumeLabel ?: spoken else null,
+            onLongClick = onLongClick,
+            onClick = onClick,
+        )
     }
     // The key's size puts the popup just above it; the popup shows while the finger is above the key.
     var keySize by remember { mutableStateOf(IntSize.Zero) }
@@ -1203,13 +1224,17 @@ private fun ExtraKey(
     Box(
         // Ctrl and Alt stay held for the next key, as in Termux, and show it.
         modifier.onSizeChanged { keySize = it }
-            .background(if (active) activeBackground else Color.Transparent)
+            .background(fill)
             .then(pressModifier)
             .then(popupModifier)
             .clearAndSetSemantics {
-                role = Role.Button
+                role = if (scrollToggle) Role.Switch else Role.Button
                 contentDescription = spoken
                 if (modifierKey) selected = active
+                if (scrollStatus != null) {
+                    toggleableState = ToggleableState(active)
+                    stateDescription = scrollStatus
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -1752,6 +1777,7 @@ private fun ExtraKeysBar(
     rows: List<List<ExtraCell>>,
     /** The session's modifiers, so held CTRL, ALT, SHIFT and FN show; null before the session has a screen. */
     modifiers: SessionModifierManager?,
+    scrollPaused: Boolean?,
     background: Color,
     activeBackground: Color,
     color: Color,
@@ -1777,10 +1803,12 @@ private fun ExtraKeysBar(
                         val busy = pluginKey != null && pluginKeyRunning(pluginKey)
                         val name = cell.pressed.keys.singleOrNull()
                         val modifier = name?.takeIf { it in ExtraKeyModifiers }
+                        val scroll = pluginKey == null && scrollPaused != null && cell.pressed.isScrollToggle
                         val popup = if (pluginKey == null) cell.extra?.popup else null
                         ExtraKey(
                             label = if (allCaps) cell.label.uppercase() else cell.label,
-                            active = modifier != null && modifiers?.active(modifier) == true,
+                            active = if (scroll) scrollPaused == true else modifier != null && modifiers?.active(modifier) == true,
+                            scrollToggle = scroll,
                             activeBackground = activeBackground,
                             onClick = if (pluginKey == null) {
                                 { onKey(cell.pressed) }
@@ -1792,10 +1820,10 @@ private fun ExtraKeysBar(
                                 }
                             },
                             icon = cell.icon,
-                            spokenLabel = if (pluginKey == null && cell.extra != null) {
-                                spokenKeyName(cell.pressed.key)
-                            } else {
-                                cell.label.ifEmpty { cell.pluginName }
+                            spokenLabel = when {
+                                scroll -> stringResource(R.string.key_scroll_lock)
+                                pluginKey == null && cell.extra != null -> spokenKeyName(cell.pressed.key)
+                                else -> cell.label.ifEmpty { cell.pluginName }
                             },
                             busy = busy,
                             modifierKey = modifier != null,

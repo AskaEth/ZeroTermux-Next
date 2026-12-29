@@ -629,6 +629,10 @@
     <string name="key_page_down">Page suivante</string>
     <string name="key_slash">Barre oblique</string>
     <string name="key_minus">Moins</string>
+    <string name="key_scroll_lock">Suspendre le défilement automatique</string>
+    <string name="key_scroll_resume">Reprendre le défilement automatique</string>
+    <string name="key_scroll_paused">En pause</string>
+    <string name="key_scroll_following">Suivi de la sortie</string>
     <string name="ssh_auth_key_compact">Clé</string>
     <string name="language">Langue</string>
     <string name="language_system">Par défaut (système)</string>

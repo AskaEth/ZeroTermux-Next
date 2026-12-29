@@ -629,6 +629,10 @@
     <string name="key_page_down">Page down</string>
     <string name="key_slash">Garis miring</string>
     <string name="key_minus">Minus</string>
+    <string name="key_scroll_lock">Jeda gulir otomatis</string>
+    <string name="key_scroll_resume">Lanjutkan gulir otomatis</string>
+    <string name="key_scroll_paused">Dijeda</string>
+    <string name="key_scroll_following">Mengikuti keluaran</string>
     <string name="ssh_auth_key_compact">Kunci</string>
     <string name="language">Bahasa</string>
     <string name="language_system">Bawaan sistem</string>

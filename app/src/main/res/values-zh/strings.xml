@@ -691,6 +691,10 @@
     <string name="key_page_down">向下翻页</string>
     <string name="key_slash">斜杠</string>
     <string name="key_minus">减号</string>
+    <string name="key_scroll_lock">暂停自动滚动</string>
+    <string name="key_scroll_resume">恢复自动滚动</string>
+    <string name="key_scroll_paused">已暂停</string>
+    <string name="key_scroll_following">正在跟随输出</string>
     <plurals name="switch_session">
         <item quantity="other">切换会话，当前 %d 个</item>
     </plurals>

@@ -731,6 +731,10 @@
     <string name="key_page_down">Page down</string>
     <string name="key_slash">Slash</string>
     <string name="key_minus">Minus</string>
+    <string name="key_scroll_lock">Pause automatic scrolling</string>
+    <string name="key_scroll_resume">Resume automatic scrolling</string>
+    <string name="key_scroll_paused">Paused</string>
+    <string name="key_scroll_following">Following output</string>
     <plurals name="switch_session">
         <item quantity="one">Switch session, %d open</item>
         <item quantity="other">Switch session, %d open</item>
