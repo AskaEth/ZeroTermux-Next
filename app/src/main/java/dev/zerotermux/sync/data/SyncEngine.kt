@@ -528,10 +528,21 @@ internal class SyncEngine(
                     // Keys land first: the configuration being applied can name them by id.
                     if (keysIncoming) importKeys(mergedKeys!!)
                     if (incoming.isNotEmpty()) importConfig(mergedConfig)
+                    // Hosts are the one section whose apply can diverge from the merged
+                    // content: a synced keyId this device cannot resolve yet is dropped on
+                    // import. The baseline records the applied hosts so that drop is never
+                    // read as a local edit and written back over the remote; every other
+                    // section keeps the merged content, which is what actually exchanged.
+                    val appliedHosts = exportConfig().sshHostsJson
+                    val baselineConfig = if (mergedConfig.sshHostsJson != null && appliedHosts != null) {
+                        mergedConfig.copy(sshHostsJson = appliedHosts)
+                    } else {
+                        mergedConfig
+                    }
                     baselineStore.write(
                         config,
                         SyncBaselineStore.Baseline(
-                            config = mergedConfig,
+                            config = baselineConfig,
                             keyFingerprints = mergedKeyFps ?: baseKeyFps,
                             savedAt = at,
                             keyRestorePending = restoreStillPending,
@@ -658,10 +669,18 @@ internal class SyncEngine(
                     // Keys land first: the configuration being applied can name them by id.
                     if (remoteKeys != null) importKeys(remoteKeys)
                     importConfig(remote)
+                    // Same rule as the merge: the baseline's hosts are what the import
+                    // actually applied, not references it had to drop for keys this device
+                    // does not hold; the rest stays the remote content that was exchanged.
+                    val appliedHosts = exportConfig().sshHostsJson
                     baselineStore.write(
                         config,
                         SyncBaselineStore.Baseline(
-                            config = remote,
+                            config = if (remote.sshHostsJson != null && appliedHosts != null) {
+                                remote.copy(sshHostsJson = appliedHosts)
+                            } else {
+                                remote
+                            },
                             keyFingerprints = remoteKeys?.let(::keyFingerprints)
                                 ?: baseline?.keyFingerprints.orEmpty(),
                             savedAt = at,

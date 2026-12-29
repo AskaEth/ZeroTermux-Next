@@ -64,6 +64,9 @@ class SyncEngineTest {
     private val appliedOrder = mutableListOf<String>()
     private var clock = 1_000L
     private var storeFailure: SshConnectException? = null
+    private var openFailure: SshConnectException? = null
+    private var writeFault: (SyncObject) -> SyncException? = { null }
+    private var beforeWrite: (suspend (SyncObject, SyncFileStore) -> Unit)? = null
     private var localWriteLock: suspend (suspend () -> Unit) -> Unit = { it() }
 
     @Before
@@ -94,8 +97,14 @@ class SyncEngineTest {
             passphraseRequests++
             passphrase
         },
-        openStore = { config -> remoteFor(config) },
-        openAutoStore = { config -> remoteFor(config) },
+        openStore = { config ->
+            openFailure?.let { throw it }
+            remoteFor(config)
+        },
+        openAutoStore = { config ->
+            openFailure?.let { throw it }
+            remoteFor(config)
+        },
         now = { clock },
         withLocalWriteLock = { block -> localWriteLock(block) },
     )
@@ -107,7 +116,14 @@ class SyncEngineTest {
 
     private fun remoteFor(config: SyncConfiguration): SyncFileStore {
         val store = remotes.getOrPut(config.targetKey()) { MemoryStore() }
-        return storeFailure?.let { FailingWrites(store, it) } ?: store
+        val base: SyncFileStore = storeFailure?.let { FailingWrites(store, it) } ?: store
+        return object : SyncFileStore by base {
+            override suspend fun write(obj: SyncObject, data: ByteArray, expect: SyncExpectation) {
+                writeFault(obj)?.let { throw it }
+                beforeWrite?.invoke(obj, base)
+                base.write(obj, data, expect)
+            }
+        }
     }
 
     /**
@@ -126,7 +142,21 @@ class SyncEngineTest {
             baselineStore = SyncBaselineStore(File(root, "baselines-$name")),
             snapshotStore = SyncSnapshotStore(File(root, "snapshots-$name")),
             exportConfig = { config },
-            importConfig = { config = it },
+            importConfig = { incoming ->
+                // Mirrors SshHostSync.import: a synced keyId naming a key this device does
+                // not hold is dropped, so the host asks for a sign-in method again.
+                val held = keys.mapTo(HashSet()) { it.key.id }
+                val hosts = incoming.sshHostsJson?.let { raw ->
+                    JSONArray(raw).also { array ->
+                        for (index in 0 until array.length()) {
+                            val entry = array.optJSONObject(index) ?: continue
+                            val keyId = entry.optString("keyId")
+                            if (keyId.isNotBlank() && keyId !in held) entry.remove("keyId")
+                        }
+                    }.toString()
+                }
+                config = incoming.copy(sshHostsJson = hosts)
+            },
             exportKeys = { keys },
             importKeys = { keys = it },
             requestPassphrase = { passphrase },
@@ -142,8 +172,13 @@ class SyncEngineTest {
     private fun hostsJson(vararg entries: String): String =
         JSONArray(entries.map { JSONObject(it) }).toString()
 
-    private fun host(id: String, name: String = id): String =
-        """{"id":"$id","name":"$name","address":"10.0.0.$id"}"""
+    private fun host(id: String, name: String = id, keyId: String? = null): String =
+        if (keyId == null) {
+            """{"id":"$id","name":"$name","address":"10.0.0.$id"}"""
+        } else {
+            """{"id":"$id","name":"$name","address":"10.0.0.$id",""" +
+                """"authentication":"Key","keyId":"$keyId"}"""
+        }
 
     private fun hostIds(json: String?): Set<String> {
         val array = JSONArray(json ?: "[]")
@@ -725,6 +760,299 @@ class SyncEngineTest {
             setOf("k1", "remote", "created-before-lock"),
             localKeys.map { it.key.id }.toSet(),
         )
+    }
+
+    @Test(timeout = 60_000)
+    fun `a failed keys write after the config write keeps the baseline and converges on retry`() = runBlocking {
+        settings.save(configA)
+        settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+        localKeys = listOf(key("k1"))
+        localConfig = config(hostsJson(host("h1")))
+        assertEquals(SyncOutcome.Synced, runSync())
+        val before = baselineStore.read(configA)!!
+
+        // The run writes config.json first and keys.ztenc second; the second write dies.
+        localKeys = listOf(key("k1"), key("k2"))
+        localConfig = config(hostsJson(host("h1"), host("h2")))
+        writeFault = { obj ->
+            if (obj == SyncObject.Keys) SyncException(SyncFailure.Network, "the connection dropped") else null
+        }
+
+        assertEquals(SyncOutcome.Failed(SyncFailure.Network), runSync())
+
+        // The config half landed remotely, but the run failed before the local apply, so
+        // the baseline must still describe the pre-run exchange.
+        assertEquals(before, baselineStore.read(configA))
+        val remoteConfig = SyncFileCodec.decodeConfig(
+            remoteFor(configA).read(SyncObject.Config)!!.data,
+        )
+        assertEquals(setOf("h1", "h2"), hostIds(remoteConfig.sshHostsJson))
+        val remoteKeys = SyncFileCodec.decodeKeys(
+            SyncCipher.open(remoteFor(configA).read(SyncObject.Keys)!!.data, "correct passphrase"),
+        )
+        assertEquals(listOf("k1"), remoteKeys.map { it.key.id })
+
+        // The retry sees the half-written remote, re-merges and only rewrites what is missing.
+        writeFault = { null }
+        assertEquals(SyncOutcome.Synced, runSync())
+        val after = baselineStore.read(configA)!!
+        assertEquals(setOf("h1", "h2"), hostIds(after.config.sshHostsJson))
+        assertEquals(setOf("k1", "k2"), after.keyFingerprints.keys)
+        val finalKeys = SyncFileCodec.decodeKeys(
+            SyncCipher.open(remoteFor(configA).read(SyncObject.Keys)!!.data, "correct passphrase"),
+        )
+        assertEquals(setOf("k1", "k2"), finalKeys.map { it.key.id }.toSet())
+    }
+
+    @Test(timeout = 60_000)
+    fun `a remote that moves between read and write is re-read and merged once`() = runBlocking {
+        settings.save(configA)
+        localConfig = config(hostsJson(host("h1")))
+        assertEquals(SyncOutcome.Synced, runSync())
+
+        // Another client adds h3 after this run read the remote but before it writes.
+        localConfig = config(hostsJson(host("h1"), host("h2")))
+        var moved = false
+        beforeWrite = { obj, store ->
+            if (!moved && obj == SyncObject.Config) {
+                moved = true
+                val current = store.read(SyncObject.Config)!!
+                store.write(
+                    SyncObject.Config,
+                    SyncFileCodec.encodeConfig(config(hostsJson(host("h1"), host("h3")))),
+                    SyncExpectation.Match(current.version),
+                )
+            }
+        }
+
+        assertEquals(SyncOutcome.Synced, runSync())
+        assertTrue(moved)
+        val remote = SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data)
+        assertEquals(setOf("h1", "h2", "h3"), hostIds(remote.sshHostsJson))
+        assertEquals(setOf("h1", "h2", "h3"), hostIds(localConfig.sshHostsJson))
+    }
+
+    @Test(timeout = 60_000)
+    fun `a remote rejected on both write attempts fails without touching baseline or remote`() = runBlocking {
+        settings.save(configA)
+        localConfig = config(hostsJson(host("h1")))
+        assertEquals(SyncOutcome.Synced, runSync())
+        val before = baselineStore.read(configA)
+        val remoteBefore = remoteFor(configA).read(SyncObject.Config)!!.data
+
+        localConfig = config(hostsJson(host("h1"), host("h2")))
+        writeFault = { SyncException(SyncFailure.RemoteChanged, "the remote moved") }
+
+        assertEquals(SyncOutcome.Failed(SyncFailure.RemoteChanged), runSync())
+        assertEquals(before, baselineStore.read(configA))
+        assertArrayEquals(remoteBefore, remoteFor(configA).read(SyncObject.Config)!!.data)
+        assertEquals(setOf("h1", "h2"), hostIds(localConfig.sshHostsJson))
+    }
+
+    @Test(timeout = 60_000)
+    fun `a destination that cannot be opened fails as network and writes nothing`() = runBlocking {
+        settings.save(configA)
+        localConfig = config(hostsJson(host("h1")))
+        openFailure = SshConnectException(SshConnectException.Kind.Connect, "the connection failed")
+
+        assertEquals(SyncOutcome.Failed(SyncFailure.Network), runSync())
+        assertNull(baselineStore.read(configA))
+        assertNull(remoteFor(configA).read(SyncObject.Config))
+    }
+
+    @Test(timeout = 60_000)
+    fun `a peer that synced the half-written remote keeps the key reference once keys arrive`() = runBlocking {
+        val deviceA = Device("a")
+        val deviceB = Device("b")
+        deviceA.settings.save(configA)
+        deviceB.settings.save(configA)
+        deviceA.settings.setKeySyncEnabled(true)
+        deviceB.settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+
+        // Both devices hold h1 signed in with k1; one sync each establishes the shared baseline.
+        deviceA.config = config(hostsJson(host("h1", keyId = "k1")))
+        deviceA.keys = listOf(key("k1"))
+        deviceB.config = config(hostsJson(host("h1", keyId = "k1")))
+        deviceB.keys = listOf(key("k1"))
+        assertEquals(SyncOutcome.Synced, runSync(deviceA.engine))
+        // B already holds exactly what A uploaded, so its run is up to date — and still
+        // records the baseline the later merges compare against.
+        assertEquals(SyncOutcome.UpToDate, runSync(deviceB.engine))
+
+        // A adds k2 and a host that signs in with it; the keys write dies after config lands.
+        deviceA.config = config(hostsJson(host("h1", keyId = "k1"), host("h2", keyId = "k2")))
+        deviceA.keys = listOf(key("k1"), key("k2"))
+        writeFault = { obj ->
+            if (obj == SyncObject.Keys) SyncException(SyncFailure.Network, "the connection dropped") else null
+        }
+        assertEquals(SyncOutcome.Failed(SyncFailure.Network), runSync(deviceA.engine))
+        writeFault = { null }
+
+        // B syncs inside the window: it takes h2 but cannot resolve k2 yet, so the import
+        // drops the reference exactly like SshHostSync.import does on a real device.
+        assertEquals(SyncOutcome.Synced, runSync(deviceB.engine))
+
+        // A retries: only the keys file is missing remotely, so it lands and A is consistent.
+        assertEquals(SyncOutcome.Synced, runSync(deviceA.engine))
+
+        // B syncs once more. Its local h2 lost the reference its baseline still records, so
+        // the merge reads the drop as a local edit and uploads it. The secure outcome is
+        // that the remote keeps naming k2 — the key the keys file now holds.
+        assertEquals(SyncOutcome.Synced, runSync(deviceB.engine))
+        val remote = SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data)
+        val h2 = JSONArray(remote.sshHostsJson ?: "[]").let { array ->
+            (0 until array.length()).map { array.getJSONObject(it) }
+                .first { it.getString("id") == "h2" }
+        }
+        assertEquals("k2", h2.optString("keyId"))
+    }
+
+    @Test(timeout = 60_000)
+    fun `a peer that synced the half-written remote keeps a replaced key reference once keys arrive`() = runBlocking {
+        val deviceA = Device("a")
+        val deviceB = Device("b")
+        deviceA.settings.save(configA)
+        deviceB.settings.save(configA)
+        deviceA.settings.setKeySyncEnabled(true)
+        deviceB.settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+
+        // Both devices hold h1 signed in with k1; one sync each establishes the shared baseline.
+        deviceA.config = config(hostsJson(host("h1", keyId = "k1")))
+        deviceA.keys = listOf(key("k1"))
+        deviceB.config = config(hostsJson(host("h1", keyId = "k1")))
+        deviceB.keys = listOf(key("k1"))
+        assertEquals(SyncOutcome.Synced, runSync(deviceA.engine))
+        assertEquals(SyncOutcome.UpToDate, runSync(deviceB.engine))
+
+        // A repoints h1 at the new k2; the keys write dies after config lands.
+        deviceA.config = config(hostsJson(host("h1", keyId = "k2")))
+        deviceA.keys = listOf(key("k1"), key("k2"))
+        writeFault = { obj ->
+            if (obj == SyncObject.Keys) SyncException(SyncFailure.Network, "the connection dropped") else null
+        }
+        assertEquals(SyncOutcome.Failed(SyncFailure.Network), runSync(deviceA.engine))
+        writeFault = { null }
+
+        // B syncs inside the window: h1's new reference cannot resolve yet and is dropped on import.
+        assertEquals(SyncOutcome.Synced, runSync(deviceB.engine))
+
+        // A retries: only the keys file is missing remotely, so it lands and A is consistent.
+        assertEquals(SyncOutcome.Synced, runSync(deviceA.engine))
+
+        // B syncs once more: the remote's k2 reference must survive — the keys file now holds it.
+        assertEquals(SyncOutcome.Synced, runSync(deviceB.engine))
+        val remote = SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data)
+        val h1 = JSONArray(remote.sshHostsJson ?: "[]").let { array ->
+            (0 until array.length()).map { array.getJSONObject(it) }
+                .first { it.getString("id") == "h1" }
+        }
+        assertEquals("k2", h1.optString("keyId"))
+    }
+
+    @Test(timeout = 60_000)
+    fun `a key reference cleared by hand propagates and is not resurrected`() = runBlocking {
+        val deviceA = Device("a")
+        val deviceB = Device("b")
+        deviceA.settings.save(configA)
+        deviceB.settings.save(configA)
+        deviceA.settings.setKeySyncEnabled(true)
+        deviceB.settings.setKeySyncEnabled(true)
+        passphrase = "correct passphrase"
+
+        deviceA.config = config(hostsJson(host("h1", keyId = "k1")))
+        deviceA.keys = listOf(key("k1"))
+        deviceB.config = config(hostsJson(host("h1", keyId = "k1")))
+        deviceB.keys = listOf(key("k1"))
+        assertEquals(SyncOutcome.Synced, runSync(deviceA.engine))
+        assertEquals(SyncOutcome.UpToDate, runSync(deviceB.engine))
+
+        // A switches h1 to password sign-in: the cleared reference is a real local edit and
+        // must reach the remote even though k1 itself stays in the keys file.
+        deviceA.config = config(
+            hostsJson("""{"id":"h1","name":"h1","address":"10.0.0.h1","authentication":"Password"}"""),
+        )
+        assertEquals(SyncOutcome.Synced, runSync(deviceA.engine))
+
+        assertEquals(SyncOutcome.Synced, runSync(deviceB.engine))
+        val remote = SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data)
+        val h1 = JSONArray(remote.sshHostsJson ?: "[]").let { array ->
+            (0 until array.length()).map { array.getJSONObject(it) }
+                .first { it.getString("id") == "h1" }
+        }
+        assertFalse(h1.has("keyId"))
+        val remoteKeys = SyncFileCodec.decodeKeys(
+            SyncCipher.open(remoteFor(configA).read(SyncObject.Keys)!!.data, "correct passphrase"),
+        )
+        assertEquals(listOf("k1"), remoteKeys.map { it.key.id })
+
+        // Once the clear is exchanged, later runs change nothing: the held key does not
+        // resurrect the reference.
+        assertEquals(SyncOutcome.UpToDate, runSync(deviceB.engine))
+        val after = SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data)
+        val h1After = JSONArray(after.sshHostsJson ?: "[]").let { array ->
+            (0 until array.length()).map { array.getJSONObject(it) }
+                .first { it.getString("id") == "h1" }
+        }
+        assertFalse(h1After.has("keyId"))
+    }
+
+    @Test(timeout = 60_000)
+    fun `an automatic run does not upload over a reference the remote still holds`() = runBlocking {
+        val deviceA = Device("a")
+        val deviceB = Device("b")
+        deviceA.settings.save(configA)
+        deviceB.settings.save(configA)
+        deviceA.settings.setKeySyncEnabled(true)
+        deviceB.settings.setKeySyncEnabled(true)
+        deviceB.settings.setAutoSyncEnabled(true)
+        passphrase = "correct passphrase"
+
+        deviceA.config = config(hostsJson(host("h1", keyId = "k1")))
+        deviceA.keys = listOf(key("k1"))
+        deviceB.config = config(hostsJson(host("h1", keyId = "k1")))
+        deviceB.keys = listOf(key("k1"))
+        assertEquals(SyncOutcome.Synced, runSync(deviceA.engine))
+        assertEquals(SyncOutcome.UpToDate, runSync(deviceB.engine))
+
+        // A adds h2 signed in with k2; the keys write dies after config lands.
+        deviceA.config = config(hostsJson(host("h1", keyId = "k1"), host("h2", keyId = "k2")))
+        deviceA.keys = listOf(key("k1"), key("k2"))
+        writeFault = { obj ->
+            if (obj == SyncObject.Keys) SyncException(SyncFailure.Network, "the connection dropped") else null
+        }
+        assertEquals(SyncOutcome.Failed(SyncFailure.Network), runSync(deviceA.engine))
+        writeFault = { null }
+
+        // B syncs inside the window: h2 arrives but its k2 reference cannot resolve yet.
+        assertEquals(SyncOutcome.Synced, runSync(deviceB.engine))
+
+        // A retries so the remote keys file holds k2; the remote config still names it.
+        assertEquals(SyncOutcome.Synced, runSync(deviceA.engine))
+
+        // B adds a host of its own, so its automatic run has something to upload — but the
+        // remote moved since B's baseline, so the run must report it instead of writing the
+        // locally dropped reference over the remote's k2.
+        deviceB.config = config(
+            hostsJson(
+                host("h1", keyId = "k1"),
+                """{"id":"h2","name":"h2","address":"10.0.0.h2","authentication":"Key"}""",
+                host("h-b", name = "b"),
+            ),
+        )
+        deviceB.clock = 1_000L + AutoSync.INTERVAL_MS + 1
+        deviceB.engine.autoSync()
+
+        assertEquals(SyncOutcome.RemoteNewer, deviceB.engine.status.value.outcome)
+        val remote = SyncFileCodec.decodeConfig(remoteFor(configA).read(SyncObject.Config)!!.data)
+        val h2 = JSONArray(remote.sshHostsJson ?: "[]").let { array ->
+            (0 until array.length()).map { array.getJSONObject(it) }
+                .first { it.getString("id") == "h2" }
+        }
+        assertEquals("k2", h2.optString("keyId"))
+        assertFalse(hostIds(remote.sshHostsJson).contains("h-b"))
     }
 
     /** A store whose writes fail the way an SFTP server refusal does mid-run. */
