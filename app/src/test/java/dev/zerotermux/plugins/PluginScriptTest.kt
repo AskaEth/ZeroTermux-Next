@@ -1024,6 +1024,26 @@ class PluginScriptTest {
     }
 
     @Test
+    fun theRequirementPreludeRunsBeforeTheScriptAndHandsItsPathOn() {
+        val prelude = "echo checking"
+        val proot = PluginScriptLaunch.rootfsProot(
+            ProotLaunch.rootfsLaunch(paths(), rootfs, "/bin/bash", listOf("-l"), fakeRoot = true),
+            plugin(), "scripts/info.sh", prelude = prelude,
+        )
+        val scriptPath = "/opt/zerotermux/plugins/dev.example.mirror/scripts/info.sh"
+        assertEquals(
+            listOf("/bin/sh", "-c", "$prelude; exec /bin/sh \"\$@\"", "sh", scriptPath),
+            proot.arguments.takeLast(5),
+        )
+        val ng = PluginScriptLaunch.rootfsChrootNg(
+            ChrootNgLaunch.rootfsLaunch(paths(), rootfs, "/bin/bash", listOf("-l"), fakeRoot = true),
+            plugin(), "scripts/info.sh", prelude = prelude,
+        )
+        assertEquals("sh", ng.arguments[ng.arguments.size - 2])
+        assertEquals(scriptPath, ng.arguments.last())
+    }
+
+    @Test
     fun launchRejectsSpecsFromTheOtherEngine() {
         val chrootSpec = ChrootNgLaunch.rootfsLaunch(
             paths(), rootfs, "/bin/bash", listOf("-l"), fakeRoot = true,

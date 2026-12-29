@@ -9,7 +9,9 @@ import dev.zerotermux.environment.data.requireProfile
 import dev.zerotermux.environment.data.rootfsLoginShell
 import dev.zerotermux.environment.data.sessionDnsContent
 import dev.zerotermux.environment.data.writeIfChanged
+import dev.zerotermux.environment.PackageManager
 import dev.zerotermux.plugins.PLUGIN_ID
+import dev.zerotermux.plugins.RequiredCommandPlan
 import dev.zerotermux.runtime.ChrootBind
 import dev.zerotermux.runtime.HandBack
 import dev.zerotermux.runtime.LaunchSpec
@@ -19,6 +21,7 @@ import dev.zerotermux.runtime.TERMUX_ZT_APPS
 import dev.zerotermux.runtime.TERMUX_ZT_APPS_RELATIVE
 import dev.zerotermux.runtime.data.ChrootLaunch
 import dev.zerotermux.runtime.data.ZtLib
+import org.json.JSONObject
 import java.io.File
 import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.FileAlreadyExistsException
@@ -139,6 +142,74 @@ internal object PluginScriptLaunch {
     }
 
     /**
+     * A shell prelude that installs every command of [plan] the environment lacks, or null when
+     * there is nothing to install. It runs inside the environment before the plugin's script: each
+     * command is looked up with `command -v`, a missing one is installed with [manager] (index
+     * refresh first, since a fresh rootfs has none), and a failed install ends the run with a
+     * protocol response naming the command and the install line. The install's output goes to standard error and its input is
+     * closed so it can neither trail the script's response nor swallow the request on standard
+     * input. A leading `sudo` is dropped: rootfs scripts already run as root and Termux's `pkg`
+     * needs none.
+     *
+     * `requires.commands[].packages` holds a single package name, so it reaches the installer as
+     * one quoted argument of the manager's own install line — never as shell code. A declaration
+     * the prelude cannot carry safely fails the run with the same protocol response instead of
+     * being skipped: the script must not start without a command it declared.
+     */
+    fun requirementPrelude(manager: PackageManager?, plan: List<RequiredCommandPlan>): String? {
+        if (manager == null) return null
+        val refresh = manager.refresh.removePrefix("sudo ")
+        val install = manager.install.removePrefix("sudo ")
+        val steps = plan.mapNotNull { entry ->
+            // No package for this manager means the contribution does not apply here at all.
+            val pkg = entry.packageName ?: return@mapNotNull null
+            val installLine = "$install ${ChrootLaunch.shellQuote(pkg)}"
+            // A protocol response, so the interface shows the reason instead of a generic failure.
+            // printf, not echo: shells like dash and ash re-interpret the backslash escapes
+            // JSONObject writes for control characters and backslashes in the name or install.
+            val failure = ChrootLaunch.shellQuote(
+                JSONObject().put("ok", false)
+                    .put("error", "Cannot install the command '${entry.name}' with: $installLine").toString(),
+            )
+            val check = "command -v ${ChrootLaunch.shellQuote(entry.name)} >/dev/null 2>&1"
+            when {
+                // The name cannot even be looked up inside the one-line prelude, so the run
+                // fails outright rather than let the script start without its declared command.
+                !preludeWord(entry.name) -> "{ printf '%s\\n' $failure; exit 0; }"
+                // A present command already satisfies the requirement; only a missing one
+                // fails, since nothing safe can be handed to the installer for it.
+                !preludeWord(pkg) -> "if ! $check; then { printf '%s\\n' $failure; exit 0; }; fi"
+                else -> "if ! $check; then " +
+                    "{ $refresh; $installLine; } </dev/null >&2; " +
+                    "$check || { printf '%s\\n' $failure; exit 0; }; fi"
+            }
+        }
+        // One line: a root script is routed through exec-record by its last line, so no argument may
+        // contain a newline.
+        return steps.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }
+
+    /**
+     * Whether [value] can sit in the one-line prelude as a single literal argument: not blank,
+     * free of control characters — a newline would split the line exec-record reads — and not
+     * option-shaped, which `command -v` or the installer would take for flags.
+     */
+    private fun preludeWord(value: String): Boolean =
+        value.isNotBlank() && value.none(Char::isISOControl) && !value.startsWith("-")
+
+    /**
+     * The guest program line for [script]: `shell script`, or with a [prelude] a `-c` body that
+     * runs it first and then replaces itself with `shell script` so the script's status and
+     * standard input are its own.
+     */
+    private fun guestProgram(shell: String, script: String, prelude: String?): List<String> =
+        if (prelude == null) {
+            listOf(shell, script)
+        } else {
+            listOf(shell, "-c", prelude + "; exec " + ChrootLaunch.shellQuote(shell) + " \"\$@\"", "sh", script)
+        }
+
+    /**
      * Termux environment: the prefix paths sit under the bound com.termux prefix.
      * [extraEnv] holds the request's `ZT_*` variables as `KEY`/`value` pairs;
      * [requestFile] names a file inside the data directory whose guest path becomes
@@ -150,6 +221,7 @@ internal object PluginScriptLaunch {
         script: String,
         extraEnv: Map<String, String> = emptyMap(),
         requestFile: String? = null,
+        prelude: String? = null,
     ): LaunchSpec {
         val guestPlugin = guestPluginDir(RuntimeKind.Termux, plugin.id)
         val guestData = guestDataDir(RuntimeKind.Termux, plugin.id)
@@ -159,7 +231,7 @@ internal object PluginScriptLaunch {
             // Interactive Termux sessions carry no ZT_* variable, a plugin script does.
             envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData, extraEnv, requestFile) +
                 ZtLib.env(termux = true).let { "${it.first}=${it.second}" },
-            program = listOf("$TERMUX_PREFIX/bin/sh", guestScriptPath(guestPlugin, script)),
+            program = guestProgram("$TERMUX_PREFIX/bin/sh", guestScriptPath(guestPlugin, script), prelude),
         )
     }
 
@@ -170,6 +242,7 @@ internal object PluginScriptLaunch {
         script: String,
         extraEnv: Map<String, String> = emptyMap(),
         requestFile: String? = null,
+        prelude: String? = null,
     ): LaunchSpec {
         val guestPlugin = "$GUEST_OPT_PLUGINS/${plugin.id}"
         val guestData = "$GUEST_VAR_PLUGINS/${plugin.id}"
@@ -177,7 +250,7 @@ internal object PluginScriptLaunch {
             envPath = "/usr/bin/env",
             binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = false),
             envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData, extraEnv, requestFile),
-            program = listOf("/bin/sh", guestScriptPath(guestPlugin, script)),
+            program = guestProgram("/bin/sh", guestScriptPath(guestPlugin, script), prelude),
         )
     }
 
@@ -188,6 +261,7 @@ internal object PluginScriptLaunch {
         script: String,
         extraEnv: Map<String, String> = emptyMap(),
         requestFile: String? = null,
+        prelude: String? = null,
     ): LaunchSpec {
         val guestPlugin = "$GUEST_OPT_PLUGINS/${plugin.id}"
         val guestData = "$GUEST_VAR_PLUGINS/${plugin.id}"
@@ -195,7 +269,7 @@ internal object PluginScriptLaunch {
             binds = pluginBinds(plugin, guestPlugin, guestData, readOnly = true),
             envPairs = pluginEnvPairs(plugin.id, guestPlugin, guestData, extraEnv, requestFile)
                 .flatMap { listOf("-E", it) },
-            program = listOf("/bin/sh", guestScriptPath(guestPlugin, script)),
+            program = guestProgram("/bin/sh", guestScriptPath(guestPlugin, script), prelude),
         )
     }
 
@@ -215,6 +289,7 @@ internal object PluginScriptLaunch {
         script: String,
         extraEnv: Map<String, String> = emptyMap(),
         requestFile: String? = null,
+        prelude: String? = null,
     ): LaunchSpec {
         val p = requireProfile(profile, environment)
         val rootfs = environmentRootfsDir(filesDir, environment)
@@ -246,7 +321,7 @@ internal object PluginScriptLaunch {
             rootfs = rootfs.path,
             options = options,
             program = "/bin/sh",
-            args = listOf(guestScriptPath(guestPlugin, script)),
+            args = guestProgram("/bin/sh", guestScriptPath(guestPlugin, script), prelude).drop(1),
             extraEnv = env,
             workDir = homeDir,
         )

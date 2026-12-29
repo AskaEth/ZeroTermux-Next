@@ -162,6 +162,18 @@ internal object PluginScriptRunner {
     }
 
     /**
+     * [spec]'s su script with the engine pid recording in place and, for a spec that asks for
+     * it, wrapped in the ownership hand-back. The recording comes first because it needs the
+     * script's closing `exec` line, which the hand-back block turns into a plain command.
+     */
+    internal fun rootScript(spec: LaunchSpec, enginePidFile: File, readyFile: File): String {
+        val program = requireNotNull(spec.rootProgram) { "a su spec names libztroot.so" }
+        val recorded = ZtRoot.recordExec(program, spec.stdinScript!!, enginePidFile, readyFile)
+        val handBack = spec.handBack ?: return recorded
+        return ChrootLaunch.handBackAfter(program, recorded, handBack.directory, handBack.reference)
+    }
+
+    /**
      * Spawns [spec] for a call that answers and then keeps running — the `runtime.start`
      * supervisor. The request goes to standard input as usual, but instead of waiting for
      * the process to exit this waits up to [responseTimeoutMs] for the first line carrying
@@ -716,14 +728,7 @@ internal object PluginScriptRunner {
         }
         try {
             val stdinSpec = if (readyFile != null) {
-                val program = requireNotNull(spec.rootProgram) { "a su spec names libztroot.so" }
-                // The hand-back wraps the recorded script, so the exec line it records is still the last one.
-                val recorded = ZtRoot.recordExec(program, spec.stdinScript!!, enginePidFile!!, readyFile)
-                spec.copy(
-                    stdinScript = spec.handBack?.let {
-                        ChrootLaunch.handBackAfter(program, recorded, it.directory, it.reference)
-                    } ?: recorded,
-                )
+                spec.copy(stdinScript = rootScript(spec, enginePidFile!!, readyFile))
             } else {
                 spec
             }

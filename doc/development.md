@@ -90,7 +90,7 @@ adb shell am start -n dev.zerotermux/.MainActivity
 
 | 插件 | 版本 | 适用的环境（清单的 `environments`） | 运行方式 |
 | --- | --- | --- | --- |
-| `dev.zerotermux.locale` | 1.0.3 | debian、alpine、arch、fedora、rocky、openeuler、opensuse、void；ubuntu 与 kali 经 `ID_LIKE` 匹配 debian | PRoot、ruri chroot；清单说明它不在 Termux 与 chroot-ng 中显示 |
+| `dev.zerotermux.locale` | 1.0.3 | debian、alpine、arch、fedora、rocky、openeuler、opensuse、void；ubuntu 与 kali 经 `ID_LIKE` 匹配 debian | PRoot、chroot-ng、ruri chroot；不在 Termux 中显示（Termux 的 C 库没有语言配置机制）；chroot-ng 的模拟 root 满足 `requires.root`，在 Debian、Ubuntu、Alpine、Arch 上实测可安装并生效 |
 | `dev.zerotermux.mirrors` | 1.2.1 | termux、debian、ubuntu、kali、alpine、arch、fedora、rocky、openeuler、opensuse、void | 四种 |
 | `dev.zerotermux.shell` | 1.0.1 | 清单省略 `environments`，即全部环境 | 四种 |
 | `dev.zerotermux.test.everything` 与 `dev.zerotermux.test.dependency` | 1.0.0 | 清单省略 `environments`，即全部环境；两者成对安装 | 四种 |
@@ -105,14 +105,14 @@ adb shell am start -n dev.zerotermux/.MainActivity
 
 | 环境 | PRoot | chroot-ng | ruri chroot | Termux |
 | --- | --- | --- | --- | --- |
-| debian | ☐ | 不适用 | ☐ | 不适用 |
-| alpine | ☐ | 不适用 | ☐ | 不适用 |
-| arch | ☐ | 不适用 | ☐ | 不适用 |
-| fedora | ☐ | 不适用 | ☐ | 不适用 |
-| rocky | ☐ | 不适用 | ☐ | 不适用 |
-| openeuler | ☐ | 不适用 | ☐ | 不适用 |
-| opensuse | ☐ | 不适用 | ☐ | 不适用 |
-| void | ☐ | 不适用 | ☐ | 不适用 |
+| debian | ☐ | ☐ | ☐ | 不适用 |
+| alpine | ☐ | ☐ | ☐ | 不适用 |
+| arch | ☐ | ☐ | ☐ | 不适用 |
+| fedora | ☐ | ☐ | ☐ | 不适用 |
+| rocky | ☐ | ☐ | ☐ | 不适用 |
+| openeuler | ☐ | ☐ | ☐ | 不适用 |
+| opensuse | ☐ | ☐ | ☐ | 不适用 |
+| void | ☐ | ☐ | ☐ | 不适用 |
 
 #### dev.zerotermux.mirrors
 

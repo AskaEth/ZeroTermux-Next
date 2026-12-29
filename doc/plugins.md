@@ -387,7 +387,7 @@ mirror.ztplugin
 | `capabilities` | 字符串数组 | 可选。脚本需要的执行能力，取值 `network`（访问网络）、`modify-files`（修改环境中的文件）、`background`（应用关闭后继续运行）、`modify-environment`（脚本可请求修改环境本身，每次修改先经用户确认），以及宿主能力 `notify`（发通知）、`clipboard`（读写剪贴板）、`share`（分享文本或文件）、`open`（打开地址）、`pick-file`（系统选文件）、`save-file`（系统保存文件）、`vibrate`（振动）；省略表示不声明 |
 | `dependencies` | 对象数组 | 可选。依赖的其他插件，每项含 `id` 与最低版本 `minVersion`；不能依赖自身或重复声明 |
 | `exports` | 对象数组 | 可选。公开给依赖本插件的其他插件通过 `call` 调用的操作，每项含 `id` 与 `script` |
-| `requires` | 对象 | 可选。脚本运行的前提：`root`（布尔，脚本需要 root 身份；指脚本在环境里以 root 身份运行，不是手机 root；PRoot 与 chroot-ng 的模拟 root、chroot 与插件运行时算满足，Termux 不算）与 `commands`（数组，每项含 `name` 命令名和 `packages` 对象——键为包管理器 `apt`、`apk`、`pkg`、`pacman`、`dnf`、`zypper`、`xbps`，值为提供该命令的包名）。环境不满足时该插件的脚本贡献不在其中出现 |
+| `requires` | 对象 | 可选。脚本运行的前提：`root`（布尔，脚本需要 root 身份；指脚本在环境里以 root 身份运行，不是手机 root；PRoot 与 chroot-ng 的模拟 root、chroot 与插件运行时算满足，Termux 不算）与 `commands`（数组，每项含 `name` 命令名和 `packages` 对象——键为包管理器 `apt`、`apk`、`pkg`、`pacman`、`dnf`、`zypper`、`xbps`，值为提供该命令的单个包名）。环境不满足时该插件的脚本贡献不在其中出现 |
 | `contributes` | 对象 | 可选。扩展点贡献，键为上面“能做什么”各节的名字，值是条目数组或对象 |
 
 文本对象是键为 BCP 47 语言标签（如 `en`、`zh`、`zh-Hant`、`fr-CA`）的对象：`en` 必填且非空，其余标签可选；应用按用户语言取用，先找完整标签，再找语言部分，最后回退英文。`name`、`summary`、`description` 和每个贡献条目的 `name`、`title`、`label` 都是文本对象。
@@ -454,7 +454,7 @@ mirror.ztplugin
 
 清单里没有用到的 `contributes` 键可以省略；未知字段会被忽略，但写错必填字段会让整个清单被拒绝。覆盖全部扩展点（追加按键、页面、MCP 工具、脚本生成的数据文件、图标与开关）的完整示例见 [`doc/schema/examples/plugin-manifest.example.json`](schema/examples/plugin-manifest.example.json)；`plugin.json` 与页面文件的 JSON Schema（draft 2020-12）在 [`doc/schema/`](schema/)，编辑器关联方法见“插件界面”一节末尾。应用会检查出全部问题：安装被拒时界面给出拒绝原因，完整的问题清单（每一项的位置与类型）写入应用日志（logcat，标签 `PluginStore`）。
 
-`environments` 与 `requires` 在运行时判定：环境详情页、终端操作、面板与页面、信息行、运行时贡献和后台任务只在适用的环境里出现；`requires.commands` 声明的命令缺失时由运行流程先检查再安装对应包。由旧版应用安装的 schema 1 插件不再解析，保留在插件列表中、处于停用状态，详情页提示需要更新；卸载后安装新版即可。
+`environments` 与 `requires` 在运行时判定：环境详情页、终端操作、面板与页面、信息行、运行时贡献和后台任务只在适用的环境里出现；`requires.commands` 声明的命令缺失时由运行流程先检查再安装对应包：每次脚本启动前在环境里用 `command -v` 检查，缺失的先刷新包索引，再以脚本自身的身份（rootfs 环境为 root，Termux 环境为 Termux 用户）安装 `packages` 中对应包管理器的值——它是单个包名，作为一个参数传给安装命令，安装的输出写到标准错误；命令名或包名为空、含控制字符或以 `-` 开头而无法安全传达，与安装失败一样脚本不运行，应答 `ok` 为 false，`error` 写明命令名与安装命令。由旧版应用安装的 schema 1 插件不再解析，保留在插件列表中、处于停用状态，详情页提示需要更新；卸载后安装新版即可。
 
 ### schema 2 已冻结
 

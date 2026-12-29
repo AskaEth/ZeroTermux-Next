@@ -90,7 +90,7 @@ The corpus lives in `app/src/test/resources/plugin-compat/`: `official/` holds t
 
 | Plugin | Version | Environments the plugin applies to (`environments` in the manifest) | Runtimes |
 | --- | --- | --- | --- |
-| `dev.zerotermux.locale` | 1.0.3 | debian, alpine, arch, fedora, rocky, openeuler, opensuse, void; ubuntu and kali match debian through `ID_LIKE` | PRoot, ruri chroot; the manifest says it does not appear in Termux or chroot-ng |
+| `dev.zerotermux.locale` | 1.0.3 | debian, alpine, arch, fedora, rocky, openeuler, opensuse, void; ubuntu and kali match debian through `ID_LIKE` | PRoot, chroot-ng, ruri chroot; not shown in Termux (its C library has no locale mechanism); the simulated root of chroot-ng satisfies `requires.root`, and the plugin was seen installing and taking effect on Debian, Ubuntu, Alpine and Arch there |
 | `dev.zerotermux.mirrors` | 1.2.1 | termux, debian, ubuntu, kali, alpine, arch, fedora, rocky, openeuler, opensuse, void | All four |
 | `dev.zerotermux.shell` | 1.0.1 | The manifest omits `environments`, so every environment | All four |
 | `dev.zerotermux.test.everything` and `dev.zerotermux.test.dependency` | 1.0.0 | The manifest omits `environments`, so every environment; the two are installed together | All four |
@@ -105,14 +105,14 @@ A checked cell means that the common steps and the plugin-specific steps have bo
 
 | Environment | PRoot | chroot-ng | ruri chroot | Termux |
 | --- | --- | --- | --- | --- |
-| debian | ☐ | Not applicable | ☐ | Not applicable |
-| alpine | ☐ | Not applicable | ☐ | Not applicable |
-| arch | ☐ | Not applicable | ☐ | Not applicable |
-| fedora | ☐ | Not applicable | ☐ | Not applicable |
-| rocky | ☐ | Not applicable | ☐ | Not applicable |
-| openeuler | ☐ | Not applicable | ☐ | Not applicable |
-| opensuse | ☐ | Not applicable | ☐ | Not applicable |
-| void | ☐ | Not applicable | ☐ | Not applicable |
+| debian | ☐ | ☐ | ☐ | Not applicable |
+| alpine | ☐ | ☐ | ☐ | Not applicable |
+| arch | ☐ | ☐ | ☐ | Not applicable |
+| fedora | ☐ | ☐ | ☐ | Not applicable |
+| rocky | ☐ | ☐ | ☐ | Not applicable |
+| openeuler | ☐ | ☐ | ☐ | Not applicable |
+| opensuse | ☐ | ☐ | ☐ | Not applicable |
+| void | ☐ | ☐ | ☐ | Not applicable |
 
 #### dev.zerotermux.mirrors
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import dev.zerotermux.environment.LinuxEnvironment
 import dev.zerotermux.environment.OsReleaseInfo
+import dev.zerotermux.environment.PackageManager
 import dev.zerotermux.environment.RuntimeKind
 import dev.zerotermux.environment.RuntimeProfile
 import dev.zerotermux.environment.data.ExportGate
@@ -25,6 +26,7 @@ import dev.zerotermux.plugins.PluginPanelData
 import dev.zerotermux.plugins.PluginPanelResult
 import dev.zerotermux.plugins.PluginSessionContext
 import dev.zerotermux.plugins.PluginTerminalContext
+import dev.zerotermux.plugins.requirementPlan
 import dev.zerotermux.plugins.PluginUiUpdate
 import dev.zerotermux.plugins.ServiceContribution
 import dev.zerotermux.plugins.PluginRequest
@@ -565,10 +567,16 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
         ) {
             return null
         }
+        // requires.commands are installed by the script's own launch, so every entry point
+        // (pages, tasks, session runs, programs) checks them the same way.
+        val prelude = PluginScriptLaunch.requirementPrelude(
+            PackageManager.of(environment.distribution),
+            plugin.manifest.requirementPlan(environment),
+        )
         if (environment.runtime == RuntimeKind.Chroot) {
             return PluginScriptLaunch.rootfsChroot(
                 suPaths, appContext.filesDir, environment, profile, files, script,
-                extraEnv, requestFile,
+                extraEnv, requestFile, prelude,
             )
         }
         val base = withContext(Dispatchers.IO) {
@@ -584,11 +592,11 @@ internal class PluginRuntime(context: Context) : PluginServiceBackend {
             RuntimeKind.Termux, RuntimeKind.PRoot, RuntimeKind.Plugin ->
                 withContext(Dispatchers.IO) {
                     prootPluginLaunchSpec(
-                        appContext.filesDir, base, environment, files, script, extraEnv, requestFile,
+                        appContext.filesDir, base, environment, files, script, extraEnv, requestFile, prelude,
                     )
                 }
             RuntimeKind.ChrootNg ->
-                PluginScriptLaunch.rootfsChrootNg(base, files, script, extraEnv, requestFile)
+                PluginScriptLaunch.rootfsChrootNg(base, files, script, extraEnv, requestFile, prelude)
             else -> null
         }
     }
@@ -995,6 +1003,7 @@ internal fun prootPluginLaunchSpec(
     script: String,
     extraEnv: Map<String, String> = emptyMap(),
     requestFile: String? = null,
+    prelude: String? = null,
 ): LaunchSpec {
     val hostRoot = when (environment.runtime) {
         RuntimeKind.Termux -> termuxEnvDir(filesDir, environment.id)
@@ -1003,8 +1012,8 @@ internal fun prootPluginLaunchSpec(
     }
     PluginScriptLaunch.ensureMountPoints(hostRoot, environment.runtime, files.id)
     return when (environment.runtime) {
-        RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script, extraEnv, requestFile)
-        else -> PluginScriptLaunch.rootfsProot(base, files, script, extraEnv, requestFile)
+        RuntimeKind.Termux -> PluginScriptLaunch.termuxProot(base, files, script, extraEnv, requestFile, prelude)
+        else -> PluginScriptLaunch.rootfsProot(base, files, script, extraEnv, requestFile, prelude)
     }
 }
 
