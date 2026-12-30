@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -115,10 +118,19 @@ internal fun AgentBar(
                         )
                     }
                 }
+                val commandScroll = if ('\n' in shown.step.command) {
+                    key(shown.step) {
+                        Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())
+                    }
+                } else {
+                    Modifier
+                }
                 Text(
                     "$ ${commandWithVisibleControls(shown.step.command)}",
                     modifier = Modifier.fillMaxWidth().padding(end = 8.dp)
-                        .background(TerminalPanel, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                        .background(TerminalPanel, RoundedCornerShape(8.dp))
+                        .then(commandScroll)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     style = TerminalTextStyle,
                     color = TerminalForeground,
                 )
@@ -171,15 +183,17 @@ internal fun AgentBar(
 }
 
 /**
- * The command as the confirmation bar shows it: every control character becomes its Unicode
- * control picture (␍ for CR, ␊ for LF, ␉ for TAB, ␡ for DEL) so nothing invisible hides inside
- * what the person approves. Printable text is untouched.
+ * Keep script line breaks for review and expose other control characters, including CR and TAB,
+ * as control pictures so the person can see exactly where they appear.
  */
 internal fun commandWithVisibleControls(command: String): String = buildString(command.length) {
     for (c in command) {
-        if (c.code < 0x20) append((0x2400 + c.code).toChar())
-        else if (c.code == 0x7F) append(0x2421.toChar())
-        else append(c)
+        when {
+            c == '\n' -> append(c)
+            c.code < 0x20 -> append((0x2400 + c.code).toChar())
+            c.code == 0x7F -> append(0x2421.toChar())
+            else -> append(c)
+        }
     }
 }
 

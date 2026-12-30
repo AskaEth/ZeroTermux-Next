@@ -310,7 +310,7 @@ class RealAiTest {
     fun nextRejectsAnUnrunnableCommand() = runBlocking {
         responder = { _ ->
             200 to openAiSse(
-                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"run_command","arguments":"{\"command\":\"ls\\nrm -rf /\",\"purpose\":\"x\"}"}}]}}]}""",
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"run_command","arguments":"{\"command\":\"ls\\rpwd\",\"purpose\":\"x\"}"}}]}}]}""",
                 """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
             )
         }
@@ -478,7 +478,7 @@ class RealAiTest {
         // batch must fail before the first valid call is queued for execution.
         responder = { _ ->
             200 to openAiSse(
-                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\",\"purpose\":\"ok\"}"}},{"index":1,"id":"c2","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\\nrm -rf /\",\"purpose\":\"bad\"}"}}]}}]}""",
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\",\"purpose\":\"ok\"}"}},{"index":1,"id":"c2","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\\rpwd\",\"purpose\":\"bad\"}"}}]}}]}""",
                 """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
             )
         }
