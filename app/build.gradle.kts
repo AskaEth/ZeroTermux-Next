@@ -182,8 +182,8 @@ android {
         applicationId = "dev.zerotermux"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.1.1-ep.1"
+        versionCode = 7
+        versionName = "1.1.1-ep.2"
         ndk {
             abiFilters += "arm64-v8a"
         }
