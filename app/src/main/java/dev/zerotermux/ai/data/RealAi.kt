@@ -177,7 +177,6 @@ internal class RealAi(
             return AgentReply.Failed(AiFailure.Unexpected, AgentReplyMeta(entries = listOf(reply)))
         }
         val result = stream.result()
-        reply.finalize(result.text, result.calls)
         val meta = AgentReplyMeta(
             entries = listOf(reply),
             usage = result.usage,
@@ -185,20 +184,29 @@ internal class RealAi(
             contextLimitTokens = limit,
             model = model,
         )
-        result.failure?.let { return AgentReply.Failed(it, meta) }
-        // A stream that ended without its finish signal ([DONE], a finish reason,
-        // message_stop) was cut off mid-reply; what arrived stays in the entries, but the
-        // turn cannot pass for a complete answer.
-        if (!result.finished) return AgentReply.Failed(AiFailure.Malformed, meta)
-        val firstCall = result.calls.firstOrNull()
-        return when {
-            firstCall != null -> {
-                val step = stepFromCall(firstCall)
-                    ?: return AgentReply.Failed(AiFailure.Malformed, meta)
-                AgentReply.Run(step, meta)
+        if (result.failure != null) {
+            reply.finalize(result.text, emptyList())
+            return AgentReply.Failed(result.failure, meta)
+        }
+        // A stream that ended without its finish signal ([DONE] or message_stop) was cut off
+        // mid-reply; what arrived stays in the entries, without any runnable tool calls.
+        if (!result.finished) {
+            reply.finalize(result.text, emptyList())
+            return AgentReply.Failed(AiFailure.Malformed, meta)
+        }
+        if (result.calls.isNotEmpty()) {
+            val steps = validateBatch(result.calls) ?: run {
+                reply.finalize(result.text, emptyList())
+                return AgentReply.Failed(AiFailure.Malformed, meta)
             }
-            result.text.isNotBlank() -> AgentReply.Finished(AgentText.Literal(result.text.trim()), meta)
-            else -> AgentReply.Failed(AiFailure.Malformed, meta)
+            reply.finalize(result.text, result.calls)
+            return AgentReply.Run(steps.first(), meta)
+        }
+        reply.finalize(result.text, emptyList())
+        return if (result.text.isNotBlank()) {
+            AgentReply.Finished(AgentText.Literal(result.text.trim()), meta)
+        } else {
+            AgentReply.Failed(AiFailure.Malformed, meta)
         }
     }
 
@@ -316,17 +324,29 @@ internal class RealAi(
     }
 
     /**
+     * Validates an entire batch of tool calls before any call is queued: every call must have
+     * a unique non-blank ID, a single complete JSON object for arguments, and a runnable command.
+     */
+    private fun validateBatch(calls: List<AiToolCall>): List<AgentStep>? {
+        val seenIds = HashSet<String>(calls.size)
+        val steps = ArrayList<AgentStep>(calls.size)
+        for (call in calls) {
+            if (call.id.isBlank() || !seenIds.add(call.id)) return null
+            val step = stepFromCall(call) ?: return null
+            steps += step
+        }
+        return steps
+    }
+
+    /**
      * A `run_command` call as an [AgentStep]: the command must pass the same rules the reply
      * parser used to enforce — one line, no invisible characters, bounded length — or the
      * reply is malformed. The output is read off the screen after the command runs.
      */
     private fun stepFromCall(call: AiToolCall): AgentStep? {
-        val args = try {
-            JSONObject(call.arguments)
-        } catch (e: JSONException) {
-            return null
-        }
-        val command = args.text("command")
+        if (call.id.isBlank() || call.name != AiApi.TOOL_NAME) return null
+        val args = parseStrictJsonObject(call.arguments) ?: return null
+        val command = args.opt("command") as? String ?: return null
         if (!AiApi.isRunnableCommand(command)) return null
         val purpose = args.text("purpose").take(AiApi.MAX_PURPOSE_CHARS)
         return AgentStep(

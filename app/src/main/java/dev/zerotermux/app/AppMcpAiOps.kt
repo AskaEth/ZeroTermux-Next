@@ -260,6 +260,8 @@ internal class AppMcpAiOps(
             ran = ran,
             output = output,
         )
+        // Internal cancellation/pairing records stay hidden from the MCP snapshot.
+        is AgentTurn.CancelledToolCall -> null
         is AgentTurn.Compacted -> McpAiChatEntry.Compacted(summary)
         is AgentTurn.ModelSwitched -> McpAiChatEntry.Model(model)
         is AgentTurn.Failed -> McpAiChatEntry.Failed(failure.wireWord())

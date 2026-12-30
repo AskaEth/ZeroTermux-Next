@@ -101,6 +101,33 @@ class ChatMessagesTest {
     }
 
     @Test
+    fun cancelledToolCallDistinguishesNeverRunUncertainAndInterrupted() {
+        val stepA = AgentStep("echo a", AgentText.Literal("a"), toolCallId = "a")
+        val stepB = AgentStep("echo b", AgentText.Literal("b"), toolCallId = "b")
+        val stepC = AgentStep("echo c", AgentText.Literal("c"), toolCallId = "c")
+        val entries = listOf(
+            AgentTurn.Human("t"),
+            ai("", call("a", "echo a"), call("b", "echo b"), call("c", "echo c")),
+            AgentTurn.CancelledToolCall(stepA, AgentTurn.CancelStage.Interrupted, output = listOf("part")),
+            AgentTurn.CancelledToolCall(stepB, AgentTurn.CancelStage.SubmissionUncertain),
+            AgentTurn.CancelledToolCall(stepC, AgentTurn.CancelStage.NotSubmitted),
+        )
+        val openAiMessages = openAi(entries)
+        assertTrue(openAiMessages.getJSONObject(2).getString("content").contains("part"))
+        assertTrue(openAiMessages.getJSONObject(2).getString("content").contains("Interrupted"))
+        assertTrue(openAiMessages.getJSONObject(3).getString("content").contains("submitting"))
+        assertTrue(openAiMessages.getJSONObject(4).getString("content").contains("Cancelled before running"))
+
+        val anthropicMessages = anthropic(entries)
+        val results = anthropicMessages.getJSONObject(2).getJSONArray("content")
+        assertEquals("a", results.getJSONObject(0).getString("tool_use_id"))
+        assertEquals("b", results.getJSONObject(1).getString("tool_use_id"))
+        assertEquals("c", results.getJSONObject(2).getString("tool_use_id"))
+        assertTrue(results.getJSONObject(1).getString("content").contains("submitting"))
+        assertTrue(results.getJSONObject(2).getString("content").contains("Cancelled before running"))
+    }
+
+    @Test
     fun openAiSkipsMarkersAndStreamingPlaceholders() {
         val streaming = AgentTurn.Ai() // never finalized
         val messages = openAi(

@@ -3,6 +3,7 @@ package dev.zerotermux.ai.data
 import dev.zerotermux.ai.AgentTurn
 import dev.zerotermux.ai.AiFormat
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -81,6 +82,15 @@ internal object ChatMessages {
                             .put("content", contents.getValue(index)),
                     )
                 }
+                is AgentTurn.CancelledToolCall -> {
+                    val toolCallId = entry.step.toolCallId ?: return@forEachIndexed
+                    messages.put(
+                        JSONObject()
+                            .put("role", "tool")
+                            .put("tool_call_id", toolCallId)
+                            .put("content", contents.getValue(index)),
+                    )
+                }
                 // Compacted is consumed by [conversation]; the rest are UI markers.
                 is AgentTurn.Compacted, is AgentTurn.ModelSwitched, is AgentTurn.Failed -> Unit
             }
@@ -137,6 +147,16 @@ internal object ChatMessages {
                             .put("content", contents.getValue(index)),
                     )
                 }
+                is AgentTurn.CancelledToolCall -> {
+                    val toolCallId = entry.step.toolCallId ?: return@forEachIndexed
+                    append(
+                        "user",
+                        JSONObject()
+                            .put("type", "tool_result")
+                            .put("tool_use_id", toolCallId)
+                            .put("content", contents.getValue(index)),
+                    )
+                }
                 is AgentTurn.Compacted, is AgentTurn.ModelSwitched, is AgentTurn.Failed -> Unit
             }
         }
@@ -167,7 +187,8 @@ internal object ChatMessages {
      * backend validated their arguments, so an unreadable string here is a bug, not reply
      * data to soften into an empty object.
      */
-    private fun toolInput(arguments: String): JSONObject = JSONObject(arguments)
+    private fun toolInput(arguments: String): JSONObject =
+        parseStrictJsonObject(arguments) ?: throw JSONException("invalid tool arguments")
 
     // endregion
 
@@ -181,22 +202,49 @@ internal object ChatMessages {
      * results and errors are.
      */
     private fun renderedOutputs(entries: List<AgentTurn>): Map<Int, String> {
-        val commands = entries.mapIndexedNotNull { index, entry ->
-            (entry as? AgentTurn.Command)?.let { index to it }
+        val toolEntries = entries.mapIndexedNotNull { index, entry ->
+            when (entry) {
+                is AgentTurn.Command, is AgentTurn.CancelledToolCall -> index to entry
+                else -> null
+            }
         }
-        val rendered = commands.associate { (index, command) ->
-            index to when {
-                !command.ran -> SKIPPED_OUTPUT
-                command.output.isEmpty() -> NO_OUTPUT
-                else -> truncateOutput(command.output)
+        val rendered = toolEntries.associate { (index, entry) ->
+            index to when (entry) {
+                is AgentTurn.Command -> when {
+                    !entry.ran -> SKIPPED_OUTPUT
+                    entry.output.isEmpty() -> NO_OUTPUT
+                    else -> truncateOutput(entry.output)
+                }
+                is AgentTurn.CancelledToolCall -> when (entry.stage) {
+                    AgentTurn.CancelStage.NotSubmitted -> CANCELLED_BEFORE_RUN_OUTPUT
+                    AgentTurn.CancelStage.SubmissionUncertain -> SUBMISSION_UNCERTAIN_OUTPUT
+                    AgentTurn.CancelStage.Interrupted -> if (entry.output.isEmpty()) {
+                        INTERRUPTED_NO_OUTPUT
+                    } else {
+                        truncateOutput(entry.output) + "\n" + INTERRUPTED_NO_OUTPUT
+                    }
+                }
+                else -> ""
             }
         }
         // The total budget only counts real output; markers cost nothing.
-        val real = commands.map { (_, command) -> command.ran && command.output.isNotEmpty() }
+        val real = toolEntries.map { (_, entry) ->
+            when (entry) {
+                is AgentTurn.Command -> entry.ran && entry.output.isNotEmpty()
+                is AgentTurn.CancelledToolCall ->
+                    entry.stage == AgentTurn.CancelStage.Interrupted && entry.output.isNotEmpty()
+                else -> false
+            }
+        }
         val shown = withinBudget(rendered.values.filterIndexed { i, _ -> real[i] })
         var cursor = 0
         return rendered.mapValues { (index, content) ->
-            val isReal = entries[index].let { it is AgentTurn.Command && it.ran && it.output.isNotEmpty() }
+            val isReal = when (val entry = entries[index]) {
+                is AgentTurn.Command -> entry.ran && entry.output.isNotEmpty()
+                is AgentTurn.CancelledToolCall ->
+                    entry.stage == AgentTurn.CancelStage.Interrupted && entry.output.isNotEmpty()
+                else -> false
+            }
             if (isReal && !shown[cursor++]) OMITTED_OUTPUT else content
         }
     }
@@ -253,5 +301,8 @@ internal object ChatMessages {
     private const val TRUNCATED_OUTPUT = "[output truncated]"
     private const val OMITTED_OUTPUT = "[earlier output omitted]"
     private const val SKIPPED_OUTPUT = "[The user skipped this command.]"
+    private const val CANCELLED_BEFORE_RUN_OUTPUT = "[Cancelled before running: the task was stopped or replaced.]"
+    private const val SUBMISSION_UNCERTAIN_OUTPUT = "[Cancelled while submitting command; execution status unknown.]"
+    private const val INTERRUPTED_NO_OUTPUT = "[Interrupted while running before completion.]"
     private const val NO_OUTPUT = "[no output]"
 }

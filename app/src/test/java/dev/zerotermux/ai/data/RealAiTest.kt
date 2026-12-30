@@ -455,6 +455,159 @@ class RealAiTest {
     }
 
     @Test
+    fun failedStreamToolCallsAreNeverRetainedForNextRequest() = runBlocking {
+        // Reproduction: a stream carrying a tool call that fails (malformed SSE or missing end
+        // marker) must not leave runnable toolCalls in the recorded Ai entry for the next turn.
+        responder = { _ ->
+            200 to "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"run_command\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\",\\\"purpose\\\":\\\"list\\\"}\"}}]}}]}\n\n" +
+                "data: not json\n\n"
+        }
+        val first = ai().next("first", emptyList(), AgentContext(null)) as AgentReply.Failed
+        assertEquals(AiFailure.Malformed, first.failure)
+        val history = listOf(AgentTurn.Human("first")) + first.meta.entries + AgentTurn.Human("second")
+
+        responder = { _ -> 200 to textReply("fresh answer") }
+        val second = ai().next("second", history, AgentContext(null))
+        assertTrue(second is AgentReply.Finished)
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun batchWithOneInvalidToolCallRejectsWholeBatch() = runBlocking {
+        // Reproduction: when a batch contains a valid call followed by an invalid one, the whole
+        // batch must fail before the first valid call is queued for execution.
+        responder = { _ ->
+            200 to openAiSse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\",\"purpose\":\"ok\"}"}},{"index":1,"id":"c2","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\\nrm -rf /\",\"purpose\":\"bad\"}"}}]}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+            )
+        }
+        val reply = ai().next("task", emptyList(), AgentContext(null))
+        assertTrue(reply is AgentReply.Failed)
+        assertEquals(AiFailure.Malformed, (reply as AgentReply.Failed).failure)
+        val aiTurn = reply.meta.entries.single() as AgentTurn.Ai
+        assertTrue(aiTurn.toolCalls.isEmpty())
+    }
+
+    @Test
+    fun nextRejectsConcatenatedJsonToolArguments() = runBlocking {
+        responder = { _ ->
+            200 to openAiSse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\",\"purpose\":\"ok\"}{\"command\":\"pwd\",\"purpose\":\"extra\"}"}}]}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+            )
+        }
+        val reply = ai().next("task", emptyList(), AgentContext(null)) as AgentReply.Failed
+        assertEquals(AiFailure.Malformed, reply.failure)
+        assertTrue((reply.meta.entries.single() as AgentTurn.Ai).toolCalls.isEmpty())
+    }
+
+    @Test
+    fun nextDoesNotCrossHumanTurnForPendingBatchCalls() = runBlocking {
+        responder = { _ -> 200 to textReply("new turn") }
+        val history = listOf(
+            AgentTurn.Human("first"),
+            aiEntry(
+                "",
+                AiToolCall("c1", "run_command", """{"command":"ls","purpose":"a"}"""),
+                AiToolCall("c2", "run_command", """{"command":"pwd","purpose":"b"}"""),
+            ),
+            callEntry("ls", toolCallId = "c1"),
+            AgentTurn.Human("second"),
+        )
+        val reply = ai().next("second", history, AgentContext(null))
+        assertTrue(reply is AgentReply.Finished)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun nextPairsReusedToolCallIdPerResponse() = runBlocking {
+        val history = listOf(
+            AgentTurn.Human("first"),
+            aiEntry("", AiToolCall("same_id", "run_command", """{"command":"ls","purpose":"a"}""")),
+            callEntry("ls", toolCallId = "same_id"),
+            AgentTurn.Human("second"),
+            aiEntry("", AiToolCall("same_id", "run_command", """{"command":"pwd","purpose":"b"}""")),
+        )
+        val reply = ai().next("second", history, AgentContext(null)) as AgentReply.Run
+        assertEquals("pwd", reply.step.command)
+        assertEquals("same_id", reply.step.toolCallId)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun anthropicBatchStreamsAndExecutesInOrder() = runBlocking {
+        settings.value = settings.value.copy(
+            connection = connection(format = AiFormat.Anthropic, contextLength = 200000),
+        )
+        responder = { _ ->
+            200 to anthropicSse(
+                """{"type":"message_start","message":{"usage":{"input_tokens":100}}}""",
+                """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu_1","name":"run_command","input":{}}}""",
+                """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"ls\",\"purpose\":\"list\"}"}}""",
+                """{"type":"content_block_stop","index":0}""",
+                """{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tu_2","name":"run_command","input":{}}}""",
+                """{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"pwd\",\"purpose\":\"dir\"}"}}""",
+                """{"type":"content_block_stop","index":1}""",
+                """{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":20}}""",
+                """{"type":"message_stop"}""",
+            )
+        }
+        val first = ai().next("t", emptyList(), AgentContext(null)) as AgentReply.Run
+        assertEquals("ls", first.step.command)
+        assertEquals("tu_1", first.step.toolCallId)
+
+        val history = listOf(AgentTurn.Human("t")) + first.meta.entries + callEntry("ls", toolCallId = "tu_1")
+        val second = ai().next("t", history, AgentContext(null)) as AgentReply.Run
+        assertEquals("pwd", second.step.command)
+        assertEquals("tu_2", second.step.toolCallId)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun batchWithUnknownToolOrForbiddenCharsRejectsWholeBatch() = runBlocking {
+        responder = { _ ->
+            200 to openAiSse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\",\"purpose\":\"ok\"}"}},{"index":1,"id":"c2","type":"function","function":{"name":"unknown_tool","arguments":"{}"}}]}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+            )
+        }
+        val unknownReply = ai().next("task", emptyList(), AgentContext(null)) as AgentReply.Failed
+        assertEquals(AiFailure.Malformed, unknownReply.failure)
+        assertTrue((unknownReply.meta.entries.single() as AgentTurn.Ai).toolCalls.isEmpty())
+
+        responder = { _ ->
+            200 to openAiSse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\",\"purpose\":\"ok\"}"}},{"index":1,"id":"c2","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\\u001b[2J\",\"purpose\":\"c0\"}"}}]}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+            )
+        }
+        val c0Reply = ai().next("task", emptyList(), AgentContext(null)) as AgentReply.Failed
+        assertEquals(AiFailure.Malformed, c0Reply.failure)
+        assertTrue((c0Reply.meta.entries.single() as AgentTurn.Ai).toolCalls.isEmpty())
+
+        responder = { _ ->
+            200 to openAiSse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\\u200b\",\"purpose\":\"cf\"}"}}]}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+            )
+        }
+        val cfReply = ai().next("task", emptyList(), AgentContext(null)) as AgentReply.Failed
+        assertEquals(AiFailure.Malformed, cfReply.failure)
+        assertTrue((cfReply.meta.entries.single() as AgentTurn.Ai).toolCalls.isEmpty())
+
+        responder = { _ ->
+            200 to openAiSse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"run_command","arguments":"{\"command\":\"ls\\u0000\",\"purpose\":\"nul\"}"}}]}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+            )
+        }
+        val nulReply = ai().next("task", emptyList(), AgentContext(null)) as AgentReply.Failed
+        assertEquals(AiFailure.Malformed, nulReply.failure)
+        assertTrue((nulReply.meta.entries.single() as AgentTurn.Ai).toolCalls.isEmpty())
+    }
+
+    @Test
     fun modelSwitchOverridesTheRequestModel() = runBlocking {
         responder = { _ -> 200 to textReply("ok") }
         val history = listOf(
@@ -476,8 +629,9 @@ class RealAiTest {
                     200 to """{"id":"test-model","max_input_tokens":200000}"""
                 request.path == "/v1/messages" -> 200 to anthropicSse(
                     """{"type":"message_start","message":{"usage":{"input_tokens":500,"cache_read_input_tokens":100}}}""",
-                    """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu_1","name":"run_command"}}""",
+                    """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu_1","name":"run_command","input":{}}}""",
                     """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"ls\"}"}}""",
+                    """{"type":"content_block_stop","index":0}""",
                     """{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":20}}""",
                     """{"type":"message_stop"}""",
                 )

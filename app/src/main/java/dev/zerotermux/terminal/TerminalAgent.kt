@@ -16,20 +16,28 @@ import dev.zerotermux.ai.AiChatState
 import dev.zerotermux.ai.AiChatStatus
 import dev.zerotermux.ai.AiFailure
 import dev.zerotermux.ai.AiSummary
+import dev.zerotermux.ai.AiToolCall
 import dev.zerotermux.ai.AiUsage
 import dev.zerotermux.ai.lastModelSwitch
+import dev.zerotermux.ai.unansweredToolCalls
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONException
+import org.json.JSONObject
 
 internal sealed interface AgentState {
     data object Idle : AgentState
@@ -88,18 +96,38 @@ internal class TerminalAgent(
     private val watchDelayMs: Long = SESSION_WATCH_MS,
     private val stepTimeoutMs: Long = STEP_TIMEOUT_MS,
     private val probeTimeoutMs: Long = PROBE_TIMEOUT_MS,
+    private val writeTimeoutMs: Long = WRITE_TIMEOUT_MS,
 ) {
     var state by mutableStateOf<AgentState>(AgentState.Idle)
         private set
-    private var job: Job? = null
+    private val stateLock = Any()
+    private val transportMutex = Mutex()
+    private var activeTask: TaskHandle? = null
     private var decision: CompletableDeferred<Boolean>? = null
-    /** Enter was sent and the command's end marker has not come back: it may still be running. */
-    private var stepInFlight = false
-    /** Characters were typed but Enter has not been sent: the line is only half a command. */
-    private var lineDirty = false
+    private var stepStage = StepStage.Idle
+    /** A superseded or stopped task left terminal input that still needs ^C before the next task types. */
+    private var interruptPending = false
     private var stepSeq = 0
     private var probeSeq = 0
     private val markerToken = System.nanoTime().toString(36)
+
+    private class TaskHandle {
+        @Volatile
+        var job: Job? = null
+    }
+
+    private enum class StepStage {
+        Idle,
+        Typing,
+        Submitting,
+        Running,
+    }
+
+    private sealed interface StepOutcome {
+        data class Completed(val output: List<String>) : StepOutcome
+        data object Disconnected : StepOutcome
+        data object Superseded : StepOutcome
+    }
 
     /**
      * The conversation, in order. Written only from the agent's own coroutine — [start]'s job
@@ -129,6 +157,9 @@ internal class TerminalAgent(
 
     val active: Boolean get() = state is AgentState.Working || state is AgentState.Asking
 
+    private fun isOwnerLocked(handle: TaskHandle): Boolean =
+        activeTask === handle && handle.job?.isActive != false
+
     /**
      * Starts a task. [next] is asked for each turn with the conversation so far; [approval]
      * decides which commands wait for the person. The task becomes the newest
@@ -139,141 +170,203 @@ internal class TerminalAgent(
         next: suspend (task: String, history: List<AgentTurn>) -> AgentReply,
         approval: AiApproval,
     ) {
-        // A previous step's command may still be running on a real session; abort it before the
-        // new task types, or the two would interleave on one line. ^C only goes out when the AI
-        // actually has input outstanding — never at an idle prompt.
-        val interruptFirst = stepInFlight || lineDirty
-        job?.cancel()
-        // The task counts as running from this call on, not from whenever the dispatcher
-        // gets to the launched coroutine: a caller that checks [active] right after start
-        // (the MCP chat tools do) would otherwise see the previous task's idle state and
-        // take the new task for finished.
-        state = AgentState.Working(task, null)
-        chatStatus = AiChatStatus.Thinking
-        publishChat()
-        job = scope.launch {
-            // The session watcher is this task's own child coroutine: it dies with the
-            // job, so a finishing task can never cancel the watcher a newer start()
-            // just launched — the shared watchJob field allowed exactly that. The job
-            // is captured here, in this coroutine's context: read inside the watcher it
-            // would be the watcher's own job instead.
+        val handle = TaskHandle()
+        val newJob = scope.launch(start = CoroutineStart.LAZY) {
             val self = coroutineContext.job
-            val watcher = launch { watchSession(self) }
+            val watcher = launch { watchSession(handle, self) }
             try {
-                // Bounded like every other write: a stalled channel must not park the
-                // task before it even begins.
-                if (interruptFirst) writeOrTimeout(byteArrayOf(0x03))
-                run(task, next, approval)
+                if (!flushPendingInterrupt(handle)) {
+                    synchronized(stateLock) {
+                        if (!isOwnerLocked(handle)) return@launch
+                        if (!sessionAlive()) {
+                            endFromSessionLossLocked()
+                        } else {
+                            settlePendingBatchLocked(null)
+                            state = AgentState.NotAtPrompt
+                            chatStatus = AiChatStatus.Idle
+                            activeTask = null
+                            publishChat()
+                        }
+                    }
+                    return@launch
+                }
+                run(handle, task, next, approval)
             } finally {
                 watcher.cancel()
             }
         }
+        // Register the new task handle before scheduling the coroutine so even immediate
+        // dispatchers (Main.immediate / Unconfined) see it as the active owner.
+        synchronized(stateLock) {
+            val prev = activeTask
+            if (prev != null) {
+                cancelActiveLocked(AgentState.Working(task, null))
+            } else {
+                settlePendingBatchLocked(null)
+            }
+            handle.job = newJob
+            activeTask = handle
+            state = AgentState.Working(task, null)
+            chatStatus = AiChatStatus.Thinking
+            publishChat()
+        }
+        newJob.start()
     }
 
     private suspend fun run(
+        handle: TaskHandle,
         task: String,
         next: suspend (task: String, history: List<AgentTurn>) -> AgentReply,
         approval: AiApproval,
     ) {
-        // A call the last task left unanswered — stopped or ended mid-command — is recorded
-        // as skipped now, so every tool call in the entries has its result before the next
-        // request goes out.
-        abandonPendingStep()
-        // The working state goes out with the task entry: an observer that sees the new entry
-        // while state and status still read idle would take the task for finished.
-        // The session must prove it sits at a shell prompt before the AI's first command
-        // goes out.
-        state = AgentState.Working(task, null)
-        chatStatus = AiChatStatus.Thinking
-        entries += AgentTurn.Human(task)
-        publishChat()
-        when (probePrompt()) {
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return
+            settlePendingBatchLocked(null)
+            state = AgentState.Working(task, null)
+            chatStatus = AiChatStatus.Thinking
+            entries += AgentTurn.Human(task)
+            publishChat()
+        }
+        when (probePrompt(handle)) {
             PromptProbe.AtPrompt -> Unit
             PromptProbe.Busy -> {
-                state = AgentState.NotAtPrompt
-                chatStatus = AiChatStatus.Idle
-                publishChat()
+                synchronized(stateLock) {
+                    if (!isOwnerLocked(handle)) return
+                    state = AgentState.NotAtPrompt
+                    chatStatus = AiChatStatus.Idle
+                    activeTask = null
+                    publishChat()
+                }
                 return
             }
             PromptProbe.Gone -> {
-                state = AgentState.Ended
-                chatStatus = AiChatStatus.Idle
-                publishChat()
+                synchronized(stateLock) {
+                    if (!isOwnerLocked(handle)) return
+                    state = AgentState.Ended
+                    chatStatus = AiChatStatus.Idle
+                    activeTask = null
+                    publishChat()
+                }
                 return
             }
+            PromptProbe.Superseded -> return
         }
         while (true) {
-            if (sessionEnded()) return
-            if (compactRequested) {
+            if (sessionEnded(handle)) return
+            val shouldCompact = synchronized(stateLock) {
+                if (!isOwnerLocked(handle)) return
+                val requested = compactRequested
                 compactRequested = false
-                state = AgentState.Working(task, null)
-                compactEntries()
+                if (requested) {
+                    state = AgentState.Working(task, null)
+                }
+                requested
             }
-            state = AgentState.Working(task, null)
-            chatStatus = AiChatStatus.Thinking
-            publishChat()
+            if (shouldCompact) {
+                compactEntries(handle)
+            }
+            val historySnapshot = synchronized(stateLock) {
+                if (!isOwnerLocked(handle)) return
+                state = AgentState.Working(task, null)
+                chatStatus = AiChatStatus.Thinking
+                publishChat()
+                entries.toList()
+            }
             // A backend bug must not leave the bar spinning forever; only cancellation escapes.
             val reply = try {
-                next(task, entries)
+                next(task, historySnapshot)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w("TerminalAgent", "ai backend request failed", e)
                 AgentReply.Failed(AiFailure.Unexpected)
             }
-            reply.meta.entries.forEach { entries += it }
-            mergeMeta(reply.meta)
-            publishChat()
-            when (reply) {
-                is AgentReply.Finished -> {
-                    chatStatus = AiChatStatus.Idle
-                    state = AgentState.Finished(reply.summary)
-                    publishChat()
-                    return
-                }
-                is AgentReply.Failed -> {
-                    chatStatus = AiChatStatus.Idle
-                    state = AgentState.Failed(reply.failure)
-                    publishChat()
-                    return
-                }
-                is AgentReply.Run -> {
-                    val step = reply.step
-                    if (sessionEnded()) return
-                    pendingStep = step
-                    if (approval.needsConfirmation(step.command)) {
-                        // Publish decision before AwaitingConfirmation so an immediate answer() cannot be lost.
-                        val answer = CompletableDeferred<Boolean>().also { decision = it }
-                        state = AgentState.Asking(task, step)
-                        chatStatus = AiChatStatus.AwaitingConfirmation
-                        publishChat()
-                        val run = answer.await()
-                        decision = null
-                        if (!run) {
-                            entries += AgentTurn.Command(step, ran = false, output = emptyList())
-                            pendingStep = null
-                            publishChat()
-                            continue
-                        }
-                    }
-                    // The person may have taken a while to answer; the session can be gone by now.
-                    if (sessionEnded()) return
-                    state = AgentState.Working(task, step)
-                    chatStatus = AiChatStatus.RunningCommand
-                    publishChat()
-                    val output = runStep(step)
-                    if (output == null) {
-                        // runStep only gives up when the session is gone; the watcher reports
-                        // the same end, so the state lands either way. The owed tool result is
-                        // recorded as skipped by the next task's abandonPendingStep.
+            val stepToConfirm: AgentStep?
+            val answerDeferred: CompletableDeferred<Boolean>?
+            synchronized(stateLock) {
+                if (!isOwnerLocked(handle)) return
+                reply.meta.entries.forEach { entries += it }
+                mergeMeta(reply.meta)
+                publishChat()
+                when (reply) {
+                    is AgentReply.Finished -> {
                         chatStatus = AiChatStatus.Idle
-                        state = AgentState.Ended
+                        state = AgentState.Finished(reply.summary)
+                        activeTask = null
                         publishChat()
                         return
                     }
-                    entries += AgentTurn.Command(step, ran = true, output = output)
-                    pendingStep = null
+                    is AgentReply.Failed -> {
+                        settlePendingBatchLocked(null)
+                        chatStatus = AiChatStatus.Idle
+                        state = AgentState.Failed(reply.failure)
+                        activeTask = null
+                        publishChat()
+                        return
+                    }
+                    is AgentReply.Run -> {
+                        if (!sessionAlive()) {
+                            endFromSessionLossLocked()
+                            return
+                        }
+                        val step = reply.step
+                        pendingStep = step
+                        stepToConfirm = step
+                        if (approval.needsConfirmation(step.command)) {
+                            // Publish decision before AwaitingConfirmation so an immediate answer() cannot be lost.
+                            val answer = CompletableDeferred<Boolean>().also { decision = it }
+                            answerDeferred = answer
+                            state = AgentState.Asking(task, step)
+                            chatStatus = AiChatStatus.AwaitingConfirmation
+                            publishChat()
+                        } else {
+                            answerDeferred = null
+                            state = AgentState.Working(task, step)
+                            chatStatus = AiChatStatus.RunningCommand
+                            publishChat()
+                        }
+                    }
+                }
+            }
+            val step = stepToConfirm ?: continue
+            if (answerDeferred != null) {
+                val run = answerDeferred.await()
+                synchronized(stateLock) {
+                    if (!isOwnerLocked(handle) || pendingStep !== step) return
+                    decision = null
+                    if (!run) {
+                        entries += AgentTurn.Command(step, ran = false, output = emptyList())
+                        pendingStep = null
+                        publishChat()
+                        return@synchronized
+                    }
+                    if (!sessionAlive()) {
+                        endFromSessionLossLocked()
+                        return
+                    }
+                    state = AgentState.Working(task, step)
+                    chatStatus = AiChatStatus.RunningCommand
                     publishChat()
+                }
+                if (!run) continue
+            }
+            when (val outcome = runStep(handle, step)) {
+                StepOutcome.Superseded -> return
+                StepOutcome.Disconnected -> {
+                    synchronized(stateLock) {
+                        if (!isOwnerLocked(handle)) return
+                        endFromSessionLossLocked()
+                    }
+                    return
+                }
+                is StepOutcome.Completed -> {
+                    synchronized(stateLock) {
+                        if (!isOwnerLocked(handle) || pendingStep !== step) return
+                        stepStage = StepStage.Idle
+                        entries += AgentTurn.Command(step, ran = true, output = outcome.output)
+                        pendingStep = null
+                        publishChat()
+                    }
                 }
             }
         }
@@ -305,23 +398,38 @@ internal class TerminalAgent(
      * "system prompt + summary + the entries after the mark". A failed summary lands as an
      * inline [AgentTurn.Failed] entry instead — the conversation itself is untouched.
      */
-    private suspend fun compactEntries() {
+    private suspend fun compactEntries(handle: TaskHandle) {
         val ops = chatOps
-        val split = if (ops != null) compactionSplit(entries) else null
-        if (ops == null || split == null) {
+        val prepared: Pair<List<AgentTurn>, Int>? = synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return
+            val s = if (ops != null) compactionSplit(entries) else null
+            if (ops == null || s == null) {
+                chatStatus = AiChatStatus.Idle
+                publishChat()
+                null
+            } else {
+                val snapshot = entries.subList(0, s).toList()
+                chatStatus = AiChatStatus.Compacting
+                publishChat()
+                snapshot to s
+            }
+        }
+        if (ops == null || prepared == null) return
+        val (snapshot, split) = prepared
+        val summary = ops.summarize(snapshot)
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return
+            when (summary) {
+                is AiSummary.Done -> {
+                    val safeSplit = minOf(split, entries.size)
+                    entries.add(safeSplit, AgentTurn.Compacted(summary.text))
+                }
+                is AiSummary.Failed -> entries += AgentTurn.Failed(summary.failure)
+            }
+            compactedAtTokens = lastContextUsed
             chatStatus = AiChatStatus.Idle
             publishChat()
-            return
         }
-        chatStatus = AiChatStatus.Compacting
-        publishChat()
-        when (val summary = ops.summarize(entries.subList(0, split))) {
-            is AiSummary.Done -> entries.add(split, AgentTurn.Compacted(summary.text))
-            is AiSummary.Failed -> entries += AgentTurn.Failed(summary.failure)
-        }
-        compactedAtTokens = lastContextUsed
-        chatStatus = AiChatStatus.Idle
-        publishChat()
     }
 
     /**
@@ -355,15 +463,30 @@ internal class TerminalAgent(
 
     fun requestCompaction() {
         if (chatOps == null) return
-        if (active) {
-            compactRequested = true
-        } else {
-            job?.cancel()
-            job = scope.launch {
-                // A task may have started while this was queued; its own loop honors the flag.
-                if (!active) compactEntries()
+        val handle = TaskHandle()
+        val compactionJob = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                compactEntries(handle)
+            } finally {
+                synchronized(stateLock) {
+                    if (activeTask === handle) {
+                        activeTask = null
+                        chatStatus = AiChatStatus.Idle
+                        publishChat()
+                    }
+                }
             }
         }
+        synchronized(stateLock) {
+            if (active) {
+                compactRequested = true
+                return
+            }
+            activeTask?.job?.cancel()
+            handle.job = compactionJob
+            activeTask = handle
+        }
+        compactionJob.start()
     }
 
     /**
@@ -377,17 +500,66 @@ internal class TerminalAgent(
         publishChat()
     }
 
-    /** Records the command a stopped or ended task owed a result for as skipped by the person. */
-    private fun abandonPendingStep() {
-        val step = pendingStep ?: return
+    /**
+     * Settles every unanswered tool call in the current user turn's latest AI reply so the
+     * protocol history stays paired. [activeCancelStage] describes the real lifecycle stage
+     * of [pendingStep] when cancelled or disconnected; any remaining calls never ran.
+     * Existing [AgentTurn.Command] and [AgentTurn.CancelledToolCall] entries are untouched.
+     */
+    private fun settlePendingBatchLocked(activeCancelStage: AgentTurn.CancelStage?) {
+        val pending = unansweredToolCalls(entries)
+        if (pending.isEmpty()) {
+            pendingStep = null
+            return
+        }
+        val activeStep = pendingStep
+        for (call in pending) {
+            val isActiveStep = activeStep != null && call.id == activeStep.toolCallId
+            val stage = if (isActiveStep && activeCancelStage != null) {
+                activeCancelStage
+            } else {
+                AgentTurn.CancelStage.NotSubmitted
+            }
+            val step = if (isActiveStep) activeStep!! else stepSummaryFromCall(call)
+            entries += AgentTurn.CancelledToolCall(step = step, stage = stage)
+        }
         pendingStep = null
-        entries += AgentTurn.Command(step, ran = false, output = emptyList())
-        publishChat()
+    }
+
+    private fun cancelStageForStepLocked(): AgentTurn.CancelStage = when (stepStage) {
+        StepStage.Idle, StepStage.Typing -> AgentTurn.CancelStage.NotSubmitted
+        StepStage.Submitting -> AgentTurn.CancelStage.SubmissionUncertain
+        StepStage.Running -> AgentTurn.CancelStage.Interrupted
+    }
+
+    private fun endFromSessionLossLocked() {
+        val stage = cancelStageForStepLocked()
+        interruptPending = false
+        stepStage = StepStage.Idle
+        activeTask = null
+        settlePendingBatchLocked(stage)
+        state = AgentState.Ended
+        settleChat()
+    }
+
+    private fun stepSummaryFromCall(call: AiToolCall): AgentStep {
+        val args = try {
+            JSONObject(call.arguments)
+        } catch (_: JSONException) {
+            null
+        }
+        val command = (args?.opt("command") as? String).orEmpty()
+        val purpose = (args?.opt("purpose") as? String).orEmpty()
+        return AgentStep(
+            command = command,
+            purpose = AgentText.Literal(purpose.ifBlank { command }),
+            toolCallId = call.id,
+        )
     }
 
     private fun publishChat() {
         chat.value = AiChatState(
-            entries = entries.toList(),
+            entries = entries.filterNot { it is AgentTurn.CancelledToolCall },
             status = chatStatus,
             usage = lastUsage,
             contextUsedTokens = lastContextUsed,
@@ -397,50 +569,76 @@ internal class TerminalAgent(
     }
 
     /**
-     * Types and enters one command and reads its output back off the screen; null when the
-     * session ended while the command ran, which [run] reports as [AgentState.Ended].
+     * Types and enters one command and reads its output back off the screen.
      */
-    private suspend fun runStep(step: AgentStep): List<String>? {
-        // The command's end marker rides its own input line: `;`-appending broke on a
-        // trailing comment, operator or quote, while a second line lets the shell run
-        // the marker after whatever the command did — `$?` still reads its status.
+    private suspend fun runStep(handle: TaskHandle, step: AgentStep): StepOutcome {
         val marker = newEndMarker()
-        lineDirty = true
-        if (!typeForAi(step.command)) return null
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return StepOutcome.Superseded
+            stepStage = StepStage.Typing
+        }
+        if (!typeForAi(handle, step.command)) {
+            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
+                StepOutcome.Disconnected
+            } else {
+                StepOutcome.Superseded
+            }
+        }
         val before = screenText()
-        if (!writeOrTimeout("\r".toByteArray(StandardCharsets.UTF_8))) return null
-        stepInFlight = true
-        // lineDirty stays set through the marker line: a cancel mid-typing leaves a
-        // partial `echo …` on the shell's input line for the next start() to ^C away.
-        if (!typeForAi("echo ${marker}\$?")) return null
-        if (!writeOrTimeout("\r".toByteArray(StandardCharsets.UTF_8))) return null
-        lineDirty = false
-        // If the wait is cancelled the marker may never arrive, so the flag stays set: the
-        // command can still be running and the next start() must interrupt it first.
-        return awaitStepOutput(before, step.command, marker).also { stepInFlight = false }
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return StepOutcome.Superseded
+            stepStage = StepStage.Submitting
+        }
+        if (!writeOrTimeout(handle, "\r".toByteArray(StandardCharsets.UTF_8))) {
+            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
+                StepOutcome.Disconnected
+            } else {
+                StepOutcome.Superseded
+            }
+        }
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return StepOutcome.Superseded
+            stepStage = StepStage.Running
+        }
+        if (!typeForAi(handle, "echo ${marker}\$?")) {
+            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
+                StepOutcome.Disconnected
+            } else {
+                StepOutcome.Superseded
+            }
+        }
+        if (!writeOrTimeout(handle, "\r".toByteArray(StandardCharsets.UTF_8))) {
+            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
+                StepOutcome.Disconnected
+            } else {
+                StepOutcome.Superseded
+            }
+        }
+        val output = awaitStepOutput(handle, before, step.command, marker)
+        return when {
+            !synchronized(stateLock) { isOwnerLocked(handle) } -> StepOutcome.Superseded
+            output == null -> StepOutcome.Disconnected
+            else -> StepOutcome.Completed(output)
+        }
     }
 
-    /**
-     * Waits for the command's end marker — the `echo <marker>$?` sent as its own input
-     * line after the command's Enter — so the next step only goes out once the shell is
-     * back at a prompt. A marker that never
-     * comes (a password prompt, a syntax error, `exec`) is interrupted with ^C after
-     * [stepTimeoutMs], and the partial output still reaches the AI. Null means the session
-     * ended while waiting.
-     */
-    private suspend fun awaitStepOutput(before: String, command: String, marker: String): List<String>? {
+    private suspend fun awaitStepOutput(
+        handle: TaskHandle,
+        before: String,
+        command: String,
+        marker: String,
+    ): List<String>? {
         val done = endMarkerPattern(marker)
         val deadline = System.nanoTime() + stepTimeoutMs * NANOS_PER_MS
         while (true) {
+            if (!synchronized(stateLock) { isOwnerLocked(handle) }) return null
             if (!sessionAlive()) return null
             val text = screenText()
             if (done.containsMatchIn(text)) {
                 return agentStepOutputLines(before, text, command, marker)
             }
             if (System.nanoTime() >= deadline) {
-                // A channel that cannot take the interrupt is as good as gone; bound the write
-                // so a stalled transport cannot freeze the task here forever.
-                writeOrTimeout(byteArrayOf(0x03))
+                writeOrTimeout(handle, byteArrayOf(0x03))
                 delay(INTERRUPT_SETTLE_MS)
                 val after = screenText()
                 return agentStepOutputLines(before, after, command, marker) + TIMED_OUT_OUTPUT
@@ -449,24 +647,40 @@ internal class TerminalAgent(
         }
     }
 
-    /**
-     * Types `echo <marker>$?` and waits for the shell's answer before the task's first step.
-     * The `$?` keeps the typed line itself from ever matching — only a shell that ran the
-     * command prints marker+digit — so vim, python or a password prompt swallowing the line
-     * simply never answers. The probe is the only input a refused start sends: no ^C, which
-     * would land on the program the person is running. The probe never becomes a turn, so it
-     * stays out of the AI's conversation and the entries.
-     */
-    private suspend fun probePrompt(): PromptProbe {
+    private suspend fun probePrompt(handle: TaskHandle): PromptProbe {
         if (!sessionAlive()) return PromptProbe.Gone
         val marker = newProbeMarker()
-        lineDirty = true
-        if (!typeForAi("echo $marker\$?")) return PromptProbe.Gone
-        if (!writeOrTimeout("\r".toByteArray(StandardCharsets.UTF_8))) return PromptProbe.Gone
-        lineDirty = false
-        stepInFlight = true
-        val answered = awaitProbeMarker(marker)
-        stepInFlight = false
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return PromptProbe.Superseded
+            stepStage = StepStage.Typing
+        }
+        if (!typeForAi(handle, "echo $marker\$?")) {
+            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
+                PromptProbe.Gone
+            } else {
+                PromptProbe.Superseded
+            }
+        }
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return PromptProbe.Superseded
+            stepStage = StepStage.Submitting
+        }
+        if (!writeOrTimeout(handle, "\r".toByteArray(StandardCharsets.UTF_8))) {
+            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
+                PromptProbe.Gone
+            } else {
+                PromptProbe.Superseded
+            }
+        }
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return PromptProbe.Superseded
+            stepStage = StepStage.Running
+        }
+        val answered = awaitProbeMarker(handle, marker)
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return PromptProbe.Superseded
+            stepStage = StepStage.Idle
+        }
         return when {
             answered -> PromptProbe.AtPrompt
             sessionAlive() -> PromptProbe.Busy
@@ -474,16 +688,11 @@ internal class TerminalAgent(
         }
     }
 
-    /**
-     * Polls for the probe's marker the way [awaitStepOutput] polls for a step's, but bounded
-     * by [probeTimeoutMs] and without the interrupt: no marker in time means a program owns
-     * the foreground, and ^C would hit it. False also covers the session dying mid-wait; the
-     * caller tells the two apart through [sessionAlive].
-     */
-    private suspend fun awaitProbeMarker(marker: String): Boolean {
+    private suspend fun awaitProbeMarker(handle: TaskHandle, marker: String): Boolean {
         val done = endMarkerPattern(marker)
         val deadline = System.nanoTime() + probeTimeoutMs * NANOS_PER_MS
         while (true) {
+            if (!synchronized(stateLock) { isOwnerLocked(handle) }) return false
             if (!sessionAlive()) return false
             if (done.containsMatchIn(screenText())) return true
             if (System.nanoTime() >= deadline) return false
@@ -502,44 +711,67 @@ internal class TerminalAgent(
         Regex("(" + Regex.escape(marker) + ")(\\d+)")
 
     /** The AI types a command the way a person would, so its work is visible on the line. */
-    private suspend fun typeForAi(command: String): Boolean {
+    private suspend fun typeForAi(handle: TaskHandle, command: String): Boolean {
         var i = 0
         while (i < command.length) {
             val cp = command.codePointAt(i)
-            if (!writeOrTimeout(String(Character.toChars(cp)).toByteArray(StandardCharsets.UTF_8))) return false
+            val bytes = String(Character.toChars(cp)).toByteArray(StandardCharsets.UTF_8)
+            if (!writeOrTimeout(handle, bytes)) return false
             delay(typingDelayMs)
             i += Character.charCount(cp)
         }
         return true
     }
 
-    /**
-     * A transport write that does not finish in [WRITE_TIMEOUT_MS] means the session cannot
-     * take input — a stalled channel behind a still-open connection, for instance — so the
-     * caller treats it like an ended session instead of waiting on it forever.
-     */
-    private suspend fun writeOrTimeout(bytes: ByteArray): Boolean =
-        withTimeoutOrNull(WRITE_TIMEOUT_MS) { transport.write(bytes) } != null
+    private suspend fun writeOrTimeout(handle: TaskHandle, bytes: ByteArray): Boolean =
+        transportMutex.withLock {
+            if (!synchronized(stateLock) { isOwnerLocked(handle) } || !sessionAlive()) {
+                return@withLock false
+            }
+            withTimeoutOrNull(writeTimeoutMs) { transport.write(bytes) } != null
+        }
 
     /**
-     * ^C cancels whatever is on the line, as it would for a person or a stuck AI — but only when
-     * the AI actually has input outstanding. At an idle prompt it would only draw a stray ^C.
+     * Sends the deferred `^C` before a task probes or types. Returns true only when no
+     * interrupt remains pending; if the `^C` write times out while the session is still
+     * alive, [interruptPending] stays set and the caller must not send probe or tool input.
      */
-    private fun interruptLine() {
-        if (!stepInFlight && !lineDirty) return
-        scope.launch { writeOrTimeout(byteArrayOf(0x03)) }
+    private suspend fun flushPendingInterrupt(handle: TaskHandle? = null): Boolean {
+        return transportMutex.withLock {
+            val pending = synchronized(stateLock) {
+                if (handle != null && !isOwnerLocked(handle)) return@withLock false
+                if (handle == null && activeTask != null) return@withLock false
+                interruptPending
+            }
+            if (!pending) return@withLock true
+            if (!sessionAlive()) {
+                synchronized(stateLock) {
+                    if (handle == null || isOwnerLocked(handle)) {
+                        interruptPending = false
+                    }
+                }
+                return@withLock false
+            }
+            val written = withTimeoutOrNull(writeTimeoutMs) {
+                transport.write(byteArrayOf(0x03))
+                true
+            } ?: false
+            if (written) {
+                synchronized(stateLock) {
+                    if (handle != null && !isOwnerLocked(handle)) return@withLock false
+                    if (handle == null && activeTask != null) return@withLock false
+                    interruptPending = false
+                }
+                return@withLock true
+            }
+            return@withLock false
+        }
     }
 
-    /**
-     * The session can die between suspension points — while the AI service answers or the
-     * person decides — so a watcher polls it and ends the task the moment it is gone.
-     * [owner] is the task's own job: once it is cancelled this watcher stops mattering, and
-     * [endSession] ignores it if [job] has already moved on to a newer task.
-     */
-    private suspend fun watchSession(owner: Job) {
+    private suspend fun watchSession(owner: TaskHandle, ownerJob: Job) {
         while (true) {
             delay(watchDelayMs)
-            if (!sessionAlive() && active && owner.isActive) {
+            if (!sessionAlive() && active && ownerJob.isActive) {
                 endSession(owner)
                 return
             }
@@ -547,10 +779,12 @@ internal class TerminalAgent(
     }
 
     /** Marks the task as ended by the session and reports whether it can run no more commands. */
-    private fun sessionEnded(): Boolean {
+    private fun sessionEnded(handle: TaskHandle): Boolean {
         if (sessionAlive()) return false
-        state = AgentState.Ended
-        settleChat()
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return true
+            endFromSessionLossLocked()
+        }
         return true
     }
 
@@ -566,58 +800,59 @@ internal class TerminalAgent(
     }
 
     /** A lost or replaced session ends the task without sending any more input. */
-    fun endSession() = endSession(job)
+    fun endSession() = endSession(null)
 
-    /**
-     * Ends the task [owner] belongs to. A task's own watcher passes its job so that a
-     * superseded job's watcher cannot end the newer task that replaced it; external
-     * callers pass the live job itself.
-     */
-    private fun endSession(owner: Job?) {
-        if (owner != null && job !== owner) return
-        val interrupted = active
-        job?.cancel()
-        decision = null
-        stepInFlight = false
-        lineDirty = false
-        if (interrupted) {
-            state = AgentState.Ended
-            settleChat()
+    private fun endSession(owner: TaskHandle?) {
+        synchronized(stateLock) {
+            if (owner != null && activeTask !== owner) return
+            cancelActiveLocked(AgentState.Ended)
         }
     }
 
     /** Stops only while the AI is operating; a finished or idle agent keeps its state. */
     fun stop() {
-        if (!active) return
-        job?.cancel()
-        decision = null
-        interruptLine()
-        stepInFlight = false
-        lineDirty = false
-        state = AgentState.Stopped
-        settleChat()
+        val sendCtrlC = synchronized(stateLock) { cancelActiveLocked(AgentState.Stopped) }
+        if (sendCtrlC) scope.launch { flushPendingInterrupt() }
     }
 
     /** Switching the assistant off ends the task without a "stopped" mark; the line returns to the person. */
     fun stopQuietly() {
-        if (!active) return
-        job?.cancel()
+        val sendCtrlC = synchronized(stateLock) { cancelActiveLocked(AgentState.Idle) }
+        if (sendCtrlC) scope.launch { flushPendingInterrupt() }
+    }
+
+    private fun cancelActiveLocked(nextState: AgentState): Boolean {
+        if (!active && activeTask == null) return false
+        val hasInput = stepStage != StepStage.Idle
+        val alive = sessionAlive()
+        val sendCtrlC = alive && (hasInput || interruptPending)
+        if (sendCtrlC) {
+            interruptPending = true
+        } else if (!alive) {
+            interruptPending = false
+        }
+        val cancelStage = cancelStageForStepLocked()
+        val prevJob = activeTask?.job
+        activeTask = null
+        prevJob?.cancel()
         decision = null
-        interruptLine()
-        stepInFlight = false
-        lineDirty = false
-        state = AgentState.Idle
+        stepStage = StepStage.Idle
+        settlePendingBatchLocked(cancelStage)
+        state = nextState
         settleChat()
+        return sendCtrlC
     }
 
     /** Closes the finished or stopped bar. */
     fun dismiss() {
-        state = AgentState.Idle
-        settleChat()
+        synchronized(stateLock) {
+            state = AgentState.Idle
+            settleChat()
+        }
     }
 
     /** What the startup probe found on the session. */
-    private enum class PromptProbe { AtPrompt, Busy, Gone }
+    private enum class PromptProbe { AtPrompt, Busy, Gone, Superseded }
 
     private companion object {
         const val TAG = "TerminalAgent"

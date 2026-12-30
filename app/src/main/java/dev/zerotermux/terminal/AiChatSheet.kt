@@ -316,6 +316,8 @@ private fun ChatEntry(entry: AgentTurn) {
             }
         }
         is AgentTurn.Command -> CommandEntry(entry)
+        // Internal cancellation/pairing records must not masquerade as user-skipped commands.
+        is AgentTurn.CancelledToolCall -> Unit
         is AgentTurn.Compacted -> MarkRow(stringResource(R.string.ai_compacted_mark))
         is AgentTurn.ModelSwitched -> MarkRow(stringResource(R.string.ai_model_switched, entry.model))
         is AgentTurn.Failed -> Text(

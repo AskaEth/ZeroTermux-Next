@@ -54,6 +54,28 @@ internal sealed interface AgentTurn {
     data class Command(val step: AgentStep, val ran: Boolean, val output: List<String>) : AgentTurn
 
     /**
+     * Internal settlement record for a tool call that was cancelled or interrupted before
+     * completion (e.g. task stopped, replaced, or session ended). Serialized as a tool
+     * result for the provider so the message history stays paired, without appearing as
+     * a user-skipped command in the UI or MCP snapshot.
+     */
+    data class CancelledToolCall(
+        val step: AgentStep,
+        val stage: CancelStage,
+        val output: List<String> = emptyList(),
+    ) : AgentTurn
+
+    /** Lifecycle stage at which an unanswered tool call was cancelled. */
+    enum class CancelStage {
+        /** Cancelled before Enter was sent (thinking, awaiting confirmation, or mid-typing). */
+        NotSubmitted,
+        /** Cancelled while sending Enter; whether the shell started the command is uncertain. */
+        SubmissionUncertain,
+        /** Cancelled or disconnected after Enter was sent while waiting for completion. */
+        Interrupted,
+    }
+
+    /**
      * Marks where earlier entries were compressed: requests from here on send "system prompt +
      * [summary] + the entries after this mark" instead of the whole history. The original
      * entries stay in the list for the person to read.
@@ -161,20 +183,36 @@ internal sealed interface AiSummary {
 }
 
 /**
- * The first `run_command` call of the newest [AgentTurn.Ai] entry that no later
- * [AgentTurn.Command] has answered yet — the call a backend must run next without asking the
- * model again. Every tool call needs its result before the provider accepts another request,
- * so a reply that asked for several commands is worked through one call at a time.
+ * All `run_command` calls of the newest [AgentTurn.Ai] entry after the last [AgentTurn.Human]
+ * that no later [AgentTurn.Command] or [AgentTurn.CancelledToolCall] has answered yet, in
+ * their original order. Scoping to the current human turn prevents an abandoned batch from
+ * crossing into a newer user task, and scoping to entries after that [AgentTurn.Ai] avoids
+ * colliding with identical tool call IDs from earlier replies.
  */
-internal fun pendingToolCall(entries: List<AgentTurn>): AiToolCall? {
+internal fun unansweredToolCalls(entries: List<AgentTurn>): List<AiToolCall> {
+    val lastHuman = entries.indexOfLast { it is AgentTurn.Human }
     val index = entries.indexOfLast { it is AgentTurn.Ai }
-    if (index < 0) return null
+    if (index < 0 || index < lastHuman) return emptyList()
     val ai = entries[index] as AgentTurn.Ai
+    if (ai.streaming || ai.toolCalls.isEmpty()) return emptyList()
     val answered = entries.subList(index + 1, entries.size)
-        .filterIsInstance<AgentTurn.Command>()
-        .mapNotNullTo(mutableSetOf()) { it.step.toolCallId }
-    return ai.toolCalls.firstOrNull { it.id !in answered }
+        .mapNotNullTo(mutableSetOf()) { entry ->
+            when (entry) {
+                is AgentTurn.Command -> entry.step.toolCallId
+                is AgentTurn.CancelledToolCall -> entry.step.toolCallId
+                else -> null
+            }
+        }
+    return ai.toolCalls.filter { it.id !in answered }
 }
+
+/**
+ * The first `run_command` call of the newest [AgentTurn.Ai] entry in the current user turn
+ * that no later [AgentTurn.Command] or [AgentTurn.CancelledToolCall] has answered yet —
+ * the call a backend must run next without asking the model again.
+ */
+internal fun pendingToolCall(entries: List<AgentTurn>): AiToolCall? =
+    unansweredToolCalls(entries).firstOrNull()
 
 /** The model the newest [AgentTurn.ModelSwitched] entry chose, or null while none was picked. */
 internal fun List<AgentTurn>.lastModelSwitch(): String? =

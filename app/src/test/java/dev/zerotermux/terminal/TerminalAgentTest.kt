@@ -9,6 +9,8 @@ import dev.zerotermux.ai.AiApproval
 import dev.zerotermux.ai.AiChatOps
 import dev.zerotermux.ai.AiChatStatus
 import dev.zerotermux.ai.AiSummary
+import dev.zerotermux.ai.AiToolCall
+import dev.zerotermux.ai.pendingToolCall
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -39,12 +41,15 @@ class TerminalAgentTest {
     private val probeMarkerPattern = Regex("__ZT_AI_PROBE_\\d+_[0-9a-z]+_")
 
     /** Records everything written; [screenText] is whatever the test last put on screen. */
-    private class FakeTransport : TerminalTransport {
-        val input = StringBuilder()
+    private class FakeTransport(
+        private val onWrite: (suspend (String, ByteArray) -> Unit)? = null,
+    ) : TerminalTransport {
+        val input = StringBuffer()
         val exit = MutableStateFlow<Int?>(null)
         override val output: Flow<ByteArray> = MutableSharedFlow()
         override val exitStatus: StateFlow<Int?> = exit
         override suspend fun write(bytes: ByteArray) {
+            onWrite?.invoke(input.toString().substringAfterLast('\r').substringAfterLast('\u0003'), bytes)
             input.append(String(bytes, StandardCharsets.UTF_8))
         }
         override fun resize(size: TerminalSize) {}
@@ -57,6 +62,7 @@ class TerminalAgentTest {
         alive: () -> Boolean = { true },
         stepTimeoutMs: Long = 300_000,
         probeTimeoutMs: Long = 500,
+        writeTimeoutMs: Long = 10_000,
         answerProbe: Boolean = true,
         chatOps: AiChatOps? = null,
     ): Pair<TerminalAgent, CoroutineScope> {
@@ -87,6 +93,7 @@ class TerminalAgentTest {
             chatOps = chatOps,
             typingDelayMs = 1, pollDelayMs = 10, watchDelayMs = 20,
             stepTimeoutMs = stepTimeoutMs, probeTimeoutMs = probeTimeoutMs,
+            writeTimeoutMs = writeTimeoutMs,
         )
         return agent to scope
     }
@@ -654,9 +661,16 @@ class TerminalAgentTest {
         val transport = FakeTransport()
         var screen = ""
         val (agent, scope) = agent(transport, { screen })
+        val step = AgentStep("sleep 100", AgentText.Literal("wait"), toolCallId = "call_1")
+        val ai = AgentTurn.Ai().also {
+            it.finalize(
+                "",
+                listOf(AiToolCall("call_1", "run_command", """{"command":"sleep 100","purpose":"wait"}""")),
+            )
+        }
         agent.start(
             "first",
-            next = { _, _ -> runReply(AgentStep("sleep 100", AgentText.Literal("wait"))) },
+            next = { _, _ -> AgentReply.Run(step, AgentReplyMeta(entries = listOf(ai))) },
             approval = AiApproval.None,
         )
         try {
@@ -673,17 +687,680 @@ class TerminalAgentTest {
             )
             assertTrue(await { agent.state is AgentState.Finished })
             val history = histories.single()
-            // The owed tool result was recorded as skipped before the new task's entry.
-            val skipped = history.filterIsInstance<AgentTurn.Command>().single()
-            assertEquals("sleep 100", skipped.step.command)
-            assertFalse(skipped.ran)
-            // The owed result lands before the new task's own entry.
+            // The interrupted tool call was settled as CancelledToolCall(interrupted = true)
+            // without masquerading as a user-skipped Command.
+            assertTrue(history.none { it is AgentTurn.Command })
+            val cancelled = history.filterIsInstance<AgentTurn.CancelledToolCall>().single()
+            assertEquals("sleep 100", cancelled.step.command)
+            assertEquals(AgentTurn.CancelStage.Interrupted, cancelled.stage)
+            assertTrue(agent.chatState.value.entries.none { it is AgentTurn.CancelledToolCall })
             assertTrue(
-                history.indexOfFirst { it is AgentTurn.Command } <
+                history.indexOfFirst { it is AgentTurn.CancelledToolCall } <
                     history.indexOfLast { it is AgentTurn.Human },
             )
             assertTrue(history.any { it is AgentTurn.Human && it.text == "second" })
         } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun stopWhileAskingFirstBatchCommandDoesNotRunSecondOnNewTask() = runBlocking {
+        // Reproduction: A and B arrive in one batch; stopping while A awaits confirmation must
+        // settle the batch so a new task hits the backend instead of executing B.
+        val transport = FakeTransport()
+        var screen = ""
+        val (agent, scope) = agent(transport, { screen })
+        val stepA = AgentStep("echo a", AgentText.Literal("first"), toolCallId = "call_a")
+        val stepB = AgentStep("echo b", AgentText.Literal("second"), toolCallId = "call_b")
+        val batchAi = AgentTurn.Ai().also {
+            it.finalize(
+                "",
+                listOf(
+                    AiToolCall("call_a", "run_command", """{"command":"echo a","purpose":"first"}"""),
+                    AiToolCall("call_b", "run_command", """{"command":"echo b","purpose":"second"}"""),
+                ),
+            )
+        }
+        val realNext: suspend (String, List<AgentTurn>) -> AgentReply = next@{ _, history ->
+            pendingToolCall(history)?.let { pending ->
+                val step = if (pending.id == "call_a") stepA else stepB
+                return@next AgentReply.Run(step)
+            }
+            if (history.lastOrNull() == AgentTurn.Human("first")) {
+                AgentReply.Run(stepA, AgentReplyMeta(entries = listOf(batchAi)))
+            } else {
+                AgentReply.Finished(AgentText.Literal("new task done"))
+            }
+        }
+        agent.start("first", realNext, AiApproval.Every)
+        try {
+            assertTrue(await { agent.state is AgentState.Asking })
+            agent.stop()
+            assertEquals(AgentState.Stopped, agent.state)
+            assertTrue(agent.chatState.value.entries.none { it is AgentTurn.CancelledToolCall })
+
+            val newTaskHistories = mutableListOf<List<AgentTurn>>()
+            agent.start(
+                "second",
+                next = { task, history ->
+                    newTaskHistories += history.toList()
+                    realNext(task, history)
+                },
+                approval = AiApproval.Every,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            assertEquals(1, newTaskHistories.size)
+            val settled = newTaskHistories.single().filterIsInstance<AgentTurn.CancelledToolCall>()
+            assertEquals(listOf("call_a", "call_b"), settled.map { it.step.toolCallId })
+            assertTrue(settled.all { it.stage == AgentTurn.CancelStage.NotSubmitted })
+            assertFalse(transport.input.contains("echo b"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun stopWhileRunningBatchSettlesInterruptedAndNeverRunInOrder() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        val (agent, scope) = agent(transport, { screen })
+        val stepA = AgentStep("echo a", AgentText.Literal("first"), toolCallId = "call_a")
+        val stepB = AgentStep("sleep 100", AgentText.Literal("second"), toolCallId = "call_b")
+        val stepC = AgentStep("echo c", AgentText.Literal("third"), toolCallId = "call_c")
+        val batchAi = AgentTurn.Ai().also {
+            it.finalize(
+                "",
+                listOf(
+                    AiToolCall("call_a", "run_command", """{"command":"echo a","purpose":"first"}"""),
+                    AiToolCall("call_b", "run_command", """{"command":"sleep 100","purpose":"second"}"""),
+                    AiToolCall("call_c", "run_command", """{"command":"echo c","purpose":"third"}"""),
+                ),
+            )
+        }
+        val next: suspend (String, List<AgentTurn>) -> AgentReply = next@{ _, history ->
+            pendingToolCall(history)?.let { pending ->
+                val step = when (pending.id) {
+                    "call_a" -> stepA
+                    "call_b" -> stepB
+                    else -> stepC
+                }
+                return@next AgentReply.Run(step)
+            }
+            AgentReply.Run(stepA, AgentReplyMeta(entries = listOf(batchAi)))
+        }
+        agent.start("batch", next, AiApproval.None)
+        try {
+            assertTrue(await { markerTyped(transport.input.toString(), 1) })
+            screen = finishedScreen("echo a", "a", markerOf(transport.input.toString(), 1))
+            assertTrue(await { markerTyped(transport.input.toString(), 2) })
+            agent.stop()
+            assertEquals(AgentState.Stopped, agent.state)
+            assertTrue(agent.chatState.value.entries.none { it is AgentTurn.CancelledToolCall })
+
+            val entries = agent.chatState.value.entries
+            val completed = entries.filterIsInstance<AgentTurn.Command>().single()
+            assertEquals("call_a", completed.step.toolCallId)
+
+            val nextHistories = mutableListOf<List<AgentTurn>>()
+            agent.start(
+                "after",
+                next = { _, history ->
+                    nextHistories += history.toList()
+                    AgentReply.Finished(AgentText.Literal("ok"))
+                },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            val cancelled = nextHistories.single().filterIsInstance<AgentTurn.CancelledToolCall>()
+            assertEquals(listOf("call_b", "call_c"), cancelled.map { it.step.toolCallId })
+            assertEquals(AgentTurn.CancelStage.Interrupted, cancelled[0].stage)
+            assertEquals(AgentTurn.CancelStage.NotSubmitted, cancelled[1].stage)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun manualSkipPreservesBatchOrderForRemainingCalls() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        val (agent, scope) = agent(transport, { screen })
+        val stepA = AgentStep("echo a", AgentText.Literal("first"), toolCallId = "call_a")
+        val stepB = AgentStep("echo b", AgentText.Literal("second"), toolCallId = "call_b")
+        val batchAi = AgentTurn.Ai().also {
+            it.finalize(
+                "",
+                listOf(
+                    AiToolCall("call_a", "run_command", """{"command":"echo a","purpose":"first"}"""),
+                    AiToolCall("call_b", "run_command", """{"command":"echo b","purpose":"second"}"""),
+                ),
+            )
+        }
+        var round = 0
+        val next: suspend (String, List<AgentTurn>) -> AgentReply = next@{ _, history ->
+            pendingToolCall(history)?.let { pending ->
+                val step = if (pending.id == "call_a") stepA else stepB
+                return@next AgentReply.Run(step)
+            }
+            if (round++ == 0) {
+                AgentReply.Run(stepA, AgentReplyMeta(entries = listOf(batchAi)))
+            } else {
+                AgentReply.Finished(AgentText.Literal("done"))
+            }
+        }
+        agent.start("batch", next, AiApproval.Every)
+        try {
+            assertTrue(await { (agent.state as? AgentState.Asking)?.step?.toolCallId == "call_a" })
+            agent.answer(false)
+            assertTrue(await { (agent.state as? AgentState.Asking)?.step?.toolCallId == "call_b" })
+            agent.answer(true)
+            assertTrue(await { markerTyped(transport.input.toString(), 1) })
+            screen = finishedScreen("echo b", "b", markerOf(transport.input.toString(), 1))
+            assertTrue(await { agent.state is AgentState.Finished })
+
+            val commands = agent.chatState.value.entries.filterIsInstance<AgentTurn.Command>()
+            assertEquals(listOf("call_a", "call_b"), commands.map { it.step.toolCallId })
+            assertFalse(commands[0].ran)
+            assertTrue(commands[1].ran)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun closeAndDisconnectSettlePendingBatch() = runBlocking {
+        val transport = FakeTransport()
+        var alive = true
+        val (agent, scope) = agent(transport, { "" }, { alive })
+        val stepA = AgentStep("echo a", AgentText.Literal("first"), toolCallId = "call_a")
+        val batchAi = AgentTurn.Ai().also {
+            it.finalize(
+                "",
+                listOf(
+                    AiToolCall("call_a", "run_command", """{"command":"echo a","purpose":"first"}"""),
+                    AiToolCall("call_b", "run_command", """{"command":"echo b","purpose":"second"}"""),
+                ),
+            )
+        }
+        agent.start(
+            "batch",
+            next = { _, _ -> AgentReply.Run(stepA, AgentReplyMeta(entries = listOf(batchAi))) },
+            approval = AiApproval.Every,
+        )
+        try {
+            assertTrue(await { agent.state is AgentState.Asking })
+            alive = false
+            assertTrue(await { agent.state is AgentState.Ended })
+            assertTrue(agent.chatState.value.entries.none { it is AgentTurn.CancelledToolCall })
+
+            alive = true
+            val nextHistories = mutableListOf<List<AgentTurn>>()
+            agent.start(
+                "recover",
+                next = { _, history ->
+                    nextHistories += history.toList()
+                    AgentReply.Finished(AgentText.Literal("ok"))
+                },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            val cancelled = nextHistories.single().filterIsInstance<AgentTurn.CancelledToolCall>()
+            assertEquals(listOf("call_a", "call_b"), cancelled.map { it.step.toolCallId })
+            assertTrue(cancelled.all { it.stage == AgentTurn.CancelStage.NotSubmitted })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun lateReplyFromCancelledBackendDoesNotPolluteNewTask() = runBlocking {
+        val transport = FakeTransport()
+        val (agent, scope) = agent(transport, { "" })
+        val oldEntered = CompletableDeferred<Unit>()
+        val releaseOld = CompletableDeferred<Unit>()
+        val newEntered = CompletableDeferred<Unit>()
+        val releaseNew = CompletableDeferred<Unit>()
+        val staleAi = aiEntry("stale reply")
+        val freshAi = aiEntry("fresh reply")
+        try {
+            agent.start(
+                "old",
+                next = { _, _ ->
+                    oldEntered.complete(Unit)
+                    // Resist coroutine cancellation and still return a Run reply with meta.entries.
+                    try {
+                        releaseOld.await()
+                    } catch (_: kotlinx.coroutines.CancellationException) {
+                        releaseOld.await()
+                    }
+                    AgentReply.Run(
+                        AgentStep("rm -rf /tmp/bad", AgentText.Literal("bad"), toolCallId = "stale_call"),
+                        AgentReplyMeta(entries = listOf(staleAi)),
+                    )
+                },
+                approval = AiApproval.None,
+            )
+            oldEntered.await()
+            agent.start(
+                "new",
+                next = { _, _ ->
+                    newEntered.complete(Unit)
+                    releaseNew.await()
+                    AgentReply.Finished(AgentText.Literal("done"), AgentReplyMeta(entries = listOf(freshAi)))
+                },
+                approval = AiApproval.None,
+            )
+            newEntered.await()
+            // Unblock the superseded backend first while the new task is still thinking.
+            releaseOld.complete(Unit)
+            releaseNew.complete(Unit)
+            assertTrue(await { agent.state is AgentState.Finished })
+            val entries = agent.chatState.value.entries
+            assertFalse(entries.contains(staleAi))
+            assertTrue(entries.contains(freshAi))
+            assertFalse(transport.input.contains("rm -rf"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun unconfinedDispatcherRegistersOwnerBeforeScheduling() = runBlocking {
+        val transport = FakeTransport()
+        val answered = mutableSetOf<String>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val agent = TerminalAgent(
+            scope,
+            transport,
+            screenText = {
+                val m = probeMarkerPattern.findAll(transport.input).map { it.value }.lastOrNull { it !in answered }
+                if (m != null) {
+                    answered += m
+                    "\n$m" + "0\n"
+                } else {
+                    ""
+                }
+            },
+            sessionAlive = { true },
+            typingDelayMs = 0,
+            pollDelayMs = 5,
+            watchDelayMs = 50,
+        )
+        try {
+            val okEntry = aiEntry("ok")
+            agent.start(
+                "instant",
+                next = { _, _ -> AgentReply.Finished(AgentText.Literal("ok"), AgentReplyMeta(entries = listOf(okEntry))) },
+                approval = AiApproval.None,
+            )
+            assertTrue(agent.state is AgentState.Finished)
+            assertEquals(listOf(AgentTurn.Human("instant"), okEntry), agent.chatState.value.entries)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun stopImmediatelyFollowedByStartWritesCtrlCBeforeNewProbe() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        val (agent, scope) = agent(transport, { screen })
+        agent.start(
+            "first",
+            next = { _, _ -> runReply(AgentStep("sleep 100", AgentText.Literal("wait"))) },
+            approval = AiApproval.None,
+        )
+        try {
+            assertTrue(await { markerTyped(transport.input.toString(), 1) })
+            val beforeStopLength = transport.input.length
+            agent.stop()
+            agent.start(
+                "second",
+                next = { _, _ -> AgentReply.Finished(AgentText.Literal("ok")) },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            val afterStop = transport.input.substring(beforeStopLength)
+            assertTrue("Expected ^C before new probe, got: $afterStop", afterStop.startsWith("\u0003"))
+            assertEquals(1, afterStop.count { it == '\u0003' })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun stopWhileTypingCommandSendsCtrlCButMarksNotSubmitted() = runBlocking {
+        val typedFirstChar = CompletableDeferred<Unit>()
+        val releaseTyping = CompletableDeferred<Unit>()
+        var hitStepTyping = false
+        val transport = FakeTransport(onWrite = { line, bytes ->
+            val s = String(bytes, StandardCharsets.UTF_8)
+            if (line.isEmpty() && s == "p" && !hitStepTyping) {
+                hitStepTyping = true
+                typedFirstChar.complete(Unit)
+                releaseTyping.await()
+            }
+        })
+        val (agent, scope) = agent(transport, { "" })
+        val step = AgentStep("pwd", AgentText.Literal("dir"), toolCallId = "call_typing")
+        val ai = AgentTurn.Ai().also {
+            it.finalize("", listOf(AiToolCall("call_typing", "run_command", """{"command":"pwd","purpose":"dir"}""")))
+        }
+        agent.start(
+            "typing",
+            next = { _, _ -> AgentReply.Run(step, AgentReplyMeta(entries = listOf(ai))) },
+            approval = AiApproval.None,
+        )
+        try {
+            typedFirstChar.await()
+            agent.stop()
+            releaseTyping.complete(Unit)
+            assertEquals(AgentState.Stopped, agent.state)
+            assertTrue(await { transport.input.toString().contains('\u0003') })
+
+            val histories = mutableListOf<List<AgentTurn>>()
+            agent.start(
+                "next",
+                next = { _, history ->
+                    histories += history.toList()
+                    AgentReply.Finished(AgentText.Literal("ok"))
+                },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            val cancelled = histories.single().filterIsInstance<AgentTurn.CancelledToolCall>().single()
+            assertEquals(AgentTurn.CancelStage.NotSubmitted, cancelled.stage)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun stopWhileSubmittingEnterMarksSubmissionUncertain() = runBlocking {
+        val sendingEnter = CompletableDeferred<Unit>()
+        val releaseEnter = CompletableDeferred<Unit>()
+        val transport = FakeTransport(onWrite = { line, bytes ->
+            val s = String(bytes, StandardCharsets.UTF_8)
+            if (line == "x" && s == "\r") {
+                sendingEnter.complete(Unit)
+                releaseEnter.await()
+            }
+        })
+        val (agent, scope) = agent(transport, { "" })
+        val step = AgentStep("x", AgentText.Literal("run"), toolCallId = "call_submit")
+        val ai = AgentTurn.Ai().also {
+            it.finalize("", listOf(AiToolCall("call_submit", "run_command", """{"command":"x","purpose":"run"}""")))
+        }
+        agent.start(
+            "submit",
+            next = { _, _ -> AgentReply.Run(step, AgentReplyMeta(entries = listOf(ai))) },
+            approval = AiApproval.None,
+        )
+        try {
+            sendingEnter.await()
+            agent.stop()
+            releaseEnter.complete(Unit)
+            assertEquals(AgentState.Stopped, agent.state)
+
+            val histories = mutableListOf<List<AgentTurn>>()
+            agent.start(
+                "next",
+                next = { _, history ->
+                    histories += history.toList()
+                    AgentReply.Finished(AgentText.Literal("ok"))
+                },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            val cancelled = histories.single().filterIsInstance<AgentTurn.CancelledToolCall>().single()
+            assertEquals(AgentTurn.CancelStage.SubmissionUncertain, cancelled.stage)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun completedStepBeforeStopIsNotResettled() = runBlocking {
+        val transport = FakeTransport()
+        var screen = ""
+        val (agent, scope) = agent(transport, { screen })
+        val stepA = AgentStep("echo a", AgentText.Literal("first"), toolCallId = "call_a")
+        val batchAi = AgentTurn.Ai().also {
+            it.finalize("", listOf(AiToolCall("call_a", "run_command", """{"command":"echo a","purpose":"first"}""")))
+        }
+        val secondNextEntered = CompletableDeferred<Unit>()
+        val releaseSecondNext = CompletableDeferred<Unit>()
+        var round = 0
+        agent.start(
+            "done-before-stop",
+            next = { _, _ ->
+                if (round++ == 0) {
+                    AgentReply.Run(stepA, AgentReplyMeta(entries = listOf(batchAi)))
+                } else {
+                    secondNextEntered.complete(Unit)
+                    releaseSecondNext.await()
+                    AgentReply.Finished(AgentText.Literal("ok"))
+                }
+            },
+            approval = AiApproval.None,
+        )
+        try {
+            assertTrue(await { markerTyped(transport.input.toString(), 1) })
+            screen = finishedScreen("echo a", "a", markerOf(transport.input.toString(), 1))
+            secondNextEntered.await()
+            agent.stop()
+            releaseSecondNext.complete(Unit)
+
+            val histories = mutableListOf<List<AgentTurn>>()
+            agent.start(
+                "next",
+                next = { _, history ->
+                    histories += history.toList()
+                    AgentReply.Finished(AgentText.Literal("ok"))
+                },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            val history = histories.single()
+            assertEquals(1, history.filterIsInstance<AgentTurn.Command>().size)
+            assertTrue(history.none { it is AgentTurn.CancelledToolCall })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun stopAfterDisconnectDoesNotWriteCtrlC() = runBlocking {
+        val transport = FakeTransport()
+        var alive = true
+        val (agent, scope) = agent(transport, { "" }, { alive })
+        agent.start(
+            "disconnect",
+            next = { _, _ -> runReply(AgentStep("sleep 100", AgentText.Literal("wait"))) },
+            approval = AiApproval.None,
+        )
+        try {
+            assertTrue(await { markerTyped(transport.input.toString(), 1) })
+            val beforeDisconnect = transport.input.length
+            alive = false
+            agent.stop()
+            assertEquals(AgentState.Stopped, agent.state)
+            assertFalse(transport.input.substring(beforeDisconnect).contains('\u0003'))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun cancelledInterruptCoroutineDoesNotLoseCtrlCForNextTask() = runBlocking {
+        val typingStarted = CompletableDeferred<Unit>()
+        val releaseTyping = CompletableDeferred<Unit>()
+        val ctrlCWriteEntered = CompletableDeferred<Unit>()
+        val releaseCtrlCWrite = CompletableDeferred<Unit>()
+        var interceptedTyping = false
+        var interceptedCtrlC = false
+        val transport = FakeTransport(onWrite = { line, bytes ->
+            val s = String(bytes, StandardCharsets.UTF_8)
+            if (line.isEmpty() && s == "s" && !interceptedTyping) {
+                interceptedTyping = true
+                typingStarted.complete(Unit)
+                releaseTyping.await()
+            } else if (bytes.size == 1 && bytes[0] == 0x03.toByte() && !interceptedCtrlC) {
+                interceptedCtrlC = true
+                ctrlCWriteEntered.complete(Unit)
+                releaseCtrlCWrite.await()
+            }
+        })
+        val (agent, scope) = agent(transport, { "" })
+        val step = AgentStep("sleep 100", AgentText.Literal("wait"), toolCallId = "call_1")
+        val ai = AgentTurn.Ai().also {
+            it.finalize("", listOf(AiToolCall("call_1", "run_command", """{"command":"sleep 100","purpose":"wait"}""")))
+        }
+        agent.start(
+            "first",
+            next = { _, _ -> AgentReply.Run(step, AgentReplyMeta(entries = listOf(ai))) },
+            approval = AiApproval.None,
+        )
+        try {
+            typingStarted.await()
+            // Supersede task 1; task 2 starts flushPendingInterrupt() and suspends inside transport.write(0x03).
+            agent.start(
+                "second",
+                next = { _, _ -> AgentReply.Finished(AgentText.Literal("two")) },
+                approval = AiApproval.None,
+            )
+            releaseTyping.complete(Unit)
+            ctrlCWriteEntered.await()
+
+            val beforeTask3Length = transport.input.length
+            // Supersede task 2 while its CTRL-C write is suspended (cancelled before completion).
+            agent.start(
+                "third",
+                next = { _, _ -> AgentReply.Finished(AgentText.Literal("three")) },
+                approval = AiApproval.None,
+            )
+            releaseCtrlCWrite.complete(Unit)
+
+            assertTrue(await { agent.state is AgentState.Finished })
+            val writtenByTask3 = transport.input.substring(beforeTask3Length)
+            assertTrue("Expected ^C before task 3 probe, got: $writtenByTask3", writtenByTask3.startsWith("\u0003"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun flushPendingInterruptDoesNotWriteAfterDisconnect() = runBlocking {
+        val typingStarted = CompletableDeferred<Unit>()
+        val releaseTyping = CompletableDeferred<Unit>()
+        var hitTyping = false
+        var alive = true
+        val transport = FakeTransport(onWrite = { line, bytes ->
+            val s = String(bytes, StandardCharsets.UTF_8)
+            if (line.isEmpty() && s == "p" && !hitTyping) {
+                hitTyping = true
+                typingStarted.complete(Unit)
+                releaseTyping.await()
+            }
+        })
+        val (agent, scope) = agent(transport, { "" }, { alive })
+        val step = AgentStep("pwd", AgentText.Literal("dir"), toolCallId = "call_dc")
+        val ai = AgentTurn.Ai().also {
+            it.finalize("", listOf(AiToolCall("call_dc", "run_command", """{"command":"pwd","purpose":"dir"}""")))
+        }
+        agent.start(
+            "disconnect-before-flush",
+            next = { _, _ -> AgentReply.Run(step, AgentReplyMeta(entries = listOf(ai))) },
+            approval = AiApproval.None,
+        )
+        try {
+            typingStarted.await()
+            // Start task 2 while session is still alive, so interruptPending stays true,
+            // then drop the session before task 2 flushes CTRL-C.
+            agent.start(
+                "next",
+                next = { _, _ -> AgentReply.Finished(AgentText.Literal("ok")) },
+                approval = AiApproval.None,
+            )
+            val beforeFlushLength = transport.input.length
+            alive = false
+            releaseTyping.complete(Unit)
+            assertTrue(await { agent.state is AgentState.Ended })
+            assertFalse(transport.input.substring(beforeFlushLength).contains('\u0003'))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun flushPendingInterruptTimeoutBlocksProbeAndPreservesPendingInterrupt() = runBlocking {
+        val typingStarted = CompletableDeferred<Unit>()
+        val releaseTyping = CompletableDeferred<Unit>()
+        val firstCtrlCEntered = CompletableDeferred<Unit>()
+        val releaseTimedOutCtrlC = CompletableDeferred<Unit>()
+        var hitTyping = false
+        var blockNextCtrlC = true
+        val transport = FakeTransport(onWrite = { line, bytes ->
+            val s = String(bytes, StandardCharsets.UTF_8)
+            if (line.isEmpty() && s == "s" && !hitTyping) {
+                hitTyping = true
+                typingStarted.complete(Unit)
+                releaseTyping.await()
+            } else if (bytes.size == 1 && bytes[0] == 0x03.toByte() && blockNextCtrlC) {
+                blockNextCtrlC = false
+                firstCtrlCEntered.complete(Unit)
+                releaseTimedOutCtrlC.await()
+            }
+        })
+        val (agent, scope) = agent(transport, { "" }, writeTimeoutMs = 50)
+        val step = AgentStep("sleep 100", AgentText.Literal("wait"), toolCallId = "call_1")
+        val ai = AgentTurn.Ai().also {
+            it.finalize("", listOf(AiToolCall("call_1", "run_command", """{"command":"sleep 100","purpose":"wait"}""")))
+        }
+        agent.start(
+            "first",
+            next = { _, _ -> AgentReply.Run(step, AgentReplyMeta(entries = listOf(ai))) },
+            approval = AiApproval.None,
+        )
+        try {
+            typingStarted.await()
+            val beforeTask2Length = transport.input.length
+            val task2NextCalled = AtomicBoolean(false)
+            // Supersede task 1 while it is typing; task 2's ^C write times out.
+            agent.start(
+                "second",
+                next = { _, _ ->
+                    task2NextCalled.set(true)
+                    AgentReply.Finished(AgentText.Literal("two"))
+                },
+                approval = AiApproval.None,
+            )
+            releaseTyping.complete(Unit)
+            firstCtrlCEntered.await()
+
+            assertTrue(await { agent.state is AgentState.NotAtPrompt })
+            assertFalse(task2NextCalled.get())
+            val writtenDuringTask2 = transport.input.substring(beforeTask2Length)
+            assertFalse(
+                "Timed-out interrupt must not send a probe after partial input: $writtenDuringTask2",
+                writtenDuringTask2.contains("__ZT_AI_PROBE_"),
+            )
+
+            // Unblock the timed-out write and verify a subsequent safe start still flushes ^C and succeeds.
+            releaseTimedOutCtrlC.complete(Unit)
+            val beforeTask3Length = transport.input.length
+            agent.start(
+                "third",
+                next = { _, _ -> AgentReply.Finished(AgentText.Literal("three")) },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            val writtenByTask3 = transport.input.substring(beforeTask3Length)
+            assertTrue("Expected ^C before task 3 probe, got: $writtenByTask3", writtenByTask3.startsWith("\u0003"))
+            assertTrue(writtenByTask3.contains("__ZT_AI_PROBE_"))
+        } finally {
+            releaseTimedOutCtrlC.complete(Unit)
             scope.cancel()
         }
     }
