@@ -126,6 +126,7 @@ internal class TerminalAgent(
     private enum class CapabilityProbe {
         PosixEval,
         Incompatible,
+        WriteTimedOut,
         Gone,
         Superseded,
     }
@@ -640,11 +641,7 @@ internal class TerminalAgent(
             stepStage = StepStage.Typing
         }
         if (!typeForAi(handle, step.command)) {
-            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
-                StepOutcome.Disconnected
-            } else {
-                StepOutcome.Superseded
-            }
+            return synchronized(stateLock) { stepFailureOnWriteLocked(handle) }
         }
         val before = screenText()
         synchronized(stateLock) {
@@ -652,29 +649,17 @@ internal class TerminalAgent(
             stepStage = StepStage.Submitting
         }
         if (!writeOrTimeout(handle, "\r".toByteArray(StandardCharsets.UTF_8))) {
-            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
-                StepOutcome.Disconnected
-            } else {
-                StepOutcome.Superseded
-            }
+            return synchronized(stateLock) { stepFailureOnWriteLocked(handle) }
         }
         synchronized(stateLock) {
             if (!isOwnerLocked(handle)) return StepOutcome.Superseded
             stepStage = StepStage.Running
         }
         if (!typeForAi(handle, "echo ${marker}\$?")) {
-            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
-                StepOutcome.Disconnected
-            } else {
-                StepOutcome.Superseded
-            }
+            return synchronized(stateLock) { stepFailureOnWriteLocked(handle) }
         }
         if (!writeOrTimeout(handle, "\r".toByteArray(StandardCharsets.UTF_8))) {
-            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
-                StepOutcome.Disconnected
-            } else {
-                StepOutcome.Superseded
-            }
+            return synchronized(stateLock) { stepFailureOnWriteLocked(handle) }
         }
         val output = awaitStepOutput(handle, before, step.command, marker)
         return when {
@@ -702,6 +687,8 @@ internal class TerminalAgent(
             CapabilityProbe.PosixEval -> Unit
             CapabilityProbe.Incompatible ->
                 return StepOutcome.Aborted(AgentTurn.CancelStage.NotSubmitted, UNSUPPORTED_SCRIPT_OUTPUT)
+            CapabilityProbe.WriteTimedOut ->
+                return StepOutcome.Aborted(AgentTurn.CancelStage.NotSubmitted, WRITE_TIMED_OUT_OUTPUT)
             CapabilityProbe.Gone -> return StepOutcome.Disconnected
             CapabilityProbe.Superseded -> return StepOutcome.Superseded
         }
@@ -712,22 +699,22 @@ internal class TerminalAgent(
             stepStage = StepStage.Submitting
         }
         if (!writeOrTimeout(handle, payload)) {
-            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
-                StepOutcome.Disconnected
-            } else {
-                StepOutcome.Superseded
-            }
+            return synchronized(stateLock) { stepFailureOnWriteLocked(handle) }
         }
         synchronized(stateLock) {
             if (!isOwnerLocked(handle)) return StepOutcome.Superseded
             stepStage = StepStage.Running
         }
-        val output = awaitScriptOutput(handle, before, beginMarker, endMarker)
-        return when {
-            !synchronized(stateLock) { isOwnerLocked(handle) } -> StepOutcome.Superseded
-            output == null -> StepOutcome.Disconnected
-            else -> StepOutcome.Completed(output)
+        return awaitScriptOutput(handle, before, beginMarker, endMarker)
+    }
+
+    private fun stepFailureOnWriteLocked(handle: TaskHandle): StepOutcome {
+        if (!isOwnerLocked(handle)) return StepOutcome.Superseded
+        if (!sessionAlive()) return StepOutcome.Disconnected
+        if (stepStage != StepStage.Idle) {
+            interruptPending = true
         }
+        return StepOutcome.Aborted(cancelStageForStepLocked(), WRITE_TIMED_OUT_OUTPUT)
     }
 
     private suspend fun ensureScriptCapability(handle: TaskHandle): CapabilityProbe {
@@ -740,17 +727,24 @@ internal class TerminalAgent(
         }
         if (!sessionAlive()) return CapabilityProbe.Gone
         val capId = "${++capSeq}_${markerToken}_"
-        val probe = "__zt_v=0; command eval \"\$(printf '%b' '__zt_v=42\\n')\" && " +
-            "printf '%s%s:%s:%s\\n' '$SCRIPT_CAP_MARKER_PREFIX' '$capId' \"\$__zt_v\" \"\$?\"\r"
+        val capVar = "__zt_v_$capId"
+        val probe = "$capVar=0; command eval \"\$(printf '%b' '$capVar=42\\n')\" && " +
+            "printf '%s%s:%s:%s\\n' '$SCRIPT_CAP_MARKER_PREFIX' '$capId' \"\$$capVar\" \"\$?\"; " +
+            "unset -v $capVar\r"
         synchronized(stateLock) {
             if (!isOwnerLocked(handle)) return CapabilityProbe.Superseded
             stepStage = StepStage.Submitting
         }
         if (!writeOrTimeout(handle, probe.toByteArray(StandardCharsets.UTF_8))) {
-            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
-                CapabilityProbe.Gone
-            } else {
-                CapabilityProbe.Superseded
+            return synchronized(stateLock) {
+                if (!isOwnerLocked(handle)) return@synchronized CapabilityProbe.Superseded
+                stepStage = StepStage.Idle
+                if (!sessionAlive()) {
+                    CapabilityProbe.Gone
+                } else {
+                    interruptPending = true
+                    CapabilityProbe.WriteTimedOut
+                }
             }
         }
         synchronized(stateLock) {
@@ -762,15 +756,33 @@ internal class TerminalAgent(
         var detected: ShellScriptCapability? = null
         while (true) {
             if (!synchronized(stateLock) { isOwnerLocked(handle) }) return CapabilityProbe.Superseded
-            if (!sessionAlive()) return CapabilityProbe.Gone
+            if (!sessionAlive()) {
+                synchronized(stateLock) { if (isOwnerLocked(handle)) stepStage = StepStage.Idle }
+                return CapabilityProbe.Gone
+            }
             if (pattern.containsMatchIn(screenText())) {
                 detected = ShellScriptCapability.PosixEval
                 break
             }
             if (System.nanoTime() >= deadline) {
                 // Incompatible shell (e.g. fish/csh) or unresponsive prompt; interrupt line.
-                writeOrTimeout(handle, byteArrayOf(0x03))
+                if (!writeOrTimeout(handle, byteArrayOf(0x03))) {
+                    return synchronized(stateLock) {
+                        if (!isOwnerLocked(handle)) return@synchronized CapabilityProbe.Superseded
+                        stepStage = StepStage.Idle
+                        if (!sessionAlive()) {
+                            CapabilityProbe.Gone
+                        } else {
+                            interruptPending = true
+                            CapabilityProbe.WriteTimedOut
+                        }
+                    }
+                }
                 delay(INTERRUPT_SETTLE_MS)
+                if (!sessionAlive()) {
+                    synchronized(stateLock) { if (isOwnerLocked(handle)) stepStage = StepStage.Idle }
+                    return CapabilityProbe.Gone
+                }
                 detected = ShellScriptCapability.Incompatible
                 break
             }
@@ -793,21 +805,40 @@ internal class TerminalAgent(
         before: String,
         beginMarker: String,
         endMarker: String,
-    ): List<String>? {
+    ): StepOutcome {
         val done = endMarkerPattern(endMarker)
         val deadline = System.nanoTime() + stepTimeoutMs * NANOS_PER_MS
         while (true) {
-            if (!synchronized(stateLock) { isOwnerLocked(handle) }) return null
-            if (!sessionAlive()) return null
+            if (!synchronized(stateLock) { isOwnerLocked(handle) }) return StepOutcome.Superseded
+            if (!sessionAlive()) return StepOutcome.Disconnected
             val text = screenText()
             if (done.containsMatchIn(text)) {
-                return agentScriptOutputLines(before, text, beginMarker, endMarker)
+                return StepOutcome.Completed(agentScriptOutputLines(before, text, beginMarker, endMarker))
             }
             if (System.nanoTime() >= deadline) {
-                writeOrTimeout(handle, byteArrayOf(0x03))
+                val interrupted = writeOrTimeout(handle, byteArrayOf(0x03))
+                if (!interrupted) {
+                    val after = screenText()
+                    return synchronized(stateLock) {
+                        if (!isOwnerLocked(handle)) return@synchronized StepOutcome.Superseded
+                        if (!sessionAlive()) return@synchronized StepOutcome.Disconnected
+                        interruptPending = true
+                        StepOutcome.Aborted(
+                            AgentTurn.CancelStage.Interrupted,
+                            TIMED_OUT_OUTPUT,
+                            agentScriptOutputLines(before, after, beginMarker, endMarker),
+                        )
+                    }
+                }
                 delay(INTERRUPT_SETTLE_MS)
+                if (!synchronized(stateLock) { isOwnerLocked(handle) }) return StepOutcome.Superseded
+                if (!sessionAlive()) return StepOutcome.Disconnected
                 val after = screenText()
-                return agentScriptOutputLines(before, after, beginMarker, endMarker) + TIMED_OUT_OUTPUT
+                return StepOutcome.Aborted(
+                    AgentTurn.CancelStage.Interrupted,
+                    TIMED_OUT_OUTPUT,
+                    agentScriptOutputLines(before, after, beginMarker, endMarker),
+                )
             }
             delay(pollDelayMs)
         }
@@ -830,7 +861,15 @@ internal class TerminalAgent(
                 return agentStepOutputLines(before, text, command, marker)
             }
             if (System.nanoTime() >= deadline) {
-                writeOrTimeout(handle, byteArrayOf(0x03))
+                if (!writeOrTimeout(handle, byteArrayOf(0x03))) {
+                    val after = screenText()
+                    return synchronized(stateLock) {
+                        if (!isOwnerLocked(handle)) return@synchronized null
+                        if (!sessionAlive()) return@synchronized null
+                        interruptPending = true
+                        agentStepOutputLines(before, after, command, marker) + TIMED_OUT_OUTPUT
+                    }
+                }
                 delay(INTERRUPT_SETTLE_MS)
                 val after = screenText()
                 return agentStepOutputLines(before, after, command, marker) + TIMED_OUT_OUTPUT
@@ -847,10 +886,13 @@ internal class TerminalAgent(
             stepStage = StepStage.Typing
         }
         if (!typeForAi(handle, "echo $marker\$?")) {
-            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
-                PromptProbe.Gone
-            } else {
-                PromptProbe.Superseded
+            return synchronized(stateLock) {
+                if (!isOwnerLocked(handle)) return@synchronized PromptProbe.Superseded
+                stepStage = StepStage.Idle
+                if (!sessionAlive()) PromptProbe.Gone else {
+                    interruptPending = true
+                    PromptProbe.Busy
+                }
             }
         }
         synchronized(stateLock) {
@@ -858,10 +900,13 @@ internal class TerminalAgent(
             stepStage = StepStage.Submitting
         }
         if (!writeOrTimeout(handle, "\r".toByteArray(StandardCharsets.UTF_8))) {
-            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
-                PromptProbe.Gone
-            } else {
-                PromptProbe.Superseded
+            return synchronized(stateLock) {
+                if (!isOwnerLocked(handle)) return@synchronized PromptProbe.Superseded
+                stepStage = StepStage.Idle
+                if (!sessionAlive()) PromptProbe.Gone else {
+                    interruptPending = true
+                    PromptProbe.Busy
+                }
             }
         }
         synchronized(stateLock) {
@@ -1075,6 +1120,8 @@ internal class TerminalAgent(
             "[not executed: the encoded multi-line script exceeds the safe PTY submission length]"
         const val FORBIDDEN_CR_OUTPUT =
             "[not executed: bare carriage return is not allowed in terminal input]"
+        const val WRITE_TIMED_OUT_OUTPUT =
+            "[interrupted: terminal input write timed out]"
     }
 }
 

@@ -83,12 +83,23 @@ internal const val SCRIPT_END_MARKER_PREFIX = "__ZT_AI_END_"
 internal fun buildPosixScriptFrame(script: String, suffix: String): ByteArray? {
     val normalized = if (script.endsWith("\n")) script else "$script\n"
     val escaped = escapeForPrintfB(normalized)
+    val varName = scriptFrameVarName(suffix)
     val line = "printf '%s%s\\n' '$SCRIPT_BEGIN_MARKER_PREFIX' '$suffix'; " +
-        "__zt_s=\$(printf '%b' '${escaped}x'); " +
-        "command eval \"\${__zt_s%x}\"; " +
-        "printf '\\n%s%s%d\\n' '$SCRIPT_END_MARKER_PREFIX' '$suffix' \"\$?\"\r"
+        "$varName=\$(printf '%b' '${escaped}x'); " +
+        "command eval \"\${$varName%x}\"; " +
+        "printf '\\n%s%s%d\\n' '$SCRIPT_END_MARKER_PREFIX' '$suffix' \"\$?\"; " +
+        "unset -v $varName\r"
     val bytes = line.toByteArray(Charsets.UTF_8)
     return bytes.takeIf { it.size <= MAX_PTY_SUBMISSION_BYTES }
+}
+
+private fun scriptFrameVarName(suffix: String): String {
+    val safe = buildString(suffix.length) {
+        for (ch in suffix) {
+            append(if (ch.isLetterOrDigit() || ch == '_') ch else '_')
+        }
+    }
+    return "__zt_s_$safe"
 }
 
 private fun escapeForPrintfB(text: String): String = buildString(text.length + 16) {

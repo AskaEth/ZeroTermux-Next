@@ -1680,6 +1680,215 @@ class TerminalAgentTest {
         assertEquals("[exit code: 0]", extracted.last())
     }
 
+    @Test
+    fun timedOutScriptAbortsBatchWithInterruptedStageAndNeverSubmitsSubsequentToolCall() = runBlocking {
+        val script = "echo step1\nsleep 100"
+        val writes = CopyOnWriteArrayList<String>()
+        val transport = FakeTransport(onWrite = { _, bytes ->
+            writes += String(bytes, StandardCharsets.UTF_8)
+        })
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val capPattern = Regex("'__ZT_AI_CAP_' '(\\d+_[0-9a-z]+_)'")
+        val suffixPattern = Regex("'__ZT_AI_BEGIN_' '(\\d+_[0-9a-z]+_)'")
+        val answeredProbes = mutableSetOf<String>()
+        val screenProvider = {
+            val raw = transport.input.toString()
+            val probeMarker = probeMarkerPattern.findAll(raw).map { it.value }.lastOrNull { it !in answeredProbes }
+            if (probeMarker != null) answeredProbes += probeMarker
+            val capMatch = capPattern.findAll(raw).lastOrNull()
+            val suffixMatch = suffixPattern.findAll(raw).lastOrNull()
+            buildString {
+                append("user@host:~$ ")
+                answeredProbes.forEach { append("\n${it}0\n") }
+                if (capMatch != null) {
+                    append("\n__ZT_AI_CAP_${capMatch.groupValues[1]}:42:0\n")
+                }
+                if (suffixMatch != null) {
+                    // Emit begin marker and partial output, but never emit end marker so stepTimeoutMs fires.
+                    append("\n__ZT_AI_BEGIN_${suffixMatch.groupValues[1]}\nstep1\n")
+                }
+            }
+        }
+        val agent = TerminalAgent(
+            scope, transport, screenProvider, { true },
+            typingDelayMs = 1, pollDelayMs = 10, watchDelayMs = 20, stepTimeoutMs = 90, probeTimeoutMs = 150,
+        )
+        try {
+            val step1 = AgentStep(script, AgentText.Literal("run script"), toolCallId = "c1")
+            val ai = AgentTurn.Ai().also {
+                it.finalize(
+                    "",
+                    listOf(
+                        AiToolCall("c1", "run_command", JSONObject().put("command", script).put("purpose", "run script").toString()),
+                        AiToolCall("c2", "run_command", JSONObject().put("command", "echo dependent_after").put("purpose", "next").toString()),
+                    ),
+                )
+            }
+            var nextCalls = 0
+            agent.start(
+                "run batch",
+                next = { _, _ ->
+                    nextCalls++
+                    AgentReply.Run(step1, AgentReplyMeta(entries = listOf(ai)))
+                },
+                approval = AiApproval.Every,
+            )
+            assertTrue(await { agent.state is AgentState.Asking })
+            agent.answer(true)
+            assertTrue(await { agent.state is AgentState.Failed })
+
+            assertEquals("Timed-out script must stop the batch without requesting next tool", 1, nextCalls)
+            assertTrue("Timed-out script must send Ctrl-C", writes.any { it == "\u0003" })
+            assertFalse("Subsequent dependent command must never be submitted", writes.any { it.contains("dependent_after") })
+            assertTrue(
+                "Timed-out script must not be recorded as ran=true Command",
+                agent.chatState.value.entries.filterIsInstance<AgentTurn.Command>().isEmpty(),
+            )
+
+            // Verify settled CancelledToolCall entries via next task history.
+            val nextHistories = mutableListOf<List<AgentTurn>>()
+            agent.start(
+                "follow-up",
+                next = { _, history ->
+                    nextHistories += history
+                    AgentReply.Finished(AgentText.Literal("done"))
+                },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            val settled = nextHistories.single().filterIsInstance<AgentTurn.CancelledToolCall>()
+            assertEquals(2, settled.size)
+            assertEquals("c1", settled[0].step.toolCallId)
+            assertEquals(AgentTurn.CancelStage.Interrupted, settled[0].stage)
+            assertEquals(listOf("step1"), settled[0].output)
+            assertTrue(settled[0].reason?.contains("did not finish in time") == true)
+            assertEquals("c2", settled[1].step.toolCallId)
+            assertEquals(AgentTurn.CancelStage.NotSubmitted, settled[1].stage)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun scriptWriteTimeoutOnLiveSessionKeepsPendingCtrlCAndDoesNotMarkDisconnected() = runBlocking {
+        val script = "echo one\necho two"
+        val blockScriptWrite = CompletableDeferred<Unit>()
+        val scriptWriteEntered = CompletableDeferred<Unit>()
+        val transport = FakeTransport(onWrite = { _, bytes ->
+            val s = String(bytes, StandardCharsets.UTF_8)
+            if (s.contains("__ZT_AI_BEGIN_")) {
+                scriptWriteEntered.complete(Unit)
+                blockScriptWrite.await()
+            }
+        })
+        val capPattern = Regex("'__ZT_AI_CAP_' '(\\d+_[0-9a-z]+_)'")
+        val answeredProbes = mutableSetOf<String>()
+        val screenProvider = {
+            val raw = transport.input.toString()
+            val probeMarker = probeMarkerPattern.findAll(raw).map { it.value }.lastOrNull { it !in answeredProbes }
+            if (probeMarker != null) answeredProbes += probeMarker
+            val capMatch = capPattern.findAll(raw).lastOrNull()
+            buildString {
+                append("user@host:~$ ")
+                answeredProbes.forEach { append("\n${it}0\n") }
+                if (capMatch != null) append("\n__ZT_AI_CAP_${capMatch.groupValues[1]}:42:0\n")
+            }
+        }
+        val (agent, scope) = agent(transport, screenProvider, writeTimeoutMs = 60)
+        try {
+            val step1 = AgentStep(script, AgentText.Literal("run"), toolCallId = "c1")
+            val ai = AgentTurn.Ai().also {
+                it.finalize(
+                    "",
+                    listOf(
+                        AiToolCall("c1", "run_command", JSONObject().put("command", script).put("purpose", "run").toString()),
+                        AiToolCall("c2", "run_command", JSONObject().put("command", "echo dependent").put("purpose", "next").toString()),
+                    ),
+                )
+            }
+            agent.start(
+                "run",
+                next = { _, _ -> AgentReply.Run(step1, AgentReplyMeta(entries = listOf(ai))) },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Asking })
+            agent.answer(true)
+            scriptWriteEntered.await()
+
+            assertTrue(await { agent.state is AgentState.Failed })
+            assertFalse("Live terminal with timed-out write must not be treated as Ended", agent.state is AgentState.Ended)
+            assertFalse("Subsequent batch call must not be written", transport.input.contains("dependent"))
+
+            blockScriptWrite.complete(Unit)
+            val beforeNextTask = transport.input.length
+            val nextHistories = mutableListOf<List<AgentTurn>>()
+            agent.start(
+                "recover",
+                next = { _, history ->
+                    nextHistories += history
+                    AgentReply.Finished(AgentText.Literal("ok"))
+                },
+                approval = AiApproval.None,
+            )
+            assertTrue(await { agent.state is AgentState.Finished })
+            val writtenOnNext = transport.input.substring(beforeNextTask)
+            assertTrue("Expected pending ^C before next task probe, got: $writtenOnNext", writtenOnNext.startsWith("\u0003"))
+
+            val settled = nextHistories.single().filterIsInstance<AgentTurn.CancelledToolCall>()
+            assertEquals(AgentTurn.CancelStage.SubmissionUncertain, settled[0].stage)
+            assertEquals(AgentTurn.CancelStage.NotSubmitted, settled[1].stage)
+        } finally {
+            blockScriptWrite.complete(Unit)
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun capabilityProbeUsesUniqueVariableAndCleansUpWithoutClobbering() = runBlocking {
+        val writes = CopyOnWriteArrayList<String>()
+        val transport = FakeTransport(onWrite = { _, bytes ->
+            writes += String(bytes, StandardCharsets.UTF_8)
+        })
+        val capPattern = Regex("'__ZT_AI_CAP_' '(\\d+_[0-9a-z]+_)'")
+        val suffixPattern = Regex("'__ZT_AI_BEGIN_' '(\\d+_[0-9a-z]+_)'")
+        val answeredProbes = mutableSetOf<String>()
+        val screenProvider = {
+            val raw = transport.input.toString()
+            val probeMarker = probeMarkerPattern.findAll(raw).map { it.value }.lastOrNull { it !in answeredProbes }
+            if (probeMarker != null) answeredProbes += probeMarker
+            val capMatch = capPattern.findAll(raw).lastOrNull()
+            val suffixMatch = suffixPattern.findAll(raw).lastOrNull()
+            buildString {
+                append("user@host:~$ ")
+                answeredProbes.forEach { append("\n${it}0\n") }
+                if (capMatch != null) append("\n__ZT_AI_CAP_${capMatch.groupValues[1]}:42:0\n")
+                if (suffixMatch != null) append("\n__ZT_AI_BEGIN_${suffixMatch.groupValues[1]}\nok\n\n__ZT_AI_END_${suffixMatch.groupValues[1]}0\n")
+            }
+        }
+        val (agent, scope) = agent(transport, screenProvider)
+        try {
+            val step = AgentStep("echo ok\necho done", AgentText.Literal("script"), toolCallId = "c_cap")
+            val replies = ArrayDeque(
+                listOf(
+                    AgentReply.Run(step),
+                    AgentReply.Finished(AgentText.Literal("done")),
+                ),
+            )
+            agent.start("run", next = { _, _ -> replies.removeFirst() }, approval = AiApproval.None)
+            assertTrue(await { agent.state is AgentState.Asking })
+            agent.answer(true)
+            assertTrue(await { agent.state is AgentState.Finished })
+
+            val probeWrite = writes.first { it.contains("__ZT_AI_CAP_") }
+            assertFalse("Probe must not clobber fixed __zt_v", probeWrite.startsWith("__zt_v="))
+            val capId = capPattern.find(probeWrite)!!.groupValues[1]
+            assertTrue(probeWrite.contains("__zt_v_${capId}=0"))
+            assertTrue(probeWrite.contains("unset -v __zt_v_${capId}"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
     // endregion
 
     /** Records what the compaction backend was asked to summarize and answers with a fixed summary. */

@@ -79,9 +79,61 @@ class CommandCharactersTest {
         assertTrue("Physical frame must end with CR", frame.endsWith("\r"))
         assertTrue(frame.contains("printf '%b'"))
         assertTrue(frame.contains("command eval"))
+        assertTrue(frame.contains("__zt_s_1_tok_="))
+        assertTrue(frame.contains("unset -v __zt_s_1_tok_"))
+        assertFalse("Frame must not clobber fixed __zt_s", frame.contains("; __zt_s="))
 
         // Single-quote expansion (each ' becomes '\'' = 4 bytes) triggers exact UTF-8 frame cap.
         val oversizedQuotes = "'".repeat(1000) + "\necho end"
         assertEquals(null, buildPosixScriptFrame(oversizedQuotes, "1_tok_"))
+    }
+
+    @Test
+    fun posixScriptFrameExecutesInRealBashWithoutClobberingOrLeakingVariables() {
+        val bashPath = listOf(
+            "bash",
+            "/bin/bash",
+            "C:\\Program Files\\Git\\bin\\bash.exe",
+        ).firstOrNull { candidate ->
+            try {
+                ProcessBuilder(candidate, "--version").start().waitFor() == 0
+            } catch (_: Exception) {
+                false
+            }
+        } ?: return
+
+        val suffix = "42_bash_"
+        val script = "MY_VAR=from_script\ncd /tmp\nprintf 'hello_bash\\n'\n(exit 7)"
+        val frameBytes = buildPosixScriptFrame(script, suffix)!!
+        val frameLine = String(frameBytes, Charsets.UTF_8).trimEnd('\r')
+
+        val driver = """
+            __zt_s='keep_s'
+            __zt_v='keep_v'
+            $frameLine
+            printf 'AFTER:__zt_s=%s:__zt_v=%s:MY_VAR=%s:PWD=%s\n' "${'$'}__zt_s" "${'$'}__zt_v" "${'$'}MY_VAR" "${'$'}PWD"
+            if declare -p __zt_s_$suffix >/dev/null 2>&1; then
+                echo 'LEAKED_VAR'
+            else
+                echo 'CLEAN_VAR'
+            fi
+        """.trimIndent() + "\n"
+
+        val process = ProcessBuilder(bashPath, "--norc", "--noprofile", "-s")
+            .redirectErrorStream(true)
+            .start()
+        process.outputStream.use { it.write(driver.toByteArray(Charsets.UTF_8)) }
+        val output = process.inputStream.bufferedReader(Charsets.UTF_8).readText()
+        assertEquals("Bash failed:\n$output", 0, process.waitFor())
+
+        val lines = output.lines()
+        assertTrue("Expected begin marker in:\n$output", lines.contains("${SCRIPT_BEGIN_MARKER_PREFIX}$suffix"))
+        assertTrue("Expected script stdout in:\n$output", lines.contains("hello_bash"))
+        assertTrue("Expected real exit code 7 in:\n$output", lines.contains("${SCRIPT_END_MARKER_PREFIX}${suffix}7"))
+        assertTrue("Expected preserved vars and cwd in:\n$output", lines.any {
+            it.startsWith("AFTER:__zt_s=keep_s:__zt_v=keep_v:MY_VAR=from_script:PWD=/tmp")
+        })
+        assertTrue("Expected __zt_s_$suffix to be unset in:\n$output", lines.contains("CLEAN_VAR"))
+        assertFalse("Temp script var leaked in:\n$output", lines.contains("LEAKED_VAR"))
     }
 }
