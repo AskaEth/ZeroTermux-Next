@@ -1197,7 +1197,8 @@ internal fun agentScriptOutputLines(
     val endIdx = lines.indexOfLast { done.containsMatchIn(it) }
     val rawSlice = when {
         beginIdx >= 0 && endIdx > beginIdx -> lines.subList(beginIdx + 1, endIdx + 1)
-        beginIdx >= 0 && endIdx < 0 -> lines.drop(beginIdx + 1)
+        // An interrupted step has no end marker to delimit the unused rows below its output.
+        beginIdx >= 0 && endIdx < 0 -> lines.drop(beginIdx + 1).dropLastWhile(String::isBlank)
         endIdx >= 0 -> {
             // Large output scrolled beginMarker off screen while endMarker confirms execution:
             // never include lines that already existed in `before`, and drop residual echo lines.
