@@ -27,7 +27,7 @@
 
 ## Instalasi dan persyaratan
 
-Sedang dalam pengembangan, belum ada rilis resmi.
+Versi 1.0.0 adalah rilis stabil terbaru; pengembangan masih berlangsung.
 
 - **Android**: 8.0 (API 26) atau lebih baru
 - **Arsitektur**: `arm64-v8a`
