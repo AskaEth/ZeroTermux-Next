@@ -120,7 +120,9 @@ internal fun AgentBar(
                 }
                 val commandScroll = if ('\n' in shown.step.command) {
                     key(shown.step) {
-                        Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())
+                        // Leave room for the confirmation actions in short landscape windows.
+                        Modifier.weight(1f, fill = false)
+                            .heightIn(max = 144.dp).verticalScroll(rememberScrollState())
                     }
                 } else {
                     Modifier
