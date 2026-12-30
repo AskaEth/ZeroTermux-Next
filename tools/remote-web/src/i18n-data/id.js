@@ -480,7 +480,7 @@ export default {
   "import_legacy_steps": "Salin perintah sekali pakai dan jalankan di terminal ZeroTermux atau Termux lama sebelum kedaluwarsa. Kembali ke sini untuk memilih lingkungan yang akan diimpor.\n\nLingkungan dan berkas pribadi di direktori utama tetap di perangkat ini. Hentikan dahulu program yang sedang menulis berkas.",
   "import_legacy_submitted": "{1} lingkungan masuk antrean impor. Lihat progres di beranda.",
   "import_legacy_submitted_hidden": "Lingkungan dalam antrean impor: {1}. Untuk melihat progres, aktifkan “{2}” di “{3}” dalam setelan.",
-  "import_legacy_title": "Impor dari ZeroTermux versi lama",
+  "import_legacy_title": "Impor dari versi lain",
   "import_legacy_unrecognized": "Tidak ada lingkungan yang dapat diimpor dalam data yang diterima.",
   "import_no_space": "Ruang penyimpanan tidak cukup untuk menyalin file ini.",
   "import_termux_along": "Pulihkan juga lingkungan Termux dalam cadangan ini",

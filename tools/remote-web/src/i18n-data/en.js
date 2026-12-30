@@ -492,7 +492,7 @@ export default {
   "import_legacy_steps": "Copy the one-time command and run it in the original ZeroTermux or Termux terminal before it expires. Return here to choose what to import.\n\nThe current environment and private files in the home directory stay on this device. Stop programs that are writing files first.",
   "import_legacy_submitted": "Environments added to the import queue: {1}. Check progress on the home screen.",
   "import_legacy_submitted_hidden": "Environments added to the import queue: {1}. To see progress, turn on “{2}” under “{3}” in Settings.",
-  "import_legacy_title": "Import from legacy ZeroTermux",
+  "import_legacy_title": "Import from another version",
   "import_legacy_unrecognized": "No importable environment was found in the received data.",
   "import_no_space": "There is not enough storage space to copy this file.",
   "import_termux_along": "Also restore the Termux environment in this backup",

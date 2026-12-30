@@ -311,7 +311,7 @@
     <string name="catalog_empty_title">没有可用的发行版</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">%1$s 分享</string>
-    <string name="import_legacy_title">从此前的ZeroTermux中导入</string>
+    <string name="import_legacy_title">从不同版本中导入</string>
     <string name="import_legacy_steps">复制一次性命令，在到期前到原版 ZeroTermux 或 Termux 的终端里粘贴并运行，再回到这里选择要导入的环境。\n\n当前环境和主目录中的私人文件仅在本机传输。请先停止正在写入文件的程序。</string>
     <string name="import_legacy_copy">复制迁移命令</string>
     <string name="import_legacy_receiving">已接收 %1$s</string>

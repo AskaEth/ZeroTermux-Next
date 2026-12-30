@@ -302,7 +302,7 @@ catalog_empty,,No distributions are available right now.,当前没有可用的�
 catalog_empty_title,,No distributions available,没有可用的发行版,利用できるディストリビューションがありません,
 distro_other,,Linux,Linux,Linux,
 package_shared_by,,Shared by %1$s,%1$s 分享,%1$s が共有,
-import_legacy_title,,Import from legacy ZeroTermux,从此前的ZeroTermux中导入,旧版の ZeroTermux からインポート,
+import_legacy_title,,Import from another version,从不同版本中导入,別のバージョンからインポート,
 import_legacy_steps,,Copy the one-time command and run it in the original ZeroTermux or Termux terminal before it expires. Return here to choose what to import.\n\nThe current environment and private files in the home directory stay on this device. Stop programs that are writing files first.,复制一次性命令，在到期前到原版 ZeroTermux 或 Termux 的终端里粘贴并运行，再回到这里选择要导入的环境。\n\n当前环境和主目录中的私人文件仅在本机传输。请先停止正在写入文件的程序。,有効期限内に使い切りのコマンドをコピーし、移行元の ZeroTermux または Termux のターミナルで実行してから、ここに戻ってインポートする環境を選択してください。\n\n現在の環境とホームディレクトリ内の個人ファイルはこの端末内でのみ転送されます。先にファイルに書き込み中のプログラムを停止してください。,
 import_legacy_copy,,Copy transfer command,复制迁移命令,コマンドをコピー,
 import_legacy_receiving,,Received %1$s,已接收 %1$s,%1$s 受信済み,

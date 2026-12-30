@@ -310,7 +310,7 @@ catalog_empty,,No distributions are available right now.,当前没有可用的�
 catalog_empty_title,,No distributions available,没有可用的发行版,Aucune distribution disponible,
 distro_other,,Linux,Linux,Linux,
 package_shared_by,,Shared by %1$s,%1$s 分享,Partagé par %1$s,
-import_legacy_title,,Import from legacy ZeroTermux,从此前的ZeroTermux中导入,Importer depuis l’ancienne version de ZeroTermux,
+import_legacy_title,,Import from another version,从不同版本中导入,Importer depuis une autre version,
 import_legacy_steps,,Copy the one-time command and run it in the original ZeroTermux or Termux terminal before it expires. Return here to choose what to import.\n\nThe current environment and private files in the home directory stay on this device. Stop programs that are writing files first.,复制一次性命令，在到期前到原版 ZeroTermux 或 Termux 的终端里粘贴并运行，再回到这里选择要导入的环境。\n\n当前环境和主目录中的私人文件仅在本机传输。请先停止正在写入文件的程序。,Copiez la commande à usage unique et exécutez-la dans le terminal ZeroTermux ou Termux d’origine avant son expiration. Revenez ici pour choisir les éléments à importer.\n\nL’environnement et les fichiers privés du dossier personnel restent sur cet appareil. Arrêtez d’abord les programmes qui écrivent des fichiers.,
 import_legacy_copy,,Copy transfer command,复制迁移命令,Copier la commande,
 import_legacy_receiving,,Received %1$s,已接收 %1$s,%1$s reçus,

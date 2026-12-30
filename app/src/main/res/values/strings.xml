@@ -334,7 +334,7 @@
     <string name="catalog_empty_title">No distributions available</string>
     <string name="distro_other">Linux</string>
     <string name="package_shared_by">Shared by %1$s</string>
-    <string name="import_legacy_title">Import from legacy ZeroTermux</string>
+    <string name="import_legacy_title">Import from another version</string>
     <string name="import_legacy_steps">Copy the one-time command and run it in the original ZeroTermux or Termux terminal before it expires. Return here to choose what to import.\n\nThe current environment and private files in the home directory stay on this device. Stop programs that are writing files first.</string>
     <string name="import_legacy_copy">Copy transfer command</string>
     <string name="import_legacy_receiving">Received %1$s</string>
