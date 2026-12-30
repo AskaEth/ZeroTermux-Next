@@ -63,6 +63,7 @@ internal sealed interface AgentTurn {
         val step: AgentStep,
         val stage: CancelStage,
         val output: List<String> = emptyList(),
+        val reason: String? = null,
     ) : AgentTurn
 
     /** Lifecycle stage at which an unanswered tool call was cancelled. */

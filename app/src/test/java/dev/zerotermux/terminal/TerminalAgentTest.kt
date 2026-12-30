@@ -12,9 +12,11 @@ import dev.zerotermux.ai.AiSummary
 import dev.zerotermux.ai.AiToolCall
 import dev.zerotermux.ai.pendingToolCall
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1363,6 +1365,319 @@ class TerminalAgentTest {
             releaseTimedOutCtrlC.complete(Unit)
             scope.cancel()
         }
+    }
+
+    @Test
+    fun multilineHeredocScriptAwaitsConfirmationAcrossAllApprovalModesAndWritesNothingOnDeclineOrStop() = runBlocking {
+        val script = "cat <<'EOF'\n你好 世界\nsingle ' double \" backslash \\ dollar \$HOME\nEOF"
+        for (approval in listOf(AiApproval.ReadOnly, AiApproval.Every, AiApproval.None)) {
+            for (action in listOf("decline", "stop")) {
+                val transport = FakeTransport()
+                val (agent, scope) = agent(transport, { "" })
+                try {
+                    val step = AgentStep(script, AgentText.Literal("write script"), toolCallId = "call_ml")
+                    val ai = AgentTurn.Ai().also {
+                        it.finalize(
+                            "",
+                            listOf(
+                                AiToolCall(
+                                    "call_ml",
+                                    "run_command",
+                                    JSONObject().put("command", script).put("purpose", "write script").toString(),
+                                ),
+                            ),
+                        )
+                    }
+                    val replies = ArrayDeque(
+                        listOf(
+                            AgentReply.Run(step, AgentReplyMeta(entries = listOf(ai))),
+                            AgentReply.Finished(AgentText.Literal("done")),
+                        ),
+                    )
+                    agent.start("run script", next = { _, _ -> replies.removeFirst() }, approval = approval)
+                    assertTrue(
+                        "Expected Asking for $approval/$action, got ${agent.state}",
+                        await { agent.state is AgentState.Asking },
+                    )
+                    val asking = agent.state as AgentState.Asking
+                    assertEquals(script, asking.step.command)
+
+                    val inputWhileAsking = transport.input.toString()
+                    assertFalse("No script content may enter PTY before confirmation", inputWhileAsking.contains("cat <<"))
+                    assertFalse("No script wrapper prefix may enter PTY before confirmation", inputWhileAsking.contains("__ZT_AI_BEGIN_"))
+                    assertFalse("No end marker may enter PTY before confirmation", inputWhileAsking.contains("__ZT_AI_END_"))
+                    assertFalse("No command eval may enter PTY before confirmation", inputWhileAsking.contains("command eval"))
+
+                    val beforeDecisionLen = transport.input.length
+                    if (action == "decline") {
+                        agent.answer(false)
+                        assertTrue(await { agent.state is AgentState.Finished })
+                    } else {
+                        agent.stop()
+                        assertTrue(await { agent.state is AgentState.Stopped })
+                    }
+                    val afterDecision = transport.input.substring(beforeDecisionLen)
+                    assertFalse("Decline/stop must not submit script", afterDecision.contains("cat <<"))
+                    assertFalse("Decline/stop must not submit encoded script", afterDecision.contains("command eval"))
+                } finally {
+                    scope.cancel()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun approvedMultilineScriptSubmitsSingleEncodedUnitAndPreservesVerbatimHistory() = runBlocking {
+        val script = "cat <<'EOF'\n你好 世界\nsingle ' double \" backslash \\ dollar \$HOME\nEOF"
+        val writes = CopyOnWriteArrayList<String>()
+        val transport = FakeTransport(onWrite = { _, bytes ->
+            writes += String(bytes, StandardCharsets.UTF_8)
+        })
+        val screen = "user@host:~$ "
+        val capPattern = Regex("'__ZT_AI_CAP_' '(\\d+_[0-9a-z]+_)'")
+        val suffixPattern = Regex("'__ZT_AI_BEGIN_' '(\\d+_[0-9a-z]+_)'")
+        val screenProvider = {
+            val raw = transport.input.toString()
+            val capMatch = capPattern.findAll(raw).lastOrNull()
+            val suffixMatch = suffixPattern.findAll(raw).lastOrNull()
+            buildString {
+                append(screen)
+                if (capMatch != null) {
+                    append("\n__ZT_AI_CAP_${capMatch.groupValues[1]}:42:0\n")
+                }
+                if (suffixMatch != null) {
+                    val s = suffixMatch.groupValues[1]
+                    append("\n__ZT_AI_BEGIN_$s\n你好 世界\nsingle ' double \" backslash \\ dollar \$HOME\n\n__ZT_AI_END_${s}0\nuser@host:~$ ")
+                }
+            }
+        }
+        val (agent, scope) = agent(transport, screenProvider)
+        try {
+            val step = AgentStep(script, AgentText.Literal("run heredoc"), toolCallId = "call_run")
+            val ai = AgentTurn.Ai().also {
+                it.finalize(
+                    "",
+                    listOf(
+                        AiToolCall(
+                            "call_run",
+                            "run_command",
+                            JSONObject().put("command", script).put("purpose", "run heredoc").toString(),
+                        ),
+                    ),
+                )
+            }
+            val replies = ArrayDeque(
+                listOf(
+                    AgentReply.Run(step, AgentReplyMeta(entries = listOf(ai))),
+                    AgentReply.Finished(AgentText.Literal("done")),
+                ),
+            )
+            agent.start("run", next = { _, _ -> replies.removeFirst() }, approval = AiApproval.None)
+            assertTrue(await { agent.state is AgentState.Asking })
+            agent.answer(true)
+            assertTrue(await { agent.state is AgentState.Finished })
+
+            val scriptWrites = writes.filter { it.contains("printf '%s%s\\n' '__ZT_AI_BEGIN_'") }
+            assertEquals("Script must be submitted in a single write", 1, scriptWrites.size)
+            val submitted = scriptWrites.single()
+            assertFalse("Encoded submission must not contain literal LF", submitted.contains('\n'))
+            assertFalse("Encoded submission must not contain literal TAB", submitted.contains('\t'))
+            assertFalse("Encoded submission must not depend on base64", submitted.contains("base64"))
+            assertTrue("Encoded submission must end with CR", submitted.endsWith("\r"))
+
+            val commandTurn = agent.chatState.value.entries.filterIsInstance<AgentTurn.Command>().single()
+            assertTrue(commandTurn.ran)
+            assertEquals(script, commandTurn.step.command)
+            assertEquals(
+                listOf("你好 世界", "single ' double \" backslash \\ dollar \$HOME", "[exit code: 0]"),
+                commandTurn.output,
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun tabOnlyCommandUsesEncodedScriptSubmissionWithoutLiteralTab() = runBlocking {
+        val script = "printf '%s\\t%s\\n' a\tb"
+        val writes = CopyOnWriteArrayList<String>()
+        val transport = FakeTransport(onWrite = { _, bytes ->
+            writes += String(bytes, StandardCharsets.UTF_8)
+        })
+        val capPattern = Regex("'__ZT_AI_CAP_' '(\\d+_[0-9a-z]+_)'")
+        val suffixPattern = Regex("'__ZT_AI_BEGIN_' '(\\d+_[0-9a-z]+_)'")
+        val screenProvider = {
+            val raw = transport.input.toString()
+            val capMatch = capPattern.findAll(raw).lastOrNull()
+            val suffixMatch = suffixPattern.findAll(raw).lastOrNull()
+            buildString {
+                append("user@host:~$ ")
+                if (capMatch != null) append("\n__ZT_AI_CAP_${capMatch.groupValues[1]}:42:0\n")
+                if (suffixMatch != null) {
+                    val s = suffixMatch.groupValues[1]
+                    append("\n__ZT_AI_BEGIN_$s\na\tb\n\n__ZT_AI_END_${s}0\n")
+                }
+            }
+        }
+        val (agent, scope) = agent(transport, screenProvider)
+        try {
+            val step = AgentStep(script, AgentText.Literal("tab cmd"), toolCallId = "call_tab")
+            val replies = ArrayDeque(
+                listOf(
+                    AgentReply.Run(step),
+                    AgentReply.Finished(AgentText.Literal("done")),
+                ),
+            )
+            agent.start("run", next = { _, _ -> replies.removeFirst() }, approval = AiApproval.Every)
+            assertTrue(await { agent.state is AgentState.Asking })
+            agent.answer(true)
+            assertTrue(await { agent.state is AgentState.Finished })
+
+            assertFalse("Literal TAB must never be written to PTY", writes.any { '\t' in it })
+            assertEquals(1, writes.count { it.contains("printf '%b'") && it.contains("__ZT_AI_BEGIN_") })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun bareCrCommandIsRejectedWithoutForwardingToPty() = runBlocking {
+        val writes = CopyOnWriteArrayList<String>()
+        val transport = FakeTransport(onWrite = { _, bytes ->
+            writes += String(bytes, StandardCharsets.UTF_8)
+        })
+        val (agent, scope) = agent(transport, {
+            val marker = probeMarkerPattern.findAll(transport.input).map { it.value }.lastOrNull()
+            if (marker == null) "" else "\n${marker}0\n"
+        })
+        try {
+            val step = AgentStep("ls\rid_rsa", AgentText.Literal("bad"), toolCallId = "c_cr")
+            agent.start("run", next = { _, _ -> AgentReply.Run(step) }, approval = AiApproval.Every)
+            assertTrue(await { agent.state is AgentState.Asking })
+            agent.answer(true)
+            assertTrue(await { agent.state is AgentState.Failed })
+            assertFalse("Bare CR command must not be typed to PTY", writes.any { it.contains("id_rsa") })
+            assertTrue(agent.chatState.value.entries.filterIsInstance<AgentTurn.Command>().isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun incompatibleShellAbortsWithoutRanTrueOrSubsequentBatchCalls() = runBlocking {
+        val script = "echo one\necho two"
+        val writes = CopyOnWriteArrayList<String>()
+        val transport = FakeTransport(onWrite = { _, bytes ->
+            writes += String(bytes, StandardCharsets.UTF_8)
+        })
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val answeredProbes = mutableSetOf<String>()
+        val screenProvider = {
+            // Answer startup prompt probe, but never answer the POSIX capability probe (simulates fish/csh).
+            val marker = probeMarkerPattern.findAll(transport.input)
+                .map { it.value }
+                .lastOrNull { it !in answeredProbes }
+            if (marker == null) "" else {
+                answeredProbes += marker
+                "\n${marker}0\n"
+            }
+        }
+        val agent = TerminalAgent(
+            scope, transport, screenProvider, { true },
+            typingDelayMs = 1, pollDelayMs = 10, watchDelayMs = 20, probeTimeoutMs = 80,
+        )
+        try {
+            val step1 = AgentStep(script, AgentText.Literal("run 1"), toolCallId = "c1")
+            val step2 = AgentStep("echo after", AgentText.Literal("run 2"), toolCallId = "c2")
+            val ai = AgentTurn.Ai().also {
+                it.finalize(
+                    "",
+                    listOf(
+                        AiToolCall("c1", "run_command", JSONObject().put("command", script).put("purpose", "run 1").toString()),
+                        AiToolCall("c2", "run_command", JSONObject().put("command", "echo after").put("purpose", "run 2").toString()),
+                    ),
+                )
+            }
+            var nextCalls = 0
+            agent.start(
+                "run",
+                next = { _, _ ->
+                    nextCalls++
+                    AgentReply.Run(step1, AgentReplyMeta(entries = listOf(ai)))
+                },
+                approval = AiApproval.Every,
+            )
+            assertTrue(await { agent.state is AgentState.Asking })
+            agent.answer(true)
+            assertTrue(await { agent.state is AgentState.Failed })
+            assertEquals("Must not continue batch after capability failure", 1, nextCalls)
+            assertFalse("Incompatible shell must not receive script submission", writes.any { it.contains("__ZT_AI_BEGIN_") })
+            assertFalse("Subsequent batch call must not be written", writes.any { it.contains("echo after") })
+            assertTrue(
+                "Must not record ran=true Command on capability failure",
+                agent.chatState.value.entries.filterIsInstance<AgentTurn.Command>().isEmpty(),
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun oversizedScriptAbortsWithoutProbingOrRunningBatch() = runBlocking {
+        val oversized = "'".repeat(1000) + "\necho end"
+        val writes = CopyOnWriteArrayList<String>()
+        val transport = FakeTransport(onWrite = { _, bytes ->
+            writes += String(bytes, StandardCharsets.UTF_8)
+        })
+        val (agent, scope) = agent(transport, {
+            val marker = probeMarkerPattern.findAll(transport.input).map { it.value }.lastOrNull()
+            if (marker == null) "" else "\n${marker}0\n"
+        })
+        try {
+            val step = AgentStep(oversized, AgentText.Literal("too big"), toolCallId = "c_big")
+            agent.start("run", next = { _, _ -> AgentReply.Run(step) }, approval = AiApproval.Every)
+            assertTrue(await { agent.state is AgentState.Asking })
+            agent.answer(true)
+            assertTrue(await { agent.state is AgentState.Failed })
+            assertFalse("Oversized script must abort before capability probe", writes.any { it.contains("__ZT_AI_CAP_") })
+            assertTrue(agent.chatState.value.entries.filterIsInstance<AgentTurn.Command>().isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun scriptOutputExtractionCoversEdgeCases() {
+        val begin = "__ZT_AI_BEGIN_1_t_"
+        val end = "__ZT_AI_END_1_t_"
+
+        // 1. Script with no output (empty line from trailing printf '\n' stripped).
+        val noOutputAfter = "prompt$ \n$begin\n\n${end}0\nprompt$ "
+        assertEquals(listOf("[exit code: 0]"), agentScriptOutputLines("prompt$ ", noOutputAfter, begin, end))
+
+        // 2. Output without trailing LF vs with trailing LF, plus non-zero exit code.
+        val noTrailLf = "$begin\npartial${end}2\n"
+        assertEquals(listOf("partial[exit code: 2]"), agentScriptOutputLines("", noTrailLf, begin, end))
+        val withTrailLf = "$begin\nline1\n\n${end}7\n"
+        assertEquals(listOf("line1", "[exit code: 7]"), agentScriptOutputLines("", withTrailLf, begin, end))
+
+        // 3. No begin and no end anchor (e.g. unchanged screen on timeout): never return old screen lines.
+        val oldScreen = (1..20).joinToString("\n") { "old-$it" }
+        assertEquals(emptyList<String>(), agentScriptOutputLines(oldScreen, oldScreen, begin, end))
+        assertEquals(emptyList<String>(), agentScriptOutputLines(oldScreen, "$oldScreen\n^C\nprompt$ ", begin, end))
+
+        // 4. Begin anchor present but timed out before end anchor.
+        assertEquals(listOf("step1", "step2"), agentScriptOutputLines(oldScreen, "$oldScreen\n$begin\nstep1\nstep2", begin, end))
+
+        // 5. Large output scrolled beginMarker off screen while endMarker confirms execution.
+        val before = "old prompt line 1\nold prompt line 2\nuser@host:~$ "
+        val newLines = (1..150).map { "line-$it" }
+        val after = (listOf("wrapped echo '__ZT_AI_BEGIN_' '1_t_'") + newLines + listOf("", "${end}0")).joinToString("\n")
+        val extracted = agentScriptOutputLines(before, after, begin, end)
+        assertFalse(extracted.any { it.contains("old prompt line") })
+        assertFalse(extracted.contains(begin))
+        assertTrue(extracted.contains("line-150"))
+        assertEquals("[exit code: 0]", extracted.last())
     }
 
     // endregion

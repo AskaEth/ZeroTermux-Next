@@ -339,15 +339,16 @@ internal class RealAi(
     }
 
     /**
-     * A `run_command` call as an [AgentStep]: the command must pass the same rules the reply
-     * parser used to enforce — one line, no invisible characters, bounded length — or the
-     * reply is malformed. The output is read off the screen after the command runs.
+     * A `run_command` call as an [AgentStep]: the command must pass the script input contract
+     * (single-line command or valid multi-line script within length/UTF-8 limits, no forbidden
+     * characters) or the reply is malformed. The normalized verbatim text is kept for
+     * confirmation, history, and execution; output is read off the screen after running.
      */
     private fun stepFromCall(call: AiToolCall): AgentStep? {
         if (call.id.isBlank() || call.name != AiApi.TOOL_NAME) return null
         val args = parseStrictJsonObject(call.arguments) ?: return null
-        val command = args.opt("command") as? String ?: return null
-        if (!AiApi.isRunnableCommand(command)) return null
+        val rawCommand = args.opt("command") as? String ?: return null
+        val command = AiApi.normalizeRunnableCommand(rawCommand) ?: return null
         val purpose = args.text("purpose").take(AiApi.MAX_PURPOSE_CHARS)
         return AgentStep(
             command = command,
@@ -442,7 +443,7 @@ You are the assistant inside a Linux terminal session on the user's Android devi
 
 Rules:
 - Reply in the same language the user writes in. Keep spoken replies short; put what you need to say before or after a tool call in the same reply.
-- Use run_command for anything that needs the shell. Give each call a "command" (one shell command line) and a "purpose" (one short line saying what it does, shown to the user before it runs).
+- Use run_command for anything that needs the shell. Give each call a "command" (a single shell command line or a multi-line script) and a "purpose" (one short line saying what it does, shown to the user before it runs).
 - Look before you change: prefer read-only commands such as ls, cat, df, free and package queries until you know what the task needs.
 - A command must not wait for input: no editors, pagers or programs that stay running, and nothing that asks for a password — if a step needs the user's password, say so and stop.
 - The user confirms commands before they run. If the user skips one, do not just repeat it; work around it or say honestly that the task is not done.

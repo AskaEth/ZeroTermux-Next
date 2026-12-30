@@ -3,7 +3,9 @@ package dev.zerotermux.ai.data
 import dev.zerotermux.ai.AiConnection
 import dev.zerotermux.ai.AiFailure
 import dev.zerotermux.ai.AiFormat
-import dev.zerotermux.ai.containsForbiddenCommandChars
+import dev.zerotermux.ai.buildPosixScriptFrame
+import dev.zerotermux.ai.normalizeAiCommandInput
+import dev.zerotermux.ai.requiresScriptSubmission
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -114,7 +116,7 @@ internal object AiApi {
                     "command",
                     JSONObject()
                         .put("type", "string")
-                        .put("description", "The shell command to run, as one line."),
+                        .put("description", "The shell command or multi-line script to run."),
                 )
                 .put(
                     "purpose",
@@ -293,22 +295,32 @@ internal object AiApi {
     internal const val TOOL_NAME = "run_command"
     internal const val MAX_COMMAND_CHARS = 2000
     internal const val MAX_PURPOSE_CHARS = 200
+    private const val FRAME_SUFFIX_SAMPLE = "999999_zzzzzzzzzz_"
 
     /**
-     * A command is runnable when it is one line the terminal can type: no forbidden characters
-     * ([containsForbiddenCommandChars] — a newline would submit it halfway, a bidi override
-     * would show a different command than the one typed) — a carriage return is let through so
-     * the confirmation bar can show it — and short enough to be a command, not a payload.
+     * Normalizes and validates a `run_command` input: single-line commands reject bare CR and
+     * forbidden control/invisible characters, while scripts carrying LF or TAB (with CRLF
+     * normalized to LF) must also fit within [dev.zerotermux.ai.MAX_PTY_SUBMISSION_BYTES] once
+     * encoded as a POSIX `printf %b` submission frame so oversized scripts are rejected before
+     * confirmation.
      */
+    internal fun normalizeRunnableCommand(command: String): String? {
+        val normalized = normalizeAiCommandInput(command) ?: return null
+        if (normalized.length > MAX_COMMAND_CHARS) return null
+        if (requiresScriptSubmission(normalized)) {
+            buildPosixScriptFrame(normalized, FRAME_SUFFIX_SAMPLE) ?: return null
+        }
+        return normalized
+    }
+
     internal fun isRunnableCommand(command: String): Boolean =
-        command.isNotEmpty() && command.length <= MAX_COMMAND_CHARS &&
-            !containsForbiddenCommandChars(command)
+        normalizeRunnableCommand(command) != null
 
     private const val TOOL_DESCRIPTION =
-        "Run one shell command in the user's terminal session and get its output back. " +
-            "The command runs as if the user typed it, in the session's current directory. " +
-            "It must be a single non-interactive command line: no editors, pagers, or programs " +
-            "that wait for input or a password. The user confirms sensitive commands before they run."
+        "Run a shell command or multi-line script in the user's terminal session and get its output back. " +
+            "It runs in the session's current directory and shell environment. " +
+            "It must be non-interactive: no editors, pagers, or programs that wait for input or a password. " +
+            "Multi-line scripts and sensitive commands require user confirmation before running."
 
     // endregion
 }

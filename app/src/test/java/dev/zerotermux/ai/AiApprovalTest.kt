@@ -37,4 +37,18 @@ class AiApprovalTest {
         assertTrue(AiApproval.ReadOnly.needsConfirmation("rm -rf build"))
         assertTrue(AiApproval.Every.needsConfirmation("ls"))
     }
+
+    @Test
+    fun multilineScriptsAndTabsAlwaysRequireConfirmationInAllModes() {
+        val scripts = listOf(
+            "ls\npwd",
+            "cat <<'EOF'\nhello\nEOF",
+            "echo\thello",
+        )
+        for (script in scripts) {
+            for (mode in AiApproval.entries) {
+                assertTrue("$script must require confirmation under $mode", mode.needsConfirmation(script))
+            }
+        }
+    }
 }

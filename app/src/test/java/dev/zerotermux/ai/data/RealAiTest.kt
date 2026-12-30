@@ -652,6 +652,69 @@ class RealAiTest {
     }
 
     @Test
+    fun multilineHeredocScriptWithUnicodePassesBatchAdmissionVerbatim() = runBlocking {
+        val script = "cat <<'EOF'\n你好 世界\nsingle ' double \" backslash \\ dollar \$HOME\nEOF"
+        val argsJson = JSONObject()
+            .put("command", script)
+            .put("purpose", "write greeting")
+            .toString()
+        responder = { _ ->
+            200 to openAiSse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c_ml","type":"function","function":{"name":"run_command","arguments":${JSONObject.quote(argsJson)}}}]}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+            )
+        }
+        val reply = ai().next("write file", emptyList(), AgentContext(null)) as AgentReply.Run
+        assertEquals(script, reply.step.command)
+        assertEquals("c_ml", reply.step.toolCallId)
+        val entries = reply.meta.entries
+        assertEquals(1, entries.size)
+        val aiTurn = entries.single() as AgentTurn.Ai
+        assertEquals(1, aiTurn.toolCalls.size)
+        assertEquals(script, JSONObject(aiTurn.toolCalls.single().arguments).getString("command"))
+    }
+
+    @Test
+    fun oversizedScriptAndBareCrAreRejectedBeforeConfirmation() = runBlocking {
+        for (badCommand in listOf("ls\rid_rsa", "'".repeat(960) + "\necho end")) {
+            val argsJson = JSONObject()
+                .put("command", badCommand)
+                .put("purpose", "bad")
+                .toString()
+            responder = { _ ->
+                200 to openAiSse(
+                    """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c_bad","type":"function","function":{"name":"run_command","arguments":${JSONObject.quote(argsJson)}}}]}}]}""",
+                    """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+                )
+            }
+            val reply = ai().next("task", emptyList(), AgentContext(null))
+            assertTrue("Expected Malformed for $badCommand", reply is AgentReply.Failed)
+            assertEquals(AiFailure.Malformed, (reply as AgentReply.Failed).failure)
+        }
+    }
+
+    @Test
+    fun cancelledToolCallReasonIsReportedToModel() = runBlocking {
+        responder = { _ -> 200 to textReply("ok") }
+        val step = AgentStep("echo 1\necho 2", AgentText.Literal("run"), toolCallId = "c1")
+        val history = listOf(
+            AgentTurn.Human("task"),
+            aiEntry("", AiToolCall("c1", "run_command", """{"command":"echo 1\necho 2","purpose":"run"}""")),
+            AgentTurn.CancelledToolCall(
+                step = step,
+                stage = AgentTurn.CancelStage.NotSubmitted,
+                reason = "[not executed: unsupported shell]",
+            ),
+        )
+        ai().next("task", history, AgentContext(null))
+        val tool = requestMessages().let { messages ->
+            (0 until messages.length()).map { messages.getJSONObject(it) }
+                .first { it.optString("role") == "tool" }
+        }
+        assertEquals("[not executed: unsupported shell]", tool.getString("content"))
+    }
+
+    @Test
     fun longOutputsAreTruncatedBeforeSending() = runBlocking {
         responder = { _ -> 200 to textReply("ok") }
         val longLine = "x".repeat(600)

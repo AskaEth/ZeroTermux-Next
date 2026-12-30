@@ -284,20 +284,27 @@ class AiApiTest {
     // region runnable commands ------------------------------------------------
 
     @Test
-    fun runnableCommandsAreSingleVisibleLines() {
+    fun runnableCommandsAllowValidSingleAndMultilineScriptsWithinBounds() {
         assertTrue(AiApi.isRunnableCommand("ls -la"))
         assertTrue(AiApi.isRunnableCommand("echo 你好"))
         assertTrue(AiApi.isRunnableCommand("echo 😀"))
-        // \r is the one control character let through: the bar draws it visibly and every
-        // approval mode asks before the command runs.
-        assertTrue(AiApi.isRunnableCommand("ls\rid_rsa"))
+        // Bare \r is rejected even on a single line so it can never be forwarded as a key press.
+        assertFalse(AiApi.isRunnableCommand("ls\rid_rsa"))
+        assertTrue(AiApi.isRunnableCommand("ls\npwd"))
+        assertTrue(AiApi.isRunnableCommand("echo\thello"))
+        assertEquals("a\nb\n\tc", AiApi.normalizeRunnableCommand("a\r\nb\r\n\tc"))
+        assertNull(AiApi.normalizeRunnableCommand("a\rb\nc"))
         assertFalse(AiApi.isRunnableCommand(""))
-        assertFalse(AiApi.isRunnableCommand("ls\nrm -rf /"))
         assertFalse(AiApi.isRunnableCommand("ls\u200B-la"))
-        assertFalse(AiApi.isRunnableCommand("echo done\u202E"))
+        assertFalse(AiApi.isRunnableCommand("echo\ndone\u202E"))
         assertFalse(AiApi.isRunnableCommand("echo ok\u0085"))
         assertFalse(AiApi.isRunnableCommand("x".repeat(AiApi.MAX_COMMAND_CHARS + 1)))
         assertTrue(AiApi.isRunnableCommand("x".repeat(AiApi.MAX_COMMAND_CHARS)))
+        // Script whose encoded POSIX frame exceeds MAX_PTY_SUBMISSION_BYTES is rejected before confirmation.
+        val tooManyEncodedBytes = "'".repeat(960) + "\necho end"
+        assertNull(AiApi.normalizeRunnableCommand(tooManyEncodedBytes))
+        val tooManyUtf8Bytes = "你".repeat(1280) + "\necho end"
+        assertNull(AiApi.normalizeRunnableCommand(tooManyUtf8Bytes))
     }
 
     // endregion

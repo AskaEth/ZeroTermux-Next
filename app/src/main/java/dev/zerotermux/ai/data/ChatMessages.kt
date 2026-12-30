@@ -216,12 +216,12 @@ internal object ChatMessages {
                     else -> truncateOutput(entry.output)
                 }
                 is AgentTurn.CancelledToolCall -> when (entry.stage) {
-                    AgentTurn.CancelStage.NotSubmitted -> CANCELLED_BEFORE_RUN_OUTPUT
-                    AgentTurn.CancelStage.SubmissionUncertain -> SUBMISSION_UNCERTAIN_OUTPUT
-                    AgentTurn.CancelStage.Interrupted -> if (entry.output.isEmpty()) {
-                        INTERRUPTED_NO_OUTPUT
-                    } else {
-                        truncateOutput(entry.output) + "\n" + INTERRUPTED_NO_OUTPUT
+                    AgentTurn.CancelStage.NotSubmitted -> entry.reason ?: CANCELLED_BEFORE_RUN_OUTPUT
+                    AgentTurn.CancelStage.SubmissionUncertain -> entry.reason ?: SUBMISSION_UNCERTAIN_OUTPUT
+                    AgentTurn.CancelStage.Interrupted -> {
+                        val suffix = entry.reason ?: INTERRUPTED_NO_OUTPUT
+                        if (entry.output.isEmpty()) suffix
+                        else truncateOutput(entry.output) + "\n" + suffix
                     }
                 }
                 else -> ""

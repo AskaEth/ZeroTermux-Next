@@ -18,7 +18,12 @@ import dev.zerotermux.ai.AiFailure
 import dev.zerotermux.ai.AiSummary
 import dev.zerotermux.ai.AiToolCall
 import dev.zerotermux.ai.AiUsage
+import dev.zerotermux.ai.SCRIPT_BEGIN_MARKER_PREFIX
+import dev.zerotermux.ai.SCRIPT_CAP_MARKER_PREFIX
+import dev.zerotermux.ai.SCRIPT_END_MARKER_PREFIX
+import dev.zerotermux.ai.buildPosixScriptFrame
 import dev.zerotermux.ai.lastModelSwitch
+import dev.zerotermux.ai.requiresScriptSubmission
 import dev.zerotermux.ai.unansweredToolCalls
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
@@ -109,7 +114,21 @@ internal class TerminalAgent(
     private var interruptPending = false
     private var stepSeq = 0
     private var probeSeq = 0
+    private var capSeq = 0
     private val markerToken = System.nanoTime().toString(36)
+    private var verifiedCapability: ShellScriptCapability? = null
+
+    private enum class ShellScriptCapability {
+        PosixEval,
+        Incompatible,
+    }
+
+    private enum class CapabilityProbe {
+        PosixEval,
+        Incompatible,
+        Gone,
+        Superseded,
+    }
 
     private class TaskHandle {
         @Volatile
@@ -125,6 +144,11 @@ internal class TerminalAgent(
 
     private sealed interface StepOutcome {
         data class Completed(val output: List<String>) : StepOutcome
+        data class Aborted(
+            val stage: AgentTurn.CancelStage,
+            val reason: String,
+            val output: List<String> = emptyList(),
+        ) : StepOutcome
         data object Disconnected : StepOutcome
         data object Superseded : StepOutcome
     }
@@ -222,6 +246,7 @@ internal class TerminalAgent(
         synchronized(stateLock) {
             if (!isOwnerLocked(handle)) return
             settlePendingBatchLocked(null)
+            verifiedCapability = null
             state = AgentState.Working(task, null)
             chatStatus = AiChatStatus.Thinking
             entries += AgentTurn.Human(task)
@@ -356,6 +381,25 @@ internal class TerminalAgent(
                     synchronized(stateLock) {
                         if (!isOwnerLocked(handle)) return
                         endFromSessionLossLocked()
+                    }
+                    return
+                }
+                is StepOutcome.Aborted -> {
+                    synchronized(stateLock) {
+                        if (!isOwnerLocked(handle)) return
+                        stepStage = StepStage.Idle
+                        if (!sessionAlive()) {
+                            endFromSessionLossLocked()
+                        } else {
+                            settlePendingBatchLocked(
+                                outcome.stage,
+                                activeReason = outcome.reason,
+                                activeOutput = outcome.output,
+                            )
+                            state = AgentState.Failed(AiFailure.Rejected)
+                            activeTask = null
+                            settleChat()
+                        }
                     }
                     return
                 }
@@ -506,7 +550,11 @@ internal class TerminalAgent(
      * of [pendingStep] when cancelled or disconnected; any remaining calls never ran.
      * Existing [AgentTurn.Command] and [AgentTurn.CancelledToolCall] entries are untouched.
      */
-    private fun settlePendingBatchLocked(activeCancelStage: AgentTurn.CancelStage?) {
+    private fun settlePendingBatchLocked(
+        activeCancelStage: AgentTurn.CancelStage?,
+        activeReason: String? = null,
+        activeOutput: List<String> = emptyList(),
+    ) {
         val pending = unansweredToolCalls(entries)
         if (pending.isEmpty()) {
             pendingStep = null
@@ -521,7 +569,14 @@ internal class TerminalAgent(
                 AgentTurn.CancelStage.NotSubmitted
             }
             val step = if (isActiveStep) activeStep!! else stepSummaryFromCall(call)
-            entries += AgentTurn.CancelledToolCall(step = step, stage = stage)
+            val output = if (isActiveStep) activeOutput else emptyList()
+            val reason = if (isActiveStep) activeReason else null
+            entries += AgentTurn.CancelledToolCall(
+                step = step,
+                stage = stage,
+                output = output,
+                reason = reason,
+            )
         }
         pendingStep = null
     }
@@ -569,9 +624,16 @@ internal class TerminalAgent(
     }
 
     /**
-     * Types and enters one command and reads its output back off the screen.
+     * Types and enters one command (or submits one verified multi-line script as a single
+     * encoded input unit) and reads its output back off the screen.
      */
     private suspend fun runStep(handle: TaskHandle, step: AgentStep): StepOutcome {
+        if (requiresScriptSubmission(step.command)) {
+            return runScriptStep(handle, step)
+        }
+        if ('\r' in step.command) {
+            return StepOutcome.Aborted(AgentTurn.CancelStage.NotSubmitted, FORBIDDEN_CR_OUTPUT)
+        }
         val marker = newEndMarker()
         synchronized(stateLock) {
             if (!isOwnerLocked(handle)) return StepOutcome.Superseded
@@ -621,6 +683,136 @@ internal class TerminalAgent(
             else -> StepOutcome.Completed(output)
         }
     }
+
+    /**
+     * Verifies that the current interactive shell supports POSIX `printf '%b'`, `command eval`,
+     * and in-shell state/exit-code preservation, encodes [step.command] into a single bounded
+     * input unit with split begin/end markers (so echo never matches the markers and stdin cannot
+     * swallow the end marker), and submits it in a single [transport.write].
+     */
+    private suspend fun runScriptStep(handle: TaskHandle, step: AgentStep): StepOutcome {
+        val seq = ++stepSeq
+        val suffix = "${seq}_${markerToken}_"
+        val beginMarker = "$SCRIPT_BEGIN_MARKER_PREFIX$suffix"
+        val endMarker = "$SCRIPT_END_MARKER_PREFIX$suffix"
+        val payload = buildPosixScriptFrame(step.command, suffix)
+            ?: return StepOutcome.Aborted(AgentTurn.CancelStage.NotSubmitted, SCRIPT_TOO_LONG_OUTPUT)
+
+        when (ensureScriptCapability(handle)) {
+            CapabilityProbe.PosixEval -> Unit
+            CapabilityProbe.Incompatible ->
+                return StepOutcome.Aborted(AgentTurn.CancelStage.NotSubmitted, UNSUPPORTED_SCRIPT_OUTPUT)
+            CapabilityProbe.Gone -> return StepOutcome.Disconnected
+            CapabilityProbe.Superseded -> return StepOutcome.Superseded
+        }
+
+        val before = screenText()
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return StepOutcome.Superseded
+            stepStage = StepStage.Submitting
+        }
+        if (!writeOrTimeout(handle, payload)) {
+            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
+                StepOutcome.Disconnected
+            } else {
+                StepOutcome.Superseded
+            }
+        }
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return StepOutcome.Superseded
+            stepStage = StepStage.Running
+        }
+        val output = awaitScriptOutput(handle, before, beginMarker, endMarker)
+        return when {
+            !synchronized(stateLock) { isOwnerLocked(handle) } -> StepOutcome.Superseded
+            output == null -> StepOutcome.Disconnected
+            else -> StepOutcome.Completed(output)
+        }
+    }
+
+    private suspend fun ensureScriptCapability(handle: TaskHandle): CapabilityProbe {
+        verifiedCapability?.let { cached ->
+            return if (cached == ShellScriptCapability.PosixEval) {
+                CapabilityProbe.PosixEval
+            } else {
+                CapabilityProbe.Incompatible
+            }
+        }
+        if (!sessionAlive()) return CapabilityProbe.Gone
+        val capId = "${++capSeq}_${markerToken}_"
+        val probe = "__zt_v=0; command eval \"\$(printf '%b' '__zt_v=42\\n')\" && " +
+            "printf '%s%s:%s:%s\\n' '$SCRIPT_CAP_MARKER_PREFIX' '$capId' \"\$__zt_v\" \"\$?\"\r"
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return CapabilityProbe.Superseded
+            stepStage = StepStage.Submitting
+        }
+        if (!writeOrTimeout(handle, probe.toByteArray(StandardCharsets.UTF_8))) {
+            return if (synchronized(stateLock) { isOwnerLocked(handle) }) {
+                CapabilityProbe.Gone
+            } else {
+                CapabilityProbe.Superseded
+            }
+        }
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return CapabilityProbe.Superseded
+            stepStage = StepStage.Running
+        }
+        val pattern = Regex("${Regex.escape("$SCRIPT_CAP_MARKER_PREFIX$capId")}:42:0")
+        val deadline = System.nanoTime() + probeTimeoutMs * NANOS_PER_MS
+        var detected: ShellScriptCapability? = null
+        while (true) {
+            if (!synchronized(stateLock) { isOwnerLocked(handle) }) return CapabilityProbe.Superseded
+            if (!sessionAlive()) return CapabilityProbe.Gone
+            if (pattern.containsMatchIn(screenText())) {
+                detected = ShellScriptCapability.PosixEval
+                break
+            }
+            if (System.nanoTime() >= deadline) {
+                // Incompatible shell (e.g. fish/csh) or unresponsive prompt; interrupt line.
+                writeOrTimeout(handle, byteArrayOf(0x03))
+                delay(INTERRUPT_SETTLE_MS)
+                detected = ShellScriptCapability.Incompatible
+                break
+            }
+            delay(pollDelayMs)
+        }
+        synchronized(stateLock) {
+            if (!isOwnerLocked(handle)) return CapabilityProbe.Superseded
+            stepStage = StepStage.Idle
+            verifiedCapability = detected
+        }
+        return if (detected == ShellScriptCapability.PosixEval) {
+            CapabilityProbe.PosixEval
+        } else {
+            CapabilityProbe.Incompatible
+        }
+    }
+
+    private suspend fun awaitScriptOutput(
+        handle: TaskHandle,
+        before: String,
+        beginMarker: String,
+        endMarker: String,
+    ): List<String>? {
+        val done = endMarkerPattern(endMarker)
+        val deadline = System.nanoTime() + stepTimeoutMs * NANOS_PER_MS
+        while (true) {
+            if (!synchronized(stateLock) { isOwnerLocked(handle) }) return null
+            if (!sessionAlive()) return null
+            val text = screenText()
+            if (done.containsMatchIn(text)) {
+                return agentScriptOutputLines(before, text, beginMarker, endMarker)
+            }
+            if (System.nanoTime() >= deadline) {
+                writeOrTimeout(handle, byteArrayOf(0x03))
+                delay(INTERRUPT_SETTLE_MS)
+                val after = screenText()
+                return agentScriptOutputLines(before, after, beginMarker, endMarker) + TIMED_OUT_OUTPUT
+            }
+            delay(pollDelayMs)
+        }
+    }
+
 
     private suspend fun awaitStepOutput(
         handle: TaskHandle,
@@ -877,6 +1069,12 @@ internal class TerminalAgent(
         const val MIN_PREFIX_ENTRIES = 2
         /** Appended to a step's output when its command was interrupted for never finishing. */
         const val TIMED_OUT_OUTPUT = "[interrupted: the command did not finish in time]"
+        const val UNSUPPORTED_SCRIPT_OUTPUT =
+            "[not executed: the current terminal shell does not support verified POSIX multi-line script execution]"
+        const val SCRIPT_TOO_LONG_OUTPUT =
+            "[not executed: the encoded multi-line script exceeds the safe PTY submission length]"
+        const val FORBIDDEN_CR_OUTPUT =
+            "[not executed: bare carriage return is not allowed in terminal input]"
     }
 }
 
@@ -934,6 +1132,58 @@ internal fun agentStepOutputLines(
     }
     return output.takeLast(MAX_STEP_OUTPUT_LINES)
 }
+
+/**
+ * Extracts output for a single-unit multi-line script submission using split [beginMarker] and
+ * [endMarker] anchors so echoed command fragments never leak into output and large scrollback
+ * outputs never fall back to pre-existing screen lines.
+ */
+internal fun agentScriptOutputLines(
+    before: String,
+    after: String,
+    beginMarker: String,
+    endMarker: String,
+): List<String> {
+    val lines = after.lines()
+    val done = Regex("(" + Regex.escape(endMarker) + ")(\\d+)")
+    val beginIdx = lines.indexOfLast { it.trim() == beginMarker }
+    val endIdx = lines.indexOfLast { done.containsMatchIn(it) }
+    val rawSlice = when {
+        beginIdx >= 0 && endIdx > beginIdx -> lines.subList(beginIdx + 1, endIdx + 1)
+        beginIdx >= 0 && endIdx < 0 -> lines.drop(beginIdx + 1)
+        endIdx >= 0 -> {
+            // Large output scrolled beginMarker off screen while endMarker confirms execution:
+            // never include lines that already existed in `before`, and drop residual echo lines.
+            val beforeAnchor = before.lines().lastOrNull { it.isNotBlank() }
+            val anchorIdx = if (beforeAnchor != null) lines.indexOfLast { it == beforeAnchor } else -1
+            val endCut = endIdx + 1
+            val startCut = if (anchorIdx >= 0 && anchorIdx + 1 <= endCut) {
+                anchorIdx + 1
+            } else {
+                maxOf(0, endCut - MAX_STEP_OUTPUT_LINES)
+            }
+            lines.subList(startCut, endCut)
+                .filterNot { line ->
+                    line.contains(SCRIPT_BEGIN_MARKER_PREFIX) ||
+                        (line.contains(SCRIPT_END_MARKER_PREFIX) && !done.containsMatchIn(line))
+                }
+        }
+        // Neither beginMarker nor endMarker was observed: never pull unrelated old screen lines.
+        else -> return emptyList()
+    }
+    val cleaned = rawSlice.toMutableList()
+    // Strip the single leading newline emitted by `printf '\n%s%s%d\n'` right before endMarker
+    // when the script's own output already ended with a newline.
+    val endPosInSlice = cleaned.indexOfLast { done.containsMatchIn(it) }
+    if (endPosInSlice > 0 && cleaned[endPosInSlice - 1].isEmpty()) {
+        cleaned.removeAt(endPosInSlice - 1)
+    }
+    return cleaned.map { line ->
+        if (done.containsMatchIn(line)) done.replace(line) { "[exit code: ${it.groupValues[2]}]" }
+        else line
+    }.takeLast(MAX_STEP_OUTPUT_LINES)
+}
+
 
 private const val MAX_STEP_OUTPUT_LINES = 120
 private const val FALLBACK_TAIL_LINES = 40
