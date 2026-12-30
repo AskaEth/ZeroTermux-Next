@@ -5,20 +5,27 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PatternMatcher
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -30,6 +37,7 @@ import dev.zerotermux.common.ActionTextButton
 import dev.zerotermux.common.AppDialog
 import dev.zerotermux.common.CheckRow
 import dev.zerotermux.common.Reveal
+import dev.zerotermux.common.SHORT_UI_TRANSITION_MS
 import dev.zerotermux.common.StateSwap
 import dev.zerotermux.common.facts
 import dev.zerotermux.common.keepTogether
@@ -93,15 +101,20 @@ internal fun LegacyMigrationHost(
     val state by controller.state.collectAsStateWithLifecycle()
     if (state == LegacyMigrationState.Idle) return
     val waiting = state as? LegacyMigrationState.Waiting
-    val remaining by produceState(0, waiting) {
-        value = if (waiting == null || waiting.command.isEmpty()) 0 else controller.remainingSeconds(waiting)
-        while (waiting != null && value > 0) {
-            delay(1_000)
-            value = controller.remainingSeconds(waiting)
+    val remaining = key(waiting) {
+        val initial = waiting?.let(controller::remainingSeconds) ?: 0
+        val seconds by produceState(initial, waiting) {
+            if (waiting == null || waiting.command.isEmpty()) return@produceState
+            while (value > 0) {
+                delay(1_000)
+                value = controller.remainingSeconds(waiting)
+            }
         }
+        seconds
     }
     val title = stringResource(R.string.import_legacy_title)
-    val copy = rememberCopyConfirmation(LocalContext.current)
+    val context = LocalContext.current
+    val copy = key(waiting?.deadlineNanos) { rememberCopyConfirmation(context) }
     val importing = state == LegacyMigrationState.Importing
     AppDialog(
         dismissOnClickOutside = false,
@@ -117,13 +130,11 @@ internal fun LegacyMigrationHost(
                     when (page) {
                         LegacyMigrationState.Idle -> Unit
                         is LegacyMigrationState.Waiting -> {
-                            if (page.command.isEmpty()) {
-                                Text(stringResource(R.string.import_legacy_preparing))
-                            } else {
-                                Text(stringResource(R.string.import_legacy_steps))
-                                val clock = "${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}"
-                                Text(stringResource(R.string.import_legacy_remaining, keepTogether(clock)))
-                            }
+                            Text(stringResource(R.string.import_legacy_steps))
+                            TransferWaitingStatus(
+                                ready = page.command.isNotEmpty(),
+                                remaining = remaining,
+                            )
                         }
                         is LegacyMigrationState.Receiving -> {
                             Text(stringResource(R.string.import_legacy_receiving, formatBytes(page.bytes)))
@@ -194,16 +205,39 @@ internal fun LegacyMigrationHost(
         confirmButton = {
             StateSwap(state, contentKey = { it::class }) { page ->
                 when (page) {
-                    is LegacyMigrationState.Waiting -> ActionTextButton(
-                        enabled = page.command.isNotEmpty() && remaining > 0,
-                        onClick = {
-                            if (controller.state.value === page && controller.remainingSeconds(page) > 0) {
-                                copy.copy(title, page.command, item = "migration", sensitive = true)
+                    is LegacyMigrationState.Waiting -> {
+                        val ready = page.command.isNotEmpty() && remaining > 0
+                        val opacity by animateFloatAsState(
+                            if (ready) 1f else 0f,
+                            tween(SHORT_UI_TRANSITION_MS),
+                            label = "copy readiness",
+                        )
+                        ActionTextButton(
+                            enabled = ready,
+                            modifier = Modifier.alpha(opacity).then(
+                                if (ready) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                else Modifier.clearAndSetSemantics {},
+                            ),
+                            onClick = {
+                                if (controller.state.value === page && controller.remainingSeconds(page) > 0) {
+                                    copy.copy(title, page.command, item = "migration", sensitive = true)
+                                }
+                            },
+                        ) {
+                            val copyLabel = stringResource(R.string.import_legacy_copy)
+                            val copiedLabel = stringResource(R.string.copied)
+                            Box {
+                                // Preserve the button's contribution to the wrapping action row.
+                                Text(copyLabel, Modifier.alpha(0f).clearAndSetSemantics {})
+                                Text(copiedLabel, Modifier.alpha(0f).clearAndSetSemantics {})
+                                val copied = copy.copied != null
+                                Crossfade(copied, animationSpec = tween(SHORT_UI_TRANSITION_MS), label = "copy confirmation") { shown ->
+                                    Text(
+                                        if (shown) copiedLabel else copyLabel,
+                                        if (shown == copied) Modifier else Modifier.clearAndSetSemantics {},
+                                    )
+                                }
                             }
-                        },
-                    ) {
-                        StateSwap(copy.copied != null) { copied ->
-                            Text(stringResource(if (copied) R.string.copied else R.string.import_legacy_copy))
                         }
                     }
                     is LegacyMigrationState.Review -> Reveal(visible = page.checked.isNotEmpty()) {
@@ -231,6 +265,25 @@ internal fun LegacyMigrationHost(
             }
         },
     )
+}
+
+@Composable
+private fun TransferWaitingStatus(ready: Boolean, remaining: Int) {
+    val preparing = stringResource(R.string.import_legacy_preparing)
+    val clock = "${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}"
+    val countdown = stringResource(R.string.import_legacy_remaining, keepTogether(clock))
+    Box {
+        // Measure both labels at the current width and font scale; neither changes the panel height.
+        val measureOnly = Modifier.alpha(0f).clearAndSetSemantics {}
+        Text(preparing, measureOnly)
+        Text(countdown, measureOnly)
+        Crossfade(ready, animationSpec = tween(SHORT_UI_TRANSITION_MS), label = "transfer readiness") { shown ->
+            Text(
+                if (shown) countdown else preparing,
+                if (shown == ready) Modifier else Modifier.clearAndSetSemantics {},
+            )
+        }
+    }
 }
 
 internal fun LegacyMigrationState.canRetryTransfer(): Boolean = when (this) {
