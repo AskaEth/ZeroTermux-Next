@@ -1,0 +1,91 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt b/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
+index 408c578..ec70c18 100644
+--- a/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
++++ b/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
+@@ -33,6 +33,8 @@ import android.view.inputmethod.InputMethodManager
+ import android.view.inputmethod.TextAttribute
+ import androidx.annotation.RequiresApi
+ import androidx.core.view.SoftwareKeyboardControllerCompat
++import androidx.core.view.ViewCompat
++import androidx.core.view.WindowInsetsCompat
+ import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
+
+ /**
+@@ -98,20 +100,40 @@ internal class ImeInputView(
+     private var pendingShow = false
+     private var restoreOnWindowFocus = false
+     private var lastImeVisible = false
++    private fun canShowIme() = imeAllowed && isAttachedToWindow && width > 0 && height > 0 &&
++        hasWindowFocus() && hasFocus()
++
++    private fun imeVisible() = ViewCompat.getRootWindowInsets(this)
++        ?.isVisible(WindowInsetsCompat.Type.ime()) ?: lastImeVisible
++
++    // Android can abort a show after layout even with a focused, connected editor.
++    // Retry once without requesting focus or starting a new retry chain.
++    private val retryShow = Runnable {
++        if (canShowIme() && !imeVisible()) onShowKeyboard(this)
++    }
+     private val showRequest = Runnable {
+-        if (imeAllowed && pendingShow && isAttachedToWindow && hasWindowFocus() && hasFocus()) {
++        if (pendingShow && canShowIme()) {
+             pendingShow = false
++            if (!imeVisible()) postDelayed(retryShow, IME_SHOW_RETRY_MS)
+             onShowKeyboard(this)
+         }
+     }
+
++    private fun cancelShowRequests() {
++        removeCallbacks(showRequest)
++        removeCallbacks(retryShow)
++    }
++
+     internal fun observeImeVisibility(visible: Boolean) {
++        // Back after a successful show must leave the keyboard dismissed.
++        if (visible) removeCallbacks(retryShow)
+         if (hasWindowFocus()) lastImeVisible = visible
+     }
+
+     /** An explicit request also works when this editor already has focus. */
+     fun showIme() {
+         if (!imeAllowed) return
++        removeCallbacks(retryShow)
+         pendingShow = true
+         dispatchShowRequest()
+     }
+@@ -137,7 +159,7 @@ internal class ImeInputView(
+             // A different editor now owns input; never reclaim it on window return.
+             pendingShow = false
+             restoreOnWindowFocus = false
+-            removeCallbacks(showRequest)
++            cancelShowRequests()
+         }
+     }
+
+@@ -145,7 +167,7 @@ internal class ImeInputView(
+         super.onWindowFocusChanged(hasWindowFocus)
+         if (!hasWindowFocus) {
+             restoreOnWindowFocus = hasFocus() && lastImeVisible && imeAllowed
+-            removeCallbacks(showRequest)
++            cancelShowRequests()
+         } else {
+             if (restoreOnWindowFocus && hasFocus() && imeAllowed) pendingShow = true
+             restoreOnWindowFocus = false
+@@ -159,7 +181,7 @@ internal class ImeInputView(
+     fun hideIme() {
+         pendingShow = false
+         restoreOnWindowFocus = false
+-        removeCallbacks(showRequest)
++        cancelShowRequests()
+         if (isAttachedToWindow && hasFocus()) onHideKeyboard(this)
+     }
+
+@@ -825,6 +847,8 @@ internal class ImeInputView(
+     }
+
+     companion object {
++        private const val IME_SHOW_RETRY_MS = 600L
++
+         /** Upper bound on [InputConnection.deleteSurroundingText]'s `leftLength`. */
+         private const val MAX_DELETE_SURROUNDING = 4096
+         private const val MAX_EDITABLE_CONTEXT = 1024

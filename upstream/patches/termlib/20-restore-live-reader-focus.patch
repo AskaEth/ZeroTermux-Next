@@ -1,0 +1,125 @@
+diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+index 389229e..2b7e299 100644
+--- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
++++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+@@ -727,8 +727,9 @@ internal fun TerminalWithAccessibility(
+         review.onAccessibilityFocusRequested = { accessibilityView?.requestReadingFocus() }
+         review.onReturnToInput = {
+             liveScreenState.scrollToBottom()
+             if (keyboardEnabled) {
++                accessibilityView?.requestLiveAccessibilityFocus()
+                 returnToInputRequested = true
+             }
+         }
+         review.onDocumentChanged = {
+diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
+index 43eb563..5cb83eb 100644
+--- a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
++++ b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
+@@ -61,17 +61,12 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
+     private var wasReviewing = review.isReviewing
+     private var lastReviewDocument: TerminalReviewDocument? = review.document
+     private var initialFocusConsumed = false
+     private val initialFocus = Runnable {
+-        if (requestInitialFocus && !initialFocusConsumed && isAttachedToWindow &&
+-            isShown && hasWindowFocus() && width > 0 && height > 0 &&
+-            manager.isEnabled && manager.isTouchExplorationEnabled
++        if (requestInitialFocus && !initialFocusConsumed && width > 0 && height > 0 &&
++            manager.isTouchExplorationEnabled
+         ) {
+-            if (review.isReviewing) {
+-                review.focusedRow?.let { focusRow(it, preserveSelection = true) }
+-            } else {
+-                focusHost()
+-            }
++            requestReadingFocus()
+         }
+     }
+     var requestInitialFocus = false
+         set(value) {
+@@ -90,10 +85,23 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
+             focusHost()
+         }
+     }
+
++    // Explicit input can close a dialog. Reuse the initial focus request so it
++    // waits for the terminal window and is cancelled by a new reading target.
++    internal fun requestLiveAccessibilityFocus() {
++        if (!requestInitialFocus || !manager.isTouchExplorationEnabled) return
++        initialFocusConsumed = false
++        scheduleInitialFocus()
++    }
++
+     private fun scheduleInitialFocus() {
+         removeCallbacks(initialFocus)
++        // A search with TalkBack off must not consume the next reader's initial focus.
++        if (!manager.isTouchExplorationEnabled) {
++            initialFocusConsumed = false
++            return
++        }
+         if (requestInitialFocus && !initialFocusConsumed) postOnAnimation(initialFocus)
+     }
+
+     override fun onAttachedToWindow() {
+@@ -180,9 +188,9 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
+         val current = document.snapshot
+         val reviewReplaced = lastReviewDocument != null && lastReviewDocument !== review.document
+         val enteringReview = !wasReviewing && review.isReviewing
+         if (documentSnapshot !== current || reviewReplaced) {
+-            if (focused != HOST) clearFocusNode()
++            releaseDocumentFocus()
+             clearTouch()
+             clearLinkSpans()
+             val sameLiveGrid = !wasReviewing && !review.isReviewing &&
+                 previousLive.alternateScreen == snapshot.alternateScreen && previousLive.rows == snapshot.rows &&
+@@ -237,8 +245,11 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
+                     className = "android.widget.ScrollView"
+                     packageName = context.packageName
+                     contentDescription = context.getString(if (review.isReviewing) R.string.terminal_a11y_review else R.string.terminal_a11y_output)
+                     isEnabled = true
++                    // Keep live output eligible for reader focus when the IME
++                    // resizes the grid. Its virtual rows stay navigable.
++                    isScreenReaderFocusable = !review.isReviewing
+                     setRequestInitialAccessibilityFocus(requestInitialFocus && !initialFocusConsumed && !review.isReviewing)
+                     isAccessibilityFocused = focused == HOST
+                     addAction(if (focused == HOST) AccessibilityActionCompat.ACTION_CLEAR_ACCESSIBILITY_FOCUS else AccessibilityActionCompat.ACTION_ACCESSIBILITY_FOCUS)
+                     isVisibleToUser = isShown
+@@ -714,9 +725,9 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
+
+     /** Controller calls can replace review before Compose delivers the next view update. */
+     private fun ensureDocumentGeneration() {
+         if (documentSnapshot !== document.snapshot || (lastReviewDocument != null && lastReviewDocument !== review.document)) {
+-            if (focused != HOST) clearFocusNode()
++            releaseDocumentFocus()
+             resetDocument()
+             if (review.isReviewing) focusRow(review.focusedRow ?: 0, preserveSelection = true)
+         } else if (review.isReviewing) {
+             lastReviewDocument = review.document
+@@ -797,11 +808,26 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
+         event(HOST, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+         return true
+     }
+
++    private fun releaseDocumentFocus() {
++        if (focused == HOST || focused == INVALID) return
++        // On return, keep the reader on the stable host. Restoring an obsolete
++        // row after the keyboard resize would immediately freeze live output.
++        if (lastReviewDocument != null && !review.isReviewing &&
++            isAttachedToWindow && isShown && hasWindowFocus() && manager.isTouchExplorationEnabled
++        ) {
++            focusHost()
++        } else {
++            clearFocusNode()
++        }
++    }
++
+     private fun clearFocusNode() {
+-        if (focused != INVALID) event(focused, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
++        // Android may synchronously clear the same virtual node in response.
++        val previous = focused
+         focused = INVALID
++        if (previous != INVALID) event(previous, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+         invalidate()
+     }
+
+     private fun screenBounds(local: Rect): Rect {
