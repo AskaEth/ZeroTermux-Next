@@ -15,10 +15,10 @@ difference: the host path of a directory below a binding is now given
 by /proc/<pid>/cwd, which the app turns back into a guest path.
 
 diff --git a/src/syscall/enter.c b/src/syscall/enter.c
-index a117cb5..934d8df 100644
+index 825342a..721ee83 100644
 --- a/src/syscall/enter.c
 +++ b/src/syscall/enter.c
-@@ -2724,6 +2724,7 @@ int translate_syscall_enter(Tracee *tracee)
+@@ -2879,6 +2879,7 @@ int translate_syscall_enter(Tracee *tracee)
  	case PR_fchdir:
  	case PR_chdir: {
  		struct stat statl;
@@ -26,7 +26,7 @@ index a117cb5..934d8df 100644
  		char *tmp;
  
  		/* The ending "." ensures an error will be reported if
-@@ -2783,6 +2784,11 @@ int translate_syscall_enter(Tracee *tracee)
+@@ -2938,6 +2939,11 @@ int translate_syscall_enter(Tracee *tracee)
  		 * just like it is done for cwd.
  		 */
  
@@ -38,7 +38,7 @@ index a117cb5..934d8df 100644
  		status = detranslate_path(tracee, path, NULL);
  		if (status < 0)
  			break;
-@@ -2790,20 +2796,23 @@ int translate_syscall_enter(Tracee *tracee)
+@@ -2945,20 +2951,23 @@ int translate_syscall_enter(Tracee *tracee)
  		/* Remove the trailing "/" or "/.".  */
  		chop_finality(path);
  
@@ -73,10 +73,10 @@ index a117cb5..934d8df 100644
  	}
  
 diff --git a/src/syscall/exit.c b/src/syscall/exit.c
-index 3d16457..19f34c0 100644
+index 63846fe..893c5de 100644
 --- a/src/syscall/exit.c
 +++ b/src/syscall/exit.c
-@@ -353,6 +353,21 @@ void translate_syscall_exit(Tracee *tracee)
+@@ -347,6 +347,21 @@ void translate_syscall_exit(Tracee *tracee)
  
  	case PR_fchdir:
  	case PR_chdir:
@@ -99,10 +99,10 @@ index 3d16457..19f34c0 100644
  	 * tracee always sees a 0 return value even on kernels where
  	 * the SYSCALL_AVOIDER trick leaks -ENOSYS through.  */
 diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
-index 7cc0843..72ed936 100644
+index 64a03a4..cd9d650 100644
 --- a/src/tracee/tracee.h
 +++ b/src/tracee/tracee.h
-@@ -384,6 +384,10 @@ typedef struct tracee {
+@@ -507,6 +507,10 @@ typedef struct tracee {
  	 * (before that execve) when tracking @no_new_privs. */
  	bool seen_execve;
  

@@ -13,10 +13,10 @@ calls it still serves: the stat(2) variants PRoot doesn't
 answer, 32-on-64 tracees whose 'stat' layout differs, and
 USERLAND builds.
 diff --git a/src/GNUmakefile b/src/GNUmakefile
-index 687e659..27582a6 100644
+index a77d18f..e9ea2c5 100644
 --- a/src/GNUmakefile
 +++ b/src/GNUmakefile
-@@ -57,6 +57,7 @@ OBJECTS += \
+@@ -59,6 +59,7 @@ OBJECTS += \
  	tracee/event.o		\
  	tracee/seccomp.o        \
  	tracee/statx.o		\
@@ -42,10 +42,10 @@ index 32fd087..7343a73 100644
  	 * PRoot is about to report it: "(struct readlink_proc_fd_state *)
  	 * data1" -- defined in syscall/syscall.h -- tells which descriptor
 diff --git a/src/extension/fake_id0/fake_id0.c b/src/extension/fake_id0/fake_id0.c
-index 5fedff1..b3cb0b3 100644
+index 53a03af..dc3a91f 100644
 --- a/src/extension/fake_id0/fake_id0.c
 +++ b/src/extension/fake_id0/fake_id0.c
-@@ -56,6 +56,7 @@
+@@ -57,6 +57,7 @@
  #include "extension/fake_id0/socket.h"
  #include "extension/fake_id0/stat.h"
  #include "extension/fake_id0/helper_functions.h"
@@ -53,9 +53,9 @@ index 5fedff1..b3cb0b3 100644
  #ifdef USERLAND
  #include "extension/fake_id0/open.h"
  #include "extension/fake_id0/unlink.h"
-@@ -317,6 +318,15 @@ typedef struct {
- 	mode_t mode;
- } ModifiedNode;
+@@ -339,6 +340,15 @@ typedef struct {
+ 	RelaxedFile *file;
+ } RelaxedFileUse;
  
 +/* The stat(2)-family calls answered by PRoot at the enter stage
 + * spare their exit stop; USERLAND builds keep it, see
@@ -69,7 +69,7 @@ index 5fedff1..b3cb0b3 100644
  /* List of syscalls handled by this extensions.  */
  static FilteredSysnum filtered_sysnums[] = {
  #ifdef USERLAND
-@@ -350,9 +360,9 @@ static FilteredSysnum filtered_sysnums[] = {
+@@ -372,9 +382,9 @@ static FilteredSysnum filtered_sysnums[] = {
  	{ PR_fchown,		0 },
  	{ PR_fchown32,		0 },
  	{ PR_fchownat,		0 },
@@ -81,7 +81,7 @@ index 5fedff1..b3cb0b3 100644
  	{ PR_getegid,		0 },
  	{ PR_getegid32,		0 },
  	{ PR_geteuid,		0 },
-@@ -374,7 +384,7 @@ static FilteredSysnum filtered_sysnums[] = {
+@@ -396,7 +406,7 @@ static FilteredSysnum filtered_sysnums[] = {
  	{ PR_lstat64,		FILTER_SYSEXIT },
  	{ PR_mknod,		FILTER_SYSEXIT },
  	{ PR_mknodat,		FILTER_SYSEXIT },
@@ -89,8 +89,8 @@ index 5fedff1..b3cb0b3 100644
 +	{ PR_newfstatat,	STAT_SYSEXIT },
  	{ PR_oldlstat,		FILTER_SYSEXIT },
  	{ PR_oldstat,		FILTER_SYSEXIT },
- 	{ PR_prctl,		0 },
-@@ -1787,6 +1797,14 @@ int fake_id0_callback(Extension *extension, ExtensionEvent event, intptr_t data1
+ 	{ PR_prctl,		FILTER_BY_ARGS },
+@@ -2074,6 +2084,14 @@ int fake_id0_callback(Extension *extension, ExtensionEvent event, intptr_t data1
  		return fake_id0_handle_statx_syscall(tracee, config, data1);
  	}
  
@@ -159,18 +159,18 @@ index 9f2ed90..98b2c44 100644
  int handle_stat_exit_end(Tracee *tracee, Config *config, Reg stat_sysarg);
  #endif
 diff --git a/src/extension/link2symlink/link2symlink.c b/src/extension/link2symlink/link2symlink.c
-index 5248c1f..2eb47ea 100644
+index 7e6617f..b7ebbc8 100644
 --- a/src/extension/link2symlink/link2symlink.c
 +++ b/src/extension/link2symlink/link2symlink.c
-@@ -19,6 +19,7 @@
- #include "tracee/tracee.h"
+@@ -22,6 +22,7 @@
+ #include "tracee/abi.h"
  #include "tracee/mem.h"
  #include "tracee/statx.h"
 +#include "tracee/stat.h"
  #include "syscall/syscall.h"
  #include "syscall/sysnum.h"
  #include "syscall/chain.h"
-@@ -35,6 +36,15 @@
+@@ -38,6 +39,15 @@
  #endif 
  #define DELETED_SUFFIX " (deleted)"
  
@@ -186,7 +186,7 @@ index 5248c1f..2eb47ea 100644
  #ifndef RENAME_NOREPLACE
  #define RENAME_NOREPLACE (1 << 0)
  #endif
-@@ -2262,6 +2272,84 @@ static void handle_rmdir_exit(Tracee *tracee, Reg sysarg)
+@@ -2326,6 +2336,84 @@ static int fix_link_count(Tracee *tracee, Sysnum sysnum, word_t address, int lin
   */
  #define SIZEOF_RELEVANT_STRUCT_STAT 72
  
@@ -271,35 +271,30 @@ index 5248c1f..2eb47ea 100644
  /**
   * Make it so fake hard links look like real hard link with respect to number of links and inode
   * This function returns -errno if an error occured, otherwise 0.
-@@ -2295,14 +2383,9 @@ static int handle_sysexit_end(Extension *extension)
- 		Reg sysarg_stat;
- 		Reg sysarg_path;
- 		int status;
--		struct stat statl = {};
+@@ -2362,11 +2450,8 @@ static int handle_sysexit_end(Extension *extension)
+ 		struct stat statl = {};
  		ssize_t size;
  		char original[PATH_MAX];
 -		char intermediate[PATH_MAX];
 -		char final[PATH_MAX];
--		char * name;
+ 		char * name;
  		struct stat finalStat;
 -		int link_count;
  
- 		/* Override only if it succeed.  */
- 		result = peek_reg(tracee, CURRENT, SYSARG_RESULT);
-@@ -2339,70 +2422,9 @@ static int handle_sysexit_end(Extension *extension)
- 				return -ENAMETOOLONG;
- 		}
+ 		/* Get the address of the 'stat' structure.  */
+ 		if (sysnum == PR_fstatat64 || sysnum == PR_newfstatat)
+@@ -2424,66 +2509,23 @@ static int handle_sysexit_end(Extension *extension)
+ 		else
+ 			name++;
  
--		name = strrchr(original, '/');
--		if (name == NULL)
--			name = original;
--		else
--			name++;
--
 -		/* Check if it is a link */
 -		status = lstat(original, &statl);
 -
--		if (strncmp(name, PREFIX, strlen(PREFIX)) == 0) {
++		/* A final file has an intermediate that points to it: the
++		 * kernel reported this very file, so it only got its number
++		 * of links wrong.  The other fields are left alone: the
++		 * owner may have been changed by fake_id0 already.  */
+ 		if (strncmp(name, PREFIX, strlen(PREFIX)) == 0) {
 -			if (S_ISLNK(statl.st_mode)) {
 -				strcpy(intermediate,original);
 -				goto intermediate_proc;
@@ -312,12 +307,21 @@ index 5248c1f..2eb47ea 100644
 -				if (status < 0 || !is_final_file(original))
 -					return 0;
 -
--				strcpy(final,original);
--				finalStat = statl;
--				goto final_proc_stat;
+-				/* The kernel reported this very file, so it
+-				 * only got its number of links wrong.  The
+-				 * other fields are left alone: the owner may
+-				 * have been changed by fake_id0 already.  */
+-				return fix_link_count(tracee, sysnum, peek_reg(tracee, ORIGINAL, sysarg_stat),
++			status = lstat(original, &statl);
++			if (   status >= 0
++			    && !S_ISLNK(statl.st_mode)
++			    && is_final_file(original))
++				return fix_link_count(tracee, sysnum,
++						peek_reg(tracee, ORIGINAL, sysarg_stat),
+ 						get_link_count(original));
 -			}
--		}
--
+ 		}
+ 
 -		if (!S_ISLNK(statl.st_mode))
 -			return 0;
 -
@@ -329,9 +333,8 @@ index 5248c1f..2eb47ea 100644
 -		 * impossible to lstat(2), hence to list or to remove with
 -		 * most tools.  */
 -		if (read_chain_link(original, intermediate) < 0)
-+		if (resolve_faked_stat(original, &finalStat) != 0)
- 			return 0;
- 
+-			return 0;
+-
 -		name = strrchr(intermediate, '/');
 -		if (name == NULL)
 -			name = intermediate;
@@ -348,25 +351,17 @@ index 5248c1f..2eb47ea 100644
 -		if (lstat(final, &finalStat) < 0)
 -			return 0;
 -
--		final_proc_stat:
 -		link_count = get_link_count(final);
 -		if (link_count < 0)
--			return 0;
--
++		if (resolve_faked_stat(original, &finalStat) != 0)
+ 			return 0;
+ 
 -		finalStat.st_nlink = link_count;
 -
- 		/* Get the address of the 'stat' structure.  */
- 		if (sysnum == PR_fstatat64 || sysnum == PR_newfstatat)
- 			sysarg_stat = SYSARG_3;
-@@ -2411,6 +2433,7 @@ static int handle_sysexit_end(Extension *extension)
- 
  		#ifdef USERLAND
  			/* Overwrite the stat struct with the correct number of "links". */
-+			struct stat statl = {};
  			read_data(tracee, &statl, peek_reg(tracee, ORIGINAL, sysarg_stat), sizeof(statl));
- 			finalStat.st_mode = statl.st_mode;
- 			finalStat.st_uid = statl.st_uid;
-@@ -2496,6 +2519,46 @@ static void link2symlink_handle_statx(struct statx_syscall_state *state)
+@@ -2571,6 +2613,41 @@ static void link2symlink_handle_statx(struct statx_syscall_state *state)
  	state->updated_stats = true;
  }
  
@@ -384,19 +379,14 @@ index 5248c1f..2eb47ea 100644
 +	char original[PATH_MAX];
 +	struct stat finalStat;
 +
-+	if (state->sysnum == PR_fstat) {
-+		int status = readlink_proc_pid_fd(tracee->pid, state->fd, original);
-+		if (status < 0) {
-+			VERBOSE(tracee, 3, "link2symlink: readlink_proc_pid_fd failed, status=%d", status);
++	if (state->fd >= 0) {
++		/* PR_fstat, or fstatat(2) with AT_EMPTY_PATH: the path
++		 * comes back through the descriptor, as the exit stage
++		 * does with read_descriptor_path().  */
++		int status = read_descriptor_path(tracee, state->fd, original);
++		if (status < 0)
 +			return 0;
-+		}
-+		if (strlen(original) > strlen(DELETED_SUFFIX) &&
-+				strcmp(original + strlen(original) - strlen(DELETED_SUFFIX), DELETED_SUFFIX) == 0)
-+			original[strlen(original) - strlen(DELETED_SUFFIX)] = '\0';
 +	} else {
-+		/* An empty host_path is fstatat(2) with AT_EMPTY_PATH:
-+		 * the exit stage this replaces reported no fix for it
-+		 * either, it couldn't read a path back.  */
 +		if (state->host_path[0] == '\0')
 +			return 0;
 +		strcpy(original, state->host_path);
@@ -413,7 +403,7 @@ index 5248c1f..2eb47ea 100644
  /**
   * Remember the name the tracee of @extension used for the file it is
   * about to open, when @host_path -- the path this open was redirected
-@@ -2755,12 +2818,12 @@ int link2symlink_callback(Extension *extension, ExtensionEvent event,
+@@ -2893,12 +2970,12 @@ int link2symlink_callback(Extension *extension, ExtensionEvent event,
  			{ PR_linkat,		0 },
  			{ PR_unlink,		0 },
  			{ PR_unlinkat,		0 },
@@ -429,7 +419,7 @@ index 5248c1f..2eb47ea 100644
  			{ PR_stat,		FILTER_SYSEXIT },
  			{ PR_stat64,		FILTER_SYSEXIT },
  			{ PR_rename,		0 },
-@@ -2998,6 +3061,10 @@ int link2symlink_callback(Extension *extension, ExtensionEvent event,
+@@ -3136,6 +3213,10 @@ int link2symlink_callback(Extension *extension, ExtensionEvent event,
  		link2symlink_handle_statx((struct statx_syscall_state *) data1);
  		return 0;
  
@@ -441,10 +431,10 @@ index 5248c1f..2eb47ea 100644
  		readlink_proc_fd((struct readlink_proc_fd_state *) data1);
  		return 0;
 diff --git a/src/syscall/enter.c b/src/syscall/enter.c
-index a01458a..a117cb5 100644
+index f508a45..825342a 100644
 --- a/src/syscall/enter.c
 +++ b/src/syscall/enter.c
-@@ -77,6 +77,7 @@
+@@ -81,6 +81,7 @@
  #include "tracee/mem.h"
  #include "tracee/abi.h"
  #include "tracee/event.h"
@@ -452,7 +442,7 @@ index a01458a..a117cb5 100644
  #include "path/path.h"
  #include "path/canon.h"
  #include "path/binding.h"
-@@ -3997,5 +3998,11 @@ end:
+@@ -4227,5 +4228,11 @@ end:
  		set_sysnum(tracee, PR_void);
  	}
  

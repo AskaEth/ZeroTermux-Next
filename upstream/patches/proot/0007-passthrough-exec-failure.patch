@@ -37,10 +37,10 @@ index 93de7e1..96433aa 100644
  		status = set_sysarg_path(tracee, host_path, SYSARG_1);
  		if (status < 0)
 diff --git a/src/execve/exit.c b/src/execve/exit.c
-index abda953..5bf8b14 100644
+index 4fd7fec..6781599 100644
 --- a/src/execve/exit.c
 +++ b/src/execve/exit.c
-@@ -423,6 +423,20 @@ void translate_execve_exit(Tracee *tracee)
+@@ -483,6 +483,20 @@ void translate_execve_exit(Tracee *tracee)
  	tracee->is_aarch32 = is_aarch32_regs(tracee, CURRENT);
  #endif
  
@@ -59,13 +59,13 @@ index abda953..5bf8b14 100644
 +	}
 +
  	if (tracee->skip_proot_loader) {
- 		tracee->restore_original_regs = false;
- 		tracee->seen_execve = true;
+ 		if ((int) peek_reg(tracee, CURRENT, SYSARG_RESULT) >= 0) {
+ 			unbind_proc_pid_auxv(tracee);
 diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
-index 4892165..7cc0843 100644
+index 09bb542..64a03a4 100644
 --- a/src/tracee/tracee.h
 +++ b/src/tracee/tracee.h
-@@ -413,6 +413,11 @@ typedef struct tracee {
+@@ -536,6 +536,11 @@ typedef struct tracee {
  	char **qemu;
  	bool skip_proot_loader;
  

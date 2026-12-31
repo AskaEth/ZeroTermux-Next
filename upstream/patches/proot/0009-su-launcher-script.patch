@@ -114,10 +114,10 @@ index 96433aa..2429349 100644
  	}
  
 diff --git a/src/execve/exit.c b/src/execve/exit.c
-index 5bf8b14..787580d 100644
+index 6781599..f824a2c 100644
 --- a/src/execve/exit.c
 +++ b/src/execve/exit.c
-@@ -431,8 +431,10 @@ void translate_execve_exit(Tracee *tracee)
+@@ -491,8 +491,10 @@ void translate_execve_exit(Tracee *tracee)
  		 * restoration bring back the registers set_sysarg_path()
  		 * changed, the stack pointer included, else it resumes on
  		 * a misaligned stack (SIGBUS) instead of seeing the error.  */
@@ -130,10 +130,10 @@ index 5bf8b14..787580d 100644
  		tracee->heap->disabled = true;
  	}
 diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
-index 7cc0843..2e7acbd 100644
+index cd9d650..bc01a3a 100644
 --- a/src/tracee/tracee.h
 +++ b/src/tracee/tracee.h
-@@ -418,6 +418,10 @@ typedef struct tracee {
+@@ -545,6 +545,10 @@ typedef struct tracee {
  	 * old program goes on.  */
  	bool passthrough_exec;
  

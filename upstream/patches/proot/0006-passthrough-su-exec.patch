@@ -12,6 +12,7 @@ directly so KernelSU can perform its su redirect.  Only Termux launches set
 the variable; rootfs environments keep their normal translation.
 
 diff --git a/src/execve/enter.c b/src/execve/enter.c
+index 496d014..93de7e1 100644
 --- a/src/execve/enter.c
 +++ b/src/execve/enter.c
 @@ -29,6 +29,7 @@
@@ -22,10 +23,11 @@ diff --git a/src/execve/enter.c b/src/execve/enter.c
  #include <stdio.h>      /* fwrite(3), */
  #include <assert.h>     /* assert(3), */
  
-@@ -589,6 +590,34 @@
+@@ -588,6 +589,34 @@ static inline const char *get_loader_path(const Tracee *tracee)
+ #endif
  }
  
- /**
++/**
 + * Paths the kernel must resolve and execute itself, colon-separated in
 + * PROOT_PASSTHROUGH_EXEC.  KernelSU's /system/bin/su is only reachable through
 + * its execve hook; opening it to read the shebang or ELF header fails with
@@ -53,11 +55,10 @@ diff --git a/src/execve/enter.c b/src/execve/enter.c
 +	return false;
 +}
 +
-+/**
+ /**
   * Extract all the information that will be required by
   * translate_load_*().  This function returns -errno if an error
-  * occured, otherwise 0.
-@@ -601,6 +630,7 @@
+@@ -601,6 +630,7 @@ int translate_execve_enter(Tracee *tracee)
  	char *raw_path;
  	const char *loader_path;
  	struct execve_proc_exe_state proc_exe;
@@ -65,7 +66,7 @@ diff --git a/src/execve/enter.c b/src/execve/enter.c
  	int status;
  
  	if (IS_NOTIFICATION_PTRACED_LOAD_DONE(tracee)) {
-@@ -617,23 +647,33 @@
+@@ -617,23 +647,33 @@ int translate_execve_enter(Tracee *tracee)
  	if (status < 0)
  		return status;
  
@@ -75,19 +76,13 @@ diff --git a/src/execve/enter.c b/src/execve/enter.c
 -	raw_path = talloc_strdup(tracee->ctx, user_path);
 -	if (raw_path == NULL)
 -		return -ENOMEM;
--
++	passthrough = is_passthrough_exec(user_path);
+ 
 -	status = expand_shebang(tracee, host_path, user_path);
 -	if (status < 0)
 -		/* The Linux kernel actually returns -EACCES when
 -		 * trying to execute a directory.  */
 -		return status == -EISDIR ? -EACCES : status;
--
--	/* user_path is modified only if there's an interpreter
--	 * (ie. for a script or with qemu).  */
--	if (status == 0 && tracee->qemu == NULL)
--		TALLOC_FREE(raw_path);
-+	passthrough = is_passthrough_exec(user_path);
-+
 +	if (passthrough) {
 +		/* Do not open the executable: it is a host path the kernel's
 +		 * execve hook (KernelSU) has to handle, and PRoot cannot read it. */
@@ -101,7 +96,11 @@ diff --git a/src/execve/enter.c b/src/execve/enter.c
 +		raw_path = talloc_strdup(tracee->ctx, user_path);
 +		if (raw_path == NULL)
 +			return -ENOMEM;
-+
+ 
+-	/* user_path is modified only if there's an interpreter
+-	 * (ie. for a script or with qemu).  */
+-	if (status == 0 && tracee->qemu == NULL)
+-		TALLOC_FREE(raw_path);
 +		status = expand_shebang(tracee, host_path, user_path);
 +		if (status < 0)
 +			/* The Linux kernel actually returns -EACCES when
@@ -116,7 +115,7 @@ diff --git a/src/execve/enter.c b/src/execve/enter.c
  
  	/* Remember the new value for "/proc/self/exe".  It points to
  	 * a canonicalized guest path, hence detranslate_path()
-@@ -664,6 +704,8 @@
+@@ -664,6 +704,8 @@ int translate_execve_enter(Tracee *tracee)
  		if (status < 0)
  			return status;
  	}

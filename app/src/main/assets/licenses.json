@@ -33,7 +33,7 @@
       "license": "GPL-2.0-only",
       "licenseText": "GPL-2.0-only.txt",
       "source": "https://github.com/termux/proot",
-      "version": "5.1.107.104",
+      "version": "v5.1.107.107",
       "upstream": "proot",
       "modified": true,
       "modifications": {

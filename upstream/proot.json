@@ -8,9 +8,9 @@
   "source": "https://github.com/termux/proot",
   "homepage": "https://github.com/termux/proot",
   "kind": "git-source",
-  "version": "5.1.107.104",
-  "commit": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
-  "tarball_sha256": "192da4ee65a8ee73768069ba232c706f97a2002864e6d29ea35024075529abfd",
+  "version": "v5.1.107.107",
+  "commit": "38186ea7fbdd3b2dafdac8c60d441b4933694109",
+  "tarball_sha256": "732fca1d50e79f6f5d3a9d9a480c05024b0399356ee1d6fb4b2b90fc551f6988",
   "outputs": [
     "app/src/main/jniLibs/arm64-v8a/libproot.so",
     "app/src/main/jniLibs/arm64-v8a/libproot_loader.so"
