@@ -437,6 +437,181 @@ class FileTransfersTest {
         assertEquals("payload", out.toString(Charsets.UTF_8.name()))
     }
 
+    @Test
+    fun `cross-tree move skips a tree holding Other and keeps the whole source`() = runBlocking {
+        val src = InMemoryFileSystem()
+        val dst = InMemoryFileSystem()
+        src.putFile("/src/dir/top.txt", "top")
+        src.putFile("/src/dir/nested/deep.txt", "deep")
+        src.putOther("/src/dir/nested/fifo")
+        src.putFile("/src/plain.txt", "plain")
+        dst.putDir("/dst")
+
+        val res = moveEntries(
+            source = src,
+            paths = listOf("/src/dir", "/src/plain.txt"),
+            target = dst,
+            directory = "/dst",
+            conflict = { ConflictChoice.Replace },
+            progress = {},
+        )
+
+        assertNull(res.failure)
+        assertEquals(1, res.completed)
+        assertEquals(1, res.skipped)
+        // The uncopyable tree is neither copied nor deleted.
+        assertNotNull(src.stat("/src/dir"))
+        assertNotNull(src.stat("/src/dir/nested/fifo"))
+        assertNotNull(src.stat("/src/dir/nested/deep.txt"))
+        assertNull(dst.stat("/dst/dir"))
+        // Other top-level items still move.
+        assertNull(src.stat("/src/plain.txt"))
+        assertEquals("plain", readMemoryFile(dst, "/dst/plain.txt"))
+    }
+
+    @Test
+    fun `cross-tree move skips a tree holding Other without asking conflict`() = runBlocking {
+        val src = InMemoryFileSystem()
+        val dst = InMemoryFileSystem()
+        src.putFile("/src/dir/file.txt", "new")
+        src.putOther("/src/dir/fifo")
+        dst.putFile("/dst/dir/old.txt", "old")
+        dst.putDir("/dst")
+
+        var asked = false
+        val res = moveEntries(
+            source = src,
+            paths = listOf("/src/dir"),
+            target = dst,
+            directory = "/dst",
+            conflict = {
+                asked = true
+                ConflictChoice.Replace
+            },
+            progress = {},
+        )
+
+        assertNull(res.failure)
+        assertEquals(0, res.completed)
+        assertEquals(1, res.skipped)
+        assertFalse(asked)
+        assertNotNull(src.stat("/src/dir/fifo"))
+        assertEquals("old", readMemoryFile(dst, "/dst/dir/old.txt"))
+        assertNull(dst.stat("/dst/dir/file.txt"))
+        assertNull(dst.stat("/dst/dir/fifo"))
+    }
+
+    @Test
+    fun `same-tree move keeps Other entries when rename succeeds`() = runBlocking {
+        val fs = InMemoryFileSystem()
+        fs.putFile("/src/dir/file.txt", "data")
+        fs.putOther("/src/dir/fifo")
+        fs.putDir("/dst")
+
+        val res = moveEntries(fs, listOf("/src/dir"), fs, "/dst", { ConflictChoice.Replace }, {})
+
+        assertNull(res.failure)
+        assertEquals(1, res.completed)
+        assertNull(fs.stat("/src/dir"))
+        assertEquals(FileKind.Other, fs.stat("/dst/dir/fifo")!!.kind)
+        assertEquals("data", readMemoryFile(fs, "/dst/dir/file.txt"))
+    }
+
+    @Test
+    fun `same-tree move skips tree holding Other when rename falls back to copy`() = runBlocking {
+        val fs = InMemoryFileSystem()
+        fs.putFile("/src/dir/file.txt", "data")
+        fs.putOther("/src/dir/fifo")
+        fs.putDir("/dst")
+        fs.failRenameOn = { _, _ -> FileFailure.Failed }
+
+        val res = moveEntries(fs, listOf("/src/dir"), fs, "/dst", { ConflictChoice.Replace }, {})
+
+        assertNull(res.failure)
+        assertEquals(0, res.completed)
+        assertEquals(1, res.skipped)
+        assertNotNull(fs.stat("/src/dir/fifo"))
+        assertNotNull(fs.stat("/src/dir/file.txt"))
+        assertNull(fs.stat("/dst/dir"))
+    }
+
+    @Test
+    fun `same-tree move skips tree holding Other when destination exists`() = runBlocking {
+        val fs = InMemoryFileSystem()
+        fs.putFile("/src/dir/file.txt", "new")
+        fs.putOther("/src/dir/fifo")
+        fs.putFile("/dst/dir/old.txt", "old")
+
+        var asked = false
+        val res = moveEntries(
+            fs,
+            listOf("/src/dir"),
+            fs,
+            "/dst",
+            {
+                asked = true
+                ConflictChoice.Replace
+            },
+            {},
+        )
+
+        assertNull(res.failure)
+        assertEquals(0, res.completed)
+        assertEquals(1, res.skipped)
+        assertFalse(asked)
+        assertNotNull(fs.stat("/src/dir/fifo"))
+        assertEquals("old", readMemoryFile(fs, "/dst/dir/old.txt"))
+    }
+
+    @Test
+    fun `move skips top-level Other entries and keeps them in place`() = runBlocking {
+        val src = InMemoryFileSystem()
+        val dst = InMemoryFileSystem()
+        src.putOther("/src/fifo")
+        src.putFile("/src/file.txt", "x")
+        dst.putDir("/dst")
+
+        val res = moveEntries(src, listOf("/src/fifo", "/src/file.txt"), dst, "/dst", { ConflictChoice.Replace }, {})
+
+        assertNull(res.failure)
+        assertEquals(1, res.completed)
+        assertEquals(1, res.skipped)
+        assertEquals(FileKind.Other, src.stat("/src/fifo")!!.kind)
+        assertNull(dst.stat("/dst/fifo"))
+        assertNotNull(dst.stat("/dst/file.txt"))
+    }
+
+    @Test
+    fun `delete still removes trees holding Other`() = runBlocking {
+        val fs = InMemoryFileSystem()
+        fs.putFile("/src/dir/file.txt", "data")
+        fs.putOther("/src/dir/fifo")
+
+        val res = deleteEntries(fs, listOf("/src/dir")) {}
+
+        assertNull(res.failure)
+        assertEquals(1, res.completed)
+        assertNull(fs.stat("/src/dir"))
+        assertNull(fs.stat("/src/dir/fifo"))
+    }
+
+    @Test
+    fun `copy still copies the copyable part of a tree holding Other`() = runBlocking {
+        val src = InMemoryFileSystem()
+        val dst = InMemoryFileSystem()
+        src.putFile("/src/dir/file.txt", "data")
+        src.putOther("/src/dir/fifo")
+        dst.putDir("/dst")
+
+        val res = copyEntries(src, listOf("/src/dir"), dst, "/dst", { ConflictChoice.Replace }, {})
+
+        assertNull(res.failure)
+        assertEquals(1, res.completed)
+        assertEquals("data", readMemoryFile(dst, "/dst/dir/file.txt"))
+        assertNull(dst.stat("/dst/dir/fifo"))
+        assertNotNull(src.stat("/src/dir/fifo"))
+    }
+
     private suspend fun readMemoryFile(fs: FileSystem, path: String): String {
         val out = ByteArrayOutputStream()
         fs.read(path) { b, len -> out.write(b, 0, len) }

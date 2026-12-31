@@ -18,6 +18,8 @@ private class PlannedNode(
     val children: List<PlannedNode>,
     val totalItems: Int,
     val totalBytes: Long,
+    /** Whether the subtree holds [FileKind.Other] entries, which no [FileSystem] can recreate. */
+    val hasUncopyable: Boolean,
 )
 
 private class ProgressThrottle(
@@ -212,7 +214,9 @@ private suspend fun moveSameTree(
             return TransferResult(completed, skipped, e.failure, entry.name)
         }
         if (existingDest != null) {
-            if (conflict(entry) == ConflictChoice.Skip) {
+            // A tree holding FileKind.Other entries can only move by rename; with the
+            // destination taken there is no lossless copy, so the whole top level is skipped.
+            if (topNode.hasUncopyable || conflict(entry) == ConflictChoice.Skip) {
                 skipped++
                 state.doneItems += topNode.totalItems
                 state.doneBytes += topNode.totalBytes
@@ -244,6 +248,13 @@ private suspend fun moveSameTree(
             state.doneItems += topNode.totalItems
             state.doneBytes += topNode.totalBytes
             state.emit(entry.name)
+        } else if (topNode.hasUncopyable) {
+            // The copy fallback cannot recreate FileKind.Other entries and the source
+            // delete would lose them, so the whole top level stays.
+            skipped++
+            state.doneItems += topNode.totalItems
+            state.doneBytes += topNode.totalBytes
+            state.emit(entry.name)
         } else {
             try {
                 copyNode(fs, topNode, fs, destPath, null, state)
@@ -271,6 +282,15 @@ private suspend fun moveCrossTree(
     var skipped = 0
     for (topNode in nodes) {
         currentCoroutineContext().ensureActive()
+        if (topNode.hasUncopyable) {
+            // Copy cannot recreate FileKind.Other entries and the source delete would
+            // lose them, so the whole top level stays.
+            skipped++
+            state.doneItems += topNode.totalItems
+            state.doneBytes += topNode.totalBytes
+            state.emit(topNode.entry.name)
+            continue
+        }
         val outcome = try {
             copyTopLevel(source, topNode, target, directory, conflict, state)
         } catch (e: FileOperationException) {
@@ -431,19 +451,33 @@ private suspend fun buildPlannedNode(
     throttle.emit(TransferProgress(entry.name, 0, null, 0L, null))
     if (entry.kind != FileKind.Directory) {
         val bytes = if (entry.kind == FileKind.File) entry.sizeBytes ?: 0L else 0L
-        return PlannedNode(entry = entry, children = emptyList(), totalItems = 1, totalBytes = bytes)
+        return PlannedNode(
+            entry = entry,
+            children = emptyList(),
+            totalItems = 1,
+            totalBytes = bytes,
+            hasUncopyable = entry.kind == FileKind.Other,
+        )
     }
     val childrenEntries = source.list(entry.path)
     val children = mutableListOf<PlannedNode>()
     var items = 1
     var bytes = 0L
+    var hasUncopyable = false
     for (child in childrenEntries) {
         val childNode = buildPlannedNode(source, child, throttle)
         children.add(childNode)
         items += childNode.totalItems
         bytes += childNode.totalBytes
+        hasUncopyable = hasUncopyable || childNode.hasUncopyable
     }
-    return PlannedNode(entry = entry, children = children, totalItems = items, totalBytes = bytes)
+    return PlannedNode(
+        entry = entry,
+        children = children,
+        totalItems = items,
+        totalBytes = bytes,
+        hasUncopyable = hasUncopyable,
+    )
 }
 
 private fun isIntoItself(sourcePath: String, targetDirectory: String): Boolean {
