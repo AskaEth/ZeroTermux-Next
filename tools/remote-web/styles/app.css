@@ -760,6 +760,19 @@ textarea.field-input { min-height: 96px; resize: vertical; line-height: 1.5; }
 .app-shell.is-terminal .zt-topbar-title { font-size: 14px; color: #e7e9ed; }
 .app-shell.is-terminal .topbar .icon-button { color: #8a909b; }
 .app-shell.is-terminal .topbar .icon-button:hover { background: rgba(255, 255, 255, .06); color: #e7e9ed; }
+.app-shell.is-terminal .zt-term-fit { color: #e7e9ed; animation: zt-fade var(--fast) var(--decel); }
+.zt-term-fit[hidden] { display: none; }
+@media (max-width: 839px) {
+  .zt-term-fit { width: 40px; height: 40px; padding: 0; }
+  .zt-term-fit > span:not(.zt-icon) { display: none; }
+}
+/* Share space with the other actions before the fit button loses its hit target. */
+@media (max-width: 249px) {
+  .app-shell.is-terminal .topbar { gap: 0; padding: 0; overflow-x: auto; scrollbar-width: none; }
+  .app-shell.is-terminal .zt-topbar-actions,
+  .app-shell.is-terminal .zt-topbar-actions-inner { display: contents; }
+  .app-shell.is-terminal .topbar :is(.icon-button, .zt-term-fit) { flex: 0 1 40px; min-width: 32px; }
+}
 .zt-terminal-page { display: flex; flex-direction: column; height: 100%; background: var(--term-bg); color: var(--term-ink); }
 .zt-term-status {
   display: flex; align-items: center; gap: 6px;
@@ -774,7 +787,8 @@ textarea.field-input { min-height: 96px; resize: vertical; line-height: 1.5; }
 .zt-term-status .icon-button:hover, .zt-term-status .zt-text-button:hover { background: rgba(255, 255, 255, .06); color: #e7e9ed; }
 .zt-term-status-text { flex: 1; font-size: 13px; color: #8a909b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .zt-term-ssh, .zt-term-ssh-state { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 13px; color: #c2c7d0; background: #14171c; }
-.zt-terminal-host { flex: 1; min-height: 0; padding: 8px 4px 4px 10px; }
+/* FitAddon measures the host. Keep the gutter outside its measured box. */
+.zt-terminal-host { flex: 1; min-height: 0; margin: 8px 4px 4px 10px; }
 .zt-terminal-host .xterm { height: 100%; }
 .zt-extra-keys { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-top: 1px solid var(--term-line); background: var(--term-bg); }
 .zt-extra-key-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }

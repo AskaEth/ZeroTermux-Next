@@ -1447,6 +1447,7 @@ export default {
   "terminal_cursor_blink_body": "Matikan agar kursor tetap menyala, bahkan saat program memintanya berkedip.",
   "terminal_double_tap_chrome": "Ketuk dua kali untuk menyembunyikan bilah atas",
   "terminal_double_tap_chrome_body": "Ketuk dua kali terminal untuk menyembunyikan atau menampilkan bilah atas; pilih teks dengan menekan lama. Dalam mode gestur, gunakan ketukan dua kali dengan dua jari.",
+  "terminal_fit_window": "Sesuaikan dengan jendela",
   "terminal_font_size": "Ukuran huruf",
   "terminal_font_size_value": "{1}",
   "terminal_gesture_mode": "Mode gestur",

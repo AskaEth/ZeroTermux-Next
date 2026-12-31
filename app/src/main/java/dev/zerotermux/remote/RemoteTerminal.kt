@@ -6,6 +6,12 @@ import kotlinx.coroutines.flow.StateFlow
 /** The character-grid size a web terminal reports; pixel dimensions do not apply over the web. */
 internal data class RemoteTerminalSize(val columns: Int, val rows: Int)
 
+/** Whether this browser may ask the session to follow its window, and the generation it must echo. */
+internal sealed interface RemoteFitAvailability {
+    data object Unavailable : RemoteFitAvailability
+    data class Available(val generation: Long) : RemoteFitAvailability
+}
+
 /** Why a terminal observer's output ended. */
 internal enum class RemoteObserverEnd {
     /** The session's output stream ended: the program exited or the channel closed. */
@@ -48,17 +54,17 @@ internal interface RemoteTerminalObserver {
     /** Why [output] ended; null while the observer is live. */
     val endReason: StateFlow<RemoteObserverEnd?>
 
-    /** The size the session currently runs at — today the app surface's report. */
+    /** The effective size of the session, including changes made by other clients. */
     val sessionSize: StateFlow<RemoteTerminalSize?>
 
     /** Sends bytes to the program through the session's one ordered write path. */
     suspend fun write(bytes: ByteArray)
 
-    /**
-     * Reports this observer's terminal size. Recorded only for now — the session keeps
-     * running at [sessionSize] until the size-negotiation policy lands with the server.
-     */
-    fun resize(size: RemoteTerminalSize)
+    /** Whether this browser can ask the session to follow its window, with the current generation. */
+    val fitAvailability: Flow<RemoteFitAvailability>
+
+    /** Only an explicit fit request matching the current generation can take over a connection. */
+    fun resize(size: RemoteTerminalSize, fit: Boolean, fitGeneration: Long?)
 
     /** Detaches the observer; its buffered output still drains before [output] completes. */
     fun close()

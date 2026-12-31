@@ -9,6 +9,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -40,10 +41,12 @@ class SessionFanoutTest {
             written += bytes
         }
 
-        override fun resize(size: TerminalSize) {
+        override val viewports = TerminalViewports { size ->
             resizes += size
             fanout.resize(size)
         }
+
+        override fun resize(size: TerminalSize) = viewports.measured(size)
 
         override fun close() {
             outputChannel.close()
@@ -369,10 +372,182 @@ class SessionFanoutTest {
             val own = TerminalSize(columns = 90, rows = 30)
             observer.resize(own)
             assertEquals(own, observer.reportedSize.value)
-            // The session keeps running at the surface's size; negotiation is a later call.
+            // Readers without an active web viewport cannot change the session.
             assertEquals(size, observer.sessionSize.value)
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun phoneReturnsWithItsPixelsAndEachHandoffRequiresAClick() = runBlocking {
+        val transport = FakeObservable()
+        val phone = TerminalSize(40, 26, 720, 936)
+        val web = TerminalSize(120, 42)
+        val screen = transport.viewports.showLocal()
+        transport.resize(phone)
+        val tab = transport.attachObserver()
+        assertEquals(FitAvailability.Unavailable, tab.fitAvailability.first())
+        tab.resize(web, fit = true, fitGeneration = 0L)
+        screen.close()
+        val firstGen = (tab.fitAvailability.first() as FitAvailability.Available).generation
+        tab.resize(web)
+        assertEquals(phone, tab.sessionSize.value)
+
+        tab.resize(web, fit = true, fitGeneration = firstGen)
+        assertEquals(FitAvailability.Unavailable, tab.fitAvailability.first())
+        tab.resize(web)
+        transport.viewports.showLocal().use {
+            assertEquals(FitAvailability.Unavailable, tab.fitAvailability.first())
+            assertEquals(phone, tab.sessionSize.value)
+            tab.resize(TerminalSize(92, 44), fit = true, fitGeneration = firstGen)
+        }
+        val nextGen = (tab.fitAvailability.first() as FitAvailability.Available).generation
+        assertTrue(nextGen > firstGen)
+        // A click issued before the phone returned must be rejected even after it leaves again.
+        tab.resize(TerminalSize(127, 43), fit = true, fitGeneration = firstGen)
+        tab.resize(web)
+        assertEquals(phone, tab.sessionSize.value)
+        tab.resize(web, fit = true, fitGeneration = nextGen)
+        assertEquals(web, tab.sessionSize.value)
+        assertEquals(listOf(phone, web, phone, web), transport.resizes)
+    }
+
+    @Test
+    fun onlyTheLastTabToRequestFitCanResizeUntilItDisconnects() = runBlocking {
+        val transport = FakeObservable()
+        val first = transport.attachObserver()
+        val second = transport.attachObserver()
+        val phone = TerminalSize(44, 38, 720, 1400)
+        val wide = TerminalSize(180, 20)
+        val narrow = TerminalSize(12, 90)
+        transport.resize(phone)
+        val generation = (first.fitAvailability.first() as FitAvailability.Available).generation
+        assertEquals(0L, generation)
+        first.resize(wide, fit = true, fitGeneration = generation)
+        second.resize(narrow)
+        assertEquals(FitAvailability.Available(generation), second.fitAvailability.first())
+        assertEquals(wide, second.sessionSize.value)
+        // Handoff between web tabs works on the same generation.
+        second.resize(narrow, fit = true, fitGeneration = generation)
+        assertEquals(FitAvailability.Available(generation), first.fitAvailability.first())
+        first.resize(wide)
+        first.close()
+        assertEquals(narrow, second.sessionSize.value)
+        second.close()
+        second.resize(narrow, fit = true, fitGeneration = generation)
+        val reconnected = transport.attachObserver()
+        reconnected.resize(narrow)
+        assertEquals(FitAvailability.Available(generation), reconnected.fitAvailability.first())
+        assertEquals(listOf(phone, wide, narrow, phone), transport.resizes)
+    }
+
+    @Test
+    fun screenOverlapAndLateMeasurementsDoNotStealControl() = runBlocking {
+        val transport = FakeObservable()
+        val first = transport.viewports.showLocal()
+        val genAfterFirst = 1L
+        val next = transport.viewports.showLocal()
+        val phone = TerminalSize(40, 30)
+        val rotated = TerminalSize(75, 12)
+        val web = TerminalSize(120, 45)
+        val tab = transport.attachObserver()
+        transport.resize(phone)
+        first.close()
+        first.close()
+        assertEquals(FitAvailability.Unavailable, tab.fitAvailability.first())
+        tab.resize(web, fit = true, fitGeneration = genAfterFirst)
+        assertEquals(phone, tab.sessionSize.value)
+        next.close()
+        assertEquals(FitAvailability.Available(genAfterFirst), tab.fitAvailability.first())
+        tab.resize(web, fit = true, fitGeneration = genAfterFirst)
+        // A duplicate close after the last surface left must not release the browser or change generation.
+        next.close()
+        assertEquals(FitAvailability.Unavailable, tab.fitAvailability.first())
+        transport.resize(rotated)
+        assertEquals(web, tab.sessionSize.value)
+        transport.viewports.showLocal().use { assertEquals(rotated, tab.sessionSize.value) }
+        val genAfterReturn = (tab.fitAvailability.first() as FitAvailability.Available).generation
+        assertEquals(genAfterFirst + 1L, genAfterReturn)
+        tab.resize(web, fit = true, fitGeneration = genAfterFirst)
+        assertEquals(rotated, tab.sessionSize.value)
+    }
+
+    @Test
+    fun rapidPhoneRoundTripAdvancesGenerationEvenUnderConflation() = runBlocking {
+        val transport = FakeObservable()
+        val phone = TerminalSize(44, 34, 720, 960)
+        val web = TerminalSize(127, 43)
+        transport.resize(phone)
+        val tab = transport.attachObserver()
+        assertEquals(FitAvailability.Available(0L), tab.fitAvailability.first())
+
+        // Without a collector running during the phone round trips, intermediate Unavailable states
+        // are conflated away. The new Available generation still differs from the initial 0L.
+        transport.viewports.showLocal().close()
+        transport.viewports.showLocal().close()
+        val updated = tab.fitAvailability.first()
+        assertEquals(FitAvailability.Available(2L), updated)
+
+        tab.resize(web, fit = true, fitGeneration = 0L)
+        tab.resize(web, fit = true, fitGeneration = 1L)
+        assertEquals(phone, tab.sessionSize.value)
+        tab.resize(web, fit = true, fitGeneration = 2L)
+        assertEquals(web, tab.sessionSize.value)
+    }
+
+    @Test
+    fun missingOrInvalidGenerationNeverTakesOverOrAppliesAsPassive() = runBlocking {
+        val transport = FakeObservable()
+        val phone = TerminalSize(44, 34)
+        val web = TerminalSize(120, 40)
+        transport.resize(phone)
+        val tab = transport.attachObserver()
+
+        // Missing generation on a fit request must neither take over nor apply.
+        tab.resize(web, fit = true)
+        assertEquals(phone, tab.sessionSize.value)
+        assertEquals(FitAvailability.Available(0L), tab.fitAvailability.first())
+
+        // A passive report carrying a generation is rejected.
+        tab.resize(web, fit = false, fitGeneration = 0L)
+        assertEquals(phone, tab.sessionSize.value)
+
+        // Valid fit takes over; a stale fit or tagged passive report from the controller is ignored.
+        tab.resize(web, fit = true, fitGeneration = 0L)
+        assertEquals(web, tab.sessionSize.value)
+        tab.resize(TerminalSize(100, 30), fit = false, fitGeneration = 0L)
+        tab.resize(TerminalSize(100, 30), fit = true, fitGeneration = 1L)
+        assertEquals(web, tab.sessionSize.value)
+
+        // After the phone returns and leaves, releasing the old controller never rewinds the generation.
+        transport.viewports.showLocal().close()
+        val afterPhone = (tab.fitAvailability.first() as FitAvailability.Available).generation
+        assertEquals(1L, afterPhone)
+        val other = transport.attachObserver()
+        other.resize(TerminalSize(90, 28), fit = true, fitGeneration = afterPhone)
+        other.close()
+        assertEquals(phone, tab.sessionSize.value)
+        tab.resize(web, fit = true, fitGeneration = 0L)
+        assertEquals(phone, tab.sessionSize.value)
+        assertEquals(FitAvailability.Available(afterPhone), tab.fitAvailability.first())
+    }
+
+    @Test
+    fun aDifferentSessionAndPassiveReadersDoNotCompete() = runBlocking {
+        val left = FakeObservable()
+        val right = FakeObservable()
+        val web = TerminalSize(160, 48)
+        val tab = left.attachObserver()
+        val reader = left.attachObserver()
+        val generation = (tab.fitAvailability.first() as FitAvailability.Available).generation
+        right.viewports.showLocal().use {
+            tab.resize(web, fit = true, fitGeneration = generation)
+            reader.resize(TerminalSize(5, 5))
+            assertEquals(web, tab.sessionSize.value)
+            assertTrue(right.resizes.isEmpty())
+            tab.resize(TerminalSize(80, 32))
+            assertEquals(TerminalSize(80, 32), reader.sessionSize.value)
         }
     }
 

@@ -376,6 +376,7 @@
     <string name="more_options">Opsi lainnya</string>
     <string name="show_keyboard">Tampilkan keyboard</string>
     <string name="hide_keyboard">Sembunyikan keyboard</string>
+    <string name="terminal_fit_window">Sesuaikan dengan jendela</string>
     <string name="reset_terminal">Atur ulang terminal</string>
     <string name="keep_screen_on">Biarkan layar menyala</string>
     <string name="ime_composition">Tampilkan teks yang sedang diketik</string>

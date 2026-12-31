@@ -1,5 +1,6 @@
 package dev.zerotermux.server.data
 
+import dev.zerotermux.remote.RemoteFitAvailability
 import dev.zerotermux.remote.RemoteObserverEnd
 import dev.zerotermux.remote.RemoteTerminalObserver
 import dev.zerotermux.remote.RemoteTerminalSize
@@ -22,8 +23,8 @@ import org.json.JSONObject
  * When the output stream ends the client gets `exit` (when the status is known) and
  * `end` — never both for a client that already left.
  *
- * Two coroutines share the socket: this function writes while a reader coroutine parses
- * client messages. A protocol violation in [WebSocketSession.next] escapes through
+ * The session serializes output and fit notifications. A reader coroutine parses client
+ * messages. A protocol violation in [WebSocketSession.next] escapes through
  * [coroutineScope] so `HttpConnection` can still answer it with the right close code;
  * every other failure just detaches the observer and lets the socket die.
  */
@@ -47,7 +48,20 @@ internal suspend fun pumpTerminalSession(
         try {
             if (observer.snapshot.isNotEmpty()) ws.sendBinary(observer.snapshot)
             ws.sendText(attachedJson(sessionId, observer.snapshotComplete))
-            observer.output.collect { ws.sendBinary(it) }
+            // Start only after "attached" and stop before exit/end. Keep the lifetime
+            // of the notification collector tied to this socket, not to the pty.
+            coroutineScope {
+                val availability = launch {
+                    observer.fitAvailability.collect { state ->
+                        ws.sendText(fitJson(state))
+                    }
+                }
+                try {
+                    observer.output.collect { ws.sendBinary(it) }
+                } finally {
+                    availability.cancel()
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: WsException) {
@@ -100,10 +114,18 @@ private suspend fun handleClientText(text: String, observer: RemoteTerminalObser
             if (bytes.isNotEmpty()) observer.write(bytes)
         }
         "resize" -> {
-            val columns = json.optInt("columns", -1)
-            val rows = json.optInt("rows", -1)
+            // optInt coerces strings, fractions and even overflowing longs. Once a
+            // report can resize the pty those must not replace the last usable size.
+            val columns = json.opt("columns") as? Int ?: return
+            val rows = json.opt("rows") as? Int ?: return
+            val fit = if (json.has("fit")) json.opt("fit") as? Boolean ?: return else false
+            val generation = when {
+                fit -> parseFitGeneration(json.opt("generation")) ?: return
+                json.has("generation") -> return
+                else -> null
+            }
             if (columns in 1..MAX_TERMINAL_DIMENSION && rows in 1..MAX_TERMINAL_DIMENSION) {
-                observer.resize(RemoteTerminalSize(columns, rows))
+                observer.resize(RemoteTerminalSize(columns, rows), fit, generation)
             }
         }
     }
@@ -142,5 +164,27 @@ private fun endJson(reason: RemoteObserverEnd?): String? = when (reason) {
     RemoteObserverEnd.Detached, null -> null
 }
 
+private fun fitJson(availability: RemoteFitAvailability): String {
+    val json = JSONObject().put("type", "fit")
+    when (availability) {
+        RemoteFitAvailability.Unavailable -> json.put("available", false)
+        is RemoteFitAvailability.Available -> json
+            .put("available", true)
+            .put("generation", availability.generation)
+    }
+    return json.toString()
+}
+
+/** org.json parses small integers as Int and larger ones as Long; anything else is invalid. */
+private fun parseFitGeneration(value: Any?): Long? {
+    val generation = when (value) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> return null
+    }
+    return generation.takeIf { it in 0L..MAX_SAFE_GENERATION }
+}
+
 private const val EXIT_STATUS_GRACE_MS = 1_500L
 private const val MAX_TERMINAL_DIMENSION = 1_000
+private const val MAX_SAFE_GENERATION = 9_007_199_254_740_991L

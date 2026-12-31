@@ -376,6 +376,7 @@
     <string name="more_options">Plus d\'options</string>
     <string name="show_keyboard">Afficher le clavier</string>
     <string name="hide_keyboard">Masquer le clavier</string>
+    <string name="terminal_fit_window">Adapter à la fenêtre</string>
     <string name="reset_terminal">Réinitialiser le terminal</string>
     <string name="keep_screen_on">Garder l\'écran allumé</string>
     <string name="ime_composition">Afficher le texte en cours de saisie</string>

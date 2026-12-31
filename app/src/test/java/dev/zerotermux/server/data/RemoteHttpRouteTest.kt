@@ -21,6 +21,7 @@ import dev.zerotermux.mcp.data.McpRequestHandler
 import dev.zerotermux.mcp.data.fakeBackend
 import dev.zerotermux.remote.RemoteBackend
 import dev.zerotermux.remote.RemoteEvents
+import dev.zerotermux.remote.RemoteFitAvailability
 import dev.zerotermux.remote.RemoteObserverEnd
 import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
@@ -35,6 +36,7 @@ import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -90,19 +93,36 @@ class RemoteHttpRouteTest {
         override fun attachTerminal(sessionId: Long): RemoteTerminalObserver? = observerById[sessionId]
     }
 
-    private class FakeTerminalObserver : RemoteTerminalObserver {
+    private class FakeTerminalObserver(
+        fitFlow: Flow<RemoteFitAvailability>? = null,
+    ) : RemoteTerminalObserver {
         val closed = CountDownLatch(1)
+        private val detached = CompletableDeferred<Unit>()
+        val sizes = mutableListOf<Triple<RemoteTerminalSize, Boolean, Long?>>()
+        val watching = CountDownLatch(1)
+        val stopped = CountDownLatch(1)
+        override val fitAvailability: Flow<RemoteFitAvailability> = fitFlow ?: flow {
+            try {
+                emit(RemoteFitAvailability.Available(0L))
+                watching.countDown()
+                awaitCancellation()
+            } finally {
+                stopped.countDown()
+            }
+        }
         override val snapshot: ByteArray = ByteArray(0)
         override val snapshotComplete: Boolean = true
-        override val output: Flow<ByteArray> = flow {
-            awaitCancellation()
-        }
+        override val output: Flow<ByteArray> = flow { detached.await() }
         override val exitStatus: StateFlow<Int?> = MutableStateFlow(null)
         override val endReason: StateFlow<RemoteObserverEnd?> = MutableStateFlow(null)
         override val sessionSize: StateFlow<RemoteTerminalSize?> = MutableStateFlow(null)
         override suspend fun write(bytes: ByteArray) = Unit
-        override fun resize(size: RemoteTerminalSize) = Unit
+        override fun resize(size: RemoteTerminalSize, fit: Boolean, fitGeneration: Long?) {
+            sizes.add(Triple(size, fit, fitGeneration))
+        }
+
         override fun close() {
+            detached.complete(Unit)
             closed.countDown()
         }
     }
@@ -452,6 +472,163 @@ class RemoteHttpRouteTest {
     }
 
     @Test
+    fun upgradedTerminalForwardsValidReportsUntilTheClientLeaves() = runBlocking {
+        val store = pairedStore(
+            AccessPermission(zones = mapOf(AccessZone.Sessions to AccessLevel.Operate)),
+        )
+        val observer = FakeTerminalObserver()
+        val session = RemoteSession(10L, 1L, 1, "/", null, null, 0L, null, null)
+        val route = route(store = store, backend = FakeBackend(listOf(session), mapOf(10L to observer)))
+        val reply = route.route(upgradeHead("https://192.168.1.5:8443", "pair-credential")) { ByteArray(0) }
+        assertTrue(reply is HttpReply.Upgrade)
+
+        // Small, masked text frames, followed by EOF. The final valid report proves
+        // that an out-of-range measurement does not terminate the session.
+        val frames = java.io.ByteArrayOutputStream()
+        fun report(columns: Number, rows: Number, extra: String = "") {
+            val text = """{"type":"resize","columns":$columns,"rows":$rows$extra}""".toByteArray()
+            val mask = byteArrayOf(3, 1, 4, 1)
+            frames.write(0x81)
+            frames.write(0x80 or text.size)
+            frames.write(mask)
+            text.forEachIndexed { i, b -> frames.write(b.toInt() xor mask[i % 4].toInt()) }
+        }
+        report(120, 42)
+        report(0, 41)
+        report(80, 1001)
+        report(-1, 18)
+        report(25.9, 18)
+        report(4_294_967_297L, 41)
+        report(99, 22, ",\"fit\":\"true\",\"generation\":0")
+        report(98, 22, ",\"fit\":true")
+        report(97, 22, ",\"fit\":true,\"generation\":null")
+        report(96, 22, ",\"fit\":true,\"generation\":\"0\"")
+        report(95, 22, ",\"fit\":true,\"generation\":true")
+        report(94, 22, ",\"fit\":true,\"generation\":1.0")
+        report(93, 22, ",\"fit\":true,\"generation\":1.5")
+        report(92, 22, ",\"fit\":true,\"generation\":-1")
+        report(91, 22, ",\"fit\":true,\"generation\":9007199254740992")
+        report(90, 22, ",\"fit\":true,\"generation\":9223372036854775808")
+        report(89, 22, ",\"fit\":false,\"generation\":0")
+        report(88, 22, ",\"generation\":0")
+        report(1, 1000, ",\"fit\":true,\"generation\":0")
+        report(2, 999, ",\"fit\":true,\"generation\":2147483647")
+        report(3, 998, ",\"fit\":true,\"generation\":2147483648")
+        report(4, 997, ",\"fit\":true,\"generation\":9007199254740991")
+        report(1000, 1)
+        report(100, 30, ",\"fit\":false")
+        val ws = WebSocketSession(frames.toByteArray().inputStream(), java.io.ByteArrayOutputStream())
+        withTimeout(3_000) { (reply as HttpReply.Upgrade).session(ws) }
+        assertEquals(
+            listOf(
+                Triple(RemoteTerminalSize(120, 42), false, null),
+                Triple(RemoteTerminalSize(1, 1000), true, 0L),
+                Triple(RemoteTerminalSize(2, 999), true, 2_147_483_647L),
+                Triple(RemoteTerminalSize(3, 998), true, 2_147_483_648L),
+                Triple(RemoteTerminalSize(4, 997), true, 9_007_199_254_740_991L),
+                Triple(RemoteTerminalSize(1000, 1), false, null),
+                Triple(RemoteTerminalSize(100, 30), false, null),
+            ),
+            observer.sizes,
+        )
+        assertEquals(0L, observer.closed.count)
+    }
+
+    @Test
+    fun fitFramesCarryGenerationOnlyWhenAvailable() = runBlocking {
+        val store = pairedStore(
+            AccessPermission(zones = mapOf(AccessZone.Sessions to AccessLevel.Operate)),
+        )
+        val states = listOf(
+            RemoteFitAvailability.Available(0L),
+            RemoteFitAvailability.Unavailable,
+            RemoteFitAvailability.Available(42L),
+            RemoteFitAvailability.Available(9_007_199_254_740_991L),
+        )
+        val observer = FakeTerminalObserver(
+            fitFlow = flow {
+                states.forEach { emit(it) }
+                awaitCancellation()
+            },
+        )
+        val session = RemoteSession(10L, 1L, 1, "/", null, null, 0L, null, null)
+        val httpRoute = route(store = store, backend = FakeBackend(listOf(session), mapOf(10L to observer)))
+        val reply = httpRoute.route(upgradeHead("https://192.168.1.5:8443", "pair-credential")) { ByteArray(0) }
+        assertTrue(reply is HttpReply.Upgrade)
+
+        val clientOut = PipedOutputStream()
+        val serverIn = PipedInputStream(clientOut)
+        val serverOut = PipedOutputStream()
+        val clientIn = PipedInputStream(serverOut)
+        val ws = WebSocketSession(
+            serverIn,
+            serverOut,
+            onClose = {
+                runCatching { clientOut.close() }
+                runCatching { serverIn.close() }
+                runCatching { serverOut.close() }
+            },
+        )
+        val sessionScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val sessionJob = sessionScope.launch { (reply as HttpReply.Upgrade).session(ws) }
+        val fitFrames = mutableListOf<JSONObject>()
+        try {
+            withTimeout(3_000) {
+                while (fitFrames.size < states.size) {
+                    // A missing frame must time out even while the pipe is blocked in read().
+                    val text = runInterruptible(Dispatchers.IO) { readServerTextFrame(clientIn) } ?: break
+                    val json = JSONObject(text)
+                    if (json.optString("type") == "fit") fitFrames += json
+                }
+            }
+        } finally {
+            runCatching { clientOut.close() }
+            runCatching { clientIn.close() }
+            runCatching { serverIn.close() }
+            runCatching { serverOut.close() }
+            sessionJob.cancel()
+            sessionScope.cancel()
+        }
+        assertEquals(states.size, fitFrames.size)
+        fun assertFitGeneration(expected: Long, frame: JSONObject) {
+            assertTrue(frame.getBoolean("available"))
+            val raw = frame.opt("generation")
+            assertTrue("expected integer generation, got ${raw?.javaClass}", raw is Int || raw is Long)
+            assertEquals(expected, (raw as Number).toLong())
+        }
+        assertFitGeneration(0L, fitFrames[0])
+        assertFalse(fitFrames[1].getBoolean("available"))
+        assertFalse(fitFrames[1].has("generation"))
+        assertFitGeneration(42L, fitFrames[2])
+        assertFitGeneration(9_007_199_254_740_991L, fitFrames[3])
+    }
+
+    private fun readServerTextFrame(input: java.io.InputStream): String? {
+        while (true) {
+            val first = input.read()
+            if (first < 0) return null
+            val second = input.read()
+            if (second < 0) return null
+            val opcode = first and 0x0F
+            var length = second and 0x7F
+            if (length == 126) {
+                val b0 = input.read()
+                val b1 = input.read()
+                if (b0 < 0 || b1 < 0) return null
+                length = (b0 shl 8) or b1
+            }
+            val payload = ByteArray(length)
+            var offset = 0
+            while (offset < length) {
+                val read = input.read(payload, offset, length - offset)
+                if (read < 0) return null
+                offset += read
+            }
+            if (opcode == 0x1) return String(payload, Charsets.UTF_8)
+        }
+    }
+
+    @Test
     fun terminalSessionClosesWhenBrowserIsRemoved() = runBlocking {
         val store = newStore()
         val browser = store.addPairedBrowser("Test browser", "pair-credential")
@@ -557,9 +734,11 @@ class RemoteHttpRouteTest {
             upgrade.session(ws)
         }
         try {
+            assertTrue(observer.watching.await(3, TimeUnit.SECONDS))
             triggerRevoke()
             withTimeout(3_000) { sessionJob.join() }
             assertTrue(observer.closed.await(1, TimeUnit.SECONDS))
+            assertEquals(0L, observer.stopped.count)
         } finally {
             closePipes()
             sessionJob.cancel()

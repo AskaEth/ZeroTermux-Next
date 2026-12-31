@@ -1473,6 +1473,7 @@ export default {
   "terminal_cursor_blink_body": "Turn off to keep the cursor steady, even when a program asks it to blink.",
   "terminal_double_tap_chrome": "Double-tap to hide the top bar",
   "terminal_double_tap_chrome_body": "Double-tap the terminal to hide or show the top bar; select text with a long press. In gesture mode, use a two-finger double-tap.",
+  "terminal_fit_window": "Fit to window",
   "terminal_font_size": "Font size",
   "terminal_font_size_value": "{1}",
   "terminal_gesture_mode": "Gesture mode",

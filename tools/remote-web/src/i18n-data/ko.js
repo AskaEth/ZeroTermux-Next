@@ -1447,6 +1447,7 @@ export default {
   "terminal_cursor_blink_body": "끄면 프로그램이 깜박임을 요청해도 커서가 계속 표시됩니다.",
   "terminal_double_tap_chrome": "두 번 탭하여 상단 바 숨기기",
   "terminal_double_tap_chrome_body": "터미널을 두 번 탭하면 상단 바를 숨기거나 표시합니다. 글자 선택은 길게 누르기로 합니다. 제스처 모드에서는 두 손가락으로 두 번 탭합니다.",
+  "terminal_fit_window": "창에 맞추기",
   "terminal_font_size": "글자 크기",
   "terminal_font_size_value": "{1}",
   "terminal_gesture_mode": "제스처 모드",

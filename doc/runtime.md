@@ -373,7 +373,7 @@ termlib 在所有环境的会话里显示 Sixel 图片（`DCS P1;P2;P3 q 数据 
 
 - `attachObserver()` 返回一个 `SessionObserver`：`snapshot` 是截至接入时的保留输出（有界期刊，默认 1 MiB，遇到 RIS/DECSTR 清屏重置后丢弃更早历史），新观察者把它喂给自己的终端模拟器，再从 `output` 流收此后每个字节；快照与实时流首尾相接、不重不漏，`snapshotComplete` 表示期刊回放不需要更早状态。选原始字节重放而不是从 termlib 屏幕状态重绘：`TerminalSnapshot` 不暴露滚动区域、原点模式、字符集与当前 SGR 等模式状态，字节级重放天然携带全部状态。
 - 每个观察者有独立的有界缓冲（默认 256 KiB），跟不上就只断开它自己并在 `endReason` 记 `Overflowed`，不阻塞会话与界面；会话结束时全部观察者收到 `SessionEnded`，主动 `close()` 或停止收集记 `Detached`。
-- `write()` 与界面、AI 的输入走同一条 `OrderedTransport` 写队列，不交错半条；`resize()` 只记录该观察者报告的尺寸（`reportedSize`），会话尺寸仍以应用界面为准，`sessionSize` 是当前实际尺寸。尺寸协商策略留给后面的服务端单。
+- `write()` 与界面、AI 的输入走同一条 `OrderedTransport` 写队列，不交错半条。`reportedSize` 是每个观察者上报的尺寸，`sessionSize` 是会话当前实际尺寸。手机显示该会话时，以手机为准。手机离开后，只有在[远程终端](remote-access.md)点击「适应窗口」的网页才能用后续的 `resize()` 调整该会话。手机重新显示会话或控制尺寸的网页断开时，恢复最近的本机尺寸。
 - `SessionHost.transport(sessionId)` 按会话 id 取 `ObservableTransport`，已结束的会话仍可取，晚到的观察者能读到最后一屏。
 
 ## Termux 终端视图

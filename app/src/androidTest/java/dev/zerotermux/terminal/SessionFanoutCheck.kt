@@ -37,6 +37,7 @@ object SessionFanoutCheck {
     fun run() {
         checkSnapshotRestore()
         checkPtySession()
+        checkWebViewport()
     }
 
     // region snapshot + live through a real emulator -------------------------
@@ -241,6 +242,72 @@ object SessionFanoutCheck {
         }
         check(observer.endReason.value == SessionObserverEnd.SessionEnded) {
             "pty observer missed the session end: ${observer.endReason.value}"
+        }
+    }
+
+    /** Ask the program itself, so an updated size flow alone cannot make the check pass. */
+    private fun checkWebViewport() = runBlocking {
+        val spec = LaunchSpec(
+            executable = "/system/bin/sh",
+            arguments = listOf("-c", "while read tag; do echo \"\$tag \$(stty size)\"; done"),
+            environment = mapOf("TERM" to "xterm-256color"),
+            workingDirectory = "/",
+        )
+        val phone = TerminalSize(40, 26, 720, 936)
+        val pty = PtyProcess.start(spec, phone)
+        val client = pty.attachObserver()
+        val other = pty.attachObserver()
+        val live = StringBuffer()
+        val job = launch { client.output.collect { live.append(it.toString(Charsets.US_ASCII)) } }
+        suspend fun expect(tag: String, size: TerminalSize) {
+            client.write("$tag\n".toByteArray())
+            awaitValue(10_000) {
+                live.toString().lineSequence().any { it == "$tag ${size.rows} ${size.columns}" }
+            }
+        }
+        try {
+            val initialGen = (client.fitAvailability.first() as FitAvailability.Available).generation
+            val visible = pty.viewports.showLocal()
+            pty.resize(phone)
+            val wide = TerminalSize(120, 42)
+            client.resize(wide, fit = true, fitGeneration = initialGen)
+            expect("phone", phone)
+            visible.close()
+            val firstGen = (client.fitAvailability.first() as FitAvailability.Available).generation
+            check(firstGen > initialGen) { "fit generation did not advance: $initialGen -> $firstGen" }
+            client.resize(wide, fit = true, fitGeneration = initialGen)
+            expect("stale_initial", phone)
+            client.resize(wide)
+            expect("waiting", phone)
+            client.resize(wide, fit = true, fitGeneration = firstGen)
+            expect("browser", wide)
+            for ((i, size) in listOf(
+                TerminalSize(1, 1), TerminalSize(1000, 1), TerminalSize(2, 1000), TerminalSize(82, 30),
+            ).withIndex()) {
+                client.resize(size)
+                expect("window$i", size)
+            }
+            val narrow = TerminalSize(12, 88)
+            other.resize(narrow, fit = true, fitGeneration = firstGen)
+            client.resize(wide)
+            expect("second", narrow)
+            other.close()
+            expect("disconnected", phone)
+            client.resize(wide, fit = true, fitGeneration = firstGen)
+            pty.viewports.showLocal().use { expect("back", phone) }
+            val secondGen = (client.fitAvailability.first() as FitAvailability.Available).generation
+            check(secondGen > firstGen) { "fit generation did not advance: $firstGen -> $secondGen" }
+            client.resize(wide, fit = true, fitGeneration = firstGen)
+            expect("stale_after_return", phone)
+            client.resize(wide)
+            expect("unclicked", phone)
+            client.resize(wide, fit = true, fitGeneration = secondGen)
+            expect("new_generation", wide)
+        } finally {
+            job.cancel()
+            other.close()
+            client.close()
+            pty.close()
         }
     }
 

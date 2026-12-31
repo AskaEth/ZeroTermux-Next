@@ -7,6 +7,7 @@ import dev.zerotermux.access.data.AccessSealer
 import dev.zerotermux.access.data.RemoteAccessStore
 import dev.zerotermux.remote.RemoteBackend
 import dev.zerotermux.remote.RemoteErrorKind
+import dev.zerotermux.remote.RemoteFitAvailability
 import dev.zerotermux.remote.RemoteRequest
 import dev.zerotermux.remote.RemoteResponse
 import dev.zerotermux.remote.RemoteSession
@@ -61,7 +62,8 @@ class RemoteRequestHandlerTest {
         override val endReason: StateFlow<RemoteObserverEnd?> = MutableStateFlow(null)
         override val sessionSize: StateFlow<RemoteTerminalSize?> = MutableStateFlow(null)
         override suspend fun write(bytes: ByteArray) = Unit
-        override fun resize(size: RemoteTerminalSize) = Unit
+        override val fitAvailability = emptyFlow<RemoteFitAvailability>()
+        override fun resize(size: RemoteTerminalSize, fit: Boolean, fitGeneration: Long?) = Unit
         override fun close() = Unit
     }
 

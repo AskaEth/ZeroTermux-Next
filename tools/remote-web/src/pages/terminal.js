@@ -46,6 +46,7 @@ function socketTransport(sessionKey, handlers) {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
   };
   ws.addEventListener("message", (event) => {
+    if (closed) return;
     if (typeof event.data === "string") {
       let frame;
       try {
@@ -54,6 +55,10 @@ function socketTransport(sessionKey, handlers) {
         return;
       }
       if (frame?.type === "attached") handlers.onAttached?.(frame);
+      else if (frame?.type === "fit") {
+        const valid = Number.isSafeInteger(frame.generation) && frame.generation >= 0;
+        handlers.onFit?.(frame.available === true && valid ? frame.generation : null);
+      }
       else if (frame?.type === "exit") handlers.onExit?.(frame.status);
       else if (frame?.type === "end") handlers.onEnd?.(frame.reason);
       return;
@@ -63,10 +68,14 @@ function socketTransport(sessionKey, handlers) {
   ws.addEventListener("close", (event) => {
     if (!closed) handlers.onClose?.(event);
   });
-  ws.addEventListener("error", () => handlers.onError?.());
+  ws.addEventListener("error", () => { if (!closed) handlers.onError?.(); });
   return {
     sendInput: (text) => send({ type: "input", data: encodeInput(text) }),
-    resize: (columns, rows) => send({ type: "resize", columns, rows }),
+    resize(columns, rows, generation) {
+      const frame = { type: "resize", columns, rows };
+      if (generation != null) Object.assign(frame, { fit: true, generation });
+      send(frame);
+    },
     close() {
       closed = true;
       try {
@@ -463,6 +472,17 @@ async function openSessionSwitcher(params) {
 
 function terminalPage(params) {
   const sessionKey = params.key;
+  // Server events refresh the title and actions. Replacing the canvas on each
+  // refresh would leave its previous socket alive and lose the user's fit choice.
+  let page = null;
+  const label = t("terminal_fit_window");
+  const fitButton = textButton(h("span", { text: label }), null, {
+    iconName: "ic_monitor", className: "zt-term-fit",
+  });
+  fitButton.title = label;
+  fitButton.setAttribute("aria-label", label);
+  fitButton.hidden = true;
+  const updateActions = terminalActions(params, fitButton);
   return mountPage(async () => {
     const b = backend();
     const sessions = await b.listSessions();
@@ -484,28 +504,24 @@ function terminalPage(params) {
         : Promise.resolve(false),
     ]);
     const title = env?.name ?? (host ? (host.name || sshEndpoint(host)) : t("terminal"));
-    aiReady = aiAvailable;
     setTopbarTitle(title);
-    setTopbarActions(buildTopbarActions(params, session));
+    setTopbarActions(updateActions(session, aiAvailable));
     renderShell();
-    return buildTerminalDom({ session, env, host, params });
+    page ??= buildTerminalDom({ session, env, host, params, fitButton });
+    return page;
   });
 }
 
-let aiReady = false;
-
-function buildTopbarActions(params, session) {
-  const wrap = h("div", { class: "zt-topbar-actions-inner" });
-  if (aiReady) {
-    const aiBtn = h("button", {
-      class: "icon-button", type: "button",
-      attrs: { "aria-label": t("ai_assistant") },
-    }, appIcon("ic_ai"));
-    aiBtn.addEventListener("click", () => {
-      openAiPanel(params.key);
-    });
-    wrap.append(aiBtn);
-  }
+// Keep the focused controls mounted across server updates. The menu still needs
+// the current running program when it asks for confirmation to close a session.
+function terminalActions(params, fitButton) {
+  let currentSession;
+  const wrap = h("div", { class: "zt-topbar-actions-inner" }, fitButton);
+  const aiBtn = h("button", {
+    class: "icon-button", type: "button",
+    attrs: { "aria-label": t("ai_assistant") },
+  }, appIcon("ic_ai"));
+  aiBtn.addEventListener("click", () => openAiPanel(params.key));
   const sessionsBtn = h("button", {
     class: "icon-button", type: "button",
     attrs: { "aria-label": t("sessions") },
@@ -515,12 +531,17 @@ function buildTopbarActions(params, session) {
     class: "icon-button", type: "button",
     attrs: { "aria-label": t("more_options") },
   }, appIcon("ic_more_vert"));
-  moreBtn.addEventListener("click", () => openTerminalMenu(params, session));
+  moreBtn.addEventListener("click", () => openTerminalMenu(params, currentSession, aiBtn.isConnected));
   wrap.append(sessionsBtn, moreBtn);
-  return wrap;
+  return (session, aiAvailable) => {
+    currentSession = session;
+    if (aiAvailable && !aiBtn.parentNode) sessionsBtn.before(aiBtn);
+    if (!aiAvailable) aiBtn.remove();
+    return wrap;
+  };
 }
 
-async function openTerminalMenu(params, session) {
+async function openTerminalMenu(params, session, aiReady) {
   const b = backend();
   const items = [];
   if (aiReady) {
@@ -630,7 +651,7 @@ const wakeLock = (() => {
 let lastTerm = null;
 let lastTransport = null;
 
-function buildTerminalDom({ session, env, host, params }) {
+function buildTerminalDom(context) {
   const page = h("div", { class: "zt-page zt-terminal-page" });
   const termHost = h("div", { class: "zt-terminal-host" });
   const statusStrip = h("div", { class: "zt-term-status" });
@@ -638,11 +659,13 @@ function buildTerminalDom({ session, env, host, params }) {
   const keysRow = h("div", { class: "zt-extra-keys" });
   page.append(termHost, statusStrip, sshStrip, keysRow);
 
-  requestAnimationFrame(() => attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env, host, params }));
+  requestAnimationFrame(() => {
+    if (termHost.isConnected) attachTerminal(termHost, statusStrip, sshStrip, keysRow, context);
+  });
   return page;
 }
 
-function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env, host, params }) {
+function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env, host, params, fitButton }) {
   const b = backend();
   const isMock = typeof b.terminalScript === "function";
   const encoder = new TextEncoder();
@@ -680,6 +703,13 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
   let ended = false;
   let reconnectTimer = null;
   let reconnectAttempts = 0;
+  let fitGeneration = null;
+  let hasGrid = false;
+
+  function offerFit(generation) {
+    fitGeneration = generation;
+    fitButton.hidden = ended || generation == null || !hasGrid;
+  }
 
   function setStatus(text, { tone = "", action } = {}) {
     statusStrip.replaceChildren();
@@ -696,6 +726,7 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
 
   function showEnded(kind) {
     ended = true;
+    offerFit(null);
     const btn = textButton(t("close"), () => navigate(fromPath(params.query?.from)), { tone: "primary" });
     setStatus(kind === "overflowed" ? t("term_overflowed") : t("session_ended"), { tone: "is-ended", action: btn });
   }
@@ -707,7 +738,9 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
     onAttached() {
       reconnectAttempts = 0;
       setStatus("");
+      fitAndResize(transportRef.current);
     },
+    onFit: offerFit,
     onExit(status) {
       term.write(`\r\n\x1b[90m[${t("process_exited", status ?? "?")}]\x1b[0m\r\n`);
       showEnded("exit");
@@ -733,10 +766,6 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
       scheduleReconnect();
     },
   };
-  if (!isMock) {
-    // socketTransport was constructed with an empty handlers bag; rebind by
-    // recreating is wasteful — instead the transport accepts handlers late.
-  }
 
   function reconnectButton() {
     return textButton(t("ssh_reconnect"), () => {
@@ -748,6 +777,7 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
   }
 
   function scheduleReconnect() {
+    offerFit(null);
     if (reconnectTimer || ended) return;
     const delay = Math.min(8000, 1000 * 2 ** reconnectAttempts);
     reconnectAttempts += 1;
@@ -761,6 +791,7 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
   // every reconnect go through it so the snapshot always replays cleanly. The
   // socket binds handlers at construction; the mock takes them late.
   function attach() {
+    offerFit(null);
     transportRef.current?.close();
     const tr = isMock ? mockTransport(session.key) : socketTransport(session.key, handlers);
     if (isMock) {
@@ -778,15 +809,28 @@ function attachTerminal(termHost, statusStrip, sshStrip, keysRow, { session, env
   // input
   term.onData((data) => transportRef.current?.sendInput(data));
 
-  // sizing
-  function fitAndResize(tr) {
+  // Only a click requests control. An automatic report can follow a previous
+  // click, but must never reclaim the session after the phone returns.
+  function fitAndResize(tr, generation) {
+    // FitAddon clamps an empty viewport to two columns and one row. During
+    // rotation or minimization keep the last grid until both axes are measurable.
     try {
-      fit.fit();
+      const size = fit.proposeDimensions();
+      hasGrid = size && Number.isInteger(size.cols) && Number.isInteger(size.rows)
+        && size.cols > 2 && size.rows > 1 && size.cols <= 1000 && size.rows <= 1000;
+      if (hasGrid) fit.fit();
     } catch (_) {
-      // hidden container — retry on next resize
+      hasGrid = false;
     }
-    tr?.resize?.(term.cols, term.rows);
+    offerFit(fitGeneration);
+    if (hasGrid) tr?.resize(term.cols, term.rows, generation);
   }
+  fitButton.addEventListener("click", () => {
+    const tr = transportRef.current;
+    if (fitButton.hidden || !tr?.ready || ended) return;
+    fitAndResize(tr, fitGeneration);
+    term.focus();
+  });
   const ro = new ResizeObserver(() => fitAndResize(transportRef.current));
   ro.observe(termHost);
 

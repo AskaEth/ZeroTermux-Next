@@ -193,6 +193,13 @@ export function renderShell() {
       navItem({ path: d.path, icon: d.icon, label: d.label(), active: destinationActive(d.match) })),
   );
 
+  // A live page can update the title and actions in place. Reparenting the same
+  // controls would drop keyboard focus on every server notification.
+  if (topbarActions && topbar.contains(topbarActions)) {
+    topbarActions = null;
+    return;
+  }
+
   const backBtn = h("button", {
     class: "icon-button zt-topbar-back",
     type: "button",

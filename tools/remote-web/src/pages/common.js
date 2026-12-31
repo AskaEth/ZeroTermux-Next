@@ -395,7 +395,8 @@ export function mountPage(render, { into = null, stillHere = null } = {}) {
     Promise.resolve()
       .then(render)
       .then((node) => {
-        if (!current()) return;
+        // A live page may update in place. Detaching it here would lose focus.
+        if (!current() || (node && node === view.firstChild)) return;
         view.replaceChildren(node ?? h("div"));
         scroller.scrollTop = top;
       })

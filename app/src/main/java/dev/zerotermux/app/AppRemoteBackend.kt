@@ -7,11 +7,13 @@ import dev.zerotermux.environment.data.RuntimeProfiles
 import dev.zerotermux.environment.data.RealEnvironmentBackend
 import dev.zerotermux.environment.profileFor
 import dev.zerotermux.remote.RemoteBackend
+import dev.zerotermux.remote.RemoteFitAvailability
 import dev.zerotermux.remote.RemoteObserverEnd
 import dev.zerotermux.remote.RemoteSession
 import dev.zerotermux.remote.RemoteTerminalObserver
 import dev.zerotermux.remote.RemoteTerminalSize
 import dev.zerotermux.plugins.region.RegionCallOrigin
+import dev.zerotermux.terminal.FitAvailability
 import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.SessionObserver
 import dev.zerotermux.terminal.SessionObserverEnd
@@ -22,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -124,8 +127,16 @@ internal class AppRemoteBackend(
             }
         }
 
-        override fun resize(size: RemoteTerminalSize) =
-            observer.resize(TerminalSize(size.columns, size.rows))
+        override val fitAvailability: Flow<RemoteFitAvailability>
+            get() = observer.fitAvailability.map {
+                when (it) {
+                    FitAvailability.Unavailable -> RemoteFitAvailability.Unavailable
+                    is FitAvailability.Available -> RemoteFitAvailability.Available(it.generation)
+                }
+            }
+
+        override fun resize(size: RemoteTerminalSize, fit: Boolean, fitGeneration: Long?) =
+            observer.resize(TerminalSize(size.columns, size.rows), fit, fitGeneration)
 
         override fun close() = observer.close()
 

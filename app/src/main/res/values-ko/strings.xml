@@ -376,6 +376,7 @@
     <string name="more_options">더보기</string>
     <string name="show_keyboard">키보드 표시</string>
     <string name="hide_keyboard">키보드 숨기기</string>
+    <string name="terminal_fit_window">창에 맞추기</string>
     <string name="reset_terminal">터미널 초기화</string>
     <string name="keep_screen_on">화면 켜짐 유지</string>
     <string name="ime_composition">입력 중인 텍스트 표시</string>
