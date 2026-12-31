@@ -1002,12 +1002,15 @@ internal object PluginScriptRunner {
      * app may not signal (EPERM) leaves nothing to stop, so neither is reported.
      */
     private fun signal(pids: Collection<Long>, signal: Int, groups: Collection<Long> = emptyList()) {
-        for (target in pids.map { it.toInt() } + groups.map { -it.toInt() }) deliver(target, signal)
+        // A host test can restore the device callback while an asynchronous
+        // cleanup is still finishing. Keep one sender for the whole batch.
+        val sender = sendSignal
+        for (target in pids.map { it.toInt() } + groups.map { -it.toInt() }) deliver(target, signal, sender)
     }
 
-    private fun deliver(target: Int, signal: Int) {
+    private fun deliver(target: Int, signal: Int, sender: (Int, Int) -> Unit = sendSignal) {
         try {
-            sendSignal(target, signal)
+            sender(target, signal)
         } catch (e: ErrnoException) {
             if (e.errno != OsConstants.ESRCH && e.errno != OsConstants.EPERM) throw IOException(e)
         }
