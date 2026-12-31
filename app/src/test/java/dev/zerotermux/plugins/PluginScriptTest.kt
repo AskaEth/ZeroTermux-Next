@@ -2048,10 +2048,10 @@ class PluginScriptTest {
             requestJson(PluginKind.Action),
         )
         delay(300)
-        val started = System.currentTimeMillis()
+        val startedNanos = System.nanoTime()
         call.cancel()
         assertEquals(BackgroundScriptResult.Cancelled, call.await())
-        val elapsed = System.currentTimeMillis() - started
+        val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos)
         assertTrue(
             "cancel returned after ${elapsed}ms, before the ${PluginScriptProtocol.CANCEL_GRACE_MS}ms grace",
             elapsed >= PluginScriptProtocol.CANCEL_GRACE_MS - 1_000,
