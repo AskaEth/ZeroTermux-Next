@@ -20,6 +20,11 @@ import kotlinx.coroutines.withTimeout
  *
  *   adb shell am instrument -w dev.zerotermux.test/dev.zerotermux.terminal.NativeChecksInstrumentation
  *
+ * Use `-e check ime` on an unlocked emulator to exercise a dropped keyboard
+ * request and cancellation in a real window, independently of the installed IME.
+ * Run `-e check review` once with TalkBack off and once with it on to cover
+ * provider focus across review and live output.
+ *
  * The environment-clone pipeline check runs instead when `-e check clone` is
  * passed; it is far heavier than the native checks and needs real environments
  * installed, so it never runs by default:
@@ -59,6 +64,24 @@ class NativeChecksInstrumentation : Instrumentation() {
 
     override fun onStart() {
         when (arguments?.getString("check")) {
+            "review" -> finishChecks(
+                listOfNotNull(
+                    runCatching { ReviewFocusCheck.run(this) }
+                        .onFailure { Log.e(TAG, "Review focus check failed", it) }
+                        .exceptionOrNull(),
+                ),
+                "review checks passed",
+                "review checks failed",
+            )
+            "ime" -> finishChecks(
+                listOfNotNull(
+                    runCatching { ImeShowCheck.run(this) }
+                        .onFailure { Log.e(TAG, "IME check failed", it) }
+                        .exceptionOrNull(),
+                ),
+                "IME checks passed",
+                "IME checks failed",
+            )
             "cloneclean" -> {
                 val ids = arguments?.getString("cloneIds").orEmpty()
                     .split(',')
