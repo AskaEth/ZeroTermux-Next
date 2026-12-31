@@ -1,5 +1,7 @@
 package dev.zerotermux.files.data
 
+import dev.zerotermux.files.ConflictChoice
+import dev.zerotermux.files.FileEntry
 import dev.zerotermux.files.FileFailure
 import dev.zerotermux.files.FileKind
 import dev.zerotermux.files.FileOperationException
@@ -10,6 +12,10 @@ import dev.zerotermux.ssh.SshHost
 import dev.zerotermux.ssh.SshIdentity
 import dev.zerotermux.ssh.SshKey
 import dev.zerotermux.ssh.data.SshConnector
+import dev.zerotermux.ssh.data.SshDirectoryEntry
+import dev.zerotermux.ssh.data.SshFileAttributes
+import dev.zerotermux.ssh.data.SshFileKind
+import dev.zerotermux.ssh.data.SshFileStore
 import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.nio.file.Files
@@ -267,6 +273,8 @@ class SftpFileSystemTest {
 
             val perms = Files.getPosixFilePermissions(target)
             assertTrue(PosixFilePermission.OWNER_EXECUTE in perms)
+            assertTrue(fs.stat(target.toString())!!.executable)
+            assertTrue(fs.list(root.toString()).single { it.name == "big.bin" }.executable)
 
             val received = ByteArrayOutputStream()
             val readBytes = fs.read(target.toString()) { bytes, count ->
@@ -395,6 +403,92 @@ class SftpFileSystemTest {
             assertEquals(FileFailure.Connection, e.failure)
         }
         assertEquals(1, disconnectCount.get())
+    }
+
+    @Test
+    fun `stat and list decode owner execute bit only for regular files`() = runBlocking {
+        val fixtures = linkedMapOf(
+            "exec.sh" to (SshFileAttributes(SshFileKind.File, 12L, 14_000L, 0x81ed) to true),       // 0100755
+            "owner-exec.sh" to (SshFileAttributes(SshFileKind.File, 12L, 14_000L, 0x81c0) to true), // 0100700
+            "plain.txt" to (SshFileAttributes(SshFileKind.File, 12L, 14_000L, 0x81a4) to false),    // 0100644
+            "group-exec.sh" to (SshFileAttributes(SshFileKind.File, 12L, 14_000L, 0x8188) to false), // 0100610
+            "no-owner.sh" to (SshFileAttributes(SshFileKind.File, 12L, 14_000L, 0x81ad) to false),  // 0100655
+            "no-perms.txt" to (SshFileAttributes(SshFileKind.File, 12L, 14_000L, null) to false),
+            "dir" to (SshFileAttributes(SshFileKind.Directory, null, 14_000L, 0x41ed) to false),    // 0040755
+            "link" to (SshFileAttributes(SshFileKind.Link, null, 14_000L, 0xa1ff) to false),        // 0120777
+            "fifo" to (SshFileAttributes(SshFileKind.Other, null, 14_000L, 0x11ed) to false),       // 0010755
+        )
+        val payload = "test-content".toByteArray(Charsets.UTF_8)
+        val store = object : SshFileStore {
+            override suspend fun stat(path: String): Long? = fixtures[path.removePrefix("/")]?.first?.sizeBytes
+            override suspend fun read(path: String, maxBytes: Long): ByteArray? = payload
+            override suspend fun write(path: String, data: ByteArray) = Unit
+            override suspend fun makeDirectories(path: String) = Unit
+            override val renameReplacesExisting: Boolean = true
+            override suspend fun rename(path: String, target: String) = Unit
+            override suspend fun remove(path: String) = Unit
+            override suspend fun realpath(path: String): String = "/"
+            override suspend fun list(directory: String): List<SshDirectoryEntry> =
+                fixtures.map { (name, pair) -> SshDirectoryEntry(name, pair.first) }
+            override suspend fun lstat(path: String): SshFileAttributes? = fixtures[path.removePrefix("/")]?.first
+            override suspend fun statAttributes(path: String): SshFileAttributes? = null
+            override suspend fun readlink(path: String): String = "dest"
+            override suspend fun symlink(path: String, target: String) = Unit
+            override suspend fun mkdir(path: String) = Unit
+            override suspend fun rmdir(path: String) = Unit
+            override suspend fun setExecutable(path: String, executable: Boolean) = Unit
+            override suspend fun read(path: String, sink: suspend (ByteArray, Int) -> Unit): Long {
+                sink(payload, payload.size)
+                return payload.size.toLong()
+            }
+            override suspend fun write(path: String, source: suspend (suspend (ByteArray, Int) -> Unit) -> Unit) = Unit
+        }
+        val fs = SftpFileSystem(store)
+
+        val listed = fs.list("/").associateBy { it.name }
+        for ((name, pair) in fixtures) {
+            val expected = pair.second
+            assertEquals("list executable mismatch for $name", expected, listed.getValue(name).executable)
+            assertEquals("stat executable mismatch for $name", expected, fs.stat("/$name")!!.executable)
+        }
+
+        val writtenExec = mutableMapOf<String, Boolean>()
+        val target = object : FileSystem {
+            override val top: String = "/"
+            override suspend fun start(): String = "/"
+            override suspend fun list(directory: String): List<FileEntry> = emptyList()
+            override suspend fun stat(path: String): FileEntry? = null
+            override suspend fun makeDirectory(path: String) = Unit
+            override suspend fun rename(path: String, target: String) = Unit
+            override suspend fun delete(path: String, onRemoved: (String) -> Unit) = Unit
+            override suspend fun removeFile(path: String, noFollowFrom: String?) = Unit
+            override suspend fun removeEmptyDirectory(path: String, noFollowFrom: String?) = Unit
+            override suspend fun makeLink(path: String, target: String) = Unit
+            override suspend fun read(path: String, sink: suspend (ByteArray, Int) -> Unit): Long = 0L
+            override suspend fun write(
+                path: String,
+                executable: Boolean,
+                source: suspend (suspend (ByteArray, Int) -> Unit) -> Unit,
+            ) {
+                source { _, _ -> }
+                writtenExec[path] = executable
+            }
+        }
+        val filesToCopy = listOf("/exec.sh", "/owner-exec.sh", "/plain.txt", "/group-exec.sh", "/no-owner.sh", "/no-perms.txt")
+        val result = copyEntries(fs, filesToCopy, target, "/dst", { ConflictChoice.Replace }, {})
+        assertEquals(null, result.failure)
+        assertEquals(filesToCopy.size, result.completed)
+        assertEquals(
+            mapOf(
+                "/dst/exec.sh" to true,
+                "/dst/owner-exec.sh" to true,
+                "/dst/plain.txt" to false,
+                "/dst/group-exec.sh" to false,
+                "/dst/no-owner.sh" to false,
+                "/dst/no-perms.txt" to false,
+            ),
+            writtenExec,
+        )
     }
 
     private fun createTempDir(prefix: String): Path =

@@ -1,6 +1,8 @@
 package dev.zerotermux.files.data
 
 import dev.zerotermux.runtime.TEST_TERMUX_APP
+import dev.zerotermux.files.ConflictChoice
+import dev.zerotermux.files.FileEntry
 import dev.zerotermux.files.FileFailure
 import dev.zerotermux.files.FileKind
 import dev.zerotermux.files.FileOperationException
@@ -144,6 +146,99 @@ class SuFileSystemTest {
         assertEquals(1, entries.size)
         assertEquals("/sdcard", entries[0].path)
         assertTrue(entries[0].mountPoint)
+    }
+
+    @Test
+    fun statAndListDecodeOwnerExecuteBitOnlyForRegularFiles() = runBlocking {
+        val fixtures = linkedMapOf(
+            "exec.sh" to ("81ed|12|14" to true),        // 0100755: regular file, owner+group+other exec
+            "owner-exec.sh" to ("81c0|12|14" to true),  // 0100700: regular file, owner exec only
+            "plain.txt" to ("81a4|12|14" to false),     // 0100644: regular file, not exec
+            "group-exec.sh" to ("8188|12|14" to false), // 0100610: regular file, group exec only
+            "no-owner.sh" to ("81ad|12|14" to false),   // 0100655: regular file, group+other exec only
+            "dir" to ("41ed|4096|14" to false),         // 0040755: directory
+            "link" to ("a1ff|4|14" to false),           // 0120777: symlink
+            "fifo" to ("11ed|0|14" to false),           // 0010755: special file
+        )
+        val listReply = ByteArrayOutputStream().apply {
+            fun writeStr(s: String) {
+                write(s.toByteArray(Charsets.UTF_8))
+                write(0)
+            }
+            writeStr("")
+            for ((name, metaAndExpected) in fixtures) {
+                writeStr(metaAndExpected.first)
+                writeStr(name)
+                if (name == "link") {
+                    writeStr("dest")
+                    writeStr("0")
+                }
+            }
+        }.toByteArray()
+
+        val payload = "test-content".toByteArray(Charsets.UTF_8)
+        val runner = RecordingRunner(
+            onRun = { spec ->
+                val cmd = commandLine(spec)
+                if (" ls " in cmd) {
+                    SuCommandResult(true, false, 0, listReply, "")
+                } else {
+                    val name = cmd.trim().substringAfterLast('/')
+                    val meta = fixtures.getValue(name).first
+                    val reply = if (name == "link") "\u0000$meta\u0000dest\u00000\u0000" else "\u0000$meta\u0000"
+                    SuCommandResult(true, false, 0, reply.toByteArray(Charsets.UTF_8), "")
+                }
+            },
+            onStreamRead = { _, sink ->
+                sink(payload, payload.size)
+                SuReadResult(true, false, 0, payload.size.toLong(), "", complete = true)
+            },
+        )
+        val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
+
+        val listed = fs.list("/").associateBy { it.name }
+        for ((name, metaAndExpected) in fixtures) {
+            val expected = metaAndExpected.second
+            assertEquals("list executable mismatch for $name", expected, listed.getValue(name).executable)
+            assertEquals("stat executable mismatch for $name", expected, fs.stat("/$name")!!.executable)
+        }
+
+        val writtenExec = mutableMapOf<String, Boolean>()
+        val target = object : FileSystem {
+            override val top: String = "/"
+            override suspend fun start(): String = "/"
+            override suspend fun list(directory: String): List<FileEntry> = emptyList()
+            override suspend fun stat(path: String): FileEntry? = null
+            override suspend fun makeDirectory(path: String) = Unit
+            override suspend fun rename(path: String, target: String) = Unit
+            override suspend fun delete(path: String, onRemoved: (String) -> Unit) = Unit
+            override suspend fun removeFile(path: String, noFollowFrom: String?) = Unit
+            override suspend fun removeEmptyDirectory(path: String, noFollowFrom: String?) = Unit
+            override suspend fun makeLink(path: String, target: String) = Unit
+            override suspend fun read(path: String, sink: suspend (ByteArray, Int) -> Unit): Long = 0L
+            override suspend fun write(
+                path: String,
+                executable: Boolean,
+                source: suspend (suspend (ByteArray, Int) -> Unit) -> Unit,
+            ) {
+                source { _, _ -> }
+                writtenExec[path] = executable
+            }
+        }
+        val filesToCopy = listOf("/exec.sh", "/owner-exec.sh", "/plain.txt", "/group-exec.sh", "/no-owner.sh")
+        val result = copyEntries(fs, filesToCopy, target, "/dst", { ConflictChoice.Replace }, {})
+        assertNull(result.failure)
+        assertEquals(filesToCopy.size, result.completed)
+        assertEquals(
+            mapOf(
+                "/dst/exec.sh" to true,
+                "/dst/owner-exec.sh" to true,
+                "/dst/plain.txt" to false,
+                "/dst/group-exec.sh" to false,
+                "/dst/no-owner.sh" to false,
+            ),
+            writtenExec,
+        )
     }
 
     private fun withReply(reply: String) = SuFileSystem.phone(

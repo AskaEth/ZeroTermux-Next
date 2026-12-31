@@ -317,6 +317,7 @@ internal class SuFileSystem private constructor(
                 linkTarget = linkTarget,
                 linkToDirectory = linkToDirectory,
                 mountPoint = mountMatcher(entryPath),
+                executable = parsedMeta.executable,
             )
         }
         return entries
@@ -348,6 +349,7 @@ internal class SuFileSystem private constructor(
             linkTarget = linkTarget,
             linkToDirectory = linkToDirectory,
             mountPoint = mountMatcher(path),
+            executable = parsedMeta.executable,
         )
     }
 
@@ -363,6 +365,8 @@ internal class SuFileSystem private constructor(
         private const val DEFAULT_TIMEOUT_MS = 15_000L
         private const val DELETE_TIMEOUT_MS = 60_000L
         private const val STREAM_IDLE_TIMEOUT_MS = 30_000L
+        // Align with LocalFileSystem: POSIX owner-execute bit (0100 octal).
+        private const val OWNER_EXECUTE_BIT = 0x40
 
         fun phone(
             context: Context,
@@ -469,6 +473,7 @@ internal class SuFileSystem private constructor(
             val kind: FileKind,
             val sizeBytes: Long?,
             val modifiedAtMs: Long?,
+            val executable: Boolean,
         )
 
         internal fun parseStatMeta(meta: String): StatMeta? {
@@ -487,6 +492,7 @@ internal class SuFileSystem private constructor(
                 kind = kind,
                 sizeBytes = size,
                 modifiedAtMs = mtimeSec.takeIf { it > 0 }?.times(1000L),
+                executable = kind == FileKind.File && (modeHex and OWNER_EXECUTE_BIT) != 0,
             )
         }
 

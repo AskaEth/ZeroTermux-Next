@@ -236,6 +236,7 @@ internal class SftpFileSystem(
                 false
             }
         }
+        val executable = kind == FileKind.File && ((attrs.permissions ?: 0) and OWNER_EXECUTE_BIT) != 0
         return FileEntry(
             name = name,
             path = path,
@@ -245,6 +246,7 @@ internal class SftpFileSystem(
             linkTarget = linkTarget,
             linkToDirectory = linkToDirectory,
             mountPoint = false,
+            executable = executable,
         )
     }
 
@@ -317,5 +319,10 @@ internal class SftpFileSystem(
         SshFileKind.File -> FileKind.File
         SshFileKind.Link -> FileKind.Link
         SshFileKind.Other -> FileKind.Other
+    }
+
+    private companion object {
+        // Align with LocalFileSystem: POSIX owner-execute bit (0100 octal).
+        const val OWNER_EXECUTE_BIT = 0x40
     }
 }
