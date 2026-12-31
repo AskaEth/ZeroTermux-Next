@@ -31,7 +31,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -68,6 +72,14 @@ internal class AppUpdateManager(
     private var activeRelease: AppRelease? = null
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
+
+    /**
+     * Serializes download attempts: a cancelled fetch can keep draining after its job is
+     * cancelled, and the next attempt must not touch the cache files until that cleanup
+     * has finished. Waiting on the lock is itself cancellable, so a queued attempt that
+     * is cancelled before it starts never touches the files at all.
+     */
+    private val downloadMutex = Mutex()
 
     init {
         if (repairMode.value == null) evaluate(catalogState.value)
@@ -128,39 +140,46 @@ internal class AppUpdateManager(
         val target = apkFileFor(release)
         _state.value = AppUpdate.Downloading(0L, release.sizeBytes)
         downloadJob = scope.launch(dispatcher) {
-            updateCacheDir.mkdirs()
-            val request = DownloadRequest(
-                path = path,
-                sha256 = release.sha256,
-                size = release.sizeBytes,
-            )
-            val result = try {
-                fetch(siteList, request, target) { done, total ->
-                    if (_state.value is AppUpdate.Downloading) {
-                        _state.value = AppUpdate.Downloading(done, total)
+            downloadMutex.withLock {
+                updateCacheDir.mkdirs()
+                val request = DownloadRequest(
+                    path = path,
+                    sha256 = release.sha256,
+                    size = release.sizeBytes,
+                )
+                val result = try {
+                    fetch(siteList, request, target) { done, total ->
+                        if (coroutineContext.isActive && _state.value is AppUpdate.Downloading) {
+                            _state.value = AppUpdate.Downloading(done, total)
+                        }
                     }
-                }
-            } catch (e: CancellationException) {
-                deleteDownloadArtifacts(target)
-                throw e
-            }
-            if (activeRelease != release) {
-                deleteDownloadArtifacts(target)
-                return@launch
-            }
-            _state.value = when (result) {
-                is DownloadResult.Success -> verifyDownloadedFile(result.file, release)
-                is DownloadResult.Cancelled -> {
+                } catch (e: CancellationException) {
                     deleteDownloadArtifacts(target)
-                    AppUpdate.Available(release)
+                    throw e
                 }
-                is DownloadResult.ChecksumMismatch -> {
+                if (!coroutineContext.isActive || activeRelease != release) {
                     deleteDownloadArtifacts(target)
-                    AppUpdate.Failed(AppUpdateFailure.Verify)
+                    return@withLock
                 }
-                is DownloadResult.InsufficientSpace -> AppUpdate.Failed(AppUpdateFailure.Space)
-                is DownloadResult.NoProgress -> AppUpdate.Failed(AppUpdateFailure.NoProgress)
-                is DownloadResult.IoError -> AppUpdate.Failed(AppUpdateFailure.Failed)
+                val next = when (result) {
+                    is DownloadResult.Success -> verifyDownloadedFile(result.file, release)
+                    is DownloadResult.Cancelled -> {
+                        deleteDownloadArtifacts(target)
+                        AppUpdate.Available(release)
+                    }
+                    is DownloadResult.ChecksumMismatch -> {
+                        deleteDownloadArtifacts(target)
+                        AppUpdate.Failed(AppUpdateFailure.Verify)
+                    }
+                    is DownloadResult.InsufficientSpace -> AppUpdate.Failed(AppUpdateFailure.Space)
+                    is DownloadResult.NoProgress -> AppUpdate.Failed(AppUpdateFailure.NoProgress)
+                    is DownloadResult.IoError -> AppUpdate.Failed(AppUpdateFailure.Failed)
+                }
+                // Verification suspends; a cancel or catalog change that landed meanwhile
+                // must win over this attempt's late result.
+                _state.update { state ->
+                    if (coroutineContext.isActive && state is AppUpdate.Downloading) next else state
+                }
             }
         }
     }
@@ -264,8 +283,10 @@ internal class AppUpdateManager(
             }
         }
 
+    // Content-keyed so a same-versionCode release with a different digest never shares
+    // files; retrying the same release keeps the name so the downloader can resume `.part`.
     private fun apkFileFor(release: AppRelease): File =
-        File(updateCacheDir, "zerotermux-update-${release.versionCode}.apk")
+        File(updateCacheDir, "zerotermux-update-${release.versionCode}-${release.sha256}.apk")
 
     private fun deleteDownloadArtifacts(target: File) {
         target.delete()
