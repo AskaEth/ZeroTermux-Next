@@ -774,10 +774,19 @@ internal suspend fun fetchBootstrapArchive(
  */
 private fun bootstrapPackages(app: Context): List<BootstrapSource>? {
     if (DownloadSite.all(app).isEmpty()) return null
-    val cached = CatalogStore.readCache(
-        CatalogRepository.cacheDir(app),
-        BuildConfig.CATALOG_PUBLIC_KEY,
-    ) ?: return null
+    return readBootstrapPackages(
+        cacheDir = CatalogRepository.cacheDir(app),
+        baselineDir = CatalogRepository.baselineDir(app),
+        publicKey = BuildConfig.CATALOG_PUBLIC_KEY,
+    )
+}
+
+internal fun readBootstrapPackages(
+    cacheDir: File,
+    baselineDir: File,
+    publicKey: String,
+): List<BootstrapSource>? {
+    val cached = CatalogStore.readCache(cacheDir, publicKey, baselineDir) ?: return null
     return cached.catalog.items.filterIsInstance<BootstrapItem>().map { item ->
         BootstrapSource(
             url = item.url,

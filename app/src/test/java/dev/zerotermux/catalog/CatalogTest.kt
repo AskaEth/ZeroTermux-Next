@@ -435,6 +435,31 @@ class CatalogTest {
         assertNull(CatalogStore.readCache(dir, publicKeyBase64))
     }
 
+    @Test
+    fun readCacheRejectsOlderThanBaselineAndAllowsEqual() {
+        val cacheDir = temporaryFolder.newFolder("cache-rollback")
+        val baselineDir = temporaryFolder.newFolder("baseline-rollback")
+        val oldBytes = catalogBytes(basePluginItem(), generatedAt = 100)
+        assertTrue(CatalogStore.writeCache(cacheDir, oldBytes, sign(oldBytes), publicKeyBase64))
+
+        // Higher baseline in baselineDir rejects the older cache.
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 200))
+        assertNull(CatalogStore.readCache(cacheDir, publicKeyBase64, baselineDir))
+
+        // Equal generatedAt is accepted.
+        val equalBytes = catalogBytes(basePluginItem(), generatedAt = 200)
+        assertTrue(CatalogStore.writeCache(cacheDir, equalBytes, sign(equalBytes), publicKeyBase64))
+        assertEquals(200L, CatalogStore.readCache(cacheDir, publicKeyBase64, baselineDir)?.catalog?.generatedAt)
+
+        // Unmigrated legacy baseline in cacheDir also protects against older caches.
+        val legacyCacheDir = temporaryFolder.newFolder("cache-legacy")
+        val emptyBaselineDir = temporaryFolder.newFolder("baseline-empty")
+        assertTrue(CatalogStore.writeCache(legacyCacheDir, oldBytes, sign(oldBytes), publicKeyBase64))
+        assertTrue(CatalogStore.writeBaseline(legacyCacheDir, 200))
+        assertNull(CatalogStore.readCache(legacyCacheDir, publicKeyBase64, emptyBaselineDir))
+        assertNull(CatalogStore.readCache(legacyCacheDir, publicKeyBase64))
+    }
+
     /** A cache record as writeCache lays it out: signature line, then catalog bytes. */
     private fun catalogRecord(catalog: ByteArray, signature: String): ByteArray =
         (signature.toByteArray(Charsets.UTF_8) + byteArrayOf('\n'.code.toByte()) + catalog)

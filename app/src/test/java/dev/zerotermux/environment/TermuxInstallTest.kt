@@ -1,16 +1,22 @@
 package dev.zerotermux.environment
 
+import dev.zerotermux.catalog.data.CatalogStore
 import dev.zerotermux.common.deleteTree
 import dev.zerotermux.download.DownloadResult
 import dev.zerotermux.download.NetworkState
 import dev.zerotermux.environment.data.OFFLINE_INSTALL_LIMIT_MS
 import dev.zerotermux.environment.data.STALLED_DOWNLOAD_LIMIT_MS
 import dev.zerotermux.environment.data.TermuxInstaller
+import dev.zerotermux.environment.data.readBootstrapPackages
 import dev.zerotermux.environment.data.termuxEnvDir
 import dev.zerotermux.environment.data.toRootfsInstall
 import dev.zerotermux.runtime.data.TermuxBootstrap
 import java.io.File
 import java.nio.file.FileSystems
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
@@ -22,8 +28,11 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -588,6 +597,57 @@ class TermuxInstallTest {
         assertFalse(installer.installed(7))
         assertTrue(installer.installed(8))
         assertEquals(TermuxInstaller.State.Installed, installer.stateOf(8))
+    }
+
+    @Test
+    fun readBootstrapPackagesRejectsStaleCacheAgainstBaselineAndAllowsEqual() {
+        val cacheDir = temporaryFolder.newFolder("bootstrap-cache")
+        val baselineDir = temporaryFolder.newFolder("bootstrap-baseline")
+        val keyPair = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp384r1"))
+        }.generateKeyPair()
+        val publicKey = Base64.getEncoder().encodeToString(keyPair.public.encoded)
+        fun sign(bytes: ByteArray): String = Signature.getInstance("SHA384withECDSA").run {
+            initSign(keyPair.private)
+            update(bytes)
+            Base64.getEncoder().encodeToString(sign())
+        }
+        fun bootstrapCatalog(generatedAt: Long): ByteArray = JSONObject()
+            .put("schema", 1)
+            .put("generatedAt", generatedAt)
+            .put(
+                "items",
+                JSONArray().put(
+                    JSONObject()
+                        .put("kind", "bootstrap")
+                        .put("id", "termux-bootstrap-aarch64")
+                        .put("origin", "official")
+                        .put("version", "1.0")
+                        .put("url", "bootstrap/bootstrap-aarch64.zip")
+                        .put("sha256", "a".repeat(64))
+                        .put("size", 1024L),
+                ),
+            )
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+
+        val oldBytes = bootstrapCatalog(generatedAt = 100)
+        assertTrue(CatalogStore.writeCache(cacheDir, oldBytes, sign(oldBytes), publicKey))
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 200))
+        assertNull(readBootstrapPackages(cacheDir, baselineDir, publicKey))
+
+        val equalBytes = bootstrapCatalog(generatedAt = 200)
+        assertTrue(CatalogStore.writeCache(cacheDir, equalBytes, sign(equalBytes), publicKey))
+        val packages = readBootstrapPackages(cacheDir, baselineDir, publicKey)
+        assertEquals(1, packages?.size)
+        assertEquals("bootstrap/bootstrap-aarch64.zip", packages?.single()?.url)
+
+        // Unmigrated legacy baseline in cacheDir must also block older cached bootstrap metadata.
+        val legacyCacheDir = temporaryFolder.newFolder("bootstrap-legacy-cache")
+        val emptyBaselineDir = temporaryFolder.newFolder("bootstrap-empty-baseline")
+        assertTrue(CatalogStore.writeCache(legacyCacheDir, oldBytes, sign(oldBytes), publicKey))
+        assertTrue(CatalogStore.writeBaseline(legacyCacheDir, 200))
+        assertNull(readBootstrapPackages(legacyCacheDir, emptyBaselineDir, publicKey))
     }
 
     @Test

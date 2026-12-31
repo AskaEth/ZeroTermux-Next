@@ -214,11 +214,16 @@ internal object CatalogStore {
     }
 
     /**
-     * The last catalog [writeCache] verified and stored, or null when there is none or it
-     * no longer verifies. The signature is checked again on every read so a damaged or
-     * tampered cache file is never trusted.
+     * The last catalog [writeCache] verified and stored that is not older than the recorded
+     * rollback baseline across [baselineDir] and any unmigrated legacy baseline in [cacheDir],
+     * or null when there is none, it no longer verifies, or it predates the baseline. The
+     * signature is checked again on every read so a damaged or tampered cache file is never trusted.
      */
-    fun readCache(cacheDir: File, publicKeyBase64: String): CachedCatalog? {
+    fun readCache(
+        cacheDir: File,
+        publicKeyBase64: String,
+        baselineDir: File = cacheDir,
+    ): CachedCatalog? {
         val file = File(cacheDir, CACHE_FILE)
         if (!file.isFile || file.length() > MAX_CATALOG_BYTES + MAX_SIGNATURE_BYTES) return null
         val record = try {
@@ -233,7 +238,19 @@ internal object CatalogStore {
         if (catalogBytes.isEmpty() || catalogBytes.size > MAX_CATALOG_BYTES) return null
         if (!verifySignature(catalogBytes, signature, publicKeyBase64)) return null
         val catalog = parse(catalogBytes) ?: return null
+        val baseline = readEffectiveBaseline(cacheDir, baselineDir)
+        if (catalog.generatedAt < baseline) return null
         return CachedCatalog(catalog, file.lastModified())
+    }
+
+    /**
+     * Highest accepted `generatedAt` across [baselineDir] and any unmigrated legacy baseline
+     * still sitting in [cacheDir], so rollback protection holds even before migration succeeds.
+     */
+    fun readEffectiveBaseline(cacheDir: File, baselineDir: File = cacheDir): Long {
+        val current = readBaseline(baselineDir)
+        if (baselineDir.absolutePath == cacheDir.absolutePath) return current
+        return maxOf(current, readBaseline(cacheDir))
     }
 
     /**

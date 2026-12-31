@@ -19,8 +19,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
@@ -72,6 +75,8 @@ internal class CatalogRepository(
      * verified [Catalog] or `null` when unconfigured, unreachable, or signature verification fails.
      */
     suspend fun refreshAwait(): Catalog? {
+        // Honour caller cancellation before replacing any in-flight load.
+        currentCoroutineContext().ensureActive()
         val result = CompletableDeferred<Catalog?>()
         launchLoad(result)
         return result.await()
@@ -79,13 +84,23 @@ internal class CatalogRepository(
 
     private fun launchLoad(completion: CompletableDeferred<Catalog?>? = null) {
         job?.cancel()
-        job = scope.launch {
+        if (!scope.isActive) {
+            completion?.complete(null)
+            return
+        }
+        val next = scope.launch {
             var fresh: Catalog? = null
             try {
                 fresh = load()
             } finally {
                 completion?.complete(fresh)
             }
+        }
+        job = next
+        // invokeOnCompletion covers cancellation before the first dispatch and an already
+        // cancelled parent scope, where the coroutine body (and its finally block) never runs.
+        completion?.let { deferred ->
+            next.invokeOnCompletion { deferred.complete(null) }
         }
     }
 
@@ -96,15 +111,27 @@ internal class CatalogRepository(
         }
         val (cached, recordedBaseline) = withContext(dispatcher) {
             migrateBaselineIfNeeded()
-            val cached = CatalogStore.readCache(cacheDir, publicKey)
-            // A cache file that no longer verifies reads exactly like no cache; without
-            // this line an offline launch's Unreachable hides a corrupted record.
+            val recordedBaseline = CatalogStore.readEffectiveBaseline(cacheDir, baselineDir)
+            val cached = CatalogStore.readCache(cacheDir, publicKey, baselineDir)
+            // A cache file that no longer verifies or predates the rollback baseline reads
+            // exactly like no cache; without this line an offline launch's Unreachable hides it.
             if (cached == null && File(cacheDir, CatalogStore.CACHE_FILE).isFile) {
-                logWarn("cached catalog rejected: signature or contents failed verification")
+                logWarn(
+                    "cached catalog rejected: verification failed or older than baseline $recordedBaseline",
+                )
             }
-            cached to CatalogStore.readBaseline(baselineDir)
+            cached to recordedBaseline
         }
-        if (cached != null) _state.value = CatalogState.Ready(cached.catalog, cached.writtenAt)
+        if (cached != null) {
+            _state.value = CatalogState.Ready(cached.catalog, cached.writtenAt)
+        } else {
+            val current = _state.value
+            // If the baseline moved past an in-memory Ready catalog (for example after a
+            // migration or another write), drop the stale snapshot so offline fallback fails closed.
+            if (current is CatalogState.Ready && current.catalog.generatedAt < recordedBaseline) {
+                _state.value = CatalogState.Loading
+            }
+        }
         // Rollback protection: a catalog is only adopted when it is at least as new as the
         // newest generatedAt this device accepted — the cached catalog's, or the baseline
         // recorded on device when the cache itself is gone.
@@ -163,7 +190,13 @@ internal class CatalogRepository(
      * next site or an honest Unreachable.
      */
     private suspend fun fetchVerified(site: DownloadSite, minGeneratedAt: Long): VerifiedCatalog? = try {
-        val (bytes, sig) = fetchSite?.invoke(site) ?: fetchSitePair(site) ?: return null
+        // Distinguish an absent hook from an injected hook that intentionally returns null.
+        val pair = if (fetchSite != null) {
+            fetchSite.invoke(site)
+        } else {
+            fetchSitePair(site)
+        }
+        val (bytes, sig) = pair ?: return null
         if (!CatalogStore.verifySignature(bytes, sig, publicKey)) {
             logWarn("catalog signature verification failed for site ${site.rootUrl}")
             return null

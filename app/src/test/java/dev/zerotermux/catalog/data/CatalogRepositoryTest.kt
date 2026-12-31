@@ -3,21 +3,33 @@ package dev.zerotermux.catalog.data
 import dev.zerotermux.catalog.CatalogState
 import dev.zerotermux.catalog.RootfsItem
 import dev.zerotermux.download.DownloadSite
+import dev.zerotermux.download.data.SiteSelector
 import java.io.File
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
+import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -360,5 +372,342 @@ class CatalogRepositoryTest {
         failFetch = false
         val fresh = repository.refreshAwait()
         assertEquals(listOf("fresh"), fresh?.items?.filterIsInstance<RootfsItem>()?.map { it.id })
+    }
+
+    private class QueueDispatcher : CoroutineDispatcher() {
+        val jobs = ArrayDeque<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            jobs.addLast(block)
+        }
+        fun drain() {
+            while (jobs.isNotEmpty()) jobs.removeFirst().run()
+        }
+    }
+
+    @Test
+    fun refreshAwaitCompletesNullWhenPreemptedBeforeFirstDispatch() = runBlocking {
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val freshBytes = catalogBytes("fresh", generatedAt = 200)
+        var returnFresh = false
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { if (returnFresh) freshBytes to sign(freshBytes) else null },
+            dispatcher = queue,
+        )
+        queue.drain()
+
+        // Queue a refreshAwait, then immediately preempt it before its coroutine body runs.
+        val caller = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+        assertTrue(queue.jobs.isNotEmpty())
+        repository.refresh()
+        queue.drain()
+        yield()
+
+        assertTrue(caller.isCompleted)
+        assertNull(caller.await())
+        assertTrue(queue.jobs.isEmpty())
+
+        // Subsequent checks continue to work normally.
+        returnFresh = true
+        val next = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+        queue.drain()
+        yield()
+        assertTrue(next.isCompleted)
+        assertEquals(listOf("fresh"), next.await()?.items?.filterIsInstance<RootfsItem>()?.map { it.id })
+        repoScope.cancel()
+    }
+
+    @Test
+    fun refreshAwaitCompletesNullWhenRepositoryScopeIsCancelled() = runBlocking {
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { null },
+            dispatcher = queue,
+        )
+        queue.drain()
+        repoScope.cancel()
+
+        val caller = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+        assertTrue(caller.isCompleted)
+        assertNull(caller.await())
+        assertTrue(queue.jobs.isEmpty())
+    }
+
+    @Test
+    fun refreshAwaitPropagatesCallerCancellation() = runBlocking {
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { null },
+            dispatcher = queue,
+        )
+        queue.drain()
+
+        // Caller cancelled while awaiting completion.
+        val awaitingCaller = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+        assertFalse(awaitingCaller.isCompleted)
+        awaitingCaller.cancelAndJoin()
+        assertTrue(awaitingCaller.isCancelled)
+        queue.drain()
+
+        // Caller already cancelled before entering refreshAwait must throw without queueing work.
+        var caught: CancellationException? = null
+        val preCancelled = launch(start = CoroutineStart.UNDISPATCHED) {
+            cancel()
+            try {
+                repository.refreshAwait()
+                fail("expected CancellationException")
+            } catch (e: CancellationException) {
+                caught = e
+                throw e
+            }
+        }
+        assertTrue(preCancelled.isCancelled)
+        assertTrue(caught != null)
+        assertTrue(queue.jobs.isEmpty())
+        repoScope.cancel()
+    }
+
+    @Test
+    fun injectedNullFetchSiteDoesNotFallBackToNetwork() = runBlocking {
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val requestedUrls = mutableListOf<String>()
+        val selector = SiteSelector(
+            maxContentBytes = CatalogStore.MAX_CATALOG_BYTES,
+            dispatcher = queue,
+            openConnection = { url ->
+                requestedUrls += url
+                throw java.io.IOException("network disabled in test")
+            },
+        )
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { null },
+            selector = selector,
+            dispatcher = queue,
+        )
+        queue.drain()
+
+        assertTrue("injected null hook must not call SiteSelector: $requestedUrls", requestedUrls.isEmpty())
+        assertEquals(CatalogState.Unreachable, repository.state.value)
+        repoScope.cancel()
+    }
+
+    @Test
+    fun absentFetchSiteUsesSiteSelector() = runBlocking {
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val requestedUrls = mutableListOf<String>()
+        val selector = SiteSelector(
+            maxContentBytes = CatalogStore.MAX_CATALOG_BYTES,
+            dispatcher = queue,
+            openConnection = { url ->
+                requestedUrls += url
+                throw java.io.IOException("network disabled in test")
+            },
+        )
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = null,
+            selector = selector,
+            dispatcher = queue,
+        )
+        queue.drain()
+
+        assertTrue("absent fetchSite hook must use SiteSelector", requestedUrls.isNotEmpty())
+        assertEquals(CatalogState.Unreachable, repository.state.value)
+        repoScope.cancel()
+    }
+
+    @Test
+    fun offlineLoadRejectsCachedCatalogOlderThanPersistentBaseline() = runBlocking {
+        val oldBytes = catalogBytes("old", generatedAt = 100)
+        assertTrue(CatalogStore.writeCache(cacheDir, oldBytes, sign(oldBytes), publicKey))
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 200))
+
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { null },
+            dispatcher = queue,
+        )
+        queue.drain()
+
+        assertEquals(CatalogState.Unreachable, repository.state.value)
+        repoScope.cancel()
+    }
+
+    @Test
+    fun offlineLoadAcceptsCachedCatalogEqualToPersistentBaseline() = runBlocking {
+        val bytes = catalogBytes("equal", generatedAt = 200)
+        assertTrue(CatalogStore.writeCache(cacheDir, bytes, sign(bytes), publicKey))
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 200))
+
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { null },
+            dispatcher = queue,
+        )
+        queue.drain()
+
+        val state = repository.state.value as CatalogState.Ready
+        assertEquals(200L, state.catalog.generatedAt)
+        assertEquals(listOf("equal"), rootfsIds(state))
+        assertTrue(state.cachedAt != null)
+        repoScope.cancel()
+    }
+
+    @Test
+    fun failedCacheWriteAfterBaselineAdvanceDoesNotExposeOldCacheOffline() = runBlocking {
+        val oldBytes = catalogBytes("old", generatedAt = 100)
+        assertTrue(CatalogStore.writeCache(cacheDir, oldBytes, sign(oldBytes), publicKey))
+
+        // Block catalog.cache.tmp with a non-empty directory so writeCache fails while writeBaseline succeeds.
+        val blockingTmp = File(cacheDir, "${CatalogStore.CACHE_FILE}.tmp")
+        assertTrue(blockingTmp.mkdirs())
+        File(blockingTmp, "blocker").writeText("locked")
+
+        val newBytes = catalogBytes("new", generatedAt = 200)
+        var online = true
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val first = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { if (online) newBytes to sign(newBytes) else null },
+            dispatcher = queue,
+        )
+        queue.drain()
+
+        assertEquals(200L, CatalogStore.readBaseline(baselineDir))
+        assertEquals(200L, (first.state.value as CatalogState.Ready).catalog.generatedAt)
+
+        // Same instance going offline keeps its in-memory Ready(200) instead of reverting to disk 100.
+        online = false
+        first.refresh()
+        queue.drain()
+        assertEquals(200L, (first.state.value as CatalogState.Ready).catalog.generatedAt)
+
+        // A fresh instance going offline must reject the unreplaced cache(100) against baseline(200).
+        val second = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { null },
+            dispatcher = queue,
+        )
+        queue.drain()
+        assertEquals(CatalogState.Unreachable, second.state.value)
+        repoScope.cancel()
+    }
+
+    @Test
+    fun offlineLoadRespectsUnmigratedLegacyBaselineEvenWhenMigrationFails() = runBlocking {
+        val oldBytes = catalogBytes("old", generatedAt = 100)
+        assertTrue(CatalogStore.writeCache(cacheDir, oldBytes, sign(oldBytes), publicKey))
+        assertTrue(CatalogStore.writeBaseline(cacheDir, 200))
+
+        // Replace baselineDir with a regular file so migration cannot write into it.
+        val blockedBaselineDir = File(temporaryFolder.root, "blocked-baseline-dir")
+        blockedBaselineDir.writeText("not-a-directory")
+
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val failingMigrationRepo = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = blockedBaselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { null },
+            dispatcher = queue,
+        )
+        queue.drain()
+        assertEquals(CatalogState.Unreachable, failingMigrationRepo.state.value)
+        assertTrue(File(cacheDir, CatalogStore.BASELINE_FILE).isFile)
+
+        // Once baselineDir is writable, migration moves the legacy baseline and still rejects cache(100).
+        val migratingRepo = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { null },
+            dispatcher = queue,
+        )
+        queue.drain()
+        assertEquals(CatalogState.Unreachable, migratingRepo.state.value)
+        assertEquals(200L, CatalogStore.readBaseline(baselineDir))
+        assertFalse(File(cacheDir, CatalogStore.BASELINE_FILE).exists())
+        repoScope.cancel()
+    }
+
+    @Test
+    fun offlineRefreshDropsInMemoryReadyCatalogOlderThanAdvancedBaseline() = runBlocking {
+        val oldBytes = catalogBytes("old", generatedAt = 100)
+        assertTrue(CatalogStore.writeCache(cacheDir, oldBytes, sign(oldBytes), publicKey))
+
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { null },
+            dispatcher = queue,
+        )
+        queue.drain()
+        assertEquals(100L, (repository.state.value as CatalogState.Ready).catalog.generatedAt)
+
+        // Advance baseline externally, then refresh offline.
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 200))
+        repository.refresh()
+        queue.drain()
+        assertEquals(CatalogState.Unreachable, repository.state.value)
+        repoScope.cancel()
     }
 }
