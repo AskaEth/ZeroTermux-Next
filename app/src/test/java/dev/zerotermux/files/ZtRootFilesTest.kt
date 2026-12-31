@@ -224,10 +224,61 @@ class ZtRootFilesTest {
     }
 
     @Test
+    fun readFramedCopiesEmptyBinaryAndLargeFiles() {
+        val missing = inRoot("read", "--framed", "/empty-check")
+        assertEquals("ENOENT", error(missing).errno)
+        assertEquals(0, missing.stdout.size)
+        File(root, "empty").writeBytes(ByteArray(0))
+        val emptyRes = inRoot("read", "--framed", "/empty")
+        assertEquals(0, emptyRes.exitCode)
+        assertArrayEquals(ByteArray(4), emptyRes.stdout)
+
+        val binary = ByteArray(256) { it.toByte() }
+        File(root, "binary").writeBytes(binary)
+        val binaryRes = inRoot("read", "--framed", "/binary")
+        assertEquals(0, binaryRes.exitCode)
+        assertArrayEquals(binary, decodeFramed(binaryRes.stdout))
+
+        val large = ByteArray(300_000) { (it * 31).toByte() }
+        File(root, "large").writeBytes(large)
+        link("via-link", "/large")
+        val largeRes = inRoot("read", "--framed", "/via-link")
+        assertEquals(0, largeRes.exitCode)
+        assertArrayEquals(large, decodeFramed(largeRes.stdout))
+    }
+
+    @Test
     fun readFailsOnDirectoriesAndMissingFiles() {
         assertEquals("EISDIR", error(inRoot("read", "/etc")).errno)
         assertEquals("ENOENT", error(inRoot("read", "/missing")).errno)
         assertEquals("ENOENT", error(inRoot("read", "/missing/x")).errno)
+        val framedDir = inRoot("read", "--framed", "/etc")
+        assertEquals("EISDIR", error(framedDir).errno)
+        assertEquals(0, framedDir.stdout.size)
+    }
+
+    private fun decodeFramed(bytes: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        var pos = 0
+        var sawEnd = false
+        while (pos < bytes.size) {
+            assertTrue("truncated frame header at $pos", pos + 4 <= bytes.size)
+            val length = ((bytes[pos].toInt() and 0xff) shl 24) or
+                ((bytes[pos + 1].toInt() and 0xff) shl 16) or
+                ((bytes[pos + 2].toInt() and 0xff) shl 8) or
+                (bytes[pos + 3].toInt() and 0xff)
+            pos += 4
+            if (length == 0) {
+                sawEnd = true
+                assertEquals("trailing bytes after end frame", bytes.size, pos)
+                break
+            }
+            assertTrue("truncated frame body at $pos", pos + length <= bytes.size)
+            out.write(bytes, pos, length)
+            pos += length
+        }
+        assertTrue("missing zero-length end frame", sawEnd)
+        return out.toByteArray()
     }
 
     // endregion
@@ -239,9 +290,18 @@ class ZtRootFilesTest {
         assumeRoot()
         val result = inRoot("write", "/etc/new", stdin = frames("hel".toByteArray(), "lo".toByteArray()))
         assertEquals(0, result.exitCode)
-        assertEquals("READY\n", result.text)
+        assertEquals("READY\nDONE 5\n", result.text)
         assertEquals("hello", File(root, "etc/new").readText())
         assertEquals(listOf("new"), File(root, "etc").list()!!.toList())
+    }
+
+    @Test
+    fun writeEmptyFromStdinCommitsAndAcknowledgesZeroBytes() {
+        assumeRoot()
+        val result = inRoot("write", "/etc/empty", stdin = frames())
+        assertEquals(0, result.exitCode)
+        assertEquals("READY\nDONE 0\n", result.text)
+        assertArrayEquals(ByteArray(0), File(root, "etc/empty").readBytes())
     }
 
     @Test

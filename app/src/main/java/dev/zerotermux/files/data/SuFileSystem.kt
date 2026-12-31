@@ -14,12 +14,19 @@ import dev.zerotermux.runtime.data.findSuPath
 import dev.zerotermux.runtime.data.runtimePaths
 import dev.zerotermux.runtime.feedStdinScript
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Result of running a non-streaming su shell script.
@@ -60,6 +67,7 @@ internal data class SuReadResult(
     val bytesRead: Long,
     val stderr: String,
     val spawnError: String? = null,
+    val complete: Boolean = false,
 )
 
 /**
@@ -166,12 +174,15 @@ internal class SuFileSystem private constructor(
 
     override suspend fun read(path: String, sink: suspend (ByteArray, Int) -> Unit): Long {
         val normalized = normalizeOrThrow(path)
-        val result = runner.streamRead(rootSpec("read", normalized), STREAM_IDLE_TIMEOUT_MS, sink)
+        val result = runner.streamRead(rootSpec("read", "--framed", normalized), STREAM_IDLE_TIMEOUT_MS, sink)
         if (!result.spawned || result.timedOut) {
             throw FileOperationException(FileFailure.PermissionDenied, result.spawnError ?: "su failed or timed out")
         }
         if (result.exitCode != 0) {
             throw mapFailure(result.exitCode, result.stderr)
+        }
+        if (!result.complete) {
+            invalidReply()
         }
         return result.bytesRead
     }
@@ -187,11 +198,27 @@ internal class SuFileSystem private constructor(
             throw FileOperationException(FileFailure.Failed, "cannot write root")
         }
         val options = if (executable) arrayOf("--exec") else emptyArray()
+        var sourceInvoked = false
+        var bytesSent = 0L
         try {
             // The program removes its temporary file itself when the framed input ends
             // early, so a cancelled upload needs no cleanup call from here.
-            val result = runner.streamWrite(rootSpec("write", *options, normalized), STREAM_IDLE_TIMEOUT_MS, source)
+            val result = runner.streamWrite(
+                rootSpec("write", *options, normalized),
+                STREAM_IDLE_TIMEOUT_MS,
+            ) { emit ->
+                sourceInvoked = true
+                source { buf, len ->
+                    if (len > 0) {
+                        emit(buf, len)
+                        bytesSent += len
+                    }
+                }
+            }
             ensureSuSuccess(result)
+            if (!sourceInvoked || !result.stdout.contentEquals(writeAckBytes(bytesSent))) {
+                invalidReply()
+            }
         } catch (e: IOException) {
             throw FileOperationException(FileFailure.Failed, e.message ?: "write failed", e)
         }
@@ -379,6 +406,9 @@ internal class SuFileSystem private constructor(
             return if (stack.isEmpty()) "/" else "/" + stack.joinToString("/")
         }
 
+        internal fun writeAckBytes(bytesSent: Long): ByteArray =
+            "DONE $bytesSent\n".toByteArray(StandardCharsets.US_ASCII)
+
         private fun normalizeOrThrow(path: String): String = normalizeDisplayPath(path)
 
         private fun invalidReply(): Nothing =
@@ -461,6 +491,9 @@ internal class SuFileSystem private constructor(
 internal object ProcessSuCommandRunner : SuCommandRunner {
     private const val IO_BUFFER_SIZE = 16 * 1024
     private const val MAX_STDERR_BYTES = 64 * 1024
+    private const val MAX_READ_FRAME_BYTES = 1024 * 1024L
+    private const val PROTOCOL_ERROR_EXIT_GRACE_MS = 2_000L
+    private val WRITE_READY_BYTES = "READY\n".toByteArray(StandardCharsets.US_ASCII)
 
     override suspend fun run(spec: LaunchSpec, timeoutMs: Long): SuCommandResult =
         withContext(Dispatchers.IO) {
@@ -514,36 +547,77 @@ internal object ProcessSuCommandRunner : SuCommandRunner {
             readLimited(process.errorStream, stderrBuf, MAX_STDERR_BYTES)
         }
         errThread.start()
+        val guard = StreamGuard(process, idleTimeoutMs, currentCoroutineContext()[Job])
         try {
             process.feedStdinScript(spec)
+            val header = ByteArray(4)
             val buffer = ByteArray(IO_BUFFER_SIZE)
             var total = 0L
+            var complete = false
+            var protocolError = false
             val input = process.inputStream
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                if (read > 0) {
-                    total += read
-                    sink(buffer, read)
+            try {
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val headerRead = readExactBytes(input, header, header.size, guard::touch)
+                    if (headerRead != header.size) {
+                        protocolError = true
+                        break
+                    }
+                    val length = parseFrameLength(header)
+                    if (length == 0L) {
+                        // A valid framed stream ends right after the zero-length marker.
+                        if (input.read() >= 0) {
+                            protocolError = true
+                        } else {
+                            complete = true
+                        }
+                        break
+                    }
+                    if (length > MAX_READ_FRAME_BYTES) {
+                        protocolError = true
+                        break
+                    }
+                    var remaining = length
+                    while (remaining > 0L) {
+                        currentCoroutineContext().ensureActive()
+                        val want = minOf(remaining, buffer.size.toLong()).toInt()
+                        val read = input.read(buffer, 0, want)
+                        if (read < 0) {
+                            protocolError = true
+                            break
+                        }
+                        if (read > 0) {
+                            guard.touch()
+                            total += read
+                            sink(buffer, read)
+                            guard.touch()
+                            remaining -= read
+                        }
+                    }
+                    if (protocolError) break
                 }
+            } catch (_: IOException) {
+                currentCoroutineContext().ensureActive()
+                protocolError = true
             }
-            val finished = process.waitFor(idleTimeoutMs, TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                process.waitFor(5, TimeUnit.SECONDS)
-            }
-            errThread.join(2_000)
+            currentCoroutineContext().ensureActive()
+            val graceMs = if (protocolError) minOf(idleTimeoutMs.coerceAtLeast(1L), PROTOCOL_ERROR_EXIT_GRACE_MS) else null
+            val (exited, exitCode) = finishAfterStream(process, errThread, guard, graceMs)
+            val timedOut = guard.isTimedOut
+            val stderr = stderrBuf.toString(StandardCharsets.UTF_8.name())
+            val effectiveExitCode = effectiveExitCode(timedOut, exited, exitCode, stderr)
             SuReadResult(
                 spawned = true,
-                timedOut = !finished,
-                exitCode = if (finished) process.exitValue() else null,
+                timedOut = timedOut,
+                exitCode = effectiveExitCode,
                 bytesRead = total,
-                stderr = stderrBuf.toString(StandardCharsets.UTF_8.name()),
+                stderr = stderr,
+                complete = complete && exited && !timedOut && !protocolError,
             )
         } finally {
-            if (process.isAlive) {
-                process.destroyForcibly()
-            }
+            closeQuietly(process.inputStream)
+            guard.close()
         }
     }
 
@@ -559,57 +633,257 @@ internal object ProcessSuCommandRunner : SuCommandRunner {
             readLimited(process.errorStream, stderrBuf, MAX_STDERR_BYTES)
         }
         errThread.start()
+        val guard = StreamGuard(process, timeoutMs, currentCoroutineContext()[Job])
         try {
-            val script = spec.stdinScript ?: ""
             val stdin = process.outputStream
+            val input = process.inputStream
+            val script = spec.stdinScript ?: ""
+            var scriptFailed = false
             try {
                 stdin.write(script.toByteArray(StandardCharsets.UTF_8))
                 stdin.flush()
+                guard.touch()
             } catch (_: IOException) {
+                currentCoroutineContext().ensureActive()
                 // Process exited before reading the script; wait below reports the exit code/stderr.
+                scriptFailed = true
             }
-            val ready = readLineFromStream(process.inputStream)
-            if (ready == "READY") {
-                try {
-                    // The program takes length-prefixed chunks and commits only after the
-                    // empty one, so an upload that dies half way never replaces the file.
-                    source { buf, len ->
-                        if (len > 0) {
-                            stdin.write(frameHeader(len))
-                            stdin.write(buf, 0, len)
+            var bytesSent = 0L
+            var protocolError = false
+            var ack = ByteArray(0)
+            if (scriptFailed) {
+                closeQuietly(stdin)
+                protocolError = true
+            } else {
+                val ready = try {
+                    readExactExpectedLine(input, WRITE_READY_BYTES, requireEofAfter = false, guard::touch)
+                } catch (_: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    false
+                }
+                currentCoroutineContext().ensureActive()
+                if (!ready) {
+                    closeQuietly(stdin)
+                    protocolError = true
+                } else {
+                    var pipeFailure: IOException? = null
+                    var framesWritten = false
+                    try {
+                        // The program takes length-prefixed chunks and commits only after the
+                        // empty one, so an upload that dies half way never replaces the file.
+                        source { buf, len ->
+                            require(len in 0..buf.size) { "invalid chunk length: $len" }
+                            if (len > 0) {
+                                currentCoroutineContext().ensureActive()
+                                try {
+                                    stdin.write(frameHeader(len))
+                                    var offset = 0
+                                    while (offset < len) {
+                                        currentCoroutineContext().ensureActive()
+                                        val part = minOf(len - offset, IO_BUFFER_SIZE)
+                                        stdin.write(buf, offset, part)
+                                        offset += part
+                                        bytesSent += part
+                                        guard.touch()
+                                    }
+                                } catch (e: IOException) {
+                                    pipeFailure = e
+                                    throw e
+                                }
+                            }
+                        }
+                        try {
+                            stdin.write(frameHeader(0))
+                            stdin.flush()
+                            guard.touch()
+                            framesWritten = true
+                        } catch (e: IOException) {
+                            pipeFailure = e
+                            throw e
+                        }
+                    } catch (e: IOException) {
+                        currentCoroutineContext().ensureActive()
+                        if (e !== pipeFailure) throw e
+                        protocolError = true
+                    }
+                    if (framesWritten) {
+                        val expectedAck = SuFileSystem.writeAckBytes(bytesSent)
+                        val ackOk = try {
+                            readExactExpectedLine(input, expectedAck, requireEofAfter = true, guard::touch)
+                        } catch (_: IOException) {
+                            currentCoroutineContext().ensureActive()
+                            false
+                        }
+                        currentCoroutineContext().ensureActive()
+                        if (ackOk && !guard.isTimedOut) {
+                            ack = expectedAck
+                        } else {
+                            protocolError = true
                         }
                     }
-                    stdin.write(frameHeader(0))
-                    stdin.flush()
-                } finally {
-                    try {
-                        stdin.close()
-                    } catch (_: IOException) {
-                    }
-                }
-            } else {
-                try {
-                    stdin.close()
-                } catch (_: IOException) {
+                    closeQuietly(stdin)
                 }
             }
-            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                process.waitFor(5, TimeUnit.SECONDS)
-            }
-            errThread.join(2_000)
+            currentCoroutineContext().ensureActive()
+            val graceMs = if (protocolError) minOf(timeoutMs.coerceAtLeast(1L), PROTOCOL_ERROR_EXIT_GRACE_MS) else null
+            val (exited, exitCode) = finishAfterStream(process, errThread, guard, graceMs)
+            val timedOut = guard.isTimedOut
+            val stderr = stderrBuf.toString(StandardCharsets.UTF_8.name())
+            val effectiveExitCode = effectiveExitCode(timedOut, exited, exitCode, stderr)
+            val verifiedAck = if (exited && !timedOut && !protocolError) ack else ByteArray(0)
             SuCommandResult(
                 spawned = true,
-                timedOut = !finished,
-                exitCode = if (finished) process.exitValue() else null,
-                stdout = ByteArray(0),
-                stderr = stderrBuf.toString(StandardCharsets.UTF_8.name()),
+                timedOut = timedOut,
+                exitCode = effectiveExitCode,
+                stdout = verifiedAck,
+                stderr = stderr,
             )
         } finally {
+            closeQuietly(process.outputStream)
+            closeQuietly(process.inputStream)
+            guard.close()
+        }
+    }
+
+    private fun effectiveExitCode(timedOut: Boolean, exited: Boolean, exitCode: Int?, stderr: String): Int? = when {
+        timedOut -> null
+        exited -> exitCode
+        ZtRootError.parse(stderr) != null -> 1
+        // Killed after a protocol error without a ztroot-error line: let the caller reject the bad reply.
+        else -> 0
+    }
+
+    private fun finishAfterStream(
+        process: Process,
+        errThread: Thread,
+        guard: StreamGuard,
+        graceMs: Long?,
+    ): Pair<Boolean, Int?> {
+        if (guard.isTimedOut) {
+            process.destroyForcibly()
+            process.waitFor(5, TimeUnit.SECONDS)
+            errThread.join(2_000)
+            return false to null
+        }
+        val exited = if (graceMs != null) {
+            process.waitFor(graceMs, TimeUnit.MILLISECONDS)
+        } else {
+            var done = false
+            while (!guard.isTimedOut) {
+                if (process.waitFor(200, TimeUnit.MILLISECONDS)) {
+                    done = true
+                    break
+                }
+            }
+            done
+        }
+        if (!exited) {
+            process.destroyForcibly()
+            process.waitFor(5, TimeUnit.SECONDS)
+        }
+        errThread.join(2_000)
+        return exited to if (exited) process.exitValue() else null
+    }
+
+    private class StreamGuard(
+        private val process: Process,
+        timeoutMs: Long,
+        private val job: Job?,
+    ) : Closeable {
+        private val doneSignal = CountDownLatch(1)
+        private val timedOut = AtomicBoolean(false)
+        private val lastActivity = AtomicLong(System.nanoTime())
+        private val timeoutNanos = TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(1L))
+        private val watchdog = Thread {
+            while (doneSignal.count > 0L) {
+                if (job != null && !job.isActive) {
+                    process.destroyForcibly()
+                    break
+                }
+                val remainingNanos = timeoutNanos - (System.nanoTime() - lastActivity.get())
+                if (remainingNanos <= 0L) {
+                    timedOut.set(true)
+                    process.destroyForcibly()
+                    break
+                }
+                val waitMs = minOf(
+                    TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L),
+                    CANCEL_POLL_MS,
+                )
+                try {
+                    if (doneSignal.await(waitMs, TimeUnit.MILLISECONDS)) break
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }.apply {
+            isDaemon = true
+            name = "su-io-watchdog"
+            start()
+        }
+
+        val isTimedOut: Boolean get() = timedOut.get()
+
+        fun touch() {
+            lastActivity.set(System.nanoTime())
+        }
+
+        override fun close() {
+            doneSignal.countDown()
+            watchdog.join(1_000)
             if (process.isAlive) {
                 process.destroyForcibly()
             }
+        }
+
+        companion object {
+            private const val CANCEL_POLL_MS = 50L
+        }
+    }
+
+    private fun parseFrameLength(header: ByteArray): Long =
+        ((header[0].toLong() and 0xffL) shl 24) or
+            ((header[1].toLong() and 0xffL) shl 16) or
+            ((header[2].toLong() and 0xffL) shl 8) or
+            (header[3].toLong() and 0xffL)
+
+    private fun readExactBytes(
+        stream: java.io.InputStream,
+        buffer: ByteArray,
+        size: Int,
+        onProgress: () -> Unit,
+    ): Int {
+        var have = 0
+        while (have < size) {
+            val n = stream.read(buffer, have, size - have)
+            if (n < 0) return have
+            if (n > 0) {
+                onProgress()
+                have += n
+            }
+        }
+        return have
+    }
+
+    private fun readExactExpectedLine(
+        stream: java.io.InputStream,
+        expected: ByteArray,
+        requireEofAfter: Boolean,
+        onProgress: () -> Unit,
+    ): Boolean {
+        for (b in expected) {
+            val got = stream.read()
+            if (got < 0 || got.toByte() != b) return false
+            onProgress()
+        }
+        if (requireEofAfter && stream.read() >= 0) return false
+        return true
+    }
+
+    private fun closeQuietly(stream: Closeable) {
+        try {
+            stream.close()
+        } catch (_: IOException) {
         }
     }
 
@@ -643,24 +917,6 @@ internal object ProcessSuCommandRunner : SuCommandRunner {
                 }
             }
         } catch (_: IOException) {
-        }
-    }
-
-    private fun readLineFromStream(stream: java.io.InputStream): String? {
-        val out = ByteArrayOutputStream()
-        try {
-            while (true) {
-                val b = stream.read()
-                if (b < 0) {
-                    return if (out.size() == 0) null else out.toString(StandardCharsets.UTF_8.name())
-                }
-                if (b == '\n'.code) {
-                    return out.toString(StandardCharsets.UTF_8.name()).trimEnd('\r')
-                }
-                out.write(b)
-            }
-        } catch (_: IOException) {
-            return null
         }
     }
 }

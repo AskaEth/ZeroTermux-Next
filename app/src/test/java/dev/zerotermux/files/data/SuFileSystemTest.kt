@@ -8,7 +8,10 @@ import dev.zerotermux.runtime.LaunchSpec
 import dev.zerotermux.runtime.RuntimePaths
 import dev.zerotermux.runtime.data.ChrootLaunch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -17,6 +20,10 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 class SuFileSystemTest {
 
@@ -355,7 +362,10 @@ class SuFileSystemTest {
     @Test
     fun aWriteSendsLengthPrefixedChunksWithoutCleanupCalls() = runBlocking {
         val runner = RecordingRunner(
-            onStreamWrite = { _, _ -> SuCommandResult(true, false, 0, ByteArray(0), "") },
+            onStreamWrite = { _, source ->
+                source { _, _ -> }
+                SuCommandResult(true, false, 0, "DONE 0\n".toByteArray(Charsets.US_ASCII), "")
+            },
         )
         val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
         fs.write("/data/local/tmp/test.bin", executable = true) {}
@@ -363,6 +373,274 @@ class SuFileSystemTest {
             "exec /data/app/lib/arm64/libztroot.so write --exec /data/local/tmp/test.bin\n",
             commandLine(runner.specs.single()),
         )
+    }
+
+    @Test
+    fun readUsesFramedOptionAndValidatesCompletion() = runBlocking {
+        val incomplete = RecordingRunner(
+            onStreamRead = { _, _ -> SuReadResult(true, false, 0, 0L, "", complete = false) },
+        )
+        val incompleteFs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = incomplete)
+        expectSuspendFailure(FileFailure.Failed) { incompleteFs.read("/data/local/tmp/a") { _, _ -> } }
+        assertEquals(
+            "exec /data/app/lib/arm64/libztroot.so read --framed /data/local/tmp/a\n",
+            commandLine(incomplete.specs.single()),
+        )
+
+        val denied = RecordingRunner(
+            onStreamRead = { _, _ -> SuReadResult(true, false, 1, 0L, "", complete = false) },
+        )
+        expectSuspendFailure(FileFailure.PermissionDenied) {
+            SuFileSystem.phone(pathsProvider = { testPaths() }, runner = denied)
+                .read("/data/local/tmp/a") { _, _ -> }
+        }
+
+        val notFound = RecordingRunner(
+            onStreamRead = { _, _ -> SuReadResult(true, false, 1, 0L, error("ENOENT", "open"), complete = false) },
+        )
+        expectSuspendFailure(FileFailure.NotFound) {
+            SuFileSystem.phone(pathsProvider = { testPaths() }, runner = notFound)
+                .read("/data/local/tmp/a") { _, _ -> }
+        }
+
+        val okEmpty = RecordingRunner(
+            onStreamRead = { _, _ -> SuReadResult(true, false, 0, 0L, "", complete = true) },
+        )
+        assertEquals(
+            0L,
+            SuFileSystem.phone(pathsProvider = { testPaths() }, runner = okEmpty)
+                .read("/data/local/tmp/empty") { _, _ -> },
+        )
+    }
+
+    @Test
+    fun writeRejectsUninvokedSourceAndInvalidAck() = runBlocking {
+        val payload = "test-content".toByteArray(Charsets.UTF_8)
+        for (badAck in listOf("", "INVALID\n", "DONE\n", "DONE 0\n", "DONE 12\r\n", "DONE 12\nEXTRA")) {
+            val runner = RecordingRunner(
+                onStreamWrite = { _, source ->
+                    source { _, _ -> }
+                    SuCommandResult(true, false, 0, badAck.toByteArray(Charsets.US_ASCII), "")
+                },
+            )
+            val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
+            expectSuspendFailure(FileFailure.Failed) {
+                fs.write("/data/local/tmp/file", false) { emit -> emit(payload, payload.size) }
+            }
+        }
+        val uninvoked = RecordingRunner(
+            onStreamWrite = { _, _ ->
+                SuCommandResult(true, false, 0, "DONE 0\n".toByteArray(Charsets.US_ASCII), "")
+            },
+        )
+        expectSuspendFailure(FileFailure.Failed) {
+            SuFileSystem.phone(pathsProvider = { testPaths() }, runner = uninvoked)
+                .write("/data/local/tmp/empty", false) {}
+        }
+    }
+
+    @Test(timeout = 20_000)
+    fun realRunnerWriteRejectsMissingOrMalformedReadyAndAck() = runBlocking {
+        val payload = "test-content".toByteArray(Charsets.UTF_8)
+        val cases = listOf(
+            "write-empty" to FileFailure.Failed,
+            "write-bad" to FileFailure.Failed,
+            "write-ready-no-newline" to FileFailure.Failed,
+            "write-ready-crlf" to FileFailure.Failed,
+            "write-ready-extra" to FileFailure.Failed,
+            "write-spam-hang" to FileFailure.Failed,
+            "write-denied" to FileFailure.PermissionDenied,
+        )
+        for ((mode, expected) in cases) {
+            var sourceCalls = 0
+            val fs = realHelperFs(mode)
+            expectSuspendFailure(expected) {
+                fs.write("/data/local/tmp/file", false) { emit ->
+                    sourceCalls++
+                    emit(payload, payload.size)
+                }
+            }
+            assertEquals("source must not run for mode=$mode", 0, sourceCalls)
+        }
+
+        for (mode in listOf("write-ready-no-ack", "write-ready-wrong-ack", "write-ready-crlf-ack", "write-ready-trailing-ack")) {
+            var sourceCalls = 0
+            val fs = realHelperFs(mode)
+            expectSuspendFailure(FileFailure.Failed) {
+                fs.write("/data/local/tmp/file", false) { emit ->
+                    sourceCalls++
+                    emit(payload, payload.size)
+                }
+            }
+            assertEquals("expected source to run once for mode=$mode", 1, sourceCalls)
+        }
+
+        expectSuspendFailure(FileFailure.NoSpace) {
+            realHelperFs("write-denied-after-ready").write("/data/local/tmp/file", false) { emit ->
+                emit(payload, payload.size)
+            }
+        }
+        val large = ByteArray(256 * 1024) { (it % 251).toByte() }
+        expectSuspendFailure(FileFailure.NoSpace) {
+            realHelperFs("write-pipe-broken-with-error").write("/data/local/tmp/file", false) { emit ->
+                emit(large, large.size)
+            }
+        }
+        expectSuspendFailure(FileFailure.Failed) {
+            realHelperFs("write-ok-binary").write("/data/local/tmp/file", false) { _ ->
+                throw IOException("local source read failed")
+            }
+        }
+    }
+
+    @Test(timeout = 20_000)
+    fun realRunnerWriteHandlesEmptyBinaryAndLargePayloads() = runBlocking {
+        var emptyCalls = 0
+        realHelperFs("write-ok-empty").write("/data/local/tmp/empty", false) {
+            emptyCalls++
+        }
+        assertEquals(1, emptyCalls)
+
+        val binary = ByteArray(256) { it.toByte() }
+        realHelperFs("write-ok-binary").write("/data/local/tmp/bin", false) { emit ->
+            emit(binary, binary.size)
+        }
+
+        val large = ByteArray(300_000) { (it * 31).toByte() }
+        realHelperFs("write-ok-large").write("/data/local/tmp/large", false) { emit ->
+            var offset = 0
+            while (offset < large.size) {
+                val part = minOf(19_000, large.size - offset)
+                emit(large.copyOfRange(offset, offset + part), part)
+                offset += part
+            }
+        }
+    }
+
+    @Test(timeout = 20_000)
+    fun realRunnerReadRejectsTruncatedMalformedAndPreservesErrors() = runBlocking {
+        for (mode in listOf(
+            "read-empty-no-frame",
+            "read-truncated-header",
+            "read-truncated-body",
+            "read-missing-terminator",
+            "read-trailing-garbage",
+            "read-oversized-frame",
+        )) {
+            expectSuspendFailure(FileFailure.Failed) {
+                realHelperFs(mode).read("/data/local/tmp/file") { _, _ -> }
+            }
+        }
+        expectSuspendFailure(FileFailure.PermissionDenied) {
+            realHelperFs("read-denied").read("/data/local/tmp/file") { _, _ -> }
+        }
+        expectSuspendFailure(FileFailure.NotFound) {
+            realHelperFs("read-not-found").read("/data/local/tmp/file") { _, _ -> }
+        }
+        expectSuspendFailure(FileFailure.Failed) {
+            realHelperFs("read-error-mid-stream").read("/data/local/tmp/file") { _, _ -> }
+        }
+    }
+
+    @Test(timeout = 20_000)
+    fun realRunnerReadHandlesEmptyBinaryAndLargePayloads() = runBlocking {
+        val emptyOut = ByteArrayOutputStream()
+        assertEquals(
+            0L,
+            realHelperFs("read-ok-empty").read("/data/local/tmp/empty") { buf, len ->
+                emptyOut.write(buf, 0, len)
+            },
+        )
+        assertEquals(0, emptyOut.size())
+
+        val binary = ByteArray(256) { it.toByte() }
+        val binaryOut = ByteArrayOutputStream()
+        assertEquals(
+            binary.size.toLong(),
+            realHelperFs("read-ok-binary").read("/data/local/tmp/bin") { buf, len ->
+                binaryOut.write(buf, 0, len)
+            },
+        )
+        assertArrayEquals(binary, binaryOut.toByteArray())
+
+        val expectedDigest = MessageDigest.getInstance("SHA-256")
+        val actualDigest = MessageDigest.getInstance("SHA-256")
+        val expectedLarge = ByteArray(300_000) { (it * 31).toByte() }
+        expectedDigest.update(expectedLarge)
+        var count = 0L
+        var maxChunk = 0
+        val bytesRead = realHelperFs("read-ok-large").read("/data/local/tmp/large") { buf, len ->
+            actualDigest.update(buf, 0, len)
+            count += len
+            maxChunk = maxOf(maxChunk, len)
+        }
+        assertEquals(expectedLarge.size.toLong(), bytesRead)
+        assertEquals(expectedLarge.size.toLong(), count)
+        assertTrue("expected streaming chunks, got maxChunk=$maxChunk", maxChunk <= 16 * 1024)
+        assertArrayEquals(expectedDigest.digest(), actualDigest.digest())
+    }
+
+    @Test(timeout = 20_000)
+    fun realRunnerEnforcesTimeoutAndCancellation() = runBlocking {
+        val readTimeout = ProcessSuCommandRunner.streamRead(helperSpec("hang"), idleTimeoutMs = 300L) { _, _ -> }
+        assertTrue(readTimeout.timedOut)
+        assertFalse(readTimeout.complete)
+
+        val writeTimeout = ProcessSuCommandRunner.streamWrite(helperSpec("hang"), timeoutMs = 300L) {}
+        assertTrue(writeTimeout.timedOut)
+        assertEquals(0, writeTimeout.stdout.size)
+
+        val readJob = launch {
+            ProcessSuCommandRunner.streamRead(helperSpec("hang"), idleTimeoutMs = 15_000L) { _, _ -> }
+        }
+        delay(200L)
+        readJob.cancel()
+        readJob.join()
+        assertTrue(readJob.isCancelled)
+
+        val writeJob = launch {
+            ProcessSuCommandRunner.streamWrite(helperSpec("write-hang-after-ready"), timeoutMs = 15_000L) { emit ->
+                val data = "hello".toByteArray(Charsets.UTF_8)
+                emit(data, data.size)
+            }
+        }
+        delay(200L)
+        writeJob.cancel()
+        writeJob.join()
+        assertTrue(writeJob.isCancelled)
+    }
+
+    private fun helperSpec(mode: String): LaunchSpec {
+        val javaHome = System.getProperty("java.home")
+        val javaExe = File(javaHome, "bin/java.exe").takeIf { it.isFile }
+            ?: File(javaHome, "bin/java")
+        return LaunchSpec(
+            executable = javaExe.path,
+            arguments = listOf("-cp", System.getProperty("java.class.path"), SuStreamTestHelper::class.java.name, mode),
+            environment = emptyMap(),
+            workingDirectory = File(".").canonicalPath,
+            stdinScript = "",
+        )
+    }
+
+    private fun realHelperFs(mode: String): SuFileSystem {
+        val runner = object : SuCommandRunner {
+            override suspend fun run(spec: LaunchSpec, timeoutMs: Long): SuCommandResult =
+                ProcessSuCommandRunner.run(helperSpec(mode), timeoutMs)
+
+            override suspend fun streamRead(
+                spec: LaunchSpec,
+                idleTimeoutMs: Long,
+                sink: suspend (ByteArray, Int) -> Unit,
+            ): SuReadResult = ProcessSuCommandRunner.streamRead(helperSpec(mode), idleTimeoutMs, sink)
+
+            override suspend fun streamWrite(
+                spec: LaunchSpec,
+                timeoutMs: Long,
+                source: suspend (suspend (ByteArray, Int) -> Unit) -> Unit,
+            ): SuCommandResult = ProcessSuCommandRunner.streamWrite(helperSpec(mode), timeoutMs, source)
+        }
+        return SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
     }
 
     @Test
@@ -386,8 +664,12 @@ class SuFileSystemTest {
         private val onRun: (LaunchSpec) -> SuCommandResult = {
             SuCommandResult(true, false, 0, ByteArray(0), "")
         },
-        private val onStreamWrite: suspend (LaunchSpec, suspend (suspend (ByteArray, Int) -> Unit) -> Unit) -> SuCommandResult = { _, _ ->
-            SuCommandResult(true, false, 0, ByteArray(0), "")
+        private val onStreamRead: suspend (LaunchSpec, suspend (ByteArray, Int) -> Unit) -> SuReadResult = { _, _ ->
+            SuReadResult(true, false, 0, 0L, "", complete = true)
+        },
+        private val onStreamWrite: suspend (LaunchSpec, suspend (suspend (ByteArray, Int) -> Unit) -> Unit) -> SuCommandResult = { _, source ->
+            source { _, _ -> }
+            SuCommandResult(true, false, 0, "DONE 0\n".toByteArray(Charsets.US_ASCII), "")
         },
     ) : SuCommandRunner {
         val specs = mutableListOf<LaunchSpec>()
@@ -403,7 +685,7 @@ class SuFileSystemTest {
             sink: suspend (ByteArray, Int) -> Unit,
         ): SuReadResult {
             specs += spec
-            return SuReadResult(true, false, 0, 0L, "")
+            return onStreamRead(spec, sink)
         }
 
         override suspend fun streamWrite(
@@ -431,6 +713,229 @@ class SuFileSystemTest {
             fail("Expected $expected")
         } catch (e: FileOperationException) {
             assertEquals(expected, e.failure)
+        }
+    }
+}
+
+/**
+ * Helper process launched by [SuFileSystemTest] to exercise [ProcessSuCommandRunner] over real
+ * OS pipes without depending on a device `su` binary or shell tools.
+ */
+object SuStreamTestHelper {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val mode = args.firstOrNull().orEmpty()
+        val out = System.out
+        val err = System.err
+        when (mode) {
+            "write-empty" -> Unit
+            "write-bad" -> writeAscii(out, "INVALID\n")
+            "write-ready-no-newline" -> writeAscii(out, "READY")
+            "write-ready-crlf" -> writeAscii(out, "READY\r\n")
+            "write-ready-extra" -> writeAscii(out, "READY \n")
+            "write-spam-hang" -> {
+                writeAscii(out, "INVALID\n")
+                val spam = ByteArray(16 * 1024) { 'X'.code.toByte() }
+                while (true) {
+                    out.write(spam)
+                    out.flush()
+                }
+            }
+            "write-denied" -> kotlin.system.exitProcess(1)
+            "write-ready-no-ack" -> {
+                writeAscii(out, "READY\n")
+                drainFrames(System.`in`)
+            }
+            "write-ready-wrong-ack" -> {
+                writeAscii(out, "READY\n")
+                drainFrames(System.`in`)
+                writeAscii(out, "DONE 0\n")
+            }
+            "write-ready-crlf-ack" -> {
+                writeAscii(out, "READY\n")
+                val total = drainFrames(System.`in`)
+                writeAscii(out, "DONE $total\r\n")
+            }
+            "write-ready-trailing-ack" -> {
+                writeAscii(out, "READY\n")
+                val total = drainFrames(System.`in`)
+                writeAscii(out, "DONE $total\nEXTRA")
+            }
+            "write-denied-after-ready" -> {
+                writeAscii(out, "READY\n")
+                drainFrames(System.`in`)
+                err.print("ztroot-error cmd=write step=write errno=ENOSPC subject=/x message=No space left on device\n")
+                err.flush()
+                kotlin.system.exitProcess(1)
+            }
+            "write-pipe-broken-with-error" -> {
+                writeAscii(out, "READY\n")
+                err.print("ztroot-error cmd=write step=write errno=ENOSPC subject=/x message=No space left on device\n")
+                err.flush()
+                kotlin.system.exitProcess(1)
+            }
+            "write-hang-after-ready" -> {
+                writeAscii(out, "READY\n")
+                drainFrames(System.`in`)
+                Thread.sleep(60_000L)
+            }
+            "write-ok-empty" -> {
+                writeAscii(out, "READY\n")
+                val total = drainFrames(System.`in`)
+                if (total != 0L) kotlin.system.exitProcess(3)
+                writeAscii(out, "DONE 0\n")
+            }
+            "write-ok-binary" -> {
+                writeAscii(out, "READY\n")
+                val expected = ByteArray(256) { it.toByte() }
+                val actual = readFramesBytes(System.`in`)
+                if (!actual.contentEquals(expected)) kotlin.system.exitProcess(3)
+                writeAscii(out, "DONE ${actual.size}\n")
+            }
+            "write-ok-large" -> {
+                writeAscii(out, "READY\n")
+                val expected = ByteArray(300_000) { (it * 31).toByte() }
+                val digest = MessageDigest.getInstance("SHA-256")
+                val total = drainFrames(System.`in`, digest)
+                val expectedDigest = MessageDigest.getInstance("SHA-256").digest(expected)
+                if (total != expected.size.toLong() || !digest.digest().contentEquals(expectedDigest)) {
+                    kotlin.system.exitProcess(3)
+                }
+                writeAscii(out, "DONE $total\n")
+            }
+            "read-empty-no-frame" -> Unit
+            "read-truncated-header" -> {
+                out.write(byteArrayOf(0, 1))
+                out.flush()
+            }
+            "read-truncated-body" -> {
+                writeFrameHeader(out, 12)
+                out.write("12345".toByteArray(StandardCharsets.US_ASCII))
+                out.flush()
+            }
+            "read-missing-terminator" -> {
+                writeFrame(out, "test-content".toByteArray(StandardCharsets.US_ASCII))
+            }
+            "read-trailing-garbage" -> {
+                writeFrameHeader(out, 0)
+                out.write('!'.code)
+                out.flush()
+            }
+            "read-oversized-frame" -> {
+                writeFrameHeader(out, 0x7fffffff)
+                out.flush()
+            }
+            "read-denied" -> kotlin.system.exitProcess(1)
+            "read-not-found" -> {
+                err.print("ztroot-error cmd=read step=open errno=ENOENT subject=/x message=No such file or directory\n")
+                err.flush()
+                kotlin.system.exitProcess(1)
+            }
+            "read-error-mid-stream" -> {
+                writeFrame(out, "partial".toByteArray(StandardCharsets.US_ASCII))
+                err.print("ztroot-error cmd=read step=read errno=EIO subject=/x message=Input/output error\n")
+                err.flush()
+                kotlin.system.exitProcess(1)
+            }
+            "read-ok-empty" -> {
+                writeFrameHeader(out, 0)
+                out.flush()
+            }
+            "read-ok-binary" -> {
+                val binary = ByteArray(256) { it.toByte() }
+                writeFrame(out, binary.copyOfRange(0, 100))
+                writeFrame(out, binary.copyOfRange(100, 256))
+                writeFrameHeader(out, 0)
+                out.flush()
+            }
+            "read-ok-large" -> {
+                val large = ByteArray(300_000) { (it * 31).toByte() }
+                var offset = 0
+                while (offset < large.size) {
+                    val part = minOf(65_536, large.size - offset)
+                    writeFrame(out, large.copyOfRange(offset, offset + part))
+                    offset += part
+                }
+                writeFrameHeader(out, 0)
+                out.flush()
+            }
+            "hang" -> Thread.sleep(60_000L)
+            else -> kotlin.system.exitProcess(2)
+        }
+    }
+
+    private fun writeAscii(out: java.io.PrintStream, text: String) {
+        out.write(text.toByteArray(StandardCharsets.US_ASCII))
+        out.flush()
+    }
+
+    private fun writeFrameHeader(out: java.io.PrintStream, length: Int) {
+        out.write(
+            byteArrayOf(
+                (length ushr 24).toByte(),
+                (length ushr 16).toByte(),
+                (length ushr 8).toByte(),
+                length.toByte(),
+            ),
+        )
+    }
+
+    private fun writeFrame(out: java.io.PrintStream, bytes: ByteArray) {
+        writeFrameHeader(out, bytes.size)
+        out.write(bytes)
+        out.flush()
+    }
+
+    private fun readExact(stream: InputStream, buf: ByteArray, size: Int): Boolean {
+        var have = 0
+        while (have < size) {
+            val n = stream.read(buf, have, size - have)
+            if (n < 0) return false
+            have += n
+        }
+        return true
+    }
+
+    private fun drainFrames(stream: InputStream, digest: MessageDigest? = null): Long {
+        val header = ByteArray(4)
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            if (!readExact(stream, header, 4)) kotlin.system.exitProcess(4)
+            var length = ((header[0].toLong() and 0xffL) shl 24) or
+                ((header[1].toLong() and 0xffL) shl 16) or
+                ((header[2].toLong() and 0xffL) shl 8) or
+                (header[3].toLong() and 0xffL)
+            if (length == 0L) return total
+            while (length > 0L) {
+                val want = minOf(length, buf.size.toLong()).toInt()
+                val n = stream.read(buf, 0, want)
+                if (n < 0) kotlin.system.exitProcess(4)
+                digest?.update(buf, 0, n)
+                total += n
+                length -= n
+            }
+        }
+    }
+
+    private fun readFramesBytes(stream: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val header = ByteArray(4)
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            if (!readExact(stream, header, 4)) kotlin.system.exitProcess(4)
+            var length = ((header[0].toLong() and 0xffL) shl 24) or
+                ((header[1].toLong() and 0xffL) shl 16) or
+                ((header[2].toLong() and 0xffL) shl 8) or
+                (header[3].toLong() and 0xffL)
+            if (length == 0L) return out.toByteArray()
+            while (length > 0L) {
+                val want = minOf(length, buf.size.toLong()).toInt()
+                val n = stream.read(buf, 0, want)
+                if (n < 0) kotlin.system.exitProcess(4)
+                out.write(buf, 0, n)
+                length -= n
+            }
         }
     }
 }

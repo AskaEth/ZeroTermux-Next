@@ -11,7 +11,8 @@
  * standard input in frames: after the program prints `READY` and a newline on standard
  * output, the caller sends <4-byte big-endian length><bytes> chunks and ends with a chunk of
  * length 0. Input that ends before that chunk (the caller died) fails with EIO and leaves
- * PATH untouched, so an interrupted upload never replaces the file.
+ * PATH untouched, so an interrupted upload never replaces the file. After the temporary file
+ * is synced, closed and renamed over PATH, the program prints `DONE <bytes>` and a newline.
  *
  * Attributes: with --like REFERENCE (a path as seen from ROOTFS, a final symlink followed)
  * the file gets REFERENCE's owner and permission bits, which is how a passwd file keeps its
@@ -79,9 +80,10 @@ static int read_exact(char *buffer, size_t size)
 	return 1;
 }
 
-static void copy_framed(int out, const char *subject)
+static unsigned long long copy_framed(int out, const char *subject)
 {
 	static char chunk[65536];
+	unsigned long long written = 0;
 
 	for (;;) {
 		unsigned char header[4];
@@ -93,13 +95,14 @@ static void copy_framed(int out, const char *subject)
 		length = ((unsigned long)header[0] << 24) | ((unsigned long)header[1] << 16) |
 			 ((unsigned long)header[2] << 8) | header[3];
 		if (length == 0)
-			return;
+			return written;
 		while (length > 0) {
 			size_t part = length < sizeof(chunk) ? length : sizeof(chunk);
 
 			if (read_exact(chunk, part) != 1)
 				die("read", "stdin", EIO);
 			write_all(out, chunk, part, subject);
+			written += part;
 			length -= part;
 		}
 	}
@@ -147,6 +150,7 @@ int cmd_write(int argc, char **argv)
 	uid_t uid;
 	gid_t gid;
 	int chown_required;
+	unsigned long long written = 0;
 
 	if (argc != 2) {
 		fprintf(stderr, "usage: ztroot write [--root ROOTFS] [--like REFERENCE] [--from FILE] [--exec] PATH\n");
@@ -200,10 +204,9 @@ int cmd_write(int argc, char **argv)
 	if (from != NULL) {
 		copy_file(fd, from, argv[1]);
 	} else {
-		fputs("READY\n", stdout);
-		if (fflush(stdout) != 0)
+		if (fputs("READY\n", stdout) == EOF || fflush(stdout) != 0)
 			die("write", "stdout", errno);
-		copy_framed(fd, argv[1]);
+		written = copy_framed(fd, argv[1]);
 	}
 	if (fchown(fd, uid, gid) != 0 && (chown_required || !unsupported(errno)))
 		die("chown", argv[1], errno);
@@ -215,5 +218,11 @@ int cmd_write(int argc, char **argv)
 		die("close", argv[1], errno);
 	if (renameat(where.dirfd, token, where.dirfd, where.name) != 0)
 		die("rename", argv[1], errno);
+	/* The temporary file has already replaced PATH; do not unlink it if the ack fails. */
+	temporary_dirfd = -1;
+	if (from == NULL) {
+		if (fprintf(stdout, "DONE %llu\n", written) < 0 || fflush(stdout) != 0)
+			ztroot_fail("write", "ack", "stdout");
+	}
 	return 0;
 }
