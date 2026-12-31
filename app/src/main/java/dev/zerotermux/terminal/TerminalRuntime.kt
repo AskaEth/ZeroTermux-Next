@@ -10,6 +10,7 @@ import dev.zerotermux.plugins.region.SessionStreamDirection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -251,6 +252,7 @@ internal class TerminalRuntime(
             val pipe = links?.let { OutputRewritePipe(it, this + Dispatchers.Default) { bytes -> enqueueAll(shown, bytes) } }
             outputPipe = pipe
             var rewriting = false
+            var completedNormally = false
             try {
                 // Reading and merging happen off the main thread; only the merged writes cross back.
                 withContext(Dispatchers.IO) {
@@ -272,17 +274,41 @@ internal class TerminalRuntime(
                         }
                     }
                 }
+                completedNormally = true
             } finally {
-                ticker.cancel()
-                pipe?.close()
-                // The flow ended: whatever is still pending belongs on screen before we stop.
-                while (true) {
-                    val rest = pending.drain() ?: break
-                    feedOutput(rest)
+                try {
+                    if (completedNormally) {
+                        // Normal EOF: drain the pipe (queued bytes, incomplete tail, in-flight
+                        // calls) while the ticker keeps draining `shown` and `real` to avoid
+                        // backpressure deadlock, then join the ticker before the final flush.
+                        pipe?.finish()
+                        ticker.cancelAndJoin()
+                    }
+                } finally {
+                    ticker.cancel()
+                    pipe?.close()
+                    if (outputPipe === pipe) outputPipe = null
                 }
-                real.drain()?.let(::feedReal)
-                shown.drain()?.let(::feedRewritten)
+                if (isActive) {
+                    drainRemaining(pending, real, shown)
+                }
             }
+        }
+    }
+
+    private fun drainRemaining(pending: OutputCoalescer, real: OutputCoalescer, shown: OutputCoalescer) {
+        // The flow ended: whatever is still pending belongs on screen before we stop.
+        while (true) {
+            val rest = pending.drain() ?: break
+            feedOutput(rest)
+        }
+        while (true) {
+            val rest = real.drain() ?: break
+            feedReal(rest)
+        }
+        while (true) {
+            val rest = shown.drain() ?: break
+            feedRewritten(rest)
         }
     }
 
