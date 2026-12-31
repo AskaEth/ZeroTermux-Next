@@ -143,7 +143,10 @@ internal class SuFileSystem private constructor(
         // --exist makes a missing target an error instead of a silent success.
         val resolved = runner.run(rootSpec("resolve", "--exist", normalized), DEFAULT_TIMEOUT_MS)
         ensureSuSuccess(resolved)
-        val hostTarget = resolved.stdout.toString(StandardCharsets.UTF_8).trimEnd('\u0000')
+        val hostTarget = splitNulTokens(resolved.stdout).singleOrNull()
+            ?.toString(StandardCharsets.UTF_8)?.takeIf { it.startsWith('/') } ?: invalidReply()
+        if (hostTarget == "/" || normalizeDisplayPath(hostTarget) != hostTarget) invalidReply()
+        if (mode is Mode.Chroot && !hostTarget.startsWith(mode.rootfs + "/")) invalidReply()
         val deleteSpec = ZtRoot.spec(
             paths,
             ZtRoot.Command("rm-tree", listOf(hostTarget), guards = listOf(hostTarget)),
@@ -230,22 +233,22 @@ internal class SuFileSystem private constructor(
 
     private fun parseListOutput(directory: String, stdout: ByteArray): List<FileEntry> {
         val tokens = splitNulTokens(stdout)
-        if (tokens.isEmpty()) return emptyList()
         val mountsText = tokens[0].toString(StandardCharsets.UTF_8)
         val mountMatcher = buildMountMatcher(mountsText)
         val entries = ArrayList<FileEntry>()
         var idx = 1
-        while (idx + 1 < tokens.size) {
+        while (idx < tokens.size) {
+            if (idx + 1 >= tokens.size) invalidReply()
             val meta = tokens[idx++].toString(StandardCharsets.UTF_8)
             val name = tokens[idx++].toString(StandardCharsets.UTF_8)
-            val parsedMeta = parseStatMeta(meta) ?: continue
+            if (name.isEmpty() || name == "." || name == ".." || '/' in name) invalidReply()
+            val parsedMeta = parseStatMeta(meta) ?: invalidReply()
             var linkTarget: String? = null
             var linkToDirectory = false
             if (parsedMeta.kind == FileKind.Link) {
-                if (idx + 1 >= tokens.size) break
+                if (idx + 1 >= tokens.size) invalidReply()
                 linkTarget = tokens[idx++].toString(StandardCharsets.UTF_8)
-                val isDirFlag = tokens[idx++].toString(StandardCharsets.UTF_8)
-                linkToDirectory = isDirFlag == "1"
+                linkToDirectory = parseDirectoryFlag(tokens[idx++])
             }
             val entryPath = childPath(directory, name)
             entries += FileEntry(
@@ -264,16 +267,19 @@ internal class SuFileSystem private constructor(
 
     private fun parseStatOutput(path: String, stdout: ByteArray): FileEntry? {
         val tokens = splitNulTokens(stdout)
-        if (tokens.size < 2) return null
+        if (tokens.size == 1) return null
         val mountsText = tokens[0].toString(StandardCharsets.UTF_8)
         val mountMatcher = buildMountMatcher(mountsText)
         val meta = tokens[1].toString(StandardCharsets.UTF_8)
-        val parsedMeta = parseStatMeta(meta) ?: return null
+        val parsedMeta = parseStatMeta(meta) ?: invalidReply()
         var linkTarget: String? = null
         var linkToDirectory = false
-        if (parsedMeta.kind == FileKind.Link && tokens.size >= 4) {
+        if (parsedMeta.kind == FileKind.Link) {
+            if (tokens.size != 4) invalidReply()
             linkTarget = tokens[2].toString(StandardCharsets.UTF_8)
-            linkToDirectory = tokens[3].toString(StandardCharsets.UTF_8) == "1"
+            linkToDirectory = parseDirectoryFlag(tokens[3])
+        } else if (tokens.size != 2) {
+            invalidReply()
         }
         val name = if (path == "/") "/" else path.substringAfterLast('/')
         return FileEntry(
@@ -375,8 +381,19 @@ internal class SuFileSystem private constructor(
 
         private fun normalizeOrThrow(path: String): String = normalizeDisplayPath(path)
 
-        internal fun splitNulTokens(bytes: ByteArray): List<ByteArray> {
-            if (bytes.isEmpty()) return emptyList()
+        private fun invalidReply(): Nothing =
+            throw FileOperationException(FileFailure.Failed, "Invalid ztroot response")
+
+        private fun parseDirectoryFlag(token: ByteArray): Boolean = when (token.singleOrNull()?.toInt()) {
+            '0'.code -> false
+            '1'.code -> true
+            else -> invalidReply()
+        }
+
+        private fun splitNulTokens(bytes: ByteArray): List<ByteArray> {
+            // su can return success after the helper dies. Even an empty directory or
+            // a missing path has a NUL-terminated mount table, and resolve emits a path.
+            if (bytes.lastOrNull() != 0.toByte()) invalidReply()
             val out = ArrayList<ByteArray>()
             var start = 0
             for (i in bytes.indices) {
@@ -384,9 +401,6 @@ internal class SuFileSystem private constructor(
                     out += bytes.copyOfRange(start, i)
                     start = i + 1
                 }
-            }
-            if (start < bytes.size) {
-                out += bytes.copyOfRange(start, bytes.size)
             }
             return out
         }
@@ -399,10 +413,10 @@ internal class SuFileSystem private constructor(
 
         internal fun parseStatMeta(meta: String): StatMeta? {
             val parts = meta.split('|')
-            if (parts.size < 3) return null
+            if (parts.size != 3) return null
             val modeHex = parts[0].trim().toIntOrNull(16) ?: return null
-            val size = parts[1].trim().toLongOrNull()
-            val mtimeSec = parts[2].trim().toLongOrNull()
+            val size = parts[1].trim().toLongOrNull() ?: return null
+            val mtimeSec = parts[2].trim().toLongOrNull() ?: return null
             val kind = when (modeHex and 0xf000) {
                 0x4000 -> FileKind.Directory
                 0x8000 -> FileKind.File
@@ -412,7 +426,7 @@ internal class SuFileSystem private constructor(
             return StatMeta(
                 kind = kind,
                 sizeBytes = size,
-                modifiedAtMs = mtimeSec?.takeIf { it > 0 }?.times(1000L),
+                modifiedAtMs = mtimeSec.takeIf { it > 0 }?.times(1000L),
             )
         }
 
