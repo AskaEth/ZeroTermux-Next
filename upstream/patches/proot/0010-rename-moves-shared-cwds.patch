@@ -1,0 +1,682 @@
+rename(2): move the working directory of every tracee it covers
+
+A rename(2) moves the dentry: every process whose working directory
+is the renamed path or below it sees the new path, not only the
+process that asked for the rename.  PRoot used to update the virtual
+working directory of the renaming tracee alone, and only for
+rename(2) and renameat(2): the exit stage had no PR_renameat2 case
+and the enter stage never asked for it, while the sysexit request
+for rename(2)/renameat(2) only looked at the renaming tracee's own
+cwd.  So a child doing "mv a b" left the parent's getcwd(2) failing
+with ENOENT and every relative path unresolvable, and the same
+happened to a single process using renameat2(2).
+
+At the enter stage, maybe_request_rename_sysexit() now scans every
+tracee that sees the same guest paths -- the tracee itself, its
+ancestors, the tracees sharing its file-system name-space through
+CLONE_FS and the ones that got a private copy of it at fork(2),
+told apart by same_fs_bindings() -- and asks for the exit stage
+when a cwd or a covered cwd is on a renamed path.  renameat2(2) is
+covered too, and so is RENAME_EXCHANGE, where a cwd below either of
+the two swapped paths follows its own side.
+
+At the exit stage, update_cwds_after_rename() moves fs->cwd and
+fs->covered_cwd of each concerned file-system name-space once, through
+its first tracee: the guest path follows only onto a directory that
+still exists, the covered host path along the same move.  Name-spaces
+with bindings of their own, as unshare(CLONE_NEWNS) or an emulated
+chroot(2) gave, keep their cwd untouched.
+
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+index 721ee83..0cd6bcf 100644
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -99,6 +99,10 @@
+ #define OPEN_TREE_CLONE 1
+ #endif
+ 
++#ifndef RENAME_EXCHANGE
++#define RENAME_EXCHANGE (1 << 1)
++#endif
++
+ #define CLONE_NS_MASK (CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWIPC | \
+ 		       CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET | \
+ 		       CLONE_NEWCGROUP | CLONE_NEWTIME)
+@@ -156,29 +160,83 @@ static void request_sysexit(Tracee *tracee)
+ }
+ 
+ /**
+- * Ask for the exit stage of the rename(2)/renameat(2) the @tracee is
+- * entering when the moved path contains its virtual current working
+- * directory: only then does translate_syscall_exit() have work to do
+- * there, see its PR_rename case.  The path in @old_reg was translated
+- * already, so it is brought back to the guest point-of-view the cwd
+- * is expressed in before the comparison, as the exit stage does.
++ * Tell whether the working directory of a tracee that sees the same
++ * guest paths as @tracee is @guest_path or below it -- or, for a
++ * covered cwd, @host_path on the host side: such a directory moves
++ * along with a rename(2) of it, see update_cwds_after_rename() in
++ * exit.c.
+  */
+-static void maybe_request_rename_sysexit(Tracee *tracee, Reg old_reg)
++static bool rename_may_move_cwd(Tracee *tracee, const char guest_path[PATH_MAX],
++				const char host_path[PATH_MAX])
+ {
+-	char old_path[PATH_MAX];
++	Tracee *t;
+ 	Comparison comparison;
++
++	LIST_FOREACH(t, get_tracees_list_head(), link) {
++		FileSystemNameSpace *fs = t->fs;
++
++		if (fs == NULL || !same_fs_bindings(tracee, t))
++			continue;
++
++		if (fs->cwd != NULL) {
++			comparison = compare_paths(guest_path, fs->cwd);
++			if (comparison == PATH1_IS_PREFIX || comparison == PATHS_ARE_EQUAL)
++				return true;
++		}
++
++		if (fs->covered_cwd != NULL) {
++			comparison = compare_paths(host_path, fs->covered_cwd);
++			if (comparison == PATH1_IS_PREFIX || comparison == PATHS_ARE_EQUAL)
++				return true;
++		}
++	}
++
++	return false;
++}
++
++/**
++ * Ask for the exit stage of the rename(2)/renameat(2)/renameat2(2)
++ * the @tracee is entering when the moved path contains the working
++ * directory of any tracee that shares its bindings: only then does
++ * translate_syscall_exit() have work to do there, see its PR_rename
++ * case.  The paths in @old_reg and @new_reg were translated already,
++ * so they are brought back to the guest point-of-view the cwds are
++ * expressed in before the comparison, as the exit stage does.  With
++ * RENAME_EXCHANGE the roles of the two paths are swapped, so the cwd
++ * below the new path moves too.
++ */
++static void maybe_request_rename_sysexit(Tracee *tracee, Reg old_reg, Reg new_reg,
++					 bool exchange)
++{
++	char old_path[PATH_MAX];
++	char new_path[PATH_MAX];
++	char old_host[PATH_MAX];
++	char new_host[PATH_MAX];
++	bool have_new;
+ 	int status;
+ 
+ 	status = read_path(tracee, old_path, peek_reg(tracee, CURRENT, old_reg));
+ 	if (status < 0)
+ 		return;
+ 
++	strcpy(old_host, old_path);
++
+ 	status = detranslate_path(tracee, old_path, NULL);
+ 	if (status < 0)
+ 		return;
+ 
+-	comparison = compare_paths(old_path, tracee->fs->cwd);
+-	if (comparison == PATH1_IS_PREFIX || comparison == PATHS_ARE_EQUAL)
++	have_new = false;
++	if (exchange) {
++		status = read_path(tracee, new_path, peek_reg(tracee, CURRENT, new_reg));
++		if (status >= 0) {
++			strcpy(new_host, new_path);
++			status = detranslate_path(tracee, new_path, NULL);
++			have_new = (status >= 0);
++		}
++	}
++
++	if (   rename_may_move_cwd(tracee, old_path, old_host)
++	    || (have_new && rename_may_move_cwd(tracee, new_path, new_host)))
+ 		request_sysexit(tracee);
+ }
+ 
+@@ -3936,7 +3994,7 @@ int translate_syscall_enter(Tracee *tracee)
+ 		else {
+ 			status = translate_sysarg(tracee, SYSARG_2, SYMLINK);
+ 			if (status >= 0)
+-				maybe_request_rename_sysexit(tracee, SYSARG_1);
++				maybe_request_rename_sysexit(tracee, SYSARG_1, SYSARG_2, false);
+ 		}
+ 		break;
+ 
+@@ -3958,8 +4016,10 @@ int translate_syscall_enter(Tracee *tracee)
+ 			break;
+ 
+ 		status = translate_path2(tracee, newdirfd, newpath, SYSARG_4, SYMLINK);
+-		if (status >= 0 && syscall_number == PR_renameat)
+-			maybe_request_rename_sysexit(tracee, SYSARG_2);
++		if (status >= 0)
++			maybe_request_rename_sysexit(tracee, SYSARG_2, SYSARG_4,
++				syscall_number == PR_renameat2
++				&& (peek_reg(tracee, CURRENT, SYSARG_5) & RENAME_EXCHANGE) != 0);
+ 		break;
+ 
+ 	case PR_symlink:
+diff --git a/src/syscall/exit.c b/src/syscall/exit.c
+index 893c5de..398eb02 100644
+--- a/src/syscall/exit.c
++++ b/src/syscall/exit.c
+@@ -48,11 +48,236 @@
+ #include "tracee/event.h"
+ #include "tracee/statx.h"
+ #include "path/path.h"
++#include "path/binding.h"
+ #include "ptrace/ptrace.h"
+ #include "ptrace/wait.h"
+ #include "extension/extension.h"
+ #include "arch.h"
+ 
++#ifndef RENAME_EXCHANGE
++#define RENAME_EXCHANGE (1 << 1)
++#endif
++
++/**
++ * Tell which side of a rename(2) of @old_path to @new_path -- or of
++ * their swap for RENAME_EXCHANGE -- @path is on: 0 when it is
++ * unrelated, 1 when it is the old path or below it, 2 when it is the
++ * new path or below it.  @path and the two rename paths must be in the
++ * same namespace, the guest one for fs->cwd, the host one for
++ * fs->covered_cwd.
++ */
++static int renamed_path_side(const char *path, const char *old_path,
++			     const char *new_path, bool exchange)
++{
++	Comparison comparison;
++
++	comparison = compare_paths(old_path, path);
++	if (comparison == PATH1_IS_PREFIX || comparison == PATHS_ARE_EQUAL)
++		return 1;
++
++	if (!exchange)
++		return 0;
++
++	comparison = compare_paths(new_path, path);
++	if (comparison == PATH1_IS_PREFIX || comparison == PATHS_ARE_EQUAL)
++		return 2;
++
++	return 0;
++}
++
++/**
++ * Write in @result @path moved along with the rename(2) described by
++ * renamed_path_side(), false when @path isn't on a renamed path.
++ */
++static bool renamed_path_below(const char *path, const char *old_path,
++			       const char *new_path, bool exchange, char result[PATH_MAX])
++{
++	const char *from;
++	const char *to;
++	int side;
++
++	side = renamed_path_side(path, old_path, new_path, exchange);
++	if (side == 0 || strlen(path) >= PATH_MAX)
++		return false;
++
++	from = (side == 1 ? old_path : new_path);
++	to   = (side == 1 ? new_path : old_path);
++
++	/* The moved path may not fit in PATH_MAX: it is left alone then,
++	 * as it was before.  */
++	if (strlen(to) + strlen(path) - strlen(from) >= PATH_MAX)
++		return false;
++
++	strcpy(result, path);
++	substitute_path_prefix(result, strlen(from), to, strlen(to));
++	return true;
++}
++
++/**
++ * Tell whether the guest path @guest_path still names a directory on
++ * the host once the bindings of @tracee are applied: the directory a
++ * cwd pointed to may have been removed while the rename(2) was in
++ * flight, and following the move onto a name that doesn't exist -- or
++ * worse, onto a new unrelated file -- would be wrong.  @host_path
++ * receives the translated path.
++ */
++static bool renamed_cwd_exists(const Tracee *tracee, const char *guest_path,
++			       char host_path[PATH_MAX])
++{
++	struct stat statl;
++
++	strcpy(host_path, guest_path);
++	if (substitute_binding(tracee, GUEST, host_path) < 0)
++		return false;
++
++	return lstat(host_path, &statl) == 0 && S_ISDIR(statl.st_mode);
++}
++
++/**
++ * Read the path the register @reg of the current syscall of @tracee
++ * points to -- the host path the enter stage translated it to -- into
++ * @guest_path brought back to the guest point-of-view, and keep the
++ * host path in @host_path.  This function returns -errno if an error
++ * occured, otherwise 0.
++ */
++static int read_renamed_path(Tracee *tracee, Reg reg,
++			     char guest_path[PATH_MAX], char host_path[PATH_MAX])
++{
++	int status;
++
++	status = read_path(tracee, guest_path, peek_reg(tracee, MODIFIED, reg));
++	if (status < 0)
++		return status;
++
++	strcpy(host_path, guest_path);
++
++	status = detranslate_path(tracee, guest_path, NULL);
++	return status < 0 ? status : 0;
++}
++
++/**
++ * Move the working directories of the tracees that share @tracee's
++ * bindings along with the rename(2)-family syscall it just ran
++ * successfully: a rename moves the dentry, so every process whose cwd
++ * is the renamed path or below it sees the new path, not only the
++ * process that asked for the rename.  This covers the tracee itself,
++ * its ancestors, the tracees sharing its file-system name-space
++ * (CLONE_FS) and the ones that got a private copy of it at fork(2);
++ * name-spaces with bindings of their own, as unshare(CLONE_NEWNS) or
++ * an emulated chroot(2) gave, are left alone.  A name-space is handled
++ * once, through the first tracee that uses it.  Returns -errno if an
++ * error occured, otherwise 0.
++ */
++static int update_cwds_after_rename(Tracee *tracee, Reg old_reg, Reg new_reg,
++				    bool exchange)
++{
++	char old_path[PATH_MAX];
++	char new_path[PATH_MAX];
++	char old_host[PATH_MAX];
++	char new_host[PATH_MAX];
++	char result[PATH_MAX];
++	char host_path[PATH_MAX];
++	Tracee *t;
++	bool affected;
++	int status;
++
++	status = read_renamed_path(tracee, old_reg, old_path, old_host);
++	if (status < 0)
++		return status;
++
++	/* RENAME_EXCHANGE moves the cwds below the new path to the old
++	 * one too, so its path is needed to tell whether anything is
++	 * affected at all.  Otherwise it is read only when needed, as
++	 * before.  */
++	if (exchange) {
++		status = read_renamed_path(tracee, new_reg, new_path, new_host);
++		if (status < 0)
++			return status;
++	}
++
++	/* The common case: no cwd is on a renamed path, there is
++	 * nothing to do.  */
++	affected = false;
++	LIST_FOREACH(t, get_tracees_list_head(), link) {
++		FileSystemNameSpace *fs = t->fs;
++
++		if (fs == NULL || !same_fs_bindings(tracee, t))
++			continue;
++
++		if (   (fs->cwd != NULL
++			&& renamed_path_side(fs->cwd, old_path, new_path, exchange) != 0)
++		    || (fs->covered_cwd != NULL
++			&& renamed_path_side(fs->covered_cwd, old_host, new_host, exchange) != 0)) {
++			affected = true;
++			break;
++		}
++	}
++	if (!affected)
++		return 0;
++
++	if (!exchange) {
++		status = read_renamed_path(tracee, new_reg, new_path, new_host);
++		if (status < 0)
++			return status;
++	}
++
++	LIST_FOREACH(t, get_tracees_list_head(), link) {
++		FileSystemNameSpace *fs = t->fs;
++		Tracee *u;
++		bool first;
++		char *tmp;
++
++		if (fs == NULL || !same_fs_bindings(tracee, t))
++			continue;
++
++		/* The name-space may be shared by several tracees
++		 * (CLONE_FS) or copied for each of them (fork(2)):
++		 * update it once, through its first user.  */
++		first = true;
++		LIST_FOREACH(u, get_tracees_list_head(), link) {
++			if (u == t)
++				break;
++			if (u->fs == fs) {
++				first = false;
++				break;
++			}
++		}
++		if (!first)
++			continue;
++
++		/* The virtual cwd is a guest path: it follows the move
++		 * only if the directory it lands on still exists.  */
++		if (   fs->cwd != NULL
++		    && renamed_path_below(fs->cwd, old_path, new_path, exchange, result)
++		    && renamed_cwd_exists(t, result, host_path)) {
++			tmp = talloc_strdup(fs, result);
++			if (tmp == NULL) {
++				if (fs == tracee->fs)
++					return -ENOMEM;
++			}
++			else {
++				TALLOC_FREE(fs->cwd);
++				fs->cwd = tmp;
++				talloc_set_name_const(fs->cwd, "$cwd");
++			}
++		}
++
++		/* The covered cwd is a host path, see covered_cwd in
++		 * FileSystemNameSpace: it follows the same move.  */
++		if (   fs->covered_cwd != NULL
++		    && renamed_path_below(fs->covered_cwd, old_host, new_host,
++					  exchange, result)) {
++			tmp = talloc_strdup(fs, result);
++			if (tmp != NULL) {
++				TALLOC_FREE(fs->covered_cwd);
++				fs->covered_cwd = tmp;
++			}
++		}
++	}
++
++	return 0;
++}
++
+ /**
+  * Translate the output arguments of the current @tracee's syscall in
+  * the @tracee->pid process area. This function sets the result of
+@@ -377,79 +602,21 @@ void translate_syscall_exit(Tracee *tracee)
+ 		break;
+ 
+ 	case PR_rename:
+-	case PR_renameat: {
+-		char old_path[PATH_MAX];
+-		char new_path[PATH_MAX];
+-		ssize_t old_length;
+-		ssize_t new_length;
+-		Comparison comparison;
+-		Reg old_reg;
+-		Reg new_reg;
+-		char *tmp;
++	case PR_renameat:
++	case PR_renameat2: {
++		bool exchange;
+ 
+ 		/* Error reported by the kernel.  */
+ 		if ((int) syscall_result < 0)
+ 			goto end;
+ 
+-		if (syscall_number == PR_rename) {
+-			old_reg = SYSARG_1;
+-			new_reg = SYSARG_2;
+-		}
+-		else {
+-			old_reg = SYSARG_2;
+-			new_reg = SYSARG_4;
+-		}
++		exchange = (   syscall_number == PR_renameat2
++			     && (peek_reg(tracee, ORIGINAL, SYSARG_5) & RENAME_EXCHANGE) != 0);
+ 
+-		/* Get the old path, then convert it to the same
+-		 * "point-of-view" as tracee->fs->cwd (guest).  */
+-		status = read_path(tracee, old_path, peek_reg(tracee, MODIFIED, old_reg));
+-		if (status < 0)
+-			break;
+-
+-		status = detranslate_path(tracee, old_path, NULL);
+-		if (status < 0)
+-			break;
+-		old_length = (status > 0 ? status - 1 : (ssize_t) strlen(old_path));
+-
+-		/* Nothing special to do if the moved path is not the
+-		 * current working directory.  */
+-		comparison = compare_paths(old_path, tracee->fs->cwd);
+-		if (comparison != PATH1_IS_PREFIX && comparison != PATHS_ARE_EQUAL) {
+-			status = 0;
+-			break;
+-		}
+-
+-		/* Get the new path, then convert it to the same
+-		 * "point-of-view" as tracee->fs->cwd (guest).  */
+-		status = read_path(tracee, new_path, peek_reg(tracee, MODIFIED, new_reg));
+-		if (status < 0)
+-			break;
+-
+-		status = detranslate_path(tracee, new_path, NULL);
+-		if (status < 0)
+-			break;
+-		new_length = (status > 0 ? status - 1 : (ssize_t) strlen(new_path));
+-
+-		/* Sanity check.  */
+-		if (strlen(tracee->fs->cwd) >= PATH_MAX) {
+-			status = 0;
+-			break;
+-		}
+-		strcpy(old_path, tracee->fs->cwd);
+-
+-		/* Update the virtual current working directory.  */
+-		substitute_path_prefix(old_path, old_length, new_path, new_length);
+-
+-		tmp = talloc_strdup(tracee->fs, old_path);
+-		if (tmp == NULL) {
+-			status = -ENOMEM;
+-			break;
+-		}
+-
+-		TALLOC_FREE(tracee->fs->cwd);
+-		tracee->fs->cwd = tmp;
+-
+-		status = 0;
++		status = update_cwds_after_rename(tracee,
++				syscall_number == PR_rename ? SYSARG_1 : SYSARG_2,
++				syscall_number == PR_rename ? SYSARG_2 : SYSARG_4,
++				exchange);
+ 		break;
+ 	}
+ 
+diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
+index ccfe3b7..d193be7 100644
+--- a/src/tracee/tracee.c
++++ b/src/tracee/tracee.c
+@@ -1568,6 +1568,28 @@ bool were_all_tracees_killed()
+ 	return all_tracees_killed != 0;
+ }
+ 
++/**
++ * Tell whether @tracee1 and @tracee2 share the same file-system
++ * name-space bindings, that is, a guest path stands for the same host
++ * path for both: their binding lists are the very same objects, as
++ * after fork(2) or a clone(2) with CLONE_FS, or copied -- as after
++ * unshare(CLONE_NEWNS) or an emulated chroot(2) -- they are not.
++ */
++bool same_fs_bindings(const Tracee *tracee1, const Tracee *tracee2)
++{
++	const FileSystemNameSpace *fs1 = tracee1->fs;
++	const FileSystemNameSpace *fs2 = tracee2->fs;
++
++	if (fs1 == fs2)
++		return true;
++	if (fs1 == NULL || fs2 == NULL)
++		return false;
++
++	return fs1->bindings.guest   == fs2->bindings.guest
++	    && fs1->bindings.host    == fs2->bindings.host
++	    && fs1->bindings.pending == fs2->bindings.pending;
++}
++
+ Tracees *get_tracees_list_head() {
+ 	return &tracees;
+ }
+diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
+index bc01a3a..dda8069 100644
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -601,6 +601,7 @@ extern void free_terminated_tracees();
+ extern int swap_config(Tracee *tracee1, Tracee *tracee2);
+ extern void kill_all_tracees();
+ extern bool were_all_tracees_killed();
++extern bool same_fs_bindings(const Tracee *tracee1, const Tracee *tracee2);
+ 
+ typedef LIST_HEAD(tracees, tracee) Tracees;
+ extern Tracees *get_tracees_list_head();
+diff --git a/tests/test-rename-cwd.sh b/tests/test-rename-cwd.sh
+new file mode 100644
+index 0000000..224f202
+--- /dev/null
++++ b/tests/test-rename-cwd.sh
+@@ -0,0 +1,141 @@
++if [ -z "$(which mv)" ] || [ -z "$(which mkdir)" ] || [ -z "$(which cat)" ] \
++|| [ -z "$(which mcookie)" ] || [ -z "$(which gcc)" ]; then
++    exit 125;
++fi
++
++# A rename(2) moves the dentry: every process whose working directory is
++# the renamed path or below it sees the new path, not only the process
++# that asked for the rename.  PRoot used to update the virtual cwd of
++# the renaming process alone -- and only for rename(2) and renameat(2),
++# never renameat2(2): a child doing "mv a b" left the parent's
++# getcwd(2) failing with ENOENT and every relative path unresolvable.
++
++DIR=${TMPDIR:?}/$(mcookie).cwdren
++SCRIPT_DIR=$(dirname "$0")
++mkdir "${DIR}"
++
++if ! gcc "${SCRIPT_DIR}/renameat2.c" -o "${DIR}/renameat2" >/dev/null 2>&1; then
++    rm -rf "${DIR}"
++    exit 125
++fi
++
++# Kernels older than 3.15 have no renameat2(2).
++: > "${DIR}/probe"
++if ! "${DIR}/renameat2" "${DIR}/probe" "${DIR}/probe2" 0; then
++    rm -rf "${DIR}"
++    exit 125
++fi
++rm -f "${DIR}/probe" "${DIR}/probe2"
++
++RESULT=$(${PROOT} -l sh -c '
++cd "$1" || exit 1
++
++# rename(2) by a child moves the cwd of its parent.
++mkdir -p s1/a/sub
++echo probe > s1/a/sub/probe.txt
++cd s1/a/sub || exit 1
++( cd "$1/s1" && mv a b ) &
++wait $!
++p=$(pwd -P 2>/dev/null); echo "s1:${p#$1}:$(cat probe.txt 2>/dev/null)"
++cd "$1" || exit 1
++
++# renameat2(2) without flags does the same.
++mkdir -p s2/a/sub
++echo probe > s2/a/sub/probe.txt
++cd s2/a/sub || exit 1
++( "$1/renameat2" "$1/s2/a" "$1/s2/b" 0 ) &
++wait $!
++p=$(pwd -P 2>/dev/null); echo "s2:${p#$1}:$(cat probe.txt 2>/dev/null)"
++cd "$1" || exit 1
++
++# RENAME_NOREPLACE too.
++mkdir -p s3/a/sub
++echo probe > s3/a/sub/probe.txt
++cd s3/a/sub || exit 1
++( "$1/renameat2" "$1/s3/a" "$1/s3/b" 1 ) &
++wait $!
++p=$(pwd -P 2>/dev/null); echo "s3:${p#$1}:$(cat probe.txt 2>/dev/null)"
++cd "$1" || exit 1
++
++# And in a single process, as renameat2(2) never asked for the exit
++# stage at all.
++mkdir -p s8/a/sub
++echo probe > s8/a/sub/probe.txt
++cd s8/a/sub || exit 1
++"$1/renameat2" "$1/s8/a" "$1/s8/b" 1
++p=$(pwd -P 2>/dev/null); echo "s8:${p#$1}:$(cat probe.txt 2>/dev/null)"
++cd "$1" || exit 1
++
++# The cwd of the renaming process itself moves too.
++mkdir -p s7/a
++echo probe > s7/a/probe.txt
++cd s7/a || exit 1
++( cd "$1/s7" && mv a b ) &
++wait $!
++p=$(pwd -P 2>/dev/null); echo "s7:${p#$1}:$(cat probe.txt 2>/dev/null)"
++cd "$1" || exit 1
++
++# A failed rename moves nothing.
++mkdir -p s5/a/sub s5/b
++echo probe > s5/a/sub/probe.txt
++cd s5/a/sub || exit 1
++( "$1/renameat2" "$1/s5/a" "$1/s5/b" 1 ) &
++wait $!
++p=$(pwd -P 2>/dev/null); echo "s5:${p#$1}:$(cat probe.txt 2>/dev/null)"
++cd "$1" || exit 1
++
++# Neither does a path that only shares a prefix of the cwd.
++mkdir -p s6/abc/sub s6/abd
++echo probe > s6/abc/sub/probe.txt
++cd s6/abc/sub || exit 1
++( cd "$1/s6" && mv abd abe ) &
++wait $!
++p=$(pwd -P 2>/dev/null); echo "s6:${p#$1}:$(cat probe.txt 2>/dev/null)"
++cd "$1" || exit 1
++
++# RENAME_EXCHANGE swaps the two trees, so a cwd below either of them
++# follows its own side, in both directions.  Not every filesystem
++# supports it, ecryptfs for instance.
++: > x1; : > x2
++if "$1/renameat2" "$1/x1" "$1/x2" 2 2>/dev/null; then
++    mkdir -p s4/a/sub s4/c/sub
++    echo probe > s4/a/sub/probe.txt
++    echo other > s4/c/sub/other.txt
++    cd s4/a/sub || exit 1
++    ( "$1/renameat2" "$1/s4/a" "$1/s4/c" 2 ) &
++    wait $!
++    p=$(pwd -P 2>/dev/null); echo "s4a:${p#$1}:$(cat probe.txt 2>/dev/null)"
++    ( "$1/renameat2" "$1/s4/a" "$1/s4/c" 2 ) &
++    wait $!
++    p=$(pwd -P 2>/dev/null); echo "s4b:${p#$1}:$(cat probe.txt 2>/dev/null)"
++    cd "$1" || exit 1
++fi
++rm -f x1 x2
++' sh "${DIR}" 2>/dev/null)
++STATUS=$?
++
++rm -rf "${DIR}"
++
++if [ ${STATUS} -eq 125 ]; then
++    exit 125
++fi
++
++EXPECTED='s1:/s1/b/sub:probe
++s2:/s2/b/sub:probe
++s3:/s3/b/sub:probe
++s8:/s8/b/sub:probe
++s7:/s7/b:probe
++s5:/s5/a/sub:probe
++s6:/s6/abc/sub:probe'
++
++# The RENAME_EXCHANGE scenarios ran only when the filesystem supports
++# them; when they did, both lines must be there and right.
++if [ "${RESULT}" != "${EXPECTED}" ] \
++&& [ "${RESULT}" != "${EXPECTED}
++s4a:/s4/c/sub:probe
++s4b:/s4/a/sub:probe" ]; then
++    echo "${RESULT}"
++    exit 1
++fi
++
++exit 0
