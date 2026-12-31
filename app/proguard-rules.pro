@@ -21,11 +21,6 @@
 # classes it names must keep their names.
 -keep class org.connectbot.sshlib.crypto.ed25519.** { *; }
 
-# TermlibScrollback replaces the emulator's scrollback history by name (termlib has no setting for it).
--keep class org.connectbot.terminal.ScrollbackHistory { <init>(int); }
--keepclassmembers class org.connectbot.terminal.TerminalEmulatorImpl { org.connectbot.terminal.ScrollbackHistory scrollback; }
--keepnames class org.connectbot.terminal.TerminalEmulatorImpl
-
 # libjni_cb_term.so binds Java_org_connectbot_terminal_TerminalNative_<method>, and the
 # native side resolves TerminalCallbacks methods and property classes by name through JNI,
 # so the termlib public surface must keep its names — the coverage the Maven AAR's consumer

@@ -109,11 +109,11 @@ internal class TerminalRuntime(
         autoDetectUrls = true,
         inlineImages = InlineImages.On(),
         termux = termux,
+        maxScrollbackLines = scrollbackLines,
     ).also {
         it.applyColorScheme(
             TermuxViewColors.palette(initialColors.ansi, termuxView?.style), initialColors.foreground, initialColors.background,
         )
-        TermlibScrollback.set(it, scrollbackLines)
     }
 
     /**
@@ -206,8 +206,8 @@ internal class TerminalRuntime(
         onBell = { onBell?.invoke() },
         onClipboardCopy = { text -> onClipboardCopy?.invoke(text) },
         termux = termux,
+        maxScrollbackLines = scrollback,
     ).also {
-        TermlibScrollback.set(it, scrollback)
         appliedColors?.let { colors ->
             it.applyColorScheme(TermuxViewColors.palette(colors.ansi, termuxView?.style), colors.foreground, colors.background)
         }

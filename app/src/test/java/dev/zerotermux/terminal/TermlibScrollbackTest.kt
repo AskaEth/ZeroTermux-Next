@@ -4,9 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * TermlibScrollback reaches into termlib by name; this pins those names to the termlib on the
- * classpath, so an upgrade that renames or reshapes them fails here instead of silently leaving
- * every session at termlib's 1000 lines.
+ * Pure-JVM checks on termlib's scrollback field and `ScrollbackHistory(limit)`.
+ * Production code passes `maxScrollbackLines` directly to `TerminalEmulatorFactory.create`;
+ * end-to-end text and inline-image history checks for the factory, display emulator, and
+ * `realEmulator` run on Android via `NativeChecksInstrumentation` (`-e check history`).
  */
 class TermlibScrollbackTest {
     private val loader = javaClass.classLoader

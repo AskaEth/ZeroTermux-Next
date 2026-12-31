@@ -25,6 +25,12 @@ import kotlinx.coroutines.withTimeout
  * Run `-e check review` once with TalkBack off and once with it on to cover
  * provider focus across review and live output.
  *
+ * Run `-e check history` to verify default and custom termlib scrollback limits
+ * for both text history and inline-image trimming on the factory, display
+ * emulator, and `realEmulator`:
+ *
+ *   adb shell am instrument -w -e check history dev.zerotermux.test/dev.zerotermux.terminal.NativeChecksInstrumentation
+ *
  * The environment-clone pipeline check runs instead when `-e check clone` is
  * passed; it is far heavier than the native checks and needs real environments
  * installed, so it never runs by default:
@@ -64,6 +70,15 @@ class NativeChecksInstrumentation : Instrumentation() {
 
     override fun onStart() {
         when (arguments?.getString("check")) {
+            "history" -> finishChecks(
+                listOfNotNull(
+                    runCatching { TermlibHistoryCheck.run(this) }
+                        .onFailure { Log.e(TAG, "history check failed", it) }
+                        .exceptionOrNull(),
+                ),
+                "history checks passed",
+                "history checks failed",
+            )
             "review" -> finishChecks(
                 listOfNotNull(
                     runCatching { ReviewFocusCheck.run(this) }
