@@ -9,14 +9,21 @@ import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -709,5 +716,331 @@ class CatalogRepositoryTest {
         queue.drain()
         assertEquals(CatalogState.Unreachable, repository.state.value)
         repoScope.cancel()
+    }
+
+    @Test
+    fun staleFetchDoesNotOverwriteCacheOrPublishAfterBaselineAdvances() = runBlocking {
+        val bytes100 = catalogBytes("v100", generatedAt = 100)
+        val bytes150 = catalogBytes("v150", generatedAt = 150)
+        val bytes200 = catalogBytes("v200", generatedAt = 200)
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 100))
+        assertTrue(CatalogStore.writeCache(cacheDir, bytes100, sign(bytes100), publicKey))
+
+        val attempt = AtomicInteger(0)
+        val fetchStarted = CompletableDeferred<Unit>()
+        val fetchGate = CompletableDeferred<Pair<ByteArray, String>?>()
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = {
+                if (attempt.incrementAndGet() == 1) {
+                    null
+                } else {
+                    fetchStarted.complete(Unit)
+                    fetchGate.await()
+                }
+            },
+            dispatcher = queue,
+        )
+        queue.drain()
+        assertEquals(100L, (repository.state.value as CatalogState.Ready).catalog.generatedAt)
+
+        // Start a refresh while the baseline is still 100, then pause fetchSite.
+        val caller = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+        queue.drain()
+        assertTrue(fetchStarted.isCompleted)
+
+        // Another refresh advances both the persistent baseline and cache to 200 before 150 returns.
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 200))
+        assertTrue(CatalogStore.writeCache(cacheDir, bytes200, sign(bytes200), publicKey))
+
+        fetchGate.complete(bytes150 to sign(bytes150))
+        queue.drain()
+        yield()
+
+        assertTrue(caller.isCompleted)
+        assertNull(caller.await())
+        assertEquals(200L, CatalogStore.readBaseline(baselineDir))
+        val cached = CatalogStore.readCache(cacheDir, publicKey, baselineDir)
+        assertEquals(200L, cached?.catalog?.generatedAt)
+        assertEquals(listOf("v200"), cached?.catalog?.items?.filterIsInstance<RootfsItem>()?.map { it.id })
+        assertEquals(CatalogState.Unreachable, repository.state.value)
+        repoScope.cancel()
+    }
+
+    @Test
+    fun staleFetchRejectedWhenAnotherRepositoryAdvancesBaseline() = runBlocking {
+        val bytes100 = catalogBytes("v100", generatedAt = 100)
+        val bytes150 = catalogBytes("v150", generatedAt = 150)
+        val bytes200 = catalogBytes("v200", generatedAt = 200)
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 100))
+        assertTrue(CatalogStore.writeCache(cacheDir, bytes100, sign(bytes100), publicKey))
+
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val fetchStarted = CompletableDeferred<Unit>()
+        val fetchGate = CompletableDeferred<Pair<ByteArray, String>?>()
+        val firstAttempt = AtomicInteger(0)
+        val first = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = {
+                if (firstAttempt.incrementAndGet() == 1) {
+                    null
+                } else {
+                    fetchStarted.complete(Unit)
+                    fetchGate.await()
+                }
+            },
+            dispatcher = queue,
+        )
+        queue.drain()
+        val caller = async(start = CoroutineStart.UNDISPATCHED) { first.refreshAwait() }
+        queue.drain()
+        assertTrue(fetchStarted.isCompleted)
+
+        val second = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = { bytes200 to sign(bytes200) },
+            dispatcher = queue,
+        )
+        queue.drain()
+        assertEquals(200L, (second.state.value as CatalogState.Ready).catalog.generatedAt)
+
+        fetchGate.complete(bytes150 to sign(bytes150))
+        queue.drain()
+        yield()
+
+        assertNull(caller.await())
+        assertEquals(200L, CatalogStore.readBaseline(baselineDir))
+        assertEquals(200L, CatalogStore.readCache(cacheDir, publicKey, baselineDir)?.catalog?.generatedAt)
+        assertEquals(200L, (second.state.value as CatalogState.Ready).catalog.generatedAt)
+        assertEquals(CatalogState.Unreachable, first.state.value)
+        repoScope.cancel()
+    }
+
+    @Test
+    fun equalGeneratedAtRestoresMissingCacheAfterBaselineAdvance() = runBlocking {
+        val bytes200 = catalogBytes("v200", generatedAt = 200)
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 100))
+
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val attempt = AtomicInteger(0)
+        val fetchStarted = CompletableDeferred<Unit>()
+        val fetchGate = CompletableDeferred<Pair<ByteArray, String>?>()
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = {
+                if (attempt.incrementAndGet() == 1) {
+                    null
+                } else {
+                    fetchStarted.complete(Unit)
+                    fetchGate.await()
+                }
+            },
+            dispatcher = queue,
+        )
+        queue.drain()
+
+        val caller = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+        queue.drain()
+        assertTrue(fetchStarted.isCompleted)
+
+        // Baseline reaches 200 without a cache file; a valid catalog equal to 200 must restore cache.
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 200))
+        fetchGate.complete(bytes200 to sign(bytes200))
+        queue.drain()
+        yield()
+
+        val fresh = caller.await()
+        assertEquals(200L, fresh?.generatedAt)
+        assertEquals(200L, CatalogStore.readBaseline(baselineDir))
+        assertEquals(200L, CatalogStore.readCache(cacheDir, publicKey, baselineDir)?.catalog?.generatedAt)
+        val state = repository.state.value as CatalogState.Ready
+        assertEquals(200L, state.catalog.generatedAt)
+        assertNull(state.cachedAt)
+        repoScope.cancel()
+    }
+
+    @Test
+    fun offlineRefreshDropsStaleInMemoryReadyWhenBaselineAdvancesMidFlight() = runBlocking {
+        val bytes100 = catalogBytes("v100", generatedAt = 100)
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 100))
+        assertTrue(CatalogStore.writeCache(cacheDir, bytes100, sign(bytes100), publicKey))
+
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val attempt = AtomicInteger(0)
+        val fetchStarted = CompletableDeferred<Unit>()
+        val fetchGate = CompletableDeferred<Pair<ByteArray, String>?>()
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = {
+                if (attempt.incrementAndGet() == 1) {
+                    null
+                } else {
+                    fetchStarted.complete(Unit)
+                    fetchGate.await()
+                }
+            },
+            dispatcher = queue,
+        )
+        queue.drain()
+        assertEquals(100L, (repository.state.value as CatalogState.Ready).catalog.generatedAt)
+
+        val caller = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+        queue.drain()
+        assertTrue(fetchStarted.isCompleted)
+
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 200))
+        fetchGate.complete(null)
+        queue.drain()
+        yield()
+
+        assertNull(caller.await())
+        assertEquals(200L, CatalogStore.readBaseline(baselineDir))
+        assertEquals(CatalogState.Unreachable, repository.state.value)
+        repoScope.cancel()
+    }
+
+    @Test
+    fun cancelledFetchDoesNotWriteDiskOrOverwriteNewerCommit() = runBlocking {
+        val bytes150 = catalogBytes("v150", generatedAt = 150)
+        val bytes200 = catalogBytes("v200", generatedAt = 200)
+        val queue = QueueDispatcher()
+        val repoScope = CoroutineScope(SupervisorJob() + queue)
+        val attempt = AtomicInteger(0)
+        val fetchGateA = CompletableDeferred<Pair<ByteArray, String>?>()
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = {
+                when (attempt.incrementAndGet()) {
+                    1 -> null
+                    2 -> fetchGateA.await()
+                    else -> bytes200 to sign(bytes200)
+                }
+            },
+            dispatcher = queue,
+        )
+        queue.drain()
+
+        val callerA = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+        queue.drain()
+        fetchGateA.complete(bytes150 to sign(bytes150))
+
+        // Cancel A right after its fetch is ready to enter the commit region, then run B (200).
+        val callerB = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+        queue.drain()
+        yield()
+
+        assertNull(callerA.await())
+        assertEquals(200L, callerB.await()?.generatedAt)
+        assertEquals(200L, CatalogStore.readBaseline(baselineDir))
+        assertEquals(200L, CatalogStore.readCache(cacheDir, publicKey, baselineDir)?.catalog?.generatedAt)
+        assertEquals(200L, (repository.state.value as CatalogState.Ready).catalog.generatedAt)
+        repoScope.cancel()
+    }
+
+    @Test(timeout = 10_000)
+    fun refreshWaitsForInFlightCommitBeforeReadingAndRejectsOlderFetch() = runBlocking {
+        val bytes100 = catalogBytes("v100", generatedAt = 100)
+        val bytes150 = catalogBytes("v150", generatedAt = 150)
+        val bytes200 = catalogBytes("v200", generatedAt = 200)
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 100))
+        assertTrue(CatalogStore.writeCache(cacheDir, bytes100, sign(bytes100), publicKey))
+
+        val executor = Executors.newCachedThreadPool()
+        val ioDispatcher = executor.asCoroutineDispatcher()
+        val commitWritten = CountDownLatch(1)
+        val bEntered = CountDownLatch(1)
+        val releaseCommit = CountDownLatch(1)
+        val pausedOnce = AtomicBoolean(false)
+        val bDispatched = AtomicBoolean(false)
+        val scopeDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                executor.execute {
+                    // Hold A's resume right after its synchronous commit wrote 200, before it
+                    // releases commitMutex, so B must wait for A's IO completion.
+                    if (CatalogStore.readBaseline(baselineDir) == 200L) {
+                        if (pausedOnce.compareAndSet(false, true)) {
+                            commitWritten.countDown()
+                            releaseCommit.await(5, TimeUnit.SECONDS)
+                        } else if (bDispatched.compareAndSet(false, true)) {
+                            bEntered.countDown()
+                        }
+                    }
+                    block.run()
+                }
+            }
+        }
+        val repoScope = CoroutineScope(SupervisorJob() + scopeDispatcher)
+        val attempt = AtomicInteger(0)
+        val initialDone = CompletableDeferred<Unit>()
+        val repository = CatalogRepository(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            scope = repoScope,
+            sites = listOf(siteA),
+            publicKey = publicKey,
+            fetchSite = {
+                when (attempt.incrementAndGet()) {
+                    1 -> {
+                        initialDone.complete(Unit)
+                        null
+                    }
+                    2 -> bytes200 to sign(bytes200)
+                    else -> bytes150 to sign(bytes150)
+                }
+            },
+            dispatcher = ioDispatcher,
+        )
+        try {
+            initialDone.await()
+            awaitState(repository) { it is CatalogState.Ready && it.catalog.generatedAt == 100L }
+
+            val callerA = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+            assertTrue(commitWritten.await(5, TimeUnit.SECONDS))
+
+            // Cancelling A does not release commitMutex until A's synchronous write finishes resuming.
+            val callerB = async(start = CoroutineStart.UNDISPATCHED) { repository.refreshAwait() }
+            assertTrue(bEntered.await(5, TimeUnit.SECONDS))
+            assertFalse(callerB.isCompleted)
+            releaseCommit.countDown()
+
+            assertNull(callerA.await())
+            assertNull(callerB.await())
+            assertEquals(200L, CatalogStore.readBaseline(baselineDir))
+            assertEquals(200L, CatalogStore.readCache(cacheDir, publicKey, baselineDir)?.catalog?.generatedAt)
+            assertEquals(200L, (repository.state.value as CatalogState.Ready).catalog.generatedAt)
+        } finally {
+            releaseCommit.countDown()
+            repoScope.cancel()
+            executor.shutdownNow()
+        }
     }
 }

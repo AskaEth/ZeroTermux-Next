@@ -23,9 +23,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -59,6 +62,10 @@ internal class CatalogRepository(
     /** False when the build has no download sites; the creation page then offers local sources only. */
     val configured: Boolean get() = sites.isNotEmpty()
 
+    // Cancelling an old job does not interrupt synchronous disk I/O already running on
+    // [dispatcher]; serialize baseline/cache reads and commits so a newer refresh waits for
+    // any in-flight write and always observes the latest baseline.
+    private val commitMutex = Mutex()
     private var job: Job? = null
 
     init {
@@ -109,55 +116,113 @@ internal class CatalogRepository(
             _state.value = CatalogState.Unconfigured
             return null
         }
-        val (cached, recordedBaseline) = withContext(dispatcher) {
-            migrateBaselineIfNeeded()
-            val recordedBaseline = CatalogStore.readEffectiveBaseline(cacheDir, baselineDir)
-            val cached = CatalogStore.readCache(cacheDir, publicKey, baselineDir)
-            // A cache file that no longer verifies or predates the rollback baseline reads
-            // exactly like no cache; without this line an offline launch's Unreachable hides it.
-            if (cached == null && File(cacheDir, CatalogStore.CACHE_FILE).isFile) {
-                logWarn(
-                    "cached catalog rejected: verification failed or older than baseline $recordedBaseline",
-                )
-            }
-            cached to recordedBaseline
-        }
-        if (cached != null) {
-            _state.value = CatalogState.Ready(cached.catalog, cached.writtenAt)
-        } else {
-            val current = _state.value
-            // If the baseline moved past an in-memory Ready catalog (for example after a
-            // migration or another write), drop the stale snapshot so offline fallback fails closed.
-            if (current is CatalogState.Ready && current.catalog.generatedAt < recordedBaseline) {
-                _state.value = CatalogState.Loading
-            }
-        }
-        // Rollback protection: a catalog is only adopted when it is at least as new as the
-        // newest generatedAt this device accepted — the cached catalog's, or the baseline
-        // recorded on device when the cache itself is gone.
-        val baseline = maxOf(cached?.catalog?.generatedAt ?: 0L, recordedBaseline)
-        val fresh = fetchFresh(baseline)
-        if (fresh != null) {
-            // Both writes run on the IO dispatcher like readCache, and writeCache
-            // verifies the signature again before storing. The baseline moves forward
-            // first: it records that this generatedAt was accepted, so a lost cache
-            // write can only make the next refresh re-adopt the same catalog, never
-            // accept an older one.
+        val baseline = commitMutex.withLock {
+            currentCoroutineContext().ensureActive()
             withContext(dispatcher) {
-                if (!CatalogStore.writeBaseline(baselineDir, fresh.catalog.generatedAt)) {
-                    logWarn("catalog baseline write failed")
+                currentCoroutineContext().ensureActive()
+                migrateBaselineIfNeeded()
+                val recordedBaseline = CatalogStore.readEffectiveBaseline(cacheDir, baselineDir)
+                val cached = CatalogStore.readCache(cacheDir, publicKey, baselineDir)
+                // A cache file that no longer verifies or predates the rollback baseline reads
+                // exactly like no cache; without this line an offline launch's Unreachable hides it.
+                if (cached == null && File(cacheDir, CatalogStore.CACHE_FILE).isFile) {
+                    logWarn(
+                        "cached catalog rejected: verification failed or older than baseline $recordedBaseline",
+                    )
                 }
-                if (!CatalogStore.writeCache(cacheDir, fresh.bytes, fresh.signature, publicKey)) {
-                    logWarn("verified catalog cache write failed")
+                currentCoroutineContext().ensureActive()
+                if (cached != null) {
+                    _state.update { current ->
+                        // Never replace a newer in-memory Ready catalog with an older cached snapshot.
+                        if (current !is CatalogState.Ready || cached.catalog.generatedAt >= current.catalog.generatedAt) {
+                            CatalogState.Ready(cached.catalog, cached.writtenAt)
+                        } else {
+                            current
+                        }
+                    }
+                } else {
+                    _state.update { current ->
+                        // If the baseline moved past an in-memory Ready catalog (for example after a
+                        // migration or another write), drop the stale snapshot so offline fallback fails closed.
+                        if (current is CatalogState.Ready && current.catalog.generatedAt < recordedBaseline) {
+                            CatalogState.Loading
+                        } else {
+                            current
+                        }
+                    }
+                }
+                // Rollback protection: a catalog is only adopted when it is at least as new as the
+                // newest generatedAt this device accepted — the cached catalog's, or the baseline
+                // recorded on device when the cache itself is gone.
+                maxOf(cached?.catalog?.generatedAt ?: 0L, recordedBaseline)
+            }
+        }
+        val fresh = fetchFresh(baseline)
+        return commitMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            withContext(dispatcher) {
+                currentCoroutineContext().ensureActive()
+                if (fresh != null) {
+                    // Re-check the effective baseline inside the serialized commit region and write
+                    // baseline + cache under CatalogStore's lock so a baseline advanced while
+                    // fetchSite was suspended cannot be overwritten by an older catalog.
+                    when (
+                        val commit = CatalogStore.writeVerifiedCatalog(
+                            cacheDir = cacheDir,
+                            baselineDir = baselineDir,
+                            generatedAt = fresh.catalog.generatedAt,
+                            catalogBytes = fresh.bytes,
+                            signatureBase64 = fresh.signature,
+                            publicKeyBase64 = publicKey,
+                        )
+                    ) {
+                        is CatalogStore.CommitResult.Accepted -> {
+                            if (!commit.baselineWritten) {
+                                logWarn("catalog baseline write failed")
+                            }
+                            if (!commit.cacheWritten) {
+                                logWarn("verified catalog cache write failed")
+                            }
+                            currentCoroutineContext().ensureActive()
+                            _state.update { current ->
+                                if (current !is CatalogState.Ready || fresh.catalog.generatedAt >= current.catalog.generatedAt) {
+                                    CatalogState.Ready(fresh.catalog, cachedAt = null)
+                                } else {
+                                    current
+                                }
+                            }
+                            fresh.catalog
+                        }
+                        is CatalogStore.CommitResult.Rejected -> {
+                            logWarn(
+                                "catalog rejected before commit: generatedAt ${fresh.catalog.generatedAt} " +
+                                    "is older than the accepted ${commit.effectiveBaseline}",
+                            )
+                            currentCoroutineContext().ensureActive()
+                            _state.update { current ->
+                                if (current !is CatalogState.Ready || current.catalog.generatedAt < commit.effectiveBaseline) {
+                                    CatalogState.Unreachable
+                                } else {
+                                    current
+                                }
+                            }
+                            null
+                        }
+                    }
+                } else {
+                    val latestBaseline = CatalogStore.readEffectiveBaseline(cacheDir, baselineDir)
+                    currentCoroutineContext().ensureActive()
+                    _state.update { current ->
+                        if (current !is CatalogState.Ready || current.catalog.generatedAt < latestBaseline) {
+                            CatalogState.Unreachable
+                        } else {
+                            current
+                        }
+                    }
+                    null
                 }
             }
-            _state.value = CatalogState.Ready(fresh.catalog, cachedAt = null)
-            return fresh.catalog
-        } else if (_state.value !is CatalogState.Ready) {
-            _state.value = CatalogState.Unreachable
         }
-        return null
-        // else: keep showing the verified cache; its timestamp tells the user how old it is.
     }
 
     /**

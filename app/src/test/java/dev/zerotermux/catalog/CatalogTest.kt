@@ -5,6 +5,10 @@ import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -458,6 +462,151 @@ class CatalogTest {
         assertTrue(CatalogStore.writeBaseline(legacyCacheDir, 200))
         assertNull(CatalogStore.readCache(legacyCacheDir, publicKeyBase64, emptyBaselineDir))
         assertNull(CatalogStore.readCache(legacyCacheDir, publicKeyBase64))
+    }
+
+    @Test
+    fun writeVerifiedCatalogRejectsOlderAllowsEqualAndRespectsLegacyBaseline() {
+        val cacheDir = temporaryFolder.newFolder("commit-cache")
+        val baselineDir = temporaryFolder.newFolder("commit-baseline")
+        val bytes150 = catalogBytes(basePluginItem(), generatedAt = 150)
+        val bytes200 = catalogBytes(basePluginItem(), generatedAt = 200)
+        val bytes300 = catalogBytes(basePluginItem(), generatedAt = 300)
+        val bytes350 = catalogBytes(basePluginItem(), generatedAt = 350)
+        val bytes380 = catalogBytes(basePluginItem(), generatedAt = 380)
+        val bytes500 = catalogBytes(basePluginItem(), generatedAt = 500)
+
+        assertTrue(CatalogStore.writeBaseline(baselineDir, 200))
+        assertTrue(CatalogStore.writeCache(cacheDir, bytes200, sign(bytes200), publicKeyBase64))
+
+        val rejected = CatalogStore.writeVerifiedCatalog(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            generatedAt = 150,
+            catalogBytes = bytes150,
+            signatureBase64 = sign(bytes150),
+            publicKeyBase64 = publicKeyBase64,
+        )
+        assertEquals(CatalogStore.CommitResult.Rejected(200L), rejected)
+        assertEquals(200L, CatalogStore.readBaseline(baselineDir))
+        assertEquals(200L, CatalogStore.readCache(cacheDir, publicKeyBase64, baselineDir)?.catalog?.generatedAt)
+
+        // Missing cache with equal generatedAt restores the cache file.
+        assertTrue(File(cacheDir, CatalogStore.CACHE_FILE).delete())
+        val equalCommit = CatalogStore.writeVerifiedCatalog(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            generatedAt = 200,
+            catalogBytes = bytes200,
+            signatureBase64 = sign(bytes200),
+            publicKeyBase64 = publicKeyBase64,
+        )
+        assertEquals(CatalogStore.CommitResult.Accepted(baselineWritten = true, cacheWritten = true), equalCommit)
+        assertEquals(200L, CatalogStore.readCache(cacheDir, publicKeyBase64, baselineDir)?.catalog?.generatedAt)
+
+        // Newer catalog advances both baseline and cache.
+        val newerCommit = CatalogStore.writeVerifiedCatalog(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            generatedAt = 300,
+            catalogBytes = bytes300,
+            signatureBase64 = sign(bytes300),
+            publicKeyBase64 = publicKeyBase64,
+        )
+        assertEquals(CatalogStore.CommitResult.Accepted(baselineWritten = true, cacheWritten = true), newerCommit)
+        assertEquals(300L, CatalogStore.readBaseline(baselineDir))
+        assertEquals(300L, CatalogStore.readCache(cacheDir, publicKeyBase64, baselineDir)?.catalog?.generatedAt)
+
+        // Blocked cache temp file still reports baselineWritten=true, cacheWritten=false.
+        val blockingTmp = File(cacheDir, "${CatalogStore.CACHE_FILE}.tmp")
+        assertTrue(blockingTmp.mkdirs())
+        File(blockingTmp, "blocker").writeText("locked")
+        val cacheFail = CatalogStore.writeVerifiedCatalog(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            generatedAt = 350,
+            catalogBytes = bytes350,
+            signatureBase64 = sign(bytes350),
+            publicKeyBase64 = publicKeyBase64,
+        )
+        assertEquals(CatalogStore.CommitResult.Accepted(baselineWritten = true, cacheWritten = false), cacheFail)
+        assertEquals(350L, CatalogStore.readBaseline(baselineDir))
+
+        // Unmigrated legacy baseline in cacheDir also blocks older commits.
+        assertTrue(CatalogStore.writeBaseline(cacheDir, 400))
+        val legacyRejected = CatalogStore.writeVerifiedCatalog(
+            cacheDir = cacheDir,
+            baselineDir = baselineDir,
+            generatedAt = 380,
+            catalogBytes = bytes380,
+            signatureBase64 = sign(bytes380),
+            publicKeyBase64 = publicKeyBase64,
+        )
+        assertEquals(CatalogStore.CommitResult.Rejected(400L), legacyRejected)
+
+        // Unwritable baselineDir still reports baselineWritten=false, cacheWritten=true.
+        val writableCacheDir = temporaryFolder.newFolder("commit-writable-cache")
+        val blockedBaselineDir = File(temporaryFolder.root, "commit-blocked-baseline")
+        blockedBaselineDir.writeText("not-a-directory")
+        val baselineFail = CatalogStore.writeVerifiedCatalog(
+            cacheDir = writableCacheDir,
+            baselineDir = blockedBaselineDir,
+            generatedAt = 500,
+            catalogBytes = bytes500,
+            signatureBase64 = sign(bytes500),
+            publicKeyBase64 = publicKeyBase64,
+        )
+        assertEquals(CatalogStore.CommitResult.Accepted(baselineWritten = false, cacheWritten = true), baselineFail)
+        assertEquals(500L, CatalogStore.readCache(writableCacheDir, publicKeyBase64)?.catalog?.generatedAt)
+    }
+
+    @Test
+    fun writeBaselineAndWriteVerifiedCatalogDoNotRegressUnderConcurrency() {
+        val cacheDir = temporaryFolder.newFolder("concurrent-cache")
+        val baselineDir = temporaryFolder.newFolder("concurrent-baseline")
+        val versions = (100L..500L step 10L).toList()
+        val prepared = versions.map { version ->
+            val bytes = catalogBytes(basePluginItem(), generatedAt = version)
+            Triple(version, bytes, sign(bytes))
+        }
+        val threads = 8
+        val executor = Executors.newFixedThreadPool(threads)
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(threads)
+        val failures = CopyOnWriteArrayList<Throwable>()
+        try {
+            repeat(threads) { worker ->
+                executor.execute {
+                    try {
+                        start.await(5, TimeUnit.SECONDS)
+                        val order = if (worker % 2 == 0) prepared else prepared.reversed()
+                        for ((version, bytes, sig) in order) {
+                            if (worker % 3 == 0) {
+                                assertTrue(CatalogStore.writeBaseline(baselineDir, version))
+                            }
+                            CatalogStore.writeVerifiedCatalog(
+                                cacheDir = cacheDir,
+                                baselineDir = baselineDir,
+                                generatedAt = version,
+                                catalogBytes = bytes,
+                                signatureBase64 = sig,
+                                publicKeyBase64 = publicKeyBase64,
+                            )
+                        }
+                    } catch (t: Throwable) {
+                        failures += t
+                    } finally {
+                        done.countDown()
+                    }
+                }
+            }
+            start.countDown()
+            assertTrue("concurrent commits timed out", done.await(15, TimeUnit.SECONDS))
+        } finally {
+            executor.shutdownNow()
+        }
+        assertTrue("unexpected failures: $failures", failures.isEmpty())
+        assertEquals(500L, CatalogStore.readBaseline(baselineDir))
+        assertEquals(500L, CatalogStore.readCache(cacheDir, publicKeyBase64, baselineDir)?.catalog?.generatedAt)
     }
 
     /** A cache record as writeCache lays it out: signature line, then catalog bytes. */

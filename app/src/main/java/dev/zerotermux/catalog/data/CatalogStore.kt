@@ -58,6 +58,12 @@ internal object CatalogStore {
     const val BASELINE_FILE = "catalog.baseline"
     private const val MAX_SIGNATURE_BYTES = 1024
     private const val MAX_BASELINE_CHARS = 32
+    private val fileLock = Any()
+
+    sealed interface CommitResult {
+        data class Accepted(val baselineWritten: Boolean, val cacheWritten: Boolean) : CommitResult
+        data class Rejected(val effectiveBaseline: Long) : CommitResult
+    }
 
     /**
      * generatedAt may lead the device clock by at most this much; a stamp further ahead
@@ -271,38 +277,65 @@ internal object CatalogStore {
     }
 
     /**
+     * Checks [generatedAt] against the effective rollback baseline, advances the persistent
+     * baseline in [baselineDir], and writes the verified cache record to [cacheDir] while
+     * holding [fileLock] across all three steps so concurrent commits or direct
+     * [writeBaseline] calls cannot interleave a stale cache write after a newer baseline.
+     */
+    fun writeVerifiedCatalog(
+        cacheDir: File,
+        baselineDir: File,
+        generatedAt: Long,
+        catalogBytes: ByteArray,
+        signatureBase64: String,
+        publicKeyBase64: String,
+    ): CommitResult = synchronized(fileLock) {
+        val effectiveBaseline = readEffectiveBaseline(cacheDir, baselineDir)
+        if (generatedAt < effectiveBaseline) {
+            return@synchronized CommitResult.Rejected(effectiveBaseline)
+        }
+        val baselineWritten = writeBaseline(baselineDir, generatedAt)
+        val cacheWritten = writeCache(cacheDir, catalogBytes, signatureBase64, publicKeyBase64)
+        CommitResult.Accepted(baselineWritten = baselineWritten, cacheWritten = cacheWritten)
+    }
+
+    /**
      * Records [generatedAt] as the newest accepted catalog time. Only ever moves forward:
      * an older value leaves the file untouched and reports success, since the baseline it
      * asks for is already in place.
      */
     fun writeBaseline(cacheDir: File, generatedAt: Long): Boolean {
         if (generatedAt < 0) return false
-        if (generatedAt <= readBaseline(cacheDir)) return true
-        return writeFileAtomic(cacheDir, BASELINE_FILE, generatedAt.toString().toByteArray(Charsets.UTF_8))
+        return synchronized(fileLock) {
+            if (generatedAt <= readBaseline(cacheDir)) return@synchronized true
+            writeFileAtomic(cacheDir, BASELINE_FILE, generatedAt.toString().toByteArray(Charsets.UTF_8))
+        }
     }
 
     /** Writes [bytes] to [dir]/[name] atomically; readers see the old file or the new one. */
-    private fun writeFileAtomic(dir: File, name: String, bytes: ByteArray): Boolean = try {
-        dir.mkdirs()
-        val temporary = File(dir, "$name.tmp")
+    private fun writeFileAtomic(dir: File, name: String, bytes: ByteArray): Boolean = synchronized(fileLock) {
         try {
-            temporary.writeBytes(bytes)
-            // A same-directory rename is atomic on Android's filesystems; a filesystem that
-            // cannot do it fails the write rather than risking a torn cache.
-            Files.move(
-                temporary.toPath(),
-                File(dir, name).toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-            true
-        } finally {
-            temporary.delete()
+            dir.mkdirs()
+            val temporary = File(dir, "$name.tmp")
+            try {
+                temporary.writeBytes(bytes)
+                // A same-directory rename is atomic on Android's filesystems; a filesystem that
+                // cannot do it fails the write rather than risking a torn cache.
+                Files.move(
+                    temporary.toPath(),
+                    File(dir, name).toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+                true
+            } finally {
+                temporary.delete()
+            }
+        } catch (_: IOException) {
+            false
+        } catch (_: UnsupportedOperationException) {
+            false
         }
-    } catch (_: IOException) {
-        false
-    } catch (_: UnsupportedOperationException) {
-        false
     }
 
     /** Plugin items whose version is newer than the installed one; uninstalled plugins are not updates. */
