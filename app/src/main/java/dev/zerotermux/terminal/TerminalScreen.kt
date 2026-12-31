@@ -96,6 +96,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -534,14 +535,14 @@ internal fun TerminalScreen(
     // Bumped by every hide so a show attempt still retrying cannot bring the keyboard back
     // after the session changed its mind — an agent starting or the link dropping mid-retry.
     val keyboardEpoch = remember { mutableStateOf(0) }
-    fun hideKeyboard() {
+    fun hideKeyboard(clearInputFocus: Boolean = true) {
         keyboardEpoch.value++
         imeShowing = false
         imeHiding = true
         terminalImeBottomPx = 0
         // Clear AndroidView input focus together with the IME so the system's IME back controller
         // does not stay armed and swallow the next Back press after the keyboard is already down.
-        view.findFocus()?.takeIf { it !== view }?.clearFocus()
+        if (clearInputFocus) view.findFocus()?.takeIf { it !== view }?.clearFocus()
         val window = (context as? android.app.Activity)?.window
         if (window != null) {
             WindowInsetsControllerCompat(window, view).hide(WindowInsetsCompat.Type.ime())
@@ -611,7 +612,7 @@ internal fun TerminalScreen(
             showMenu -> showMenu = false
             // back-key=escape: Back reaches the terminal as Escape and does not leave the page, as in Termux.
             termuxProperties.backKey == TermuxBackKey.Escape -> if (!commandRunning && sessionConnected) runtime?.pressExtraKeys(listOf("ESC"))
-            imeOpen -> hideKeyboard()
+            imeOpen -> hideKeyboard(clearInputFocus = !hardwareKeyboard)
             else -> onBack()
         }
     }
@@ -620,7 +621,7 @@ internal fun TerminalScreen(
     // hardware keyboard connected). Initial show and foreground restore are handled directly by
     // termlib's ImeInputView once attached, sized and window-focused, avoiding racing requests.
     LaunchedEffect(current.key, runtime, inputEnabled, hardwareKeyboard) {
-        if (!inputEnabled || hardwareKeyboard) hideKeyboard()
+        if (!inputEnabled || hardwareKeyboard) hideKeyboard(clearInputFocus = !hardwareKeyboard)
     }
     val keyboardLabel = stringResource(if (imeVisible) R.string.hide_keyboard else R.string.show_keyboard)
     // The scheme recolors the terminal area and the keys row; the bars take the theme's colors,
@@ -632,7 +633,7 @@ internal fun TerminalScreen(
     fun toggleKeyboard() {
         if (commandRunning || !sessionConnected) return
         if (keyVibrate) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        if (imeVisible) hideKeyboard() else showKeyboard()
+        if (imeVisible) hideKeyboard(clearInputFocus = !hardwareKeyboard) else showKeyboard()
     }
 
     // Every key the bar or a hardware shortcut sends is input to the session, paging included: while
@@ -674,8 +675,7 @@ internal fun TerminalScreen(
     // The volume-down key held acts as Ctrl for the key pressed with it (termux-app's virtual volume
     // keys). A full external keyboard keeps its own volume keys.
     var volumeCtrlHeld by remember { mutableStateOf(false) }
-    // The hardware keys the app answers itself: the virtual volume key, then Ctrl+Alt shortcuts and the
-    // shortcut.* keys unless the file turns shortcuts off. Anything else goes on to the terminal.
+    // The app owns the virtual volume key and enabled shortcut.* bindings. Other keys go to the terminal.
     fun handleHardwareKey(event: KeyEvent): Boolean {
         val native = event.nativeKeyEvent
         val externalKeyboard = native.device?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
@@ -684,24 +684,19 @@ internal fun TerminalScreen(
             volumeCtrlHeld = event.type == KeyEventType.KeyDown
             return true
         }
-        if (event.type != KeyEventType.KeyDown) return false
+        if (event.type != KeyEventType.KeyDown && event.type != KeyEventType.KeyUp) return false
         // The unmodified character, as termux-app reads it for its shortcuts.
         val character = native.getUnicodeChar(0).toChar()
-        if (volumeCtrlHeld && character >= ' ') {
+        if (event.type == KeyEventType.KeyDown && volumeCtrlHeld && character >= ' ') {
             sendKeys(listOf(SessionModifierManager.CTRL, character.toString()))
             return true
         }
-        // shortcut.* only answers when the file wrote it: an unwritten key is null here.
-        if (termuxProperties.disableHardwareKeyboardShortcuts) return false
-        if (event.isCtrlPressed) {
-            val code = character.lowercaseChar().code
-            when {
-                code == termuxProperties.shortcutCreateSession -> onNew()
-                code == termuxProperties.shortcutNextSession -> switchSession(1)
-                code == termuxProperties.shortcutPreviousSession -> switchSession(-1)
-            }
-        }
-        return false
+        return event.isCtrlPressed && termuxProperties.handleSessionShortcut(
+            character,
+            activate = event.type == KeyEventType.KeyDown && native.repeatCount == 0,
+            onNew = onNew,
+            onSwitch = ::switchSession,
+        )
     }
     // A plugin's gesture, key or toolbar item: only the host's fixed actions (spec 6.5).
     fun runBinding(binding: TerminalBinding) {
@@ -863,6 +858,7 @@ internal fun TerminalScreen(
                     terminalColors = terminalColors,
                     sessionConnected = sessionConnected,
                     hardwareKeyboard = hardwareKeyboard,
+                    hardwareKeyboardFocusAllowed = !overlayOpen && !showPlugins,
                     bellVibrate = bellVibrate,
                     fontSize = fontSize,
                     onFontSize = onFontSize,
@@ -1432,6 +1428,7 @@ private fun SessionViews(
     terminalColors: PluginTerminalColors,
     sessionConnected: Boolean,
     hardwareKeyboard: Boolean,
+    hardwareKeyboardFocusAllowed: Boolean,
     bellVibrate: Boolean,
     fontSize: Int,
     onFontSize: (Int) -> Unit,
@@ -1473,6 +1470,8 @@ private fun SessionViews(
             // connection keeps the screen but takes no input.
             val shownAgentActive = workspace.chatState(key)?.collectAsState()?.value?.status == AiChatStatus.RunningCommand
             val requester = remember(key) { FocusRequester() }
+            val acceptsInput = sessionConnected && !shownAgentActive && !shownRuntime.showingOriginal &&
+                (!hardwareKeyboard || (hardwareKeyboardFocusAllowed && key == currentKey))
             DisposableEffect(key) {
                 onDispose {
                     focusRequests.remove(key)
@@ -1501,9 +1500,16 @@ private fun SessionViews(
                 }
                 focusRequests[key] = requester
             }
+            LaunchedEffect(requester, shownRuntime.shownEmulator, hardwareKeyboard, acceptsInput) {
+                if (hardwareKeyboard && acceptsInput) {
+                    // The Android input view must be attached before requesting focus without IME.
+                    withFrameNanos { }
+                    requester.requestFocus()
+                }
+            }
             TerminalSurface(
                 runtime = shownRuntime,
-                inputEnabled = sessionConnected && !shownAgentActive && !shownRuntime.showingOriginal,
+                inputEnabled = acceptsInput,
                 showSoftKeyboard = sessionConnected && !shownAgentActive && !shownRuntime.showingOriginal && !hardwareKeyboard && !keyboardHeld,
                 focusRequester = requester,
                 // A tap is the terminal's own request for input: the keyboard comes back
@@ -1532,6 +1538,23 @@ private fun SessionViews(
             )
         }
     }
+}
+
+/** Consume the shortcut's whole press, but change sessions only on its first key-down. */
+internal fun TermuxProperties.handleSessionShortcut(
+    character: Char,
+    activate: Boolean,
+    onNew: () -> Unit,
+    onSwitch: (Int) -> Unit,
+): Boolean {
+    if (disableHardwareKeyboardShortcuts) return false
+    when (character.lowercaseChar().code) {
+        shortcutCreateSession -> if (activate) onNew()
+        shortcutNextSession -> if (activate) onSwitch(1)
+        shortcutPreviousSession -> if (activate) onSwitch(-1)
+        else -> return false
+    }
+    return true
 }
 
 /** A plugin layout drawn as guarded work for its plugin (S-1); the default terminal is the app's own. */
