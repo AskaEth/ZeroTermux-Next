@@ -139,6 +139,49 @@ class SuFileSystemTest {
         assertTrue(entries[0].mountPoint)
     }
 
+    private fun withReply(reply: String) = SuFileSystem.phone(
+        pathsProvider = { testPaths() },
+        runner = RecordingRunner(onRun = { SuCommandResult(true, false, 0, reply.toByteArray(), "") }),
+    )
+
+    @Test
+    fun noReplyIsNotAnEmptyDirectory() = runBlocking {
+        expectSuspendFailure(FileFailure.Failed) { withReply("").list("/sdcard") }
+    }
+
+    @Test
+    fun noReplyIsNotAMissingPath() = runBlocking {
+        expectSuspendFailure(FileFailure.Failed) { withReply("").stat("/root") }
+    }
+
+    @Test
+    fun theMountTableAloneMeansAnEmptyDirectoryOrAMissingPath() = runBlocking {
+        for (reply in listOf("\u0000", "tmpfs / tmpfs rw 0 0\n\u0000")) {
+            val fs = withReply(reply)
+            assertTrue(fs.list("/sdcard").isEmpty())
+            assertNull(fs.stat("/missing"))
+        }
+    }
+
+    @Test
+    fun truncatedRecordsDoNotProducePartialResults() = runBlocking {
+        val complete = "\u000081a4|4|20\u0000file\u0000"
+        for (tail in listOf("81a4|0|20\u0000", "81a4|0|20\u0000cut", "a1ff|1|20\u0000link\u0000x\u0000")) {
+            expectSuspendFailure(FileFailure.Failed) { withReply(complete + tail).list("/") }
+        }
+        expectSuspendFailure(FileFailure.Failed) { withReply("\u0000a1ff|1|20\u0000x\u0000").stat("/link") }
+    }
+
+    @Test
+    fun deleteStopsBeforeRemovalWhenResolveGivesNoPath() = runBlocking {
+        for (reply in listOf("", "\u0000", "/truncated", "/first\u0000/second\u0000")) {
+            val runner = RecordingRunner(onRun = { SuCommandResult(true, false, 0, reply.toByteArray(), "") })
+            val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
+            expectSuspendFailure(FileFailure.Failed) { fs.delete("/file") }
+            assertEquals(1, runner.specs.size)
+        }
+    }
+
     private fun error(errno: String, step: String = "open") =
         "ztroot-error cmd=x step=$step errno=$errno subject=/x message=text\n"
 
@@ -230,7 +273,7 @@ class SuFileSystemTest {
 
     @Test
     fun chrootCallsCarryTheRootfs() = runBlocking {
-        val runner = RecordingRunner(onRun = { SuCommandResult(true, false, 0, ByteArray(0), "") })
+        val runner = RecordingRunner(onRun = { SuCommandResult(true, false, 0, byteArrayOf(0), "") })
         val rootfs = "/data/user/0/dev.zerotermux/files/environments/1/rootfs"
         val fs = SuFileSystem.chroot(rootfs, busy = { false }, pathsProvider = { testPaths() }, runner = runner)
         fs.stat("/etc")
