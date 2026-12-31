@@ -16,10 +16,10 @@ index ef6faf9..3be259b 100644
  /** Fixed windows keep continuous output from starving feedback. */
  @Composable
 diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-index cd7b08c..2e2ae4f 100644
+index 554adf6..e9211c0 100644
 --- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-@@ -127,6 +127,7 @@ import java.util.concurrent.atomic.AtomicLong
+@@ -128,6 +128,7 @@ import java.util.concurrent.atomic.AtomicLong
  import kotlin.math.abs
  import kotlin.math.ceil
  import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent

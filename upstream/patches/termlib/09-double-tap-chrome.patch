@@ -1,7 +1,8 @@
 diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
+index 46b3065..486997d 100644
 --- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-@@ -330,6 +330,10 @@ private const val DOUBLE_UNDERLINE_SPACING = 2f
+@@ -331,6 +331,10 @@ private const val DOUBLE_UNDERLINE_SPACING = 2f
   *                      drags starting in the left third, once per five measured text rows. Null keeps
   *                      normal scrollback everywhere. Selection and pinch zoom take priority; paging
   *                      does not scroll local history or fling. Upward drags emit PAGEDOWN.
@@ -12,7 +13,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/mai
   * @param onInterceptKey Optional callback to intercept raw Compose KeyEvents before the terminal emulator handles them. Return true to consume the event.
   * @param accessibilityOptions Preferences for feedback, initial accessibility focus, and visible review controls.
   * @param onAccessibilityControllerAvailable Receives main-thread controls for frozen output review.
-@@ -365,6 +369,8 @@ fun Terminal(
+@@ -366,6 +370,8 @@ fun Terminal(
      gestureMode: Boolean = false,
      onGestureKey: (String) -> Unit = {},
      onPageGesture: ((Int) -> Unit)? = null,
@@ -21,7 +22,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/mai
      accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
      onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
      accessibilityState: TerminalAccessibilityState? = null,
-@@ -404,6 +410,8 @@ fun Terminal(
+@@ -405,6 +411,8 @@ fun Terminal(
          gestureMode = gestureMode,
          onGestureKey = onGestureKey,
          onPageGesture = onPageGesture,
@@ -30,7 +31,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/mai
          accessibilityOptions = accessibilityOptions,
          onAccessibilityControllerAvailable = onAccessibilityControllerAvailable,
          accessibilityState = accessibilityState,
-@@ -510,6 +518,8 @@ internal fun TerminalWithAccessibility(
+@@ -511,6 +519,8 @@ internal fun TerminalWithAccessibility(
      gestureMode: Boolean = false,
      onGestureKey: (String) -> Unit = {},
      onPageGesture: ((Int) -> Unit)? = null,
@@ -39,7 +40,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/mai
      accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
      onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
      accessibilityState: TerminalAccessibilityState? = null,
-@@ -532,6 +542,7 @@ internal fun TerminalWithAccessibility(
+@@ -533,6 +543,7 @@ internal fun TerminalWithAccessibility(
      val currentGestureMode by rememberUpdatedState(gestureMode)
      val currentOnGestureKey by rememberUpdatedState(onGestureKey)
      val currentOnTerminalTap by rememberUpdatedState(onTerminalTap)
@@ -47,7 +48,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/mai
      val currentOnHyperlinkClick by rememberUpdatedState(onHyperlinkClick)
      val currentOnInterceptKey by rememberUpdatedState(onInterceptKey)
      val currentKeyboardEnabled by rememberUpdatedState(keyboardEnabled)
-@@ -1281,7 +1292,9 @@ internal fun TerminalWithAccessibility(
+@@ -1282,7 +1293,9 @@ internal fun TerminalWithAccessibility(
                              val isDoubleTap = (down.uptimeMillis - tapTracker.lastTimestamp) < viewConfiguration.doubleTapTimeoutMillis &&
                                  (down.position - tapTracker.lastPosition).getDistanceSquared() < touchSlopSquared
  
@@ -58,7 +59,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/mai
                                  gestureType = GestureType.Selection
                                  val target = selectionPoint(down.position)
                                  val tapCol = (target.x / baseCharWidth).toInt()
-@@ -1791,6 +1804,9 @@ internal fun TerminalWithAccessibility(
+@@ -1792,6 +1805,9 @@ internal fun TerminalWithAccessibility(
                                              terminalEmulator.dispatchMouseMove(tapRow, tapCol, 0)
                                              terminalEmulator.dispatchMouseButton(1, true, 0)
                                              terminalEmulator.dispatchMouseButton(1, false, 0)
@@ -68,16 +69,17 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/mai
                                          } else {
                                              val isDoubleTap = currentGestureMode &&
                                                  tapTracker.lastTimestamp != 0L &&
-@@ -1986,6 +2002,8 @@ internal fun TerminalWithAccessibility(
-                         view.onMessage = { accessibilityMessage = TerminalAccessibilityMessage(it) }
-                         view.onSearch = { searchRequested = true }
-                         view.onCompose = if (keyboardEnabled) openCommandEditor else null
-+                        view.onToggleChrome = currentOnToggleChrome
-+                        view.toggleChromeLabel = toggleChromeLabel
-                         view.onLink = currentOnHyperlinkClick
-                         view.visualColumn = { row, column -> textPaint.visualColumn(if (review.isReviewing) review.screenState else liveScreenState, row, column, baseCharWidth) }
-                         view.logicalColumn = { row, column -> textPaint.logicalColumn(if (review.isReviewing) review.screenState else liveScreenState, row, column, baseCharWidth) }
+@@ -1993,6 +2009,8 @@ internal fun TerminalWithAccessibility(
+                             view.onMessage = { accessibilityMessage = TerminalAccessibilityMessage(it) }
+                             view.onSearch = { searchRequested = true }
+                             view.onCompose = if (keyboardEnabled) openCommandEditor else null
++                            view.onToggleChrome = currentOnToggleChrome
++                            view.toggleChromeLabel = toggleChromeLabel
+                             view.onLink = currentOnHyperlinkClick
+                             view.visualColumn = { row, column -> textPaint.visualColumn(if (review.isReviewing) review.screenState else liveScreenState, row, column, baseCharWidth) }
+                             view.logicalColumn = { row, column -> textPaint.logicalColumn(if (review.isReviewing) review.screenState else liveScreenState, row, column, baseCharWidth) }
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
+index 98f72a2..43eb563 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
 @@ -112,6 +112,8 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
@@ -110,6 +112,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView
              add(R.id.terminal_a11y_last_output, R.string.terminal_a11y_last_output)
              add(R.id.terminal_a11y_copy_output, R.string.terminal_a11y_copy_output)
 diff --git a/lib/src/main/res/values/accessibility.xml b/lib/src/main/res/values/accessibility.xml
+index 395be8f..73915cc 100644
 --- a/lib/src/main/res/values/accessibility.xml
 +++ b/lib/src/main/res/values/accessibility.xml
 @@ -86,6 +86,7 @@

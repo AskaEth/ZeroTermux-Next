@@ -1,11 +1,12 @@
 diff --git a/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt b/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
+index 295ce5a..4df7b4d 100644
 --- a/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
-@@ -189,15 +189,16 @@
+@@ -188,15 +188,16 @@ internal class ImeInputView(
              outAttrs.initialSelStart = 0
              outAttrs.initialSelEnd = 0
          } else {
--            // Normal terminal mode:
+-            // Normal terminal input and raw shortcuts suppress suggestions.
 -            // - TYPE_TEXT_VARIATION_PASSWORD: Shows password-style keyboard with number rows
 -            // - TYPE_TEXT_VARIATION_VISIBLE_PASSWORD: Keeps text visible (we handle display ourselves)
 -            // - TYPE_TEXT_FLAG_NO_SUGGESTIONS: Disables autocomplete/suggestions

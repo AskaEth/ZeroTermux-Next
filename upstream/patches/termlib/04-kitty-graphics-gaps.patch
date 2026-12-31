@@ -76,36 +76,18 @@ index 68e3e5b..6185f7c 100644
      }
  
 diff --git a/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt b/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
-index 0b9e636..e7ab452 100644
+index 510c507..dcf02d7 100644
 --- a/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
-@@ -169,7 +169,7 @@ internal data class ImageFrame(
-     }
- }
+@@ -171,7 +171,7 @@ internal data class ImageFrame(
  
--internal class InlineImageStore(var limits: InlineImageLimits, private val handler: Handler) {
-+internal class InlineImageStore(var limits: InlineImageLimits, private val handler: Handler? = null) {
+ internal class InlineImageStore(
+     var limits: InlineImageLimits,
+-    private val handler: Handler,
++    private val handler: Handler? = null,
+     private val maxScrollbackLines: Int = DEFAULT_SCROLLBACK_LINES,
+ ) {
      // Published scheduling hint; UI reads this scalar, never the backend asset map.
-     var frameUpdatesNeeded by mutableStateOf(false)
-         private set
-@@ -371,7 +371,7 @@ internal class InlineImageStore(var limits: InlineImageLimits, private val handl
-     }
- 
-     @Synchronized
--    fun scroll(rect: TermRect, down: Int, right: Int) {
-+    fun scroll(rect: TermRect, down: Int, right: Int, historyLines: Int) {
-         val history = !alternate && rect.startRow == 0 && rect.startCol == 0 && rect.endCol == cols && down > 0 && right == 0
-         placements.filter { it.alternate == alternate && !it.virtual && it.parent == null }.toList().forEach { p ->
-             if (history && p.top < rect.endRow && p.left >= rect.startCol && p.left + p.width <= rect.endCol) {
-@@ -412,7 +412,7 @@ internal class InlineImageStore(var limits: InlineImageLimits, private val handl
-             }
-         }
-         placements.removeAll { it.iterm && it.coverage.all { row -> row.isEmpty() } }
--        trimHistory(1000)
-+        trimHistory(historyLines)
-     }
- 
-     @Synchronized
 diff --git a/lib/src/main/java/org/connectbot/terminal/KittyFeatureQuery.kt b/lib/src/main/java/org/connectbot/terminal/KittyFeatureQuery.kt
 new file mode 100644
 index 0000000..c880ee7
@@ -279,16 +261,3 @@ index 451cd0c..a831c98 100644
      private class Page(val lines: Array<TerminalLine?> = arrayOfNulls(PAGE_SIZE)) {
          // Older snapshots only access the published prefix of this page.
          var publishedLength = 0
-diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-index 4d36803..32c8cb7 100644
---- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-+++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-@@ -486,7 +486,7 @@ internal class TerminalEmulatorImpl(
-         synchronized(damageLock) {
-             when (kind) {
-                 0 -> imageStore.edit(TermRect(top, bottom, left, right))
--                1 -> imageStore.scroll(TermRect(top, bottom, left, right), downward, rightward)
-+                1 -> imageStore.scroll(TermRect(top, bottom, left, right), downward, rightward, scrollback.limit)
-                 2 -> imageStore.clearScreen()
-                 3 -> imageStore.resizeImages(top != 0, downward, bottom, left)
-                 4 -> imageProtocol.reset()

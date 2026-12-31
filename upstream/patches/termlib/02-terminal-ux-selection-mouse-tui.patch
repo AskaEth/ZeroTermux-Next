@@ -6,10 +6,10 @@ more) whose overflow menu uses focusable=false to keep the soft keyboard stable,
 and forward tap, drag and vertical scroll to mouse reporting or alternate screen.
 
 diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
-index 6926334..832d99b 100644
+index c39c1c4..001d762 100644
 --- a/lib/src/main/cpp/Terminal.cpp
 +++ b/lib/src/main/cpp/Terminal.cpp
-@@ -211,7 +211,7 @@ Terminal::Terminal(JNIEnv* env, jobject callbacks, int rows, int cols)
+@@ -214,7 +214,7 @@ Terminal::Terminal(JNIEnv* env, jobject callbacks, int cursorShape, bool cursorB
      if (!mVts) return;
      vterm_screen_enable_altscreen(mVts, 1);
      // Reflow is disabled until scrollback, wide cells and metadata survive resizing.
@@ -19,7 +19,7 @@ index 6926334..832d99b 100644
      // Initialize callback structure as member variable so it doesn't go out of scope.
      // These callbacks run while mLock may be held by the native entrypoint that
 diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-index 2e2ae4f..cb15c3e 100644
+index e9211c0..367f7cc 100644
 --- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
 @@ -37,6 +37,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
@@ -57,7 +57,7 @@ index 2e2ae4f..cb15c3e 100644
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.DisposableEffect
  import androidx.compose.runtime.LaunchedEffect
-@@ -139,6 +150,8 @@ private val CURLY_UNDERLINE_PATH = ThreadLocal.withInitial { Path() }
+@@ -140,6 +151,8 @@ private val CURLY_UNDERLINE_PATH = ThreadLocal.withInitial { Path() }
  private enum class GestureType {
      Undetermined,
      Scroll,
@@ -66,7 +66,7 @@ index 2e2ae4f..cb15c3e 100644
      Page,
      Selection,
      Zoom,
-@@ -505,6 +518,8 @@ internal fun TerminalWithAccessibility(
+@@ -506,6 +519,8 @@ internal fun TerminalWithAccessibility(
  
      val terminalEmulator: TerminalEmulatorImpl = terminalEmulator
  
@@ -75,7 +75,7 @@ index 2e2ae4f..cb15c3e 100644
      // Remember updated callbacks to avoid stale lambdas inside pointerInput
      val currentOnPageGesture by rememberUpdatedState(onPageGesture)
      val currentOnTerminalTap by rememberUpdatedState(onTerminalTap)
-@@ -1515,18 +1530,34 @@ internal fun TerminalWithAccessibility(
+@@ -1516,18 +1531,34 @@ internal fun TerminalWithAccessibility(
  
                                          if (!isGracePeriod && panAccumulator.getDistanceSquared() > touchSlopSquared) {
                                              longPressJob?.cancel()
@@ -117,7 +117,7 @@ index 2e2ae4f..cb15c3e 100644
                                              }
                                              // Adjust initialScrollOffset so (initial + panAccumulator) matches current offset
                                              initialScrollOffset = scrollOffset.value - panAccumulator.y
-@@ -1541,6 +1572,40 @@ internal fun TerminalWithAccessibility(
+@@ -1542,6 +1573,40 @@ internal fun TerminalWithAccessibility(
                                              }
                                          }
  
@@ -158,7 +158,7 @@ index 2e2ae4f..cb15c3e 100644
                                          GestureType.Page -> {
                                              // Stop paging for the rest of a gesture if another finger joins.
                                              if (singleTouch) {
-@@ -1659,6 +1724,10 @@ internal fun TerminalWithAccessibility(
+@@ -1660,6 +1725,10 @@ internal fun TerminalWithAccessibility(
                                      }
                                  }
  
@@ -169,7 +169,7 @@ index 2e2ae4f..cb15c3e 100644
                                  GestureType.Selection -> {
                                      showMagnifier = false
                                      if (selectionManager.isSelecting) {
-@@ -1672,7 +1741,7 @@ internal fun TerminalWithAccessibility(
+@@ -1673,7 +1742,7 @@ internal fun TerminalWithAccessibility(
  
                                  GestureType.Undetermined -> {
                                      // This is a tap. If a selection is active, clear it.
@@ -178,7 +178,7 @@ index 2e2ae4f..cb15c3e 100644
                                      if (selectionManager.mode != SelectionMode.NONE) {
                                          selectionManager.clearSelection()
                                      } else {
-@@ -1690,6 +1759,10 @@ internal fun TerminalWithAccessibility(
+@@ -1691,6 +1760,10 @@ internal fun TerminalWithAccessibility(
                                          if (hyperlinkUrl != null) {
                                              // User tapped on a hyperlink
                                              currentOnHyperlinkClick(hyperlinkUrl)
@@ -189,7 +189,7 @@ index 2e2ae4f..cb15c3e 100644
                                          } else {
                                              // Request focus when terminal is tapped to show keyboard
                                              if (currentKeyboardEnabled) {
-@@ -1847,6 +1920,7 @@ internal fun TerminalWithAccessibility(
+@@ -1853,6 +1926,7 @@ internal fun TerminalWithAccessibility(
                                      pointingDown = false,
                                      lineMode = selectionManager.mode == SelectionMode.LINE,
                                      sameRow = sameRow,
@@ -197,7 +197,7 @@ index 2e2ae4f..cb15c3e 100644
                                  )
                              }
                              val endRow = endPosition.first - firstVisible
-@@ -1859,6 +1933,7 @@ internal fun TerminalWithAccessibility(
+@@ -1865,6 +1939,7 @@ internal fun TerminalWithAccessibility(
                                      pointingDown = true,
                                      lineMode = selectionManager.mode == SelectionMode.LINE,
                                      sameRow = sameRow,
@@ -205,7 +205,7 @@ index 2e2ae4f..cb15c3e 100644
                                  )
                              }
                          }
-@@ -1934,16 +2009,18 @@ internal fun TerminalWithAccessibility(
+@@ -1942,16 +2017,18 @@ internal fun TerminalWithAccessibility(
              )
          }
  
@@ -228,7 +228,7 @@ index 2e2ae4f..cb15c3e 100644
                      .coerceAtLeast(0f)
  
                  // Try placing below the selection first
-@@ -1954,121 +2031,148 @@ internal fun TerminalWithAccessibility(
+@@ -1962,121 +2039,148 @@ internal fun TerminalWithAccessibility(
                  var buttonY = (endViewportRow + 1) * baseCharHeight + handleHeightPx + marginPx
  
                  if (buttonY + buttonHeightPx > availableHeight) {

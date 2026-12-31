@@ -33,7 +33,7 @@ This application ships the third-party components listed below. Each entry gives
 - **AndroidX and Jetpack Compose** — Apache-2.0. UI framework. License text: `licenses/Apache-2.0.txt`. Source: <https://developer.android.com/jetpack/androidx>.
 - **Kotlin** — Apache-2.0. App programming language. License text: `licenses/Apache-2.0.txt`. Source: <https://kotlinlang.org>.
 - **sshlib 0.6.11** — Apache-2.0. SSH connection library. License text: `licenses/Apache-2.0.txt`. Source: <https://github.com/connectbot/cbssh>.
-- **termlib 0.4.0** — Apache-2.0. Terminal emulation library. License text: `licenses/Apache-2.0.txt`. Source: <https://github.com/connectbot/termlib>. Modified: Built from the pinned upstream source with the project patches in upstream/patches/termlib/ (shipped in the corresponding-source package): the sources compile inside the app module against its merged resources, and libvterm's mouse reporting and terminal mode state are exposed through JNI. Source and build scripts are on the project release page.
+- **termlib 0.6.0** — Apache-2.0. Terminal emulation library. License text: `licenses/Apache-2.0.txt`. Source: <https://github.com/connectbot/termlib>. Modified: Built from the pinned upstream source with the project patches in upstream/patches/termlib/ (shipped in the corresponding-source package): the sources compile inside the app module against its merged resources, and libvterm's mouse reporting and terminal mode state are exposed through JNI. Source and build scripts are on the project release page.
 - **libvterm** — MIT. Terminal emulation core inside termlib. License text: `licenses/MIT.txt`. Source: <https://github.com/neovim/libvterm>.
 - **Google Tink 1.24.0** — Apache-2.0. Cryptography library. License text: `licenses/Apache-2.0.txt`. Source: <https://github.com/tink-crypto/tink>.
 - **Apache Commons Compress 1.27.1** — Apache-2.0. Archive format library. License text: `licenses/Apache-2.0.txt`. Source: <https://commons.apache.org/proper/commons-compress/>.
@@ -68,7 +68,7 @@ This application ships the third-party components listed below. Each entry gives
 - **AndroidX and Jetpack Compose** — Apache-2.0。界面框架。 许可证全文：`licenses/Apache-2.0.txt`。 源码：<https://developer.android.com/jetpack/androidx>。
 - **Kotlin** — Apache-2.0。应用开发语言。 许可证全文：`licenses/Apache-2.0.txt`。 源码：<https://kotlinlang.org>。
 - **sshlib 0.6.11** — Apache-2.0。SSH 连接库。 许可证全文：`licenses/Apache-2.0.txt`。 源码：<https://github.com/connectbot/cbssh>。
-- **termlib 0.4.0** — Apache-2.0。终端模拟库。 许可证全文：`licenses/Apache-2.0.txt`。 源码：<https://github.com/connectbot/termlib>。 修改说明：按固定的上游源码加 upstream/patches/termlib/ 中的项目补丁编译（补丁随对应源码包分发）：源码在应用模块内对合并后的资源编译，并经 JNI 暴露 libvterm 的鼠标上报与终端模式状态。对应源码与构建脚本在项目发布页。
+- **termlib 0.6.0** — Apache-2.0。终端模拟库。 许可证全文：`licenses/Apache-2.0.txt`。 源码：<https://github.com/connectbot/termlib>。 修改说明：按固定的上游源码加 upstream/patches/termlib/ 中的项目补丁编译（补丁随对应源码包分发）：源码在应用模块内对合并后的资源编译，并经 JNI 暴露 libvterm 的鼠标上报与终端模式状态。对应源码与构建脚本在项目发布页。
 - **libvterm** — MIT。termlib 内部的终端模拟核心。 许可证全文：`licenses/MIT.txt`。 源码：<https://github.com/neovim/libvterm>。
 - **Google Tink 1.24.0** — Apache-2.0。密码学库。 许可证全文：`licenses/Apache-2.0.txt`。 源码：<https://github.com/tink-crypto/tink>。
 - **Apache Commons Compress 1.27.1** — Apache-2.0。压缩格式库。 许可证全文：`licenses/Apache-2.0.txt`。 源码：<https://commons.apache.org/proper/commons-compress/>。

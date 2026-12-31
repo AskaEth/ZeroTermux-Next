@@ -1,9 +1,8 @@
 diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-index 389229e..2b7e299 100644
+index 616bc6b..2e6cd25 100644
 --- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-@@ -727,8 +727,9 @@ internal fun TerminalWithAccessibility(
-         review.onAccessibilityFocusRequested = { accessibilityView?.requestReadingFocus() }
+@@ -729,6 +729,7 @@ internal fun TerminalWithAccessibility(
          review.onReturnToInput = {
              liveScreenState.scrollToBottom()
              if (keyboardEnabled) {
@@ -11,13 +10,11 @@ index 389229e..2b7e299 100644
                  returnToInputRequested = true
              }
          }
-         review.onDocumentChanged = {
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
 index 43eb563..4d2b900 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalAccessibilityView.kt
-@@ -61,17 +61,12 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
-     private var wasReviewing = review.isReviewing
+@@ -62,15 +62,10 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
      private var lastReviewDocument: TerminalReviewDocument? = review.document
      private var initialFocusConsumed = false
      private val initialFocus = Runnable {
@@ -36,9 +33,7 @@ index 43eb563..4d2b900 100644
          }
      }
      var requestInitialFocus = false
-         set(value) {
-@@ -90,10 +85,23 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
-             focusHost()
+@@ -91,8 +86,21 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
          }
      }
 
@@ -60,9 +55,7 @@ index 43eb563..4d2b900 100644
          if (requestInitialFocus && !initialFocusConsumed) postOnAnimation(initialFocus)
      }
 
-     override fun onAttachedToWindow() {
-@@ -180,9 +188,9 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
-         val current = document.snapshot
+@@ -181,7 +189,7 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
          val reviewReplaced = lastReviewDocument != null && lastReviewDocument !== review.document
          val enteringReview = !wasReviewing && review.isReviewing
          if (documentSnapshot !== current || reviewReplaced) {
@@ -71,9 +64,7 @@ index 43eb563..4d2b900 100644
              clearTouch()
              clearLinkSpans()
              val sameLiveGrid = !wasReviewing && !review.isReviewing &&
-                 previousLive.alternateScreen == snapshot.alternateScreen && previousLive.rows == snapshot.rows &&
-@@ -237,8 +245,11 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
-                     className = "android.widget.ScrollView"
+@@ -238,6 +246,9 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
                      packageName = context.packageName
                      contentDescription = context.getString(if (review.isReviewing) R.string.terminal_a11y_review else R.string.terminal_a11y_output)
                      isEnabled = true
@@ -83,9 +74,7 @@ index 43eb563..4d2b900 100644
                      setRequestInitialAccessibilityFocus(requestInitialFocus && !initialFocusConsumed && !review.isReviewing)
                      isAccessibilityFocused = focused == HOST
                      addAction(if (focused == HOST) AccessibilityActionCompat.ACTION_CLEAR_ACCESSIBILITY_FOCUS else AccessibilityActionCompat.ACTION_ACCESSIBILITY_FOCUS)
-                     isVisibleToUser = isShown
-@@ -714,9 +725,9 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
-
+@@ -715,7 +726,7 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
      /** Controller calls can replace review before Compose delivers the next view update. */
      private fun ensureDocumentGeneration() {
          if (documentSnapshot !== document.snapshot || (lastReviewDocument != null && lastReviewDocument !== review.document)) {
@@ -94,9 +83,7 @@ index 43eb563..4d2b900 100644
              resetDocument()
              if (review.isReviewing) focusRow(review.focusedRow ?: 0, preserveSelection = true)
          } else if (review.isReviewing) {
-             lastReviewDocument = review.document
-@@ -797,11 +808,26 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
-         event(HOST, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+@@ -798,9 +809,24 @@ internal class TerminalAccessibilityView(context: Context, val review: TerminalR
          return true
      }
 
@@ -122,4 +109,3 @@ index 43eb563..4d2b900 100644
          invalidate()
      }
 
-     private fun screenBounds(local: Rect): Rect {

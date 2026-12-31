@@ -1,7 +1,8 @@
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
+index 028a718..0baaf5f 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-@@ -23,6 +23,7 @@
+@@ -23,6 +23,7 @@ import android.os.Looper
  import android.os.SystemClock
  import androidx.annotation.VisibleForTesting
  import androidx.compose.ui.graphics.Color
@@ -9,7 +10,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib
  import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.StateFlow
  import kotlinx.coroutines.flow.asStateFlow
-@@ -513,8 +514,9 @@
+@@ -528,8 +529,9 @@ internal class TerminalEmulatorImpl(
      // MUST be initialized before terminalNative.
      private val damageLock = Any()
      private val pendingDamageRegions = mutableListOf<DamageRegion>()
@@ -20,7 +21,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib
      private var nextSnapshotNanos = System.nanoTime()
      private var cursorMoved = false
      private var propertyChanged = false
-@@ -590,6 +592,7 @@
+@@ -610,6 +612,7 @@ internal class TerminalEmulatorImpl(
          try {
              native.apply {
                  resize(initialRows, initialCols)
@@ -28,7 +29,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib
                  if (setBoldHighbright(boldAsBright) != 0) {
                      logger.error("Failed to set boldAsBright=$boldAsBright")
                  }
-@@ -651,6 +654,7 @@
+@@ -671,6 +674,7 @@ internal class TerminalEmulatorImpl(
      override fun writeInput(data: ByteArray, offset: Int, length: Int): Unit = synchronized(damageLock) {
          checkNotClosed()
          terminalNative.writeInput(data, offset, length)
@@ -36,24 +37,22 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib
      }
  
      /**
-@@ -659,8 +663,16 @@
+@@ -679,6 +683,14 @@ internal class TerminalEmulatorImpl(
      override fun writeInput(buffer: ByteBuffer, length: Int): Unit = synchronized(damageLock) {
          checkNotClosed()
          terminalNative.writeInput(buffer, length)
 +        releaseAltResizeHoldIfDamagedLocked()
-     }
- 
++    }
++
 +    private fun releaseAltResizeHoldIfDamagedLocked() {
 +        if (altResizeHoldUntilNanos != 0L && pendingDamageRegions.isNotEmpty()) {
 +            altResizeHoldUntilNanos = 0L
 +            requestProcessPendingUpdatesLocked(forceReschedule = true)
 +        }
-+    }
-+
+     }
+ 
      /**
-      * Resize the terminal.
-      */
-@@ -685,6 +697,13 @@
+@@ -705,6 +717,13 @@ internal class TerminalEmulatorImpl(
          if (!charactersChanged && resized == publishedDimensions) return@synchronized
  
          if (charactersChanged) {
@@ -67,7 +66,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib
              terminalNative.resize(newRows, newCols)
              rows = newRows
              cols = newCols
-@@ -698,7 +717,7 @@
+@@ -718,7 +737,7 @@ internal class TerminalEmulatorImpl(
              semanticSegmentTexts.keys.removeAll { it.row >= newRows }
  
              // Rebuild all lines after resize
@@ -76,7 +75,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib
          }
          publishedDimensions = resized
  
-@@ -1426,11 +1445,11 @@
+@@ -1421,11 +1440,11 @@ internal class TerminalEmulatorImpl(
       * Trigger a full display redraw.
       * Used when global display properties change (colors, etc.).
       */
@@ -90,7 +89,7 @@ diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib
          }
      }
  
-@@ -1443,15 +1462,20 @@
+@@ -1438,15 +1457,20 @@ internal class TerminalEmulatorImpl(
       *
       * MUST be called with damageLock held.
       */

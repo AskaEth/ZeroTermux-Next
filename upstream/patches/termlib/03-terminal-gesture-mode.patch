@@ -6,10 +6,10 @@ Down arrow once, and double-tap fires Tab once, reporting the triggered key
 label through onGestureKey.
 
 diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-index cb15c3e..06c1f95 100644
+index 367f7cc..46b3065 100644
 --- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-@@ -151,6 +151,7 @@ private enum class GestureType {
+@@ -152,6 +152,7 @@ private enum class GestureType {
      Undetermined,
      Scroll,
      AlternateScroll,
@@ -17,7 +17,7 @@ index cb15c3e..06c1f95 100644
      MouseDrag,
      Page,
      Selection,
-@@ -361,6 +362,8 @@ fun Terminal(
+@@ -362,6 +363,8 @@ fun Terminal(
      delKeyMode: DelKeyMode = DelKeyMode.Delete,
      onInterceptKey: ((ComposeKeyEvent) -> Boolean)? = null,
      resizeSuspended: Boolean = false,
@@ -26,7 +26,7 @@ index cb15c3e..06c1f95 100644
      onPageGesture: ((Int) -> Unit)? = null,
      accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
      onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
-@@ -398,6 +401,8 @@ fun Terminal(
+@@ -399,6 +402,8 @@ fun Terminal(
          selectionForegroundColor = selectionForegroundColor,
          delKeyMode = delKeyMode,
          resizeSuspended = resizeSuspended,
@@ -35,7 +35,7 @@ index cb15c3e..06c1f95 100644
          onPageGesture = onPageGesture,
          accessibilityOptions = accessibilityOptions,
          onAccessibilityControllerAvailable = onAccessibilityControllerAvailable,
-@@ -502,6 +507,8 @@ internal fun TerminalWithAccessibility(
+@@ -503,6 +508,8 @@ internal fun TerminalWithAccessibility(
      selectionForegroundColor: Color = Color.Unspecified,
      delKeyMode: DelKeyMode = DelKeyMode.Delete,
      resizeSuspended: Boolean = false,
@@ -44,7 +44,7 @@ index cb15c3e..06c1f95 100644
      onPageGesture: ((Int) -> Unit)? = null,
      accessibilityOptions: TerminalAccessibilityOptions = TerminalAccessibilityOptions(),
      onAccessibilityControllerAvailable: ((TerminalAccessibilityController) -> Unit)? = null,
-@@ -522,6 +529,8 @@ internal fun TerminalWithAccessibility(
+@@ -523,6 +530,8 @@ internal fun TerminalWithAccessibility(
  
      // Remember updated callbacks to avoid stale lambdas inside pointerInput
      val currentOnPageGesture by rememberUpdatedState(onPageGesture)
@@ -53,7 +53,7 @@ index cb15c3e..06c1f95 100644
      val currentOnTerminalTap by rememberUpdatedState(onTerminalTap)
      val currentOnHyperlinkClick by rememberUpdatedState(onHyperlinkClick)
      val currentOnInterceptKey by rememberUpdatedState(onInterceptKey)
-@@ -1272,7 +1281,7 @@ internal fun TerminalWithAccessibility(
+@@ -1273,7 +1282,7 @@ internal fun TerminalWithAccessibility(
                              val isDoubleTap = (down.uptimeMillis - tapTracker.lastTimestamp) < viewConfiguration.doubleTapTimeoutMillis &&
                                  (down.position - tapTracker.lastPosition).getDistanceSquared() < touchSlopSquared
  
@@ -62,7 +62,7 @@ index cb15c3e..06c1f95 100644
                                  gestureType = GestureType.Selection
                                  val target = selectionPoint(down.position)
                                  val tapCol = (target.x / baseCharWidth).toInt()
-@@ -1480,6 +1489,7 @@ internal fun TerminalWithAccessibility(
+@@ -1481,6 +1490,7 @@ internal fun TerminalWithAccessibility(
                              var initialScrollOffset = 0f
                              var singleTouch = true
                              var pendingPageDrag = 0f
@@ -70,7 +70,7 @@ index cb15c3e..06c1f95 100644
                              val pagingCandidate = currentOnPageGesture != null &&
                                  down.position.x <= size.width / 3f &&
                                  selectionManager.mode == SelectionMode.NONE
-@@ -1539,6 +1549,8 @@ internal fun TerminalWithAccessibility(
+@@ -1540,6 +1550,8 @@ internal fun TerminalWithAccessibility(
                                                      GestureType.MouseDrag
                                                  singleTouch && screenState.snapshot.alternateScreen && verticalDrag ->
                                                      GestureType.AlternateScroll
@@ -79,7 +79,7 @@ index cb15c3e..06c1f95 100644
                                                  pagingCandidate && singleTouch &&
                                                      currentOnPageGesture != null &&
                                                      abs(panAccumulator.y) > abs(panAccumulator.x) ->
-@@ -1572,6 +1584,22 @@ internal fun TerminalWithAccessibility(
+@@ -1573,6 +1585,22 @@ internal fun TerminalWithAccessibility(
                                              }
                                          }
  
@@ -102,7 +102,7 @@ index cb15c3e..06c1f95 100644
                                          GestureType.AlternateScroll -> {
                                              if (singleTouch) {
                                                  pendingPageDrag += dragAmount.y
-@@ -1764,17 +1792,26 @@ internal fun TerminalWithAccessibility(
+@@ -1765,17 +1793,26 @@ internal fun TerminalWithAccessibility(
                                              terminalEmulator.dispatchMouseButton(1, true, 0)
                                              terminalEmulator.dispatchMouseButton(1, false, 0)
                                          } else {

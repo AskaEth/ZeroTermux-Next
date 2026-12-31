@@ -221,11 +221,11 @@ class TermlibKittyGraphicsTest {
 
     @Test
     fun scrollKeepsPlacementsWithinACustomHistoryLimit() {
-        val store = InlineImageStore(InlineImageLimits())
+        val store = InlineImageStore(InlineImageLimits(), maxScrollbackLines = 5000)
         val withinCustom = placement(top = -1500) // beyond the old 1000 cap, inside 5000
         val beyondCustom = placement(top = -6000) // beyond 5000
         store.placements.addAll(listOf(withinCustom, beyondCustom))
-        store.scroll(TermRect(0, store.rows, 0, store.cols), down = 1, right = 0, historyLines = 5000)
+        store.scroll(TermRect(0, store.rows, 0, store.cols), down = 1, right = 0)
         assertTrue(store.placements.contains(withinCustom))
         assertFalse(store.placements.contains(beyondCustom))
     }
@@ -235,7 +235,7 @@ class TermlibKittyGraphicsTest {
         val store = InlineImageStore(InlineImageLimits())
         val beyondDefault = placement(top = -1500)
         store.placements.add(beyondDefault)
-        store.scroll(TermRect(0, store.rows, 0, store.cols), down = 1, right = 0, historyLines = 1000)
+        store.scroll(TermRect(0, store.rows, 0, store.cols), down = 1, right = 0)
         assertFalse(store.placements.contains(beyondDefault))
     }
 

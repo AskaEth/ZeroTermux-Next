@@ -16,7 +16,7 @@
 | proot | git-source | 5.1.107.104 | PRoot 运行引擎：libproot.so 与加载器 libproot_loader.so |
 | quickjs-ng | git-source | v0.19.0 | 插件对终端输入输出做拦截所用的 JavaScript 引擎，在隔离进程中运行，打包为 arm64 原生库 |
 | ruri | git-source | v3.9.5 | 已 root 设备上发行版环境可选的 ruri chroot 运行引擎，打包为 arm64 原生库 |
-| termlib | git-source | 0.4.0 | 终端模拟库（libvterm 加 Compose 界面），由源码编译进应用 |
+| termlib | git-source | 0.6.0 | 终端模拟库（libvterm 加 Compose 界面），由源码编译进应用 |
 | termux-am-library | git-source | v2.0.0 | termux-shared 依赖的 Activity Manager 客户端库；由源码编进 Termux 插件应用，不走 JitPack |
 | termux-api | git-source | v0.54.1 | Termux:API 以应用 ID dev.zerotermux.api 另行构建为独立 APK，与官方版共存；让环境里的命令（termux-battery-status、termux-clipboard-get、termux-camera-photo 等）使用手机功能的 Termux 插件 |
 | termux-app | git-source | master e61a5bec9c (0.119 line) | 官方 Termux 终端模拟器在固定 master 提交的源码，只作为 JVM 单元测试的对照基准（逐字节比较应答、逐码位比较宽度），不打包进 APK |

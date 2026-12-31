@@ -1,8 +1,8 @@
 diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
-index dd8d337..9a7b4d0 100644
+index 03cea1b..476dd13 100644
 --- a/lib/src/main/cpp/Terminal.cpp
 +++ b/lib/src/main/cpp/Terminal.cpp
-@@ -764,6 +764,10 @@ jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag, bool sixel)
+@@ -779,6 +779,10 @@ jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag, bool sixel)
      vterm_state_get_cursorpos(vterm_obtain_state(mVt), &pos);
      jlong result = 0;
      size_t offset = 0;
@@ -13,7 +13,7 @@ index dd8d337..9a7b4d0 100644
      do {
          const jsize count = static_cast<jsize>(std::min(size_t(4096), frag.len - offset));
          ScopedLocalRef<jbyteArray> bytes(env, env->NewByteArray(count));
-@@ -785,6 +789,14 @@ jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag, bool sixel)
+@@ -800,6 +804,14 @@ jlong Terminal::imageFragment(bool kitty, VTermStringFragment frag, bool sixel)
          mScreenCallbacks.clear_images = termImageClear;
          mScreenCallbacks.image_resize = termImageResize;
      }
@@ -29,7 +29,7 @@ index dd8d337..9a7b4d0 100644
          int rows = (result >> 32) & 0xffff;
          int cols = (result >> 1) & 0xffff;
 diff --git a/lib/src/main/cpp/Terminal.h b/lib/src/main/cpp/Terminal.h
-index 56524fb..6f363ba 100644
+index 2fe045b..db17928 100644
 --- a/lib/src/main/cpp/Terminal.h
 +++ b/lib/src/main/cpp/Terminal.h
 @@ -21,6 +21,7 @@
@@ -40,7 +40,7 @@ index 56524fb..6f363ba 100644
  
  template<typename T>
  class ScopedLocalRef {
-@@ -134,6 +135,8 @@ private:
+@@ -135,6 +136,8 @@ private:
      int imageEdit(int kind, VTermRect rect, int downward = 0, int rightward = 0);
      jlong imageFragment(bool kitty, VTermStringFragment frag, bool sixel = false);
      bool mReservingImage = false;
@@ -50,10 +50,10 @@ index 56524fb..6f363ba 100644
      jmethodID mImageFragmentMethod{};
      jmethodID mImageEditMethod{};
 diff --git a/lib/src/main/cpp/libvterm/include/vterm.h b/lib/src/main/cpp/libvterm/include/vterm.h
-index d538e6c..ba085d9 100644
+index 999bc03..abd644b 100644
 --- a/lib/src/main/cpp/libvterm/include/vterm.h
 +++ b/lib/src/main/cpp/libvterm/include/vterm.h
-@@ -487,6 +487,9 @@ void vterm_state_set_termux(VTermState *state, bool enabled);
+@@ -488,6 +488,9 @@ void vterm_state_set_termux(VTermState *state, bool enabled);
  /** Cell size and text area in pixels, for the CSI 14 t and CSI 16 t reports. The area may be 0. */
  void vterm_state_set_pixel_metrics(VTermState *state, int cell_width, int cell_height, int area_width, int area_height);
  
@@ -64,10 +64,10 @@ index d538e6c..ba085d9 100644
  void vterm_state_focus_out(VTermState *state);
  const VTermLineInfo *vterm_state_get_lineinfo(const VTermState *state, int row);
 diff --git a/lib/src/main/cpp/libvterm/src/parser.c b/lib/src/main/cpp/libvterm/src/parser.c
-index 5a78245..0bf9de5 100644
+index 7dcc23f..63551f8 100644
 --- a/lib/src/main/cpp/libvterm/src/parser.c
 +++ b/lib/src/main/cpp/libvterm/src/parser.c
-@@ -233,6 +233,19 @@ size_t vterm_input_write(VTerm *vt, const char *bytes, size_t len)
+@@ -237,6 +237,19 @@ size_t vterm_input_write(VTerm *vt, const char *bytes, size_t len)
          }
        }
        vt->parser.intermedlen = 0;
@@ -88,10 +88,10 @@ index 5a78245..0bf9de5 100644
          vt->parser.state = NORMAL;
        vt->parser.in_esc = true;
 diff --git a/lib/src/main/cpp/libvterm/src/state.c b/lib/src/main/cpp/libvterm/src/state.c
-index d2f7086..0032ea9 100644
+index b7489e2..c45d71d 100644
 --- a/lib/src/main/cpp/libvterm/src/state.c
 +++ b/lib/src/main/cpp/libvterm/src/state.c
-@@ -373,6 +373,9 @@ static int on_text(const char bytes[], size_t len, void *user)
+@@ -395,6 +395,9 @@ static int on_text(const char bytes[], size_t len, void *user)
        extending = vterm_unicode_can_extend(state, state->combine_chars, count, cp);
      }
      if(!extending) count = 0;
@@ -101,7 +101,7 @@ index d2f7086..0032ea9 100644
      state->combine_chars[count++] = cp;
      state->combine_chars[count] = 0;
      int width = cp >= 0x20 && cp < 0x7F ? 1 : vterm_unicode_cluster_width(state, state->combine_chars, count);
-@@ -1244,6 +1247,218 @@ static bool termux_request_dec_mode(VTermState *state, int num)
+@@ -1277,6 +1280,218 @@ static bool termux_request_dec_mode(VTermState *state, int num)
    return true;
  }
  
@@ -320,7 +320,7 @@ index d2f7086..0032ea9 100644
  static void set_dec_mode(VTermState *state, int num, int val)
  {
    if(state->termux.on && termux_set_dec_mode(state, num, val))
-@@ -2322,6 +2537,15 @@ static int on_osc(int command, VTermStringFragment frag, void *user)
+@@ -2369,6 +2584,15 @@ static int on_osc(int command, VTermStringFragment frag, void *user)
    VTermState *state = user;
    state->combine_valid = 0;
  
@@ -336,7 +336,7 @@ index d2f7086..0032ea9 100644
    if(state->termux.on && termux_osc(state, command, frag))
      return 1;
  
-@@ -2459,6 +2683,10 @@ static int on_dcs(const char *command, size_t commandlen, VTermStringFragment fr
+@@ -2506,6 +2730,10 @@ static int on_dcs(const char *command, size_t commandlen, VTermStringFragment fr
      request_status_string(state, frag);
      return 1;
    }
@@ -382,10 +382,10 @@ index dd16577..97f5ea8 100644
    unsigned root;
    if(base < 0x80) {
 diff --git a/lib/src/main/cpp/libvterm/src/vterm_internal.h b/lib/src/main/cpp/libvterm/src/vterm_internal.h
-index 6361a12..c9d7cdb 100644
+index 775ae65..4c18437 100644
 --- a/lib/src/main/cpp/libvterm/src/vterm_internal.h
 +++ b/lib/src/main/cpp/libvterm/src/vterm_internal.h
-@@ -122,6 +122,9 @@ struct VTermState
+@@ -131,6 +131,9 @@ struct VTermState
      bool osc_overflow;
      size_t osc_utf16;           /* length in UTF-16 units, the unit the official limit counts */
      size_t sel_utf16;           /* the same for OSC 52 */
@@ -395,7 +395,7 @@ index 6361a12..c9d7cdb 100644
      int cell_width;
      int cell_height;
      int area_width;
-@@ -337,6 +340,7 @@ void vterm_screen_free(VTermScreen *screen);
+@@ -349,6 +352,7 @@ void vterm_screen_free(VTermScreen *screen);
  VTermEncoding *vterm_lookup_encoding(VTermEncodingType type, char designation);
  
  int vterm_unicode_can_extend(VTermState *state, const uint32_t *chars, int count, uint32_t cp);

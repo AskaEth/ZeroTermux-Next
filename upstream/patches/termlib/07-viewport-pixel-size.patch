@@ -1,8 +1,8 @@
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-index 1c9ef52..9bd8522 100644
+index e57c2fd..2f53404 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-@@ -497,7 +497,16 @@ internal class TerminalEmulatorImpl(
+@@ -512,7 +512,16 @@ internal class TerminalEmulatorImpl(
  
      override fun onImageQuery(query: Int) {
          val response = when (query) {

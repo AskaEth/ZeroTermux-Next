@@ -1,5 +1,5 @@
 diff --git a/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt b/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
-index a775e31..05ae25e 100644
+index b650e3a..9367294 100644
 --- a/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/ScrollbackHistory.kt
 @@ -17,8 +17,13 @@ internal class ScrollbackHistory(val limit: Int) {
@@ -33,10 +33,10 @@ index a775e31..05ae25e 100644
      }
  
 diff --git a/lib/src/main/java/org/connectbot/terminal/Terminal.kt b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-index f9575f7..1d3d982 100644
+index 36f6d90..616bc6b 100644
 --- a/lib/src/main/java/org/connectbot/terminal/Terminal.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/Terminal.kt
-@@ -392,6 +392,9 @@ private fun DrawScope.drawScrollbar(history: Int, rows: Int, scrollbackPosition:
+@@ -393,6 +393,9 @@ private fun DrawScope.drawScrollbar(history: Int, rows: Int, scrollbackPosition:
   *                    terminal's background color; Unspecified keeps the inverted-cell cursor.
   * @param cursorBlinkRateMillis Interval of one blink phase while the cursor blinks.
   * @param scrollbar Shows a scroll position bar while the view is in history; null shows none.
@@ -46,7 +46,7 @@ index f9575f7..1d3d982 100644
   */
  @Composable
  fun Terminal(
-@@ -436,6 +439,7 @@ fun Terminal(
+@@ -437,6 +440,7 @@ fun Terminal(
      cursorColor: Color = Color.Unspecified,
      cursorBlinkRateMillis: Long = CURSOR_BLINK_RATE_MS,
      scrollbar: TerminalScrollbar? = null,
@@ -54,7 +54,7 @@ index f9575f7..1d3d982 100644
  ) {
      if (LocalInspectionMode.current) {
          TerminalPreview(modifier, backgroundColor, foregroundColor)
-@@ -485,6 +489,7 @@ fun Terminal(
+@@ -486,6 +490,7 @@ fun Terminal(
          cursorColor = cursorColor,
          cursorBlinkRateMillis = cursorBlinkRateMillis,
          scrollbar = scrollbar,
@@ -62,7 +62,7 @@ index f9575f7..1d3d982 100644
      )
  }
  
-@@ -601,6 +606,7 @@ internal fun TerminalWithAccessibility(
+@@ -602,6 +607,7 @@ internal fun TerminalWithAccessibility(
      cursorColor: Color = Color.Unspecified,
      cursorBlinkRateMillis: Long = CURSOR_BLINK_RATE_MS,
      scrollbar: TerminalScrollbar? = null,
@@ -70,7 +70,7 @@ index f9575f7..1d3d982 100644
  ) {
      if (terminalEmulator !is TerminalEmulatorImpl) {
          Box(
-@@ -625,6 +631,7 @@ internal fun TerminalWithAccessibility(
+@@ -626,6 +632,7 @@ internal fun TerminalWithAccessibility(
      val currentOnHyperlinkClick by rememberUpdatedState(onHyperlinkClick)
      val currentOnInterceptKey by rememberUpdatedState(onInterceptKey)
      val currentKeyboardEnabled by rememberUpdatedState(keyboardEnabled)
@@ -78,7 +78,7 @@ index f9575f7..1d3d982 100644
  
      val density = LocalDensity.current
      val haptic = LocalHapticFeedback.current
-@@ -640,7 +647,7 @@ internal fun TerminalWithAccessibility(
+@@ -641,7 +648,7 @@ internal fun TerminalWithAccessibility(
      val commandEditor = remember(terminalEmulator) { ComposeMode() }
  
      // Observe terminal state via StateFlow
@@ -87,7 +87,7 @@ index f9575f7..1d3d982 100644
      val retainedAccessibilityState = accessibilityState ?: remember(terminalEmulator) { TerminalAccessibilityState() }
      val review = remember(terminalEmulator, retainedAccessibilityState) {
          retainedAccessibilityState.bindTo(terminalEmulator)
-@@ -1131,6 +1138,16 @@ internal fun TerminalWithAccessibility(
+@@ -1132,6 +1139,16 @@ internal fun TerminalWithAccessibility(
          onScrollControllerAvailable?.invoke(scrollController)
      }
  
@@ -104,7 +104,7 @@ index f9575f7..1d3d982 100644
      // Sync compose mode active state to ImeInputView so onCreateInputConnection returns the
      // correct outAttrs (and restartInput is called to apply the change).
      LaunchedEffect(composeMode.isActive, imeInputView) {
-@@ -1152,9 +1169,11 @@ internal fun TerminalWithAccessibility(
+@@ -1153,9 +1170,11 @@ internal fun TerminalWithAccessibility(
      // Setup keyboard input callback to reset scroll position
      LaunchedEffect(screenState, scrollOffset) {
          keyboardHandler.onInputProcessed = {
@@ -120,10 +120,10 @@ index f9575f7..1d3d982 100644
          }
      }
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-index d57cb4e..1d42fba 100644
+index 1e056cc..7023e00 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-@@ -1495,6 +1495,7 @@ internal class TerminalEmulatorImpl(
+@@ -1490,6 +1490,7 @@ internal class TerminalEmulatorImpl(
              sequenceNumber = sequenceNumber++,
              alternateScreen = isAltScreenActive,
              hasImageAssets = hasImages,
@@ -199,13 +199,13 @@ index 7087033..07735bf 100644
  @Composable
  internal fun TerminalScreenState.observeViewport(
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalSnapshot.kt b/lib/src/main/java/org/connectbot/terminal/TerminalSnapshot.kt
-index d0d5411..60c928f 100644
+index a7afaf1..62ba522 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalSnapshot.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalSnapshot.kt
-@@ -66,7 +66,19 @@ internal data class TerminalSnapshot(
-     val sequenceNumber: Long,
+@@ -74,7 +74,19 @@ internal data class TerminalSnapshot(
      val alternateScreen: Boolean = false,
      val hasImageAssets: Boolean = false,
+     val cursorColor: Color = Color.Unspecified,
 +    val scrollbackTotalPushed: Long = 0L,
  ) {
 +    /**

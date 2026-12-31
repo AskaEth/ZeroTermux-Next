@@ -1,8 +1,8 @@
 diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
-index 832d99b..388aa18 100644
+index 001d762..9ca7273 100644
 --- a/lib/src/main/cpp/Terminal.cpp
 +++ b/lib/src/main/cpp/Terminal.cpp
-@@ -224,12 +224,14 @@ Terminal::Terminal(JNIEnv* env, jobject callbacks, int rows, int cols)
+@@ -227,12 +227,14 @@ Terminal::Terminal(JNIEnv* env, jobject callbacks, int cursorShape, bool cursorB
          .settermprop = termSettermprop,
          .bell = termBell,
          .resize = nullptr,  // We handle resize explicitly
@@ -18,7 +18,7 @@ index 832d99b..388aa18 100644
  
      // Set up OSC fallback handlers for shell integration. These follow the same
      // no-synchronous-reentry rule as screen callbacks above.
-@@ -656,13 +658,15 @@ int Terminal::termBell(void* user) {
+@@ -661,13 +663,15 @@ int Terminal::termBell(void* user) {
      return 1;
  }
  
@@ -37,7 +37,7 @@ index 832d99b..388aa18 100644
  }
  
  int Terminal::termSbPopline(int cols, VTermScreenCell* cells, void* user) {
-@@ -943,17 +947,15 @@ uint8_t* Terminal::scrollbackBuffer() {
+@@ -959,17 +963,15 @@ uint8_t* Terminal::scrollbackBuffer() {
      return mScrollbackBytes;
  }
  
@@ -60,7 +60,7 @@ index 832d99b..388aa18 100644
      for (int start = 0; start < cols;) {
          int count = cols - start;
          size_t length = 0;
-@@ -961,21 +963,21 @@ void Terminal::invokePushScrollbackLine(int cols, int row, const VTermScreenCell
+@@ -977,21 +979,21 @@ void Terminal::invokePushScrollbackLine(int cols, int row, const VTermScreenCell
              count = 0;
              for (int end = start; end < cols; ++end, ++count) {
                  const auto& cell = cells[end];
@@ -86,7 +86,7 @@ index 832d99b..388aa18 100644
          if (env->ExceptionCheck()) return;
          start += count;
      }
-@@ -987,9 +989,10 @@ int Terminal::invokePopScrollbackLine(int cols, VTermScreenCell* cells) {
+@@ -1003,9 +1005,10 @@ int Terminal::invokePopScrollbackLine(int cols, VTermScreenCell* cells) {
      JNIEnv* env = mEnv;
      constexpr int capacity = BUFFER_BYTES / CELL_BYTES;
      bool continuation = false;
@@ -98,7 +98,7 @@ index 832d99b..388aa18 100644
          if (env->ExceptionCheck() || !result) return 0;
          for (int i = 0; i < count; ++i) {
              auto& cell = cells[start + i];
-@@ -1010,7 +1013,8 @@ int Terminal::invokePopScrollbackLine(int cols, VTermScreenCell* cells) {
+@@ -1026,7 +1029,8 @@ int Terminal::invokePopScrollbackLine(int cols, VTermScreenCell* cells) {
              continuation = cell.width == 2;
          }
      }
@@ -109,7 +109,7 @@ index 832d99b..388aa18 100644
  
  void Terminal::invokeClearScrollback() {
 diff --git a/lib/src/main/cpp/Terminal.h b/lib/src/main/cpp/Terminal.h
-index 7ec06f4..bada60c 100644
+index 1a9fe4f..d8f6944 100644
 --- a/lib/src/main/cpp/Terminal.h
 +++ b/lib/src/main/cpp/Terminal.h
 @@ -109,7 +109,7 @@ private:
@@ -121,7 +121,7 @@ index 7ec06f4..bada60c 100644
      static void termSbPushCompactRow(int row, int cols, void* user);
      static int termSbPopline(int cols, VTermScreenCell* cells, void* user);
      static int termSbClear(void* user);
-@@ -149,7 +149,7 @@ private:
+@@ -150,7 +150,7 @@ private:
      void invokeSetTermProp(VTermProp prop, VTermValue* val);
      void invokeBell();
      uint8_t* scrollbackBuffer();
@@ -131,10 +131,10 @@ index 7ec06f4..bada60c 100644
      void invokeClearScrollback();
      void invokeKeyboardOutput(const char* data, size_t len);
 diff --git a/lib/src/main/cpp/libvterm/src/screen.c b/lib/src/main/cpp/libvterm/src/screen.c
-index 7216bbb..5ad0896 100644
+index 7f3c38f..0b01345 100644
 --- a/lib/src/main/cpp/libvterm/src/screen.c
 +++ b/lib/src/main/cpp/libvterm/src/screen.c
-@@ -750,6 +750,29 @@ static int line_popcount(ScreenCell *buffer, int row, int rows, int cols)
+@@ -831,6 +831,29 @@ static int line_popcount(ScreenCell *buffer, int row, int rows, int cols)
    return col + 1;
  }
  
@@ -164,7 +164,7 @@ index 7216bbb..5ad0896 100644
  static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new_cols, bool active, VTermStateFields *statefields)
  {
    int old_rows = screen->rows;
-@@ -758,6 +781,56 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+@@ -839,6 +862,61 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
    ScreenCell *old_buffer = screen->buffers[bufidx];
    VTermLineInfo *old_lineinfo = statefields->lineinfos[bufidx];
  
@@ -194,8 +194,13 @@ index 7216bbb..5ad0896 100644
 +        vterm_allocator_free(screen->vt, prefix);
 +      }
 +      prefix = grown;
-+      for(int col = 0; col < old_cols; col += screen->sb_buffer[col].width ? screen->sb_buffer[col].width : 1)
++      for(int col = 0; col < old_cols; ) {
++        int step = screen->sb_buffer[col].width;
++        if(step < 1)
++          step = 1;
 +        cell_from_scrollback(screen, &prefix[col], &screen->sb_buffer[col], old_cols - col);
++        col += step;
++      }
 +      prefix_rows++;
 +      if(!(popped & 4))
 +        break;
@@ -221,7 +226,7 @@ index 7216bbb..5ad0896 100644
    ScreenCell *new_buffer = vterm_allocator_malloc(screen->vt, sizeof(ScreenCell) * new_rows * new_cols);
    VTermLineInfo *new_lineinfo = vterm_allocator_malloc(screen->vt, sizeof(new_lineinfo[0]) * new_rows);
  
-@@ -765,6 +838,7 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+@@ -846,6 +924,7 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
    int new_row = new_rows - 1;
  
    VTermPos old_cursor = statefields->pos;
@@ -229,7 +234,7 @@ index 7216bbb..5ad0896 100644
    VTermPos new_cursor = { -1, -1 };
  
  #ifdef DEBUG_REFLOW
-@@ -849,6 +923,8 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+@@ -930,6 +1009,8 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
          if(new_cursor.col >= new_cols)
            new_cursor.col = new_cols-1;
        }
@@ -238,7 +243,7 @@ index 7216bbb..5ad0896 100644
        break;
      }
  
-@@ -880,7 +956,9 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+@@ -961,7 +1042,9 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
          count--;
        }
  
@@ -249,7 +254,7 @@ index 7216bbb..5ad0896 100644
          new_cursor.row = new_row, new_cursor.col = (old_cursor.col - old_col + new_col);
          if(new_cursor.col >= new_cols)
            new_cursor.col = new_cols-1;
-@@ -891,7 +969,9 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+@@ -972,7 +1055,9 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
          new_col++;
        }
  
@@ -260,7 +265,7 @@ index 7216bbb..5ad0896 100644
      }
  
      old_row = old_row_start - 1;
-@@ -916,44 +996,40 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+@@ -997,47 +1082,43 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
      /* Push spare lines to scrollback buffer */
      if((screen->callbacks && screen->callbacks->sb_pushline) ||
            (screen->callbacks_has_pushline4 && screen->callbacks && screen->callbacks->sb_pushline4))
@@ -298,9 +303,14 @@ index 7216bbb..5ad0896 100644
 +        new_lineinfo[new_row + 1].continuation = 1;
 +
        VTermPos pos = { .row = new_row };
--      for(pos.col = 0; pos.col < old_cols && pos.col < new_cols; pos.col += screen->sb_buffer[pos.col].width) {
+-      for(pos.col = 0; pos.col < old_cols && pos.col < new_cols; ) {
 -        VTermScreenCell *src = &screen->sb_buffer[pos.col];
 -        ScreenCell *dst = &new_buffer[pos.row * new_cols + pos.col];
+-        int step = src->width;
++      for(pos.col = 0; pos.col < new_cols; ) {
++        int step = screen->sb_buffer[pos.col].width;
+         if(step < 1)
+           step = 1;
 -
 -        set_chars(screen, dst, src->chars, src->chars[0] == 0x10eeee ? src->chars[14] : 0);
 -
@@ -320,13 +330,12 @@ index 7216bbb..5ad0896 100644
 -
 -        if(src->width == 2 && pos.col < (new_cols-1))
 -          set_inline_chars(screen, dst + 1, UINT32_MAX, 0);
--      }
-+      for(pos.col = 0; pos.col < new_cols; pos.col += screen->sb_buffer[pos.col].width)
+-
 +        cell_from_scrollback(screen, &new_buffer[pos.row * new_cols + pos.col], &screen->sb_buffer[pos.col], new_cols - pos.col);
+         pos.col += step;
+       }
        for( ; pos.col < new_cols; pos.col++)
-         clearcell(screen, &new_buffer[pos.row * new_cols + pos.col]);
-       new_row--;
-@@ -992,6 +1068,17 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
+@@ -1078,6 +1159,17 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
    vterm_allocator_free(screen->vt, old_lineinfo);
    statefields->lineinfos[bufidx] = new_lineinfo;
  
@@ -345,11 +354,11 @@ index 7216bbb..5ad0896 100644
      statefields->pos = new_cursor;
  
 diff --git a/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt b/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
-index e7ab452..f55bbe4 100644
+index dcf02d7..b84c542 100644
 --- a/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/InlineImageStore.kt
-@@ -415,6 +415,18 @@ internal class InlineImageStore(var limits: InlineImageLimits, private val handl
-         trimHistory(historyLines)
+@@ -419,6 +419,18 @@ internal class InlineImageStore(
+         trimHistory(maxScrollbackLines)
      }
  
 +    /**
@@ -542,10 +551,10 @@ index 0000000..41f36d6
 +    return end
 +}
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt b/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
-index d21a708..5687627 100644
+index eea13c9..00780b0 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalCallbacks.kt
-@@ -94,22 +94,21 @@ internal interface TerminalCallbacks {
+@@ -97,22 +97,21 @@ internal interface TerminalCallbacks {
       * @param cols Number of columns in the line
       * @param wordCount Number of 32-bit words in this chunk
       * @param cells Scratch buffer with this chunk's compact cell records at offset zero
@@ -574,10 +583,10 @@ index d21a708..5687627 100644
      // Do not remove the stored row until its final chunk has been written.
      fun popScrollbackLine(cols: Int, start: Int, count: Int, cells: java.nio.ByteBuffer): Int
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-index 7b2f696..1c9ef52 100644
+index 0baaf5f..e57c2fd 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-@@ -704,7 +704,11 @@ internal class TerminalEmulatorImpl(
+@@ -724,7 +724,11 @@ internal class TerminalEmulatorImpl(
              if (holdAltShrink) {
                  altResizeHoldUntilNanos = System.nanoTime() + 120_000_000L
              }
@@ -589,7 +598,7 @@ index 7b2f696..1c9ef52 100644
              rows = newRows
              cols = newCols
  
-@@ -1029,7 +1033,7 @@ internal class TerminalEmulatorImpl(
+@@ -1052,7 +1056,7 @@ internal class TerminalEmulatorImpl(
  
      override fun cellBuffer(): ByteBuffer = checkNotNull(scrollbackCellBuffer)
  
@@ -598,7 +607,7 @@ index 7b2f696..1c9ef52 100644
          if (start == 0) pendingScrollback = PackedCells.Builder(cols)
          val builder = checkNotNull(pendingScrollback)
          val words = checkNotNull(scrollbackWords)
-@@ -1052,7 +1056,14 @@ internal class TerminalEmulatorImpl(
+@@ -1075,7 +1079,14 @@ internal class TerminalEmulatorImpl(
                  emptyList()
              }
  
@@ -614,7 +623,7 @@ index 7b2f696..1c9ef52 100644
  
              outputJournal?.push(line)
              scrollback.append(line)
-@@ -1063,6 +1074,16 @@ internal class TerminalEmulatorImpl(
+@@ -1086,6 +1097,16 @@ internal class TerminalEmulatorImpl(
          return 0
      }
  
@@ -631,7 +640,7 @@ index 7b2f696..1c9ef52 100644
      override fun clearScrollback(): Int {
          synchronized(damageLock) {
              imageStore.trimHistory(0)
-@@ -1075,8 +1096,18 @@ internal class TerminalEmulatorImpl(
+@@ -1098,8 +1119,18 @@ internal class TerminalEmulatorImpl(
  
      override fun popScrollbackLine(cols: Int, start: Int, count: Int, cells: ByteBuffer): Int {
          synchronized(damageLock) {
@@ -650,7 +659,7 @@ index 7b2f696..1c9ef52 100644
              // A narrower restore must not leave a dangling wide cell at the edge.
              if (start + count == cols && cols <= line.cells.size && cols > 0 && line.cells.width(cols - 1) == 2) {
                  for (slot in 0 until CellData.CODE_POINTS) cells.putInt((count - 1) * CellData.BYTES + slot * 4, 0)
-@@ -1088,8 +1119,14 @@ internal class TerminalEmulatorImpl(
+@@ -1111,8 +1142,14 @@ internal class TerminalEmulatorImpl(
  
              propertyChanged = true
              requestProcessPendingUpdatesLocked()

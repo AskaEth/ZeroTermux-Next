@@ -8,9 +8,9 @@
   "source": "https://github.com/connectbot/termlib",
   "homepage": "https://github.com/connectbot/termlib",
   "kind": "git-source",
-  "version": "0.4.0",
-  "commit": "d87fba64b948e504a24e6e41a20d6ecc01a38847",
-  "tarball_sha256": "496a749ae6dc7f9ccc6a8e4e10c070329d056e3d1494334b4e247f03e5e508be",
+  "version": "0.6.0",
+  "commit": "03ae93698458bc8626022813a3853a883f68ff2e",
+  "tarball_sha256": "9538ad3fea4fde4bd9d10324a5f7b66fbc5a76f80face676c7b00e1bc328cf7b",
   "outputs": [
     "app/src/main/jniLibs/arm64-v8a/libjni_cb_term.so",
     "app/src/main/jniLibs/x86_64/libjni_cb_term.so"

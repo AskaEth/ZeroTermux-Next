@@ -4,10 +4,10 @@ libvterm already tracks mouse reporting (VTERM_PROP_MOUSE, and vterm_mouse_move/
 
 
 diff --git a/lib/src/main/cpp/Terminal.cpp b/lib/src/main/cpp/Terminal.cpp
-index 31711e6..6926334 100644
+index ff64174..c39c1c4 100644
 --- a/lib/src/main/cpp/Terminal.cpp
 +++ b/lib/src/main/cpp/Terminal.cpp
-@@ -403,6 +403,14 @@ int Terminal::setDefaultColors(uint32_t fgColor, uint32_t bgColor) {
+@@ -407,6 +407,14 @@ int Terminal::setDefaultColors(uint32_t fgColor, uint32_t bgColor) {
      return 0;
  }
  
@@ -22,7 +22,7 @@ index 31711e6..6926334 100644
  // Keyboard input handlers
  void Terminal::paste(JNIEnv* env, jbyteArray data) {
      std::scoped_lock lock(mLock);
-@@ -427,12 +435,7 @@ bool Terminal::dispatchKey(int modifiers, int key) {
+@@ -431,12 +439,7 @@ bool Terminal::dispatchKey(int modifiers, int key) {
          return false;
      }
  
@@ -36,7 +36,7 @@ index 31711e6..6926334 100644
      return true;
  }
  
-@@ -443,15 +446,38 @@ bool Terminal::dispatchCharacter(int modifiers, int codepoint) {
+@@ -447,15 +450,38 @@ bool Terminal::dispatchCharacter(int modifiers, int codepoint) {
          return false;
      }
  
@@ -81,7 +81,7 @@ index 31711e6..6926334 100644
  // Cell run retrieval
  void Terminal::packCell(const VTermScreenCell& cell, jint* out) {
      std::fill_n(out, CELL_STRIDE, 0);
-@@ -652,6 +678,7 @@ int Terminal::termSbClear(void* user) {
+@@ -657,6 +683,7 @@ int Terminal::termSbClear(void* user) {
  
  void Terminal::termOutput(const char* s, size_t len, void* user) {
      auto* term = static_cast<Terminal*>(user);
@@ -89,7 +89,7 @@ index 31711e6..6926334 100644
      term->invokeKeyboardOutput(s, len);
  }
  
-@@ -1152,6 +1179,22 @@ Java_org_connectbot_terminal_TerminalNative_nativeDispatchCharacter(JNIEnv* env,
+@@ -1169,6 +1196,22 @@ Java_org_connectbot_terminal_TerminalNative_nativeDispatchCharacter(JNIEnv* env,
      return term->dispatchCharacter(modifiers, character);
  }
  
@@ -113,7 +113,7 @@ index 31711e6..6926334 100644
  Java_org_connectbot_terminal_TerminalNative_nativePaste(JNIEnv* env, jobject, jlong ptr, jobject callbacks, jbyteArray data) {
      auto* term = reinterpret_cast<Terminal*>(ptr);
 diff --git a/lib/src/main/cpp/Terminal.h b/lib/src/main/cpp/Terminal.h
-index 874e4a0..7ec06f4 100644
+index 6b95d0b..1a9fe4f 100644
 --- a/lib/src/main/cpp/Terminal.h
 +++ b/lib/src/main/cpp/Terminal.h
 @@ -87,6 +87,10 @@ public:
@@ -127,7 +127,7 @@ index 874e4a0..7ec06f4 100644
      // Cell data retrieval for rendering
      int getCells(JNIEnv* env, jobject buffer, int requests, bool compact);
  
-@@ -178,6 +182,9 @@ private:
+@@ -177,6 +181,9 @@ private:
      // libvterm may move the cursor once per glyph. Rendering only needs the
      // position after an input write, so retain one notification per batch.
      bool mCursorBatchActive = false;
@@ -138,10 +138,10 @@ index 874e4a0..7ec06f4 100644
      bool mCursorVisible = true;
      VTermPos mCursorPosition{0, 0};
 diff --git a/lib/src/main/cpp/libvterm/src/state.c b/lib/src/main/cpp/libvterm/src/state.c
-index 29844cf..475ed83 100644
+index 58acf60..329d9bd 100644
 --- a/lib/src/main/cpp/libvterm/src/state.c
 +++ b/lib/src/main/cpp/libvterm/src/state.c
-@@ -2135,7 +2135,9 @@ void vterm_state_reset(VTermState *state, int hard)
+@@ -2187,7 +2187,9 @@ void vterm_state_reset(VTermState *state, int hard)
    state->mode.bracketpaste    = 0;
    state->mode.report_focus    = 0;
  
@@ -153,7 +153,7 @@ index 29844cf..475ed83 100644
    state->vt->mode.ctrl8bit   = 0;
  
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
-index fab0df1..4d36803 100644
+index 1a2d1cb..028a718 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalEmulator.kt
 @@ -135,6 +135,40 @@ sealed interface TerminalEmulator : AutoCloseable {
@@ -197,16 +197,16 @@ index fab0df1..4d36803 100644
      /**
       * Clears the terminal emulator screen.
       */
-@@ -534,6 +568,8 @@ internal class TerminalEmulatorImpl(
+@@ -554,6 +588,8 @@ internal class TerminalEmulatorImpl(
  
      @Volatile private var isAltScreenActive = false
  
 +    @Volatile private var mouseReportingMode = TerminalMouseMode.NONE
 +
-     private val scrollback = ScrollbackHistory(limit = 1000)
+     private val scrollback = ScrollbackHistory(limit = maxScrollbackLines)
  
      // Fixed-capacity direct scratch, independent of screen dimensions.
-@@ -696,6 +732,38 @@ internal class TerminalEmulatorImpl(
+@@ -716,6 +752,38 @@ internal class TerminalEmulatorImpl(
          }
      }
  
@@ -245,42 +245,14 @@ index fab0df1..4d36803 100644
      override fun pasteText(text: String) {
          enqueueCommand {
              batchOutput {
-@@ -892,21 +960,27 @@ internal class TerminalEmulatorImpl(
-                 }
- 
-                 is TerminalProperty.IntValue -> {
--                    // Property 7 is VTERM_PROP_CURSORSHAPE.
--                    if (prop == 7) {
--                        cursorShape = when (value.value) {
--                            1 -> CursorShape.BLOCK
-+                    when (prop) {
-+                        // Property 7 is VTERM_PROP_CURSORSHAPE.
-+                        7 -> {
-+                            cursorShape = when (value.value) {
-+                                1 -> CursorShape.BLOCK
- 
--                            // VTERM_PROP_CURSORSHAPE_BLOCK
--                            2 -> CursorShape.UNDERLINE
-+                                // VTERM_PROP_CURSORSHAPE_BLOCK
-+                                2 -> CursorShape.UNDERLINE
- 
--                            // VTERM_PROP_CURSORSHAPE_UNDERLINE
--                            3 -> CursorShape.BAR_LEFT
-+                                // VTERM_PROP_CURSORSHAPE_UNDERLINE
-+                                3 -> CursorShape.BAR_LEFT
- 
--                            // VTERM_PROP_CURSORSHAPE_BAR_LEFT
--                            else -> CursorShape.BLOCK
-+                                // VTERM_PROP_CURSORSHAPE_BAR_LEFT
-+                                else -> CursorShape.BLOCK
-+                            }
-+                            propertyChanged = true
-                         }
--                        propertyChanged = true
-+
+@@ -932,6 +1000,10 @@ internal class TerminalEmulatorImpl(
+                     if (prop == 7) {
+                         cursorShape = CursorShape.entries.firstOrNull { it.nativeValue == value.value } ?: cursorStyle.shape
+                         propertyChanged = true
++                    } else if (prop == 8) {
 +                        // Property 8 is VTERM_PROP_MOUSE; it is not part of the
 +                        // snapshot, so no redraw is requested for it.
-+                        8 -> mouseReportingMode = TerminalMouseMode.fromValue(value.value)
++                        mouseReportingMode = TerminalMouseMode.fromValue(value.value)
                      }
                  }
  
@@ -338,10 +310,10 @@ index 0000000..8410a80
 +    }
 +}
 diff --git a/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt b/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
-index 413a792..39cdecc 100644
+index 747f994..db9ceaa 100644
 --- a/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/TerminalNative.kt
-@@ -121,6 +121,36 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
+@@ -121,6 +121,36 @@ internal class TerminalNative(callbacks: TerminalCallbacks, cursorStyle: CursorS
          return withNative { nativeDispatchCharacter(nativePtr, checkNotNull(callbacks), modifiers, character) }
      }
  
@@ -378,7 +350,7 @@ index 413a792..39cdecc 100644
      /**
       * Fill bounded row/column requests in Kotlin-owned direct scratch.
       *
-@@ -208,6 +238,8 @@ internal class TerminalNative(callbacks: TerminalCallbacks) : AutoCloseable {
+@@ -208,6 +238,8 @@ internal class TerminalNative(callbacks: TerminalCallbacks, cursorStyle: CursorS
      private external fun nativeResize(ptr: Long, callbacks: TerminalCallbacks, rows: Int, cols: Int): Int
      private external fun nativeDispatchKey(ptr: Long, callbacks: TerminalCallbacks, modifiers: Int, key: Int): Boolean
      private external fun nativeDispatchCharacter(ptr: Long, callbacks: TerminalCallbacks, modifiers: Int, character: Int): Boolean

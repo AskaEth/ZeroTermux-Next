@@ -1,5 +1,5 @@
 diff --git a/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt b/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
-index 408c578..ec70c18 100644
+index 4df7b4d..44cfc97 100644
 --- a/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
 +++ b/lib/src/main/java/org/connectbot/terminal/ImeInputView.kt
 @@ -33,6 +33,8 @@ import android.view.inputmethod.InputMethodManager
@@ -80,7 +80,7 @@ index 408c578..ec70c18 100644
          if (isAttachedToWindow && hasFocus()) onHideKeyboard(this)
      }
 
-@@ -825,6 +847,8 @@ internal class ImeInputView(
+@@ -824,6 +846,8 @@ internal class ImeInputView(
      }
 
      companion object {
