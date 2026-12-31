@@ -26,6 +26,7 @@ import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
 import org.connectbot.terminal.TerminalEmulatorImpl
 import org.connectbot.terminal.TerminalSnapshot
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -40,12 +41,19 @@ internal object TermlibHistoryCheck {
 
     private const val DEFAULT_LIMIT = 1000
     private val CUSTOM_LIMITS = listOf(5000, 500, 0)
+    private val ALL_LIMITS = listOf(DEFAULT_LIMIT) + CUSTOM_LIMITS
     private const val IMAGE_ASSET_ID = 1L
     private const val ZERO_LIMIT_LINES = 50
     private const val EXTRA_LINES = 200
     private const val WAIT_REAL_EMULATOR_MS = 10_000L
     private const val WAIT_SNAPSHOT_MS = 20_000L
     private const val POLL_MS = 25L
+    private var nextMarkerId = 0
+
+    // Monotonic unique marker: termlib emits the first real snapshot with sequenceNumber 0
+    // (post-increment from 0), matching the initial empty snapshot, so waiting for seq > seqBefore
+    // times out when all damage coalesces into the first snapshot.
+    private fun nextMarker(prefix: String): String = "$prefix-${++nextMarkerId}"
 
     private class ScriptedTransport : TerminalTransport {
         private val outputChannel = Channel<ByteArray>(Channel.UNLIMITED)
@@ -82,8 +90,7 @@ internal object TermlibHistoryCheck {
 
     fun run(instrumentation: Instrumentation) {
         checkFactoryScrollback()
-        checkRuntimeScrollback(instrumentation, DEFAULT_LIMIT)
-        for (limit in CUSTOM_LIMITS) {
+        for (limit in ALL_LIMITS) {
             checkRuntimeScrollback(instrumentation, limit)
         }
     }
@@ -131,12 +138,18 @@ internal object TermlibHistoryCheck {
         )
         try {
             instrumentation.runOnMainSync { runtime.start() }
-            rawTransport.emit("READY\r\n".toByteArray(Charsets.UTF_8))
+            val display = runtime.emulator as TerminalEmulatorImpl
+            val startupMarker = nextMarker("READY")
+            display.processPendingUpdates()
+            check(display.snapshot.value.lines.none { it.text.trimEnd() == startupMarker }) {
+                "runtime.emulator($limit): startup marker '$startupMarker' already present before write"
+            }
+            rawTransport.emit("$startupMarker\r\n".toByteArray(Charsets.UTF_8))
             val real = awaitRealEmulator(instrumentation, runtime, limit)
             // Wait until both emulators have drained the startup chunk through the output pipe.
-            awaitMarker(runtime.emulator as TerminalEmulatorImpl, -1L, "READY", "runtime.emulator($limit).startup")
-            awaitMarker(real as TerminalEmulatorImpl, -1L, "READY", "runtime.realEmulator($limit).startup")
-            checkEmulatorHistory(runtime.emulator, limit, "runtime.emulator($limit)")
+            awaitMarker(display, startupMarker, "runtime.emulator($limit).startup")
+            awaitMarker(real as TerminalEmulatorImpl, startupMarker, "runtime.realEmulator($limit).startup")
+            checkEmulatorHistory(display, limit, "runtime.emulator($limit)")
             checkEmulatorHistory(real, limit, "runtime.realEmulator($limit)")
         } finally {
             instrumentation.runOnMainSync { runtime.release() }
@@ -152,8 +165,9 @@ internal object TermlibHistoryCheck {
         limit: Int,
     ): TerminalEmulator {
         val ref = AtomicReference<TerminalEmulator?>()
-        val deadline = System.currentTimeMillis() + WAIT_REAL_EMULATOR_MS
-        while (System.currentTimeMillis() < deadline) {
+        val start = System.nanoTime()
+        val timeoutNanos = TimeUnit.MILLISECONDS.toNanos(WAIT_REAL_EMULATOR_MS)
+        while (System.nanoTime() - start < timeoutNanos) {
             instrumentation.runOnMainSync { ref.set(runtime.realEmulator) }
             ref.get()?.let { return it }
             Thread.sleep(POLL_MS)
@@ -177,7 +191,7 @@ internal object TermlibHistoryCheck {
         label: String,
     ) {
         val totalLines = if (expectedLimit == 0) ZERO_LIMIT_LINES else expectedLimit + EXTRA_LINES
-        val marker = "H$expectedLimit-END-$totalLines"
+        val marker = nextMarker("H$expectedLimit-END-$totalLines")
         val payload = buildString {
             for (i in 0 until totalLines - 1) {
                 append("H")
@@ -189,15 +203,27 @@ internal object TermlibHistoryCheck {
             append(marker)
         }.toByteArray(Charsets.UTF_8)
 
-        val seqBefore = impl.snapshot.value.sequenceNumber
+        impl.processPendingUpdates()
+        val before = impl.snapshot.value
+        check(marker.length <= before.cols) {
+            "$label: marker '$marker' exceeds terminal width ${before.cols}"
+        }
+        check(before.lines.none { it.text.trimEnd() == marker }) {
+            "$label: marker '$marker' already present before write"
+        }
+
         impl.writeInput(payload)
-        val snapshot = awaitMarker(impl, seqBefore, marker, label)
+        val snapshot = awaitMarker(impl, marker, label)
 
         check(snapshot.scrollback.size == expectedLimit) {
             "$label: expected scrollback size $expectedLimit, got ${snapshot.scrollback.size}"
         }
-        if (expectedLimit > 0) {
-            val evictedLine = "H$expectedLimit-L0"
+        val evictedLine = "H$expectedLimit-L0"
+        if (expectedLimit == 0) {
+            check(snapshot.lines.none { it.text.trimEnd() == evictedLine }) {
+                "$label: oldest line $evictedLine should have scrolled off screen"
+            }
+        } else {
             val retainedLine = "H$expectedLimit-L${totalLines - 30}"
             check(snapshot.scrollback.none { it.text.trimEnd() == evictedLine }) {
                 "$label: oldest line $evictedLine should have been evicted"
@@ -223,14 +249,15 @@ internal object TermlibHistoryCheck {
 
     private fun awaitMarker(
         impl: TerminalEmulatorImpl,
-        seqBefore: Long,
         marker: String,
         label: String,
     ): TerminalSnapshot {
-        val deadline = System.currentTimeMillis() + WAIT_SNAPSHOT_MS
-        while (System.currentTimeMillis() < deadline) {
+        val start = System.nanoTime()
+        val timeoutNanos = TimeUnit.MILLISECONDS.toNanos(WAIT_SNAPSHOT_MS)
+        while (System.nanoTime() - start < timeoutNanos) {
+            impl.processPendingUpdates()
             val snap = impl.snapshot.value
-            if (snap.sequenceNumber > seqBefore && snap.lines.any { it.text.trimEnd() == marker }) {
+            if (snap.lines.any { it.text.trimEnd() == marker }) {
                 return snap
             }
             Thread.sleep(POLL_MS)
@@ -238,8 +265,8 @@ internal object TermlibHistoryCheck {
         val latest = impl.snapshot.value
         error(
             "$label: timed out waiting for marker '$marker' " +
-                "(seqBefore=$seqBefore, latestSeq=${latest.sequenceNumber}, " +
-                "scrollback=${latest.scrollback.size})",
+                "(latestSeq=${latest.sequenceNumber}, scrollback=${latest.scrollback.size}, " +
+                "rows=${latest.rows}, cols=${latest.cols})",
         )
     }
 
