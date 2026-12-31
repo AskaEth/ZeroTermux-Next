@@ -52,6 +52,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.zerotermux.plugins.PluginTerminalColors
 import org.connectbot.terminal.ImeShortcutInputMode
 import org.connectbot.terminal.Terminal
@@ -111,6 +112,11 @@ internal fun TerminalSurface(
     onKey: ((KeyEvent) -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
+    // A paused window in split screen can still be visible. Release it on stop or navigation.
+    LifecycleStartEffect(runtime) {
+        val visible = (runtime.transport.delegate as? ObservableTransport)?.viewports?.showLocal()
+        onStopOrDispose { visible?.close() }
+    }
     val background = terminalColor(terminalColors.background)
     val foreground = terminalColor(terminalColors.foreground)
     val rendering = runtime.rendering

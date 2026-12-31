@@ -84,11 +84,13 @@ Once `/api/terminal/{sessionId}` upgrades to WebSocket:
 - **Server → client, binary frames**: raw terminal output bytes. Right after connect the server sends the snapshot — the byte sequence that lets a fresh xterm-compatible terminal restore the current screen (cursor, colors, modes and scrollback) — then live output seamlessly; nothing repeats or is lost between snapshot and live output. Binary frames may be split arbitrarily; receivers concatenate in arrival order.
 - **Server → client, text frames (JSON)**:
   - `{"type":"attached","sessionId":<id>,"snapshotComplete":<bool>}`: sent once after the snapshot binary frames and before live output. `snapshotComplete` false means the snapshot starts mid-retained-buffer and earlier state may be missing.
+  - `{"type":"fit","available":<bool>}` tells this browser when to offer **Fit to window**. The server sends it after `attached` and when availability changes. A missing message means the action is unavailable. The web page keeps the last valid grid when minimized, when the grid exceeds the limit or when xterm clamps either axis to its minimum (2 columns or 1 row). It resumes reporting once it can measure a usable grid.
   - `{"type":"exit","status":<code>}`: the program exited, with its exit code.
   - `{"type":"end","reason":"session_ended"|"overflowed"}`: the output stream ended. `overflowed` means this client consumed too slowly and was dropped from the buffer; other clients are unaffected.
 - **Client → server, text frames (JSON)**:
   - `{"type":"input","data":"<base64>"}`: bytes written to the program.
-  - `{"type":"resize","columns":<n>,"rows":<n>}`: terminal size in character cells (pixel sizes do not apply on the web). Currently recorded only; the size-negotiation policy is decided separately.
+  - `{"type":"resize","columns":<n>,"rows":<n>}` reports a grid in character cells. Both values must be integers from 1 to 1000. Malformed or out-of-range reports leave the last valid size intact.
+  - **Fit to window** sends the same report with `"fit":true`. While the phone displays this session, its own grid and pixel dimensions take priority, including over a delayed click. Once the phone leaves, the size stays unchanged until someone requests a fit. The last browser to request it controls subsequent resizes. Other tabs can resize their own canvases without changing the shared pty. Reopening the session on the phone or disconnecting the controlling browser restores the last local size. A new connection must request a fit again. Page updates reuse the current terminal and its connection.
 - **Client → server, close frame**: detaches the observer; the server emits its end semantics once buffered output drains.
 
 All writes go through the session's single ordered write path, interleaving safely with input from the app UI and AI.

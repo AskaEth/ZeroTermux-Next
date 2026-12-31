@@ -9,6 +9,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -40,10 +41,12 @@ class SessionFanoutTest {
             written += bytes
         }
 
-        override fun resize(size: TerminalSize) {
+        override val viewports = TerminalViewports { size ->
             resizes += size
             fanout.resize(size)
         }
+
+        override fun resize(size: TerminalSize) = viewports.measured(size)
 
         override fun close() {
             outputChannel.close()
@@ -369,10 +372,102 @@ class SessionFanoutTest {
             val own = TerminalSize(columns = 90, rows = 30)
             observer.resize(own)
             assertEquals(own, observer.reportedSize.value)
-            // The session keeps running at the surface's size; negotiation is a later call.
+            // Readers without an active web viewport cannot change the session.
             assertEquals(size, observer.sessionSize.value)
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun phoneReturnsWithItsPixelsAndEachHandoffRequiresAClick() = runBlocking {
+        val transport = FakeObservable()
+        val phone = TerminalSize(40, 26, 720, 936)
+        val web = TerminalSize(120, 42)
+        val screen = transport.viewports.showLocal()
+        transport.resize(phone)
+        val tab = transport.attachObserver()
+        assertFalse(tab.canFit.first())
+        tab.resize(web, fit = true)
+        screen.close()
+        assertTrue(tab.canFit.first())
+        tab.resize(web)
+        assertEquals(phone, tab.sessionSize.value)
+
+        tab.resize(web, fit = true)
+        assertFalse(tab.canFit.first())
+        tab.resize(web)
+        transport.viewports.showLocal().use {
+            assertFalse(tab.canFit.first())
+            assertEquals(phone, tab.sessionSize.value)
+            tab.resize(TerminalSize(92, 44), fit = true)
+        }
+        tab.resize(web)
+        assertTrue(tab.canFit.first())
+        assertEquals(listOf(phone, web, phone), transport.resizes)
+    }
+
+    @Test
+    fun onlyTheLastTabToRequestFitCanResizeUntilItDisconnects() = runBlocking {
+        val transport = FakeObservable()
+        val first = transport.attachObserver()
+        val second = transport.attachObserver()
+        val phone = TerminalSize(44, 38, 720, 1400)
+        val wide = TerminalSize(180, 20)
+        val narrow = TerminalSize(12, 90)
+        transport.resize(phone)
+        first.resize(wide, fit = true)
+        second.resize(narrow)
+        assertTrue(second.canFit.first())
+        assertEquals(wide, second.sessionSize.value)
+        second.resize(narrow, fit = true)
+        assertTrue(first.canFit.first())
+        first.resize(wide)
+        first.close()
+        assertEquals(narrow, second.sessionSize.value)
+        second.close()
+        second.resize(narrow, fit = true)
+        val reconnected = transport.attachObserver()
+        reconnected.resize(narrow)
+        assertTrue(reconnected.canFit.first())
+        assertEquals(listOf(phone, wide, narrow, phone), transport.resizes)
+    }
+
+    @Test
+    fun screenOverlapAndLateMeasurementsDoNotStealControl() {
+        val transport = FakeObservable()
+        val first = transport.viewports.showLocal()
+        val next = transport.viewports.showLocal()
+        val phone = TerminalSize(40, 30)
+        val rotated = TerminalSize(75, 12)
+        val web = TerminalSize(120, 45)
+        val tab = transport.attachObserver()
+        transport.resize(phone)
+        first.close()
+        first.close()
+        tab.resize(web, fit = true)
+        assertEquals(phone, tab.sessionSize.value)
+        next.close()
+        tab.resize(web, fit = true)
+        transport.resize(rotated)
+        assertEquals(web, tab.sessionSize.value)
+        transport.viewports.showLocal().use { assertEquals(rotated, tab.sessionSize.value) }
+    }
+
+    @Test
+    fun aDifferentSessionAndPassiveReadersDoNotCompete() {
+        val left = FakeObservable()
+        val right = FakeObservable()
+        val web = TerminalSize(160, 48)
+        val tab = left.attachObserver()
+        val reader = left.attachObserver()
+        right.viewports.showLocal().use {
+            tab.resize(web, fit = true)
+            reader.resize(TerminalSize(5, 5))
+            assertEquals(web, tab.sessionSize.value)
+            assertTrue(right.resizes.isEmpty())
+            tab.resize(TerminalSize(80, 32))
+            assertEquals(TerminalSize(80, 32), reader.sessionSize.value)
         }
     }
 

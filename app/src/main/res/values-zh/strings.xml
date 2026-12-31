@@ -417,6 +417,7 @@
     <string name="more_options">更多选项</string>
     <string name="show_keyboard">显示键盘</string>
     <string name="hide_keyboard">收起键盘</string>
+    <string name="terminal_fit_window">适应窗口</string>
     <string name="reset_terminal">重置终端</string>
     <string name="keep_screen_on">保持屏幕常亮</string>
     <string name="ime_composition">显示输入法正在输入的文字</string>

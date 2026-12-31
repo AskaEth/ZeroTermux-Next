@@ -22,8 +22,8 @@ import org.json.JSONObject
  * When the output stream ends the client gets `exit` (when the status is known) and
  * `end` — never both for a client that already left.
  *
- * Two coroutines share the socket: this function writes while a reader coroutine parses
- * client messages. A protocol violation in [WebSocketSession.next] escapes through
+ * The session serializes output and fit notifications. A reader coroutine parses client
+ * messages. A protocol violation in [WebSocketSession.next] escapes through
  * [coroutineScope] so `HttpConnection` can still answer it with the right close code;
  * every other failure just detaches the observer and lets the socket die.
  */
@@ -47,7 +47,20 @@ internal suspend fun pumpTerminalSession(
         try {
             if (observer.snapshot.isNotEmpty()) ws.sendBinary(observer.snapshot)
             ws.sendText(attachedJson(sessionId, observer.snapshotComplete))
-            observer.output.collect { ws.sendBinary(it) }
+            // Start only after "attached" and stop before exit/end. Keep the lifetime
+            // of the notification collector tied to this socket, not to the pty.
+            coroutineScope {
+                val availability = launch {
+                    observer.canFit.collect { available ->
+                        ws.sendText(JSONObject().put("type", "fit").put("available", available).toString())
+                    }
+                }
+                try {
+                    observer.output.collect { ws.sendBinary(it) }
+                } finally {
+                    availability.cancel()
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: WsException) {
@@ -100,10 +113,13 @@ private suspend fun handleClientText(text: String, observer: RemoteTerminalObser
             if (bytes.isNotEmpty()) observer.write(bytes)
         }
         "resize" -> {
-            val columns = json.optInt("columns", -1)
-            val rows = json.optInt("rows", -1)
+            // optInt coerces strings, fractions and even overflowing longs. Once a
+            // report can resize the pty those must not replace the last usable size.
+            val columns = json.opt("columns") as? Int ?: return
+            val rows = json.opt("rows") as? Int ?: return
+            val fit = if (json.has("fit")) json.opt("fit") as? Boolean ?: return else false
             if (columns in 1..MAX_TERMINAL_DIMENSION && rows in 1..MAX_TERMINAL_DIMENSION) {
-                observer.resize(RemoteTerminalSize(columns, rows))
+                observer.resize(RemoteTerminalSize(columns, rows), fit)
             }
         }
     }

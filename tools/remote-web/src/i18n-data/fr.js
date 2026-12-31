@@ -1447,6 +1447,7 @@ export default {
   "terminal_cursor_blink_body": "Désactivez pour garder le curseur fixe, même quand un programme demande qu'il clignote.",
   "terminal_double_tap_chrome": "Double appui pour masquer la barre du haut",
   "terminal_double_tap_chrome_body": "Appuyez deux fois sur le terminal pour masquer ou afficher la barre du haut ; sélectionnez du texte par un appui long. En mode gestes, utilisez un double appui à deux doigts.",
+  "terminal_fit_window": "Adapter à la fenêtre",
   "terminal_font_size": "Taille du texte",
   "terminal_font_size_value": "{1}",
   "terminal_gesture_mode": "Mode gestes",

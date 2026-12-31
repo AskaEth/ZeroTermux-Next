@@ -124,8 +124,10 @@ internal class AppRemoteBackend(
             }
         }
 
-        override fun resize(size: RemoteTerminalSize) =
-            observer.resize(TerminalSize(size.columns, size.rows))
+        override val canFit get() = observer.canFit
+
+        override fun resize(size: RemoteTerminalSize, fit: Boolean) =
+            observer.resize(TerminalSize(size.columns, size.rows), fit)
 
         override fun close() = observer.close()
 

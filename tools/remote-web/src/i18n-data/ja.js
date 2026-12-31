@@ -1447,6 +1447,7 @@ export default {
   "terminal_cursor_blink_body": "オフにすると、プログラムが点滅を指定してもカーソルは点灯したままになります。",
   "terminal_double_tap_chrome": "ダブルタップで上部バーを隠す",
   "terminal_double_tap_chrome_body": "ターミナルをダブルタップすると上部バーを隠す・表示します。文字の選択は長押しで行います。ジェスチャーモードでは2本指のダブルタップを使います。",
+  "terminal_fit_window": "ウィンドウに合わせる",
   "terminal_font_size": "文字サイズ",
   "terminal_font_size_value": "{1}",
   "terminal_gesture_mode": "ジェスチャーモード",

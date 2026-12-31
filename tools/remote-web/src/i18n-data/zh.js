@@ -1447,6 +1447,7 @@ export default {
   "terminal_cursor_blink_body": "关闭后光标保持常亮，程序要求闪烁时也不闪。",
   "terminal_double_tap_chrome": "双击收起顶栏",
   "terminal_double_tap_chrome_body": "双击终端收起或恢复顶栏，选择文字改用长按。手势模式下用两指双击。",
+  "terminal_fit_window": "适应窗口",
   "terminal_font_size": "字号",
   "terminal_font_size_value": "{1}",
   "terminal_gesture_mode": "手势模式",

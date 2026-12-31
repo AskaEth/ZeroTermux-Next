@@ -61,7 +61,8 @@ class RemoteRequestHandlerTest {
         override val endReason: StateFlow<RemoteObserverEnd?> = MutableStateFlow(null)
         override val sessionSize: StateFlow<RemoteTerminalSize?> = MutableStateFlow(null)
         override suspend fun write(bytes: ByteArray) = Unit
-        override fun resize(size: RemoteTerminalSize) = Unit
+        override val canFit = emptyFlow<Boolean>()
+        override fun resize(size: RemoteTerminalSize, fit: Boolean) = Unit
         override fun close() = Unit
     }
 

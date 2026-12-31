@@ -14,6 +14,7 @@ import dev.zerotermux.terminal.ObservableTransport
 import dev.zerotermux.terminal.SessionFanout
 import dev.zerotermux.terminal.SessionObserver
 import dev.zerotermux.terminal.TerminalSize
+import dev.zerotermux.terminal.TerminalViewports
 import java.io.File
 import java.io.FileDescriptor
 import java.io.IOException
@@ -137,6 +138,7 @@ internal class PtyProcess private constructor(
     /** The child's pid; the environment backend reads it for /proc run stats. */
     val pid: Int,
     private val startupScript: File?,
+    initialSize: TerminalSize,
     /** The engine's bind table, to map the foreground directory back to a guest path. */
     private val directoryBinds: List<ChrootBind> = emptyList(),
 ) : ObservableTransport {
@@ -276,7 +278,7 @@ internal class PtyProcess private constructor(
                 )
                 if (fd < 0) throw IOException(Os.strerror(-fd))
                 return try {
-                    PtyProcess(fd, pidOut[0], startupScript, launch.directoryBinds)
+                    PtyProcess(fd, pidOut[0], startupScript, size, launch.directoryBinds)
                 } catch (t: Throwable) {
                     // The child is running but its master fd could not be wrapped.
                     nativeKill(pidOut[0], OsConstants.SIGKILL)
@@ -430,12 +432,18 @@ internal class PtyProcess private constructor(
         }
     }
 
+    override val viewports = TerminalViewports(initialSize, ::applyWindowSize)
+
     override fun resize(size: TerminalSize) {
         if (size.columns !in 1..MAX_WINDOW_SIZE || size.rows !in 1..MAX_WINDOW_SIZE ||
             size.widthPixels !in 0..MAX_WINDOW_SIZE || size.heightPixels !in 0..MAX_WINDOW_SIZE
         ) {
             return
         }
+        viewports.measured(size)
+    }
+
+    private fun applyWindowSize(size: TerminalSize) {
         synchronized(inputLock) {
             if (fdOpen) {
                 nativeSetWindowSize(
