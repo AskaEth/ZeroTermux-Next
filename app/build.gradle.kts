@@ -692,6 +692,8 @@ val licenseAssets = fileTree("src/main/assets") {
 tasks.withType<Test>().configureEach {
     dependsOn(generateShippedDependencies)
     inputs.files(shippedDependenciesFile, licenseAssets)
+    // TerminalPromptFontTest reads the bundled TTF directly, outside the test classpath.
+    inputs.file("src/main/res/font/jetbrains_mono_nerd_font_mono_regular.ttf")
     // The whole suite takes ~3.6 min (1993 tests) on an idle Linux CI runner, but 11 min
     // 50 s on a 6-vCPU runner kept saturated by eight busy processes, and a run on a loaded
     // runner was killed at the old 12-minute limit: the test worker then exited with code 1

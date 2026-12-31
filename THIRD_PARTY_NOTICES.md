@@ -102,12 +102,12 @@ This application ships the third-party components listed below. Each entry gives
 
 ## Fonts, icons and logos / 字体、图标与标志
 
-- **JetBrains Mono Nerd Font 3.5.1 (JetBrains Mono 2.304)** — OFL-1.1. Terminal font; icon glyphs retain their upstream licenses. License text: `licenses/OFL-1.1-jetbrains-mono.txt`. Source: <https://github.com/ryanoasis/nerd-fonts>. Modified: patched from JetBrains Mono 2.304 with Nerd Fonts 3.5.1 (Mono variant).
+- **JetBrains Mono Nerd Font 3.5.1 (JetBrains Mono 2.304)** — OFL-1.1. Terminal font. Icon glyphs retain their upstream licenses. See `licenses/OFL-1.1-jetbrains-mono.txt` and [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts). The Mono variant includes 11 extra character mappings for legacy powerlevel10k battery icons, generated with `tools/patch_prompt_font.py`. The glyphs are unchanged.
 - **Material Symbols** — Apache-2.0. Interface icons. License text: `licenses/Apache-2.0.txt`. Source: <https://github.com/google/material-design-icons>.
 - **Debian logo** — CC-BY-SA-3.0. Debian distribution artwork. License text: `licenses/CC-BY-SA-3.0.txt`. Source: <https://www.debian.org/logos/>.
 - **Ubuntu logo** — Ubuntu trademark terms. Ubuntu distribution artwork. License text: `licenses/ubuntu-trademark.txt`. Source: <https://ubuntu.com/legal/trademarks>.
 
-- **JetBrains Mono Nerd Font 3.5.1 (JetBrains Mono 2.304)** — OFL-1.1。终端字体；图标字形沿用各自上游许可证。 许可证全文：`licenses/OFL-1.1-jetbrains-mono.txt`。 源码：<https://github.com/ryanoasis/nerd-fonts>。 修改说明：由 JetBrains Mono 2.304 经 Nerd Fonts 3.5.1 补丁生成（Mono 变体）。
+- **JetBrains Mono Nerd Font 3.5.1 (JetBrains Mono 2.304)** — OFL-1.1。终端字体。图标字形沿用各自上游许可证，详见 `licenses/OFL-1.1-jetbrains-mono.txt` 和 [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts)。Mono 变体由 `tools/patch_prompt_font.py` 补充了旧版 powerlevel10k 电池图标的 11 个码位映射，字形保持不变。
 - **Material Symbols** — Apache-2.0。界面图标。 许可证全文：`licenses/Apache-2.0.txt`。 源码：<https://github.com/google/material-design-icons>。
 - **Debian logo** — CC-BY-SA-3.0。Debian 发行版标识。 许可证全文：`licenses/CC-BY-SA-3.0.txt`。 源码：<https://www.debian.org/logos/>。
 - **Ubuntu logo** — Ubuntu 商标条款。Ubuntu 发行版标识。 许可证全文：`licenses/ubuntu-trademark.txt`。 源码：<https://ubuntu.com/legal/trademarks>。
