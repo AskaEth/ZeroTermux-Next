@@ -23,6 +23,8 @@ import dev.zerotermux.update.AppUpdate
 import dev.zerotermux.update.AppUpdateFailure
 import java.io.File
 import java.io.IOException
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +33,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -69,6 +70,18 @@ internal class AppUpdateManager(
     private val _state = MutableStateFlow<AppUpdate>(AppUpdate.None)
     val state: StateFlow<AppUpdate> = _state
 
+    // Reference identity distinguishes retries and catalog A->B->A switches of the same release.
+    private class DownloadAttempt(val release: AppRelease)
+
+    /**
+     * Guards [activeDownloadAttempt], [downloadJob], and atomic check-then-publish transitions
+     * between download attempts, [cancel], and catalog updates. Never held across suspension
+     * points, file IO, or coroutine cancellation.
+     */
+    private val downloadStateLock = Any()
+    private var activeDownloadAttempt: DownloadAttempt? = null
+
+    @Volatile
     private var activeRelease: AppRelease? = null
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
@@ -127,20 +140,61 @@ internal class AppUpdateManager(
         val release = activeRelease ?: return
         val current = _state.value
         if (current is AppUpdate.Checking || current is AppUpdate.Downloading || current is AppUpdate.Ready) return
-        val (siteList, path) = resolveDownloadTarget(release.url, sites)
-            ?: run {
-                _state.value = AppUpdate.Failed(AppUpdateFailure.Unreachable)
-                return
+        val targetInfo = resolveDownloadTarget(release.url, sites)
+        if (targetInfo == null || targetInfo.first.isEmpty()) {
+            synchronized(downloadStateLock) {
+                if (activeRelease == release) {
+                    val state = _state.value
+                    if (state !is AppUpdate.Checking && state !is AppUpdate.Downloading && state !is AppUpdate.Ready) {
+                        _state.value = AppUpdate.Failed(AppUpdateFailure.Unreachable)
+                    }
+                }
             }
-        if (siteList.isEmpty()) {
-            _state.value = AppUpdate.Failed(AppUpdateFailure.Unreachable)
             return
         }
-        downloadJob?.cancel()
+        val (siteList, path) = targetInfo
         val target = apkFileFor(release)
-        _state.value = AppUpdate.Downloading(0L, release.sizeBytes)
-        downloadJob = scope.launch(dispatcher) {
+        val attempt = DownloadAttempt(release)
+        val previousJob = synchronized(downloadStateLock) {
+            if (activeRelease != release) return
+            val state = _state.value
+            if (state is AppUpdate.Checking || state is AppUpdate.Downloading || state is AppUpdate.Ready) return
+            val prev = downloadJob
+            downloadJob = null
+            activeDownloadAttempt = attempt
+            _state.value = AppUpdate.Downloading(0L, release.sizeBytes)
+            prev
+        }
+        previousJob?.cancel()
+        val job = scope.launch(dispatcher) {
+            runDownloadAttempt(attempt, siteList, path, target)
+        }
+        // Under synchronous dispatchers, the attempt may already have finished or been cancelled
+        // before launch returns; avoid overwriting downloadJob with a stale handle.
+        val cancelStaleJob = synchronized(downloadStateLock) {
+            if (activeDownloadAttempt === attempt) {
+                downloadJob = job
+                false
+            } else {
+                true
+            }
+        }
+        if (cancelStaleJob) {
+            job.cancel()
+        }
+    }
+
+    private suspend fun runDownloadAttempt(
+        attempt: DownloadAttempt,
+        siteList: List<DownloadSite>,
+        path: String,
+        target: File,
+    ) {
+        val release = attempt.release
+        val attemptContext = coroutineContext
+        try {
             downloadMutex.withLock {
+                if (!isAttemptActive(attempt, attemptContext)) return@withLock
                 updateCacheDir.mkdirs()
                 val request = DownloadRequest(
                     path = path,
@@ -149,15 +203,13 @@ internal class AppUpdateManager(
                 )
                 val result = try {
                     fetch(siteList, request, target) { done, total ->
-                        if (coroutineContext.isActive && _state.value is AppUpdate.Downloading) {
-                            _state.value = AppUpdate.Downloading(done, total)
-                        }
+                        publishProgress(attempt, attemptContext, done, total)
                     }
                 } catch (e: CancellationException) {
                     deleteDownloadArtifacts(target)
                     throw e
                 }
-                if (!coroutineContext.isActive || activeRelease != release) {
+                if (!isAttemptActive(attempt, attemptContext)) {
                     deleteDownloadArtifacts(target)
                     return@withLock
                 }
@@ -175,25 +227,78 @@ internal class AppUpdateManager(
                     is DownloadResult.NoProgress -> AppUpdate.Failed(AppUpdateFailure.NoProgress)
                     is DownloadResult.IoError -> AppUpdate.Failed(AppUpdateFailure.Failed)
                 }
-                // Verification suspends; a cancel or catalog change that landed meanwhile
-                // must win over this attempt's late result.
-                _state.update { state ->
-                    if (coroutineContext.isActive && state is AppUpdate.Downloading) next else state
+                // Verification suspends; commit atomically against cancel and catalog changes.
+                if (!commitDownloadResult(attempt, attemptContext, next)) {
+                    deleteDownloadArtifacts(target)
+                }
+            }
+        } finally {
+            synchronized(downloadStateLock) {
+                if (activeDownloadAttempt === attempt) {
+                    activeDownloadAttempt = null
+                    downloadJob = null
                 }
             }
         }
+    }
+
+    private fun isAttemptActive(attempt: DownloadAttempt, context: CoroutineContext): Boolean =
+        synchronized(downloadStateLock) {
+            context.isActive &&
+                activeDownloadAttempt === attempt &&
+                activeRelease == attempt.release &&
+                _state.value is AppUpdate.Downloading
+        }
+
+    private fun publishProgress(
+        attempt: DownloadAttempt,
+        context: CoroutineContext,
+        done: Long,
+        total: Long,
+    ) {
+        synchronized(downloadStateLock) {
+            if (!context.isActive || activeDownloadAttempt !== attempt || activeRelease != attempt.release) return
+            if (_state.value !is AppUpdate.Downloading) return
+            _state.value = AppUpdate.Downloading(done, total)
+        }
+    }
+
+    private fun commitDownloadResult(
+        attempt: DownloadAttempt,
+        context: CoroutineContext,
+        next: AppUpdate,
+    ): Boolean = synchronized(downloadStateLock) {
+        if (!context.isActive || activeDownloadAttempt !== attempt || activeRelease != attempt.release) {
+            return@synchronized false
+        }
+        if (_state.value !is AppUpdate.Downloading) {
+            return@synchronized false
+        }
+        activeDownloadAttempt = null
+        downloadJob = null
+        _state.value = next
+        true
     }
 
     /**
      * Cancels any active download and removes partial or finished files from [updateCacheDir].
      */
     fun cancel() {
-        val job = downloadJob
-        downloadJob = null
+        val job: Job?
+        val release: AppRelease?
+        synchronized(downloadStateLock) {
+            job = downloadJob
+            downloadJob = null
+            activeDownloadAttempt = null
+            release = activeRelease
+        }
         job?.cancel()
         clearCacheDir()
-        val release = activeRelease
-        _state.value = if (release != null) AppUpdate.Available(release) else AppUpdate.None
+        synchronized(downloadStateLock) {
+            if (activeDownloadAttempt == null && activeRelease == release) {
+                _state.value = if (release != null) AppUpdate.Available(release) else AppUpdate.None
+            }
+        }
     }
 
     /**
@@ -219,25 +324,40 @@ internal class AppUpdateManager(
 
     private fun evaluate(catalog: CatalogState) {
         if (sites.isEmpty()) {
-            activeRelease = null
+            val downloadToCancel: Job?
+            synchronized(downloadStateLock) {
+                activeRelease = null
+                activeDownloadAttempt = null
+                downloadToCancel = downloadJob
+                downloadJob = null
+                _state.value = AppUpdate.None
+            }
             checkJob?.cancel()
             checkJob = null
-            downloadJob?.cancel()
-            downloadJob = null
-            _state.value = AppUpdate.None
+            downloadToCancel?.cancel()
             return
         }
         // Let an in-flight manual check finish without intermediate catalog emissions overwriting Checking.
         if (_state.value is AppUpdate.Checking) return
         when (catalog) {
             is CatalogState.Unconfigured -> {
-                activeRelease = null
+                val downloadToCancel: Job?
+                synchronized(downloadStateLock) {
+                    if (_state.value is AppUpdate.Checking) return
+                    activeRelease = null
+                    activeDownloadAttempt = null
+                    downloadToCancel = downloadJob
+                    downloadJob = null
+                }
                 checkJob?.cancel()
                 checkJob = null
-                downloadJob?.cancel()
-                downloadJob = null
+                downloadToCancel?.cancel()
                 clearCacheDir()
-                _state.value = AppUpdate.None
+                synchronized(downloadStateLock) {
+                    if (activeDownloadAttempt == null && activeRelease == null && _state.value !is AppUpdate.Checking) {
+                        _state.value = AppUpdate.None
+                    }
+                }
             }
             is CatalogState.Loading, is CatalogState.Unreachable -> {
                 // Keep any active download/ready state while a refresh is in flight or offline.
@@ -245,23 +365,43 @@ internal class AppUpdateManager(
             is CatalogState.Ready -> {
                 val candidate = catalog.catalog.app?.takeIf { it.versionCode > currentVersionCode }
                 if (candidate == null) {
-                    activeRelease = null
-                    downloadJob?.cancel()
-                    downloadJob = null
+                    val downloadToCancel: Job?
+                    synchronized(downloadStateLock) {
+                        if (_state.value is AppUpdate.Checking) return
+                        activeRelease = null
+                        activeDownloadAttempt = null
+                        downloadToCancel = downloadJob
+                        downloadJob = null
+                    }
+                    downloadToCancel?.cancel()
                     clearCacheDir()
-                    _state.value = AppUpdate.None
+                    synchronized(downloadStateLock) {
+                        if (activeDownloadAttempt == null && activeRelease == null && _state.value !is AppUpdate.Checking) {
+                            _state.value = AppUpdate.None
+                        }
+                    }
                     return
                 }
-                val previous = activeRelease
-                if (previous == candidate) {
-                    val current = _state.value
-                    if (current is AppUpdate.Downloading || current is AppUpdate.Ready) return
+                val downloadToCancel: Job?
+                synchronized(downloadStateLock) {
+                    if (_state.value is AppUpdate.Checking) return
+                    val previous = activeRelease
+                    if (previous == candidate) {
+                        val current = _state.value
+                        if (current is AppUpdate.Downloading || current is AppUpdate.Ready) return
+                    }
+                    activeRelease = candidate
+                    activeDownloadAttempt = null
+                    downloadToCancel = downloadJob
+                    downloadJob = null
                 }
-                activeRelease = candidate
-                downloadJob?.cancel()
-                downloadJob = null
+                downloadToCancel?.cancel()
                 clearCacheDir()
-                _state.value = AppUpdate.Available(candidate)
+                synchronized(downloadStateLock) {
+                    if (activeDownloadAttempt == null && activeRelease == candidate && _state.value !is AppUpdate.Checking) {
+                        _state.value = AppUpdate.Available(candidate)
+                    }
+                }
             }
         }
     }

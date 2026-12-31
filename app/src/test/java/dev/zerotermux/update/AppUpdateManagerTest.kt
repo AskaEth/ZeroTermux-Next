@@ -10,6 +10,13 @@ import dev.zerotermux.download.DownloadSite
 import dev.zerotermux.update.data.AppUpdateManager
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -728,5 +736,310 @@ class AppUpdateManagerTest {
         assertTrue(manager.state.value is AppUpdate.Ready)
         assertEquals(2, calls)
         managerScope.cancel()
+    }
+
+    @Test
+    fun staleProgressCallbackCannotOverwriteCancelOrSameVersionRetry() = runBlocking {
+        withTimeout(15_000L) {
+            val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val payload = "apk-content-27".toByteArray()
+            val update = release(versionCode = 27L, payload = payload)
+            val catalogState = MutableStateFlow<CatalogState>(readyCatalog(update))
+            val cacheDir = temporaryFolder.newFolder("update-stale-progress-aba")
+            val started = CompletableDeferred<Unit>()
+            val holdSecond = CompletableDeferred<Unit>()
+            val seen = mutableListOf<AppUpdate>()
+            var staleProgress: ((Long, Long) -> Unit)? = null
+            var calls = 0
+
+            val manager = AppUpdateManager(
+                updateCacheDir = cacheDir,
+                scope = managerScope,
+                catalogState = catalogState,
+                sites = sites,
+                currentVersionCode = 10L,
+                dispatcher = Dispatchers.Unconfined,
+                fetch = { _, _, target, onProgress ->
+                    calls++
+                    if (calls == 1) {
+                        staleProgress = onProgress
+                        started.complete(Unit)
+                        awaitCancellation()
+                    } else {
+                        onProgress(5L, 100L)
+                        holdSecond.await()
+                        target.writeBytes(payload)
+                        DownloadResult.Success(target, false)
+                    }
+                },
+                canInstallPackages = { true },
+                openInstallSettings = {},
+                launchPackageInstaller = { true },
+            )
+            managerScope.launch { manager.state.collect { seen += it } }
+
+            try {
+                manager.download()
+                started.await()
+                manager.cancel()
+                assertEquals(AppUpdate.Available(update), manager.state.value)
+
+                // A late progress callback arriving after cancel must not restore Downloading.
+                staleProgress!!.invoke(1L, 2L)
+                assertEquals(AppUpdate.Available(update), manager.state.value)
+
+                // Retry the exact same release; the old attempt's callback still must not publish.
+                manager.download()
+                assertEquals(AppUpdate.Downloading(5L, 100L), manager.state.value)
+                staleProgress!!.invoke(1L, 2L)
+                assertEquals(AppUpdate.Downloading(5L, 100L), manager.state.value)
+
+                holdSecond.complete(Unit)
+                val ready = manager.state.value as AppUpdate.Ready
+                assertTrue(payload.contentEquals(ready.file.readBytes()))
+                assertEquals(listOf(ready.file.name), cacheDir.listFiles()!!.map { it.name })
+                assertTrue(seen.filterIsInstance<AppUpdate.Downloading>().none { it.done == 1L })
+            } finally {
+                holdSecond.complete(Unit)
+                managerScope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun lateFailureFromCancelledAttemptDoesNotOverwriteSameVersionRetry() = runBlocking {
+        withTimeout(15_000L) {
+            val lateFailures = listOf(
+                DownloadResult.IoError("late-io"),
+                DownloadResult.ChecksumMismatch("expected-sha256", "deadbeef"),
+            )
+            lateFailures.forEachIndexed { index, lateFailure ->
+                val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+                val versionCode = 28L + index
+                val payload = "apk-content-$versionCode".toByteArray()
+                val update = release(versionCode = versionCode, payload = payload)
+                val catalogState = MutableStateFlow<CatalogState>(readyCatalog(update))
+                val cacheDir = temporaryFolder.newFolder("update-late-failure-$index")
+                val started = CompletableDeferred<Unit>()
+                val drainOld = CompletableDeferred<Unit>()
+                val seen = mutableListOf<AppUpdate>()
+                var calls = 0
+
+                val manager = AppUpdateManager(
+                    updateCacheDir = cacheDir,
+                    scope = managerScope,
+                    catalogState = catalogState,
+                    sites = sites,
+                    currentVersionCode = 10L,
+                    dispatcher = Dispatchers.Unconfined,
+                    fetch = { _, _, target, _ ->
+                        calls++
+                        if (calls == 1) {
+                            started.complete(Unit)
+                            withContext(NonCancellable) { drainOld.await() }
+                            lateFailure
+                        } else {
+                            target.writeBytes(payload)
+                            DownloadResult.Success(target, false)
+                        }
+                    },
+                    canInstallPackages = { true },
+                    openInstallSettings = {},
+                    launchPackageInstaller = { true },
+                )
+                managerScope.launch { manager.state.collect { seen += it } }
+
+                try {
+                    manager.download()
+                    started.await()
+                    manager.cancel()
+                    assertEquals(AppUpdate.Available(update), manager.state.value)
+
+                    // Queue a retry for the exact same release while the cancelled attempt drains.
+                    manager.download()
+                    assertEquals(1, calls)
+                    assertTrue(manager.state.value is AppUpdate.Downloading)
+
+                    drainOld.complete(Unit)
+                    val ready = manager.state.value as AppUpdate.Ready
+                    assertEquals(2, calls)
+                    assertTrue(payload.contentEquals(ready.file.readBytes()))
+                    assertEquals(listOf(ready.file.name), cacheDir.listFiles()!!.map { it.name })
+                    assertTrue(seen.none { it is AppUpdate.Failed })
+                } finally {
+                    drainOld.complete(Unit)
+                    managerScope.cancel()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun catalogAbaDiscardsLateProgressAndFailureFromPreviousAttempt() = runBlocking {
+        withTimeout(15_000L) {
+            val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val payloadA = "apk-content-aba-A".toByteArray()
+            val payloadB = "apk-content-aba-B".toByteArray()
+            val releaseA = release(versionCode = 30L, payload = payloadA)
+            val releaseB = release(versionCode = 31L, payload = payloadB)
+            val catalogState = MutableStateFlow<CatalogState>(readyCatalog(releaseA))
+            val cacheDir = temporaryFolder.newFolder("update-catalog-aba")
+            val started = CompletableDeferred<Unit>()
+            val drainOld = CompletableDeferred<Unit>()
+            val seen = mutableListOf<AppUpdate>()
+            var staleProgress: ((Long, Long) -> Unit)? = null
+            var calls = 0
+
+            val manager = AppUpdateManager(
+                updateCacheDir = cacheDir,
+                scope = managerScope,
+                catalogState = catalogState,
+                sites = sites,
+                currentVersionCode = 10L,
+                dispatcher = Dispatchers.Unconfined,
+                fetch = { _, _, target, onProgress ->
+                    calls++
+                    if (calls == 1) {
+                        staleProgress = onProgress
+                        started.complete(Unit)
+                        withContext(NonCancellable) { drainOld.await() }
+                        DownloadResult.IoError("late-aba")
+                    } else {
+                        onProgress(7L, 100L)
+                        target.writeBytes(payloadA)
+                        DownloadResult.Success(target, false)
+                    }
+                },
+                canInstallPackages = { true },
+                openInstallSettings = {},
+                launchPackageInstaller = { true },
+            )
+            managerScope.launch { manager.state.collect { seen += it } }
+
+            try {
+                manager.download()
+                started.await()
+
+                // Switch away to releaseB and back to releaseA (same-release ABA).
+                catalogState.value = readyCatalog(releaseB)
+                assertEquals(AppUpdate.Available(releaseB), manager.state.value)
+                catalogState.value = readyCatalog(releaseA)
+                assertEquals(AppUpdate.Available(releaseA), manager.state.value)
+
+                manager.download()
+                assertEquals(1, calls)
+                assertTrue(manager.state.value is AppUpdate.Downloading)
+
+                staleProgress!!.invoke(1L, 99L)
+                assertEquals(AppUpdate.Downloading(0L, releaseA.sizeBytes), manager.state.value)
+
+                drainOld.complete(Unit)
+                val ready = manager.state.value as AppUpdate.Ready
+                assertEquals(2, calls)
+                assertTrue(payloadA.contentEquals(ready.file.readBytes()))
+                assertEquals(listOf(ready.file.name), cacheDir.listFiles()!!.map { it.name })
+                assertTrue(seen.filterIsInstance<AppUpdate.Downloading>().none { it.done == 1L })
+                assertTrue(seen.none { it is AppUpdate.Failed })
+            } finally {
+                drainOld.complete(Unit)
+                managerScope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun concurrentProgressCallbackNeverWritesDownloadingAfterCancel() = runBlocking {
+        withTimeout(15_000L) {
+            val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val update = release(versionCode = 32L)
+            val catalogState = MutableStateFlow<CatalogState>(readyCatalog(update))
+            val cacheDir = temporaryFolder.newFolder("update-concurrent-progress-cancel")
+            val startedRef = AtomicReference(CompletableDeferred<Unit>())
+            val holdRef = AtomicReference(CompletableDeferred<Unit>())
+            val progressRef = AtomicReference<((Long, Long) -> Unit)?>(null)
+
+            val manager = AppUpdateManager(
+                updateCacheDir = cacheDir,
+                scope = managerScope,
+                catalogState = catalogState,
+                sites = sites,
+                currentVersionCode = 10L,
+                dispatcher = Dispatchers.IO,
+                fetch = { _, _, _, onProgress ->
+                    val roundStarted = startedRef.get()
+                    val roundHold = holdRef.get()
+                    progressRef.set(onProgress)
+                    roundStarted.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        withContext(NonCancellable) { roundHold.await() }
+                    }
+                },
+                canInstallPackages = { true },
+                openInstallSettings = {},
+                launchPackageInstaller = { true },
+            )
+
+            try {
+                repeat(200) { round ->
+                    val roundStarted = CompletableDeferred<Unit>()
+                    val roundHold = CompletableDeferred<Unit>()
+                    startedRef.set(roundStarted)
+                    holdRef.set(roundHold)
+                    progressRef.set(null)
+
+                    manager.download()
+                    roundStarted.await()
+                    val onProgress = progressRef.get()!!
+
+                    val barrier = CyclicBarrier(2)
+                    val stopEmitting = AtomicBoolean(false)
+                    val afterCancel = AtomicBoolean(false)
+                    val postCancelDone = CountDownLatch(1)
+                    val seq = AtomicLong(1L)
+
+                    val emitter = thread(name = "progress-race-$round") {
+                        barrier.await(5L, TimeUnit.SECONDS)
+                        while (!stopEmitting.get()) {
+                            onProgress(seq.getAndIncrement(), 1000L)
+                            if (afterCancel.get()) {
+                                repeat(50) {
+                                    onProgress(seq.getAndIncrement(), 1000L)
+                                }
+                                postCancelDone.countDown()
+                                break
+                            }
+                        }
+                        postCancelDone.countDown()
+                    }
+
+                    try {
+                        barrier.await(5L, TimeUnit.SECONDS)
+                        manager.cancel()
+                        assertEquals(
+                            "round $round cancel must settle to Available",
+                            AppUpdate.Available(update),
+                            manager.state.value,
+                        )
+                        afterCancel.set(true)
+                        assertTrue(postCancelDone.await(5L, TimeUnit.SECONDS))
+                        assertEquals(
+                            "round $round late progress must not restore Downloading",
+                            AppUpdate.Available(update),
+                            manager.state.value,
+                        )
+                    } finally {
+                        stopEmitting.set(true)
+                        afterCancel.set(true)
+                        roundHold.complete(Unit)
+                        emitter.join(5_000L)
+                        assertFalse(emitter.isAlive)
+                    }
+                }
+            } finally {
+                managerScope.cancel()
+            }
+        }
     }
 }
