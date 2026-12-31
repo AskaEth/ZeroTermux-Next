@@ -1113,8 +1113,8 @@ def materialize_deb_dep(name, arch):
 
     The files land below build/<name>-deps/<arch>/ with the same layout as
     the Termux prefix (include/, lib/, ...). Debs ship only the versioned
-    library (libtalloc.so.2.5.0); linkers look for lib<name>.so, so a copy
-    under that name is added when missing.
+    library (libtalloc.so.2.6.0); linkers look for lib<name>.so, so a copy
+    under that name is refreshed from the pinned file on every run.
     """
     reg = find_registry(name)
     if reg["kind"] != "termux-package":
@@ -1132,10 +1132,27 @@ def materialize_deb_dep(name, arch):
         target.write_bytes(content)
     libdir = dest / "lib"
     if libdir.is_dir():
-        for so in sorted(libdir.glob("lib*.so.*")):
-            alias = libdir / (so.name.split(".so.", 1)[0] + ".so")
-            if not alias.exists():
-                alias.write_bytes(so.read_bytes())
+        # The deb ships only the versioned library (libtalloc.so.2.6.0)
+        # while the linker looks for lib<name>.so.  Rewrite that alias
+        # from the pinned file on every run and drop the versioned
+        # files a previous pin left behind: a stale pair would link old
+        # code against the new headers.  Only this package's own
+        # top-level lib/lib*.so.* names are touched; libraries in
+        # subdirectories (lib/plugins/...) keep their layout.
+        shipped = {
+            rel[len("lib/"):]
+            for rel in files
+            if rel.startswith("lib/")
+            and "/" not in rel[len("lib/"):]
+            and ".so." in rel[len("lib/"):]
+        }
+        for stem in {name.split(".so.", 1)[0] for name in shipped}:
+            for old in libdir.glob(stem + ".so.*"):
+                if old.name not in shipped and not old.is_dir():
+                    old.unlink()
+        for name in sorted(shipped):
+            stem = name.split(".so.", 1)[0]
+            (libdir / (stem + ".so")).write_bytes((libdir / name).read_bytes())
     return dest
 
 

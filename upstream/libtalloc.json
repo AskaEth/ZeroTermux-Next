@@ -8,19 +8,16 @@
   "source": "https://github.com/samba-team/samba/tree/master/lib/talloc",
   "homepage": "https://www.samba.org/",
   "kind": "termux-package",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "files": {
     "aarch64": {
-      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb",
-      "sha256": "556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7"
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.6.0_aarch64.deb",
+      "sha256": "9e1a28ccd53d96cf3f45ee51275f006f642cada4ee551dc38a1a96d4978d753d"
     }
   },
-  "archive": {
-    "aarch64": "https://github.com/ZeroTermuxDev/ZeroTermux-Next/releases/download/runtime-2026-12-08/libtalloc_2.5.0_aarch64.deb"
-  },
   "source_archive": {
-    "url": "https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz",
-    "sha256": "912afa237510ae542a7733998eb18a12bcda35ab6729c8e2ddb43e8d0ebab007"
+    "url": "https://www.samba.org/ftp/talloc/talloc-2.6.0.tar.gz",
+    "sha256": "26e4cfaaf37ef924b453079fcc08ef5deb612caf6579b11fe29ebedd6f60d93d"
   },
   "outputs": [
     "app/src/main/jniLibs/arm64-v8a/libtalloc.so"
