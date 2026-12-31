@@ -3,7 +3,10 @@ package dev.zerotermux.runtime
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 
 /**
  * `libztroot.so` built for the host with its C compiler (`-DZTROOT_HOST_TEST`, which lets
@@ -60,12 +63,19 @@ internal object ZtRootHost {
             environment().putAll(environment)
             directory?.let { directory(it) }
         }.start()
-        val errors = StringBuilder()
-        val errorReader = Thread { errors.append(process.errorStream.bufferedReader().readText()) }.also { it.start() }
-        val writer = Thread { process.outputStream.use { it.write(stdin) } }.also { it.start() }
+        val errors = FutureTask { process.errorStream.bufferedReader().use { it.readText() } }
+        val writer = FutureTask { process.outputStream.use { it.write(stdin) } }
+        Thread(errors).start()
+        Thread(writer).start()
         val stdout = process.inputStream.readBytes()
-        writer.join()
-        errorReader.join()
-        return Result(process.waitFor(), stdout, errors.toString())
+        val exitCode = process.waitFor()
+        try {
+            writer.get()
+        } catch (e: ExecutionException) {
+            // A command that rejects its arguments may close stdin without reading.
+            // A successful command must never hide a failed write from the test.
+            if (exitCode == 0 || e.cause !is IOException) throw e
+        }
+        return Result(exitCode, stdout, errors.get())
     }
 }

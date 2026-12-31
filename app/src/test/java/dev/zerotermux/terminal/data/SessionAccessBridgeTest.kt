@@ -105,10 +105,9 @@ class SessionAccessBridgeTest {
         input = host.getInputStream(),
         output = host.getOutputStream(),
         scope = scope,
-        closeStreams = {
-            host.shutdownInput()
-            host.close()
-        },
+        // The fixture can close the socket before the last coroutine finishes.
+        // Socket.close() also unblocks a pending read and is safe to repeat.
+        closeStreams = host::close,
         onEnded = {
             ends += it
             ended.countDown()
