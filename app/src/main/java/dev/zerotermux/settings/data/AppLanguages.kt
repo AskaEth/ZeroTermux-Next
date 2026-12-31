@@ -19,6 +19,10 @@ internal object AppLanguages {
     private const val PREFERENCES = "language"
     private const val KEY = "tag"
 
+    // Locale.getLanguage() still reports the obsolete ISO codes where java.locale.useOldISOCodes
+    // applies; fold them onto the codes the AppLanguage tags and BCP 47 tags use.
+    private val LEGACY_LANGUAGES = mapOf("in" to "id", "iw" to "he", "ji" to "yi")
+
     fun current(context: Context): AppLanguage {
         val tag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.getSystemService(LocaleManager::class.java).applicationLocales
@@ -26,8 +30,7 @@ internal object AppLanguages {
         } else {
             context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(KEY, null)
         }
-        return AppLanguage.entries.firstOrNull { it.tag != null && tag != null && tag.startsWith(it.tag.substringBefore('-')) }
-            ?: AppLanguage.System
+        return pickOf(tag)
     }
 
     fun set(activity: Activity, language: AppLanguage) {
@@ -65,16 +68,44 @@ internal object AppLanguages {
         val tag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.getSystemService(LocaleManager::class.java).applicationLocales
                 .takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
-                ?: LocaleList.getDefault().takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
+                ?: deviceLanguageTag(context)
         } else {
             context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(KEY, null)
+                ?: deviceLanguageTag(context)
         }
         return tag ?: Locale.getDefault().toLanguageTag()
     }
 
+    /**
+     * The system language tag, independent of the per-app pick: LocaleManager.systemLocales on
+     * Android 13+, the default locale list before that. Null when the system reports none.
+     */
+    fun deviceLanguageTag(context: Context): String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.getSystemService(LocaleManager::class.java).systemLocales
+                .takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
+        } else {
+            LocaleList.getDefault().takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
+                ?: Locale.getDefault().toLanguageTag()
+        }
+
     /** The language [tag] resolves to; empty when there is no tag to read. */
-    fun languageOf(tag: String?): String =
-        tag?.let { Locale.forLanguageTag(it).language }.orEmpty()
+    fun languageOf(tag: String?): String {
+        val language = tag?.let { Locale.forLanguageTag(it).language }.orEmpty()
+        return LEGACY_LANGUAGES[language] ?: language
+    }
+
+    /**
+     * The [AppLanguage] a locale tag selects: the entry whose language equals the tag's, or
+     * System when the tag is empty or names a language the app does not offer. The match is on
+     * the language subtag so region and script variants (en-US, zh-Hant) still select their
+     * entry, and obsolete codes (in, iw, ji) fold onto id, he, yi first.
+     */
+    fun pickOf(tag: String?): AppLanguage {
+        val language = languageOf(tag)
+        return AppLanguage.entries.firstOrNull { it.tag != null && language == languageOf(it.tag) }
+            ?: AppLanguage.System
+    }
 
     /**
      * The language the interface will show after [set] with [language]: the pick's own language,
@@ -83,6 +114,21 @@ internal object AppLanguages {
      */
     fun displayLanguage(language: AppLanguage, deviceLanguageTag: String?): String =
         languageOf(language.tag ?: deviceLanguageTag)
+
+    /**
+     * The BCP 47 tag the interface should resolve resources with when [deliveredTag], the locale
+     * the activity was actually given, shows a different language than the pick wants: the pick's
+     * own tag, or for System the device tag from [deviceLanguageTag]. Null when the languages
+     * already agree — this app ships one resource set per language, so variants sharing a
+     * language (zh-Hans vs zh-Hant, en vs en-US) need no override. A null [deliveredTag] means
+     * nothing was delivered, so the wanted tag is returned.
+     */
+    fun overrideTag(language: AppLanguage, deliveredTag: String?, deviceTag: String?): String? {
+        val wanted = language.tag ?: deviceTag ?: return null
+        val wantedLanguage = languageOf(wanted)
+        if (wantedLanguage.isEmpty()) return null
+        return if (deliveredTag != null && languageOf(deliveredTag) == wantedLanguage) null else wanted
+    }
 
     /** Before Android 13: wraps the base context with the stored language. */
     fun wrap(base: Context): Context {

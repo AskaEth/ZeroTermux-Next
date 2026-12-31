@@ -16,6 +16,8 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.testing.Test
+import org.w3c.dom.Element
+import org.w3c.dom.Node
 import java.io.File
 import java.math.BigInteger
 import java.security.KeyFactory
@@ -24,6 +26,7 @@ import java.security.spec.ECFieldFp
 import java.security.spec.X509EncodedKeySpec
 import java.time.Duration
 import java.util.Base64
+import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
     id("com.android.application")
@@ -542,6 +545,205 @@ abstract class CheckMinifiedMappingTask : DefaultTask() {
     }
 }
 
+/**
+ * Writes the per-language string tables that `common/internal/LocaleStrings` falls back to:
+ * one `locale/<language>.json` under the generated assets directory for each shipped language,
+ * merged over the English base so a table answers every resource name on its own. The inputs
+ * are the same `strings.xml` files under each `values*` resource directory the app ships —
+ * the tables are derived assets and are never edited by hand.
+ */
+abstract class GenerateLocaleStringsTask : DefaultTask() {
+
+    /** The `res` directory; `<qualifier>/strings.xml` under it provides the strings. */
+    @get:Internal
+    abstract val resDir: DirectoryProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val stringFiles: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val res = resDir.get().asFile
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+
+        // Resource directory -> generated table language. Indonesian lives in values-in but
+        // its table is id.json, matching the language tag LocaleStrings resolves.
+        val tables = linkedMapOf(
+            "values" to "en",
+            "values-zh" to "zh",
+            "values-fr" to "fr",
+            "values-in" to "id",
+            "values-ja" to "ja",
+            "values-ko" to "ko",
+        )
+        val (baseStrings, basePlurals) = readStringResources(File(res, "values/strings.xml"), "values")
+        tables.forEach { (dir, language) ->
+            val (strings, plurals) = if (dir == "values") {
+                baseStrings to basePlurals
+            } else {
+                val file = File(res, "$dir/strings.xml")
+                val (localizedStrings, localizedPlurals) = readStringResources(file, dir)
+                // Each table stands alone: the language's entries override the English base
+                // per name (and per plural quantity), so a lookup never needs a second file.
+                (baseStrings + localizedStrings) to mergePlurals(basePlurals, localizedPlurals)
+            }
+            val target = File(out, "locale/$language.json")
+            target.parentFile.mkdirs()
+            target.writeText(renderLocaleTable(strings, plurals), Charsets.UTF_8)
+        }
+    }
+
+    private fun readStringResources(
+        file: File,
+        dir: String,
+    ): Pair<Map<String, String>, Map<String, Map<String, String>>> {
+        if (!file.isFile) {
+            throw GradleException("generateLocaleStrings: $dir/strings.xml is missing")
+        }
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        val strings = linkedMapOf<String, String>()
+        val plurals = linkedMapOf<String, Map<String, String>>()
+        val children = document.documentElement.childNodes
+        for (index in 0 until children.length) {
+            val node = children.item(index)
+            if (node.nodeType != Node.ELEMENT_NODE) continue
+            val element = node as Element
+            val name = element.getAttribute("name")
+            when (element.tagName) {
+                "string" -> if (name.isNotEmpty()) {
+                    strings[name] = unescapeAndroidResource(element.textContent)
+                }
+                "plurals" -> {
+                    val items = linkedMapOf<String, String>()
+                    val itemNodes = element.childNodes
+                    for (itemIndex in 0 until itemNodes.length) {
+                        val itemNode = itemNodes.item(itemIndex)
+                        if (itemNode.nodeType != Node.ELEMENT_NODE) continue
+                        val item = itemNode as Element
+                        if (item.tagName != "item") continue
+                        val quantity = item.getAttribute("quantity")
+                        if (quantity.isNotEmpty()) {
+                            items[quantity] = unescapeAndroidResource(item.textContent)
+                        }
+                    }
+                    if (name.isNotEmpty() && items.isNotEmpty()) plurals[name] = items
+                }
+            }
+        }
+        return strings to plurals
+    }
+
+    private fun mergePlurals(
+        base: Map<String, Map<String, String>>,
+        localized: Map<String, Map<String, String>>,
+    ): Map<String, Map<String, String>> {
+        val merged = base.mapValues { (_, items) -> items.toMutableMap() }.toMutableMap()
+        localized.forEach { (name, items) ->
+            merged.getOrPut(name) { linkedMapOf() }.putAll(items)
+        }
+        return merged
+    }
+
+    /**
+     * Android's string cooking, the same rules tools/remote-web/export_i18n.py's
+     * unescape_android applies: surrounding quotes keep inner whitespace while unquoted text
+     * is trimmed, and the backslash escapes \' \" \\ \n \t \r \@ \? \uXXXX resolve. `%`
+     * specifiers are left alone — they are format templates resolved at lookup time.
+     */
+    private fun unescapeAndroidResource(raw: String): String {
+        var text = raw
+        if (text.length >= 2 && text.first() == '"' && text.last() == '"') {
+            text = text.substring(1, text.length - 1)
+        } else {
+            text = text.trim()
+        }
+        val out = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c != '\\' || i + 1 >= text.length) {
+                out.append(c)
+                i++
+                continue
+            }
+            when (val escaped = text[i + 1]) {
+                'n' -> {
+                    out.append('\n')
+                    i += 2
+                }
+                't' -> {
+                    out.append('\t')
+                    i += 2
+                }
+                'r' -> {
+                    out.append('\r')
+                    i += 2
+                }
+                '\'', '"', '\\', '@', '?' -> {
+                    out.append(escaped)
+                    i += 2
+                }
+                'u' -> {
+                    val digits = text.substring(i + 2, minOf(i + 6, text.length))
+                    if (digits.length == 4 && digits.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                        out.append(digits.toInt(16).toChar())
+                        i += 6
+                    } else {
+                        out.append(c)
+                        i++
+                    }
+                }
+                else -> {
+                    out.append(c)
+                    i++
+                }
+            }
+        }
+        return out.toString()
+    }
+
+    private fun renderLocaleTable(
+        strings: Map<String, String>,
+        plurals: Map<String, Map<String, String>>,
+    ): String = buildString {
+        append("{\"strings\":{")
+        strings.toSortedMap().entries.joinTo(this, ",") { (name, text) ->
+            "${jsonQuote(name)}:${jsonQuote(text)}"
+        }
+        append("},\"plurals\":{")
+        plurals.toSortedMap().entries.joinTo(this, ",") { (name, items) ->
+            val quantities = items.toSortedMap().entries.joinToString(",") { (quantity, text) ->
+                "${jsonQuote(quantity)}:${jsonQuote(text)}"
+            }
+            "${jsonQuote(name)}:{$quantities}"
+        }
+        append("}}\n")
+    }
+
+    /** Minimal JSON string quoting: quotes, backslash and control characters escaped, the rest raw UTF-8. */
+    private fun jsonQuote(value: String): String = buildString(value.length + 8) {
+        append('"')
+        value.forEach { char ->
+            when (char) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                '\b' -> append("\\b")
+                '\u000C' -> append("\\f")
+                else -> if (char < ' ') append("\\u%04x".format(char.code)) else append(char)
+            }
+        }
+        append('"')
+    }
+}
+
 val repositoryRootDir = rootDir
 
 // The checker is a unit-test-source class so it stays out of the APK and is unit
@@ -740,11 +942,24 @@ val generateUpstreamAssets = tasks.register<GenerateUpstreamAssetsTask>("generat
     )
 }
 
+val generateLocaleStrings = tasks.register<GenerateLocaleStringsTask>("generateLocaleStrings") {
+    description = "Generates the per-language string tables assets/locale/ that LocaleStrings reads"
+    resDir.set(file("src/main/res"))
+    stringFiles.from(
+        fileTree("src/main/res") { include("values*/strings.xml") },
+    )
+    outputDir.set(layout.buildDirectory.dir("generated/locale-strings"))
+}
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(
             generateUpstreamAssets,
             GenerateUpstreamAssetsTask::outputDir,
+        )
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            generateLocaleStrings,
+            GenerateLocaleStringsTask::outputDir,
         )
     }
 }

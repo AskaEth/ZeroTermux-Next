@@ -53,7 +53,6 @@ import dev.zerotermux.settings.AppPermission
 import dev.zerotermux.settings.AppearanceSettings
 import dev.zerotermux.settings.LicenseCatalog
 import dev.zerotermux.settings.NavigationSettings
-import dev.zerotermux.settings.data.AppLanguages
 import dev.zerotermux.settings.data.LicenseAssets
 import dev.zerotermux.settings.ui.AboutPage
 import dev.zerotermux.settings.ui.AppearancePage
@@ -199,7 +198,7 @@ internal fun SettingsRoute(
             appearance = appearance,
             terminalSchemeName = terminalSchemeName,
             onAppearance = { nav.page = Page.Appearance },
-            language = AppLanguages.current(context),
+            language = LocalLanguageChoice.current,
             onLanguage = { nav.page = Page.Language },
             missingPermissions = AppPermission.entries.count { it.checkable && permissionStates[it] == false },
             onPermissions = {
@@ -541,7 +540,7 @@ internal fun SettingsRoute(
             modifier = modifier,
         )
         Page.Language -> LanguageSettings(
-            selected = AppLanguages.current(context),
+            selected = LocalLanguageChoice.current,
             onChange = LocalLanguageSwitcher.current,
             modifier = modifier,
         )

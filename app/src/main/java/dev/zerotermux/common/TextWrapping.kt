@@ -6,6 +6,10 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.compositionLocalOf
+import dev.zerotermux.common.internal.LocaleStrings
+
+internal val LocalLocaleStrings = compositionLocalOf<LocaleStrings?> { null }
 
 /**
  * Every visible string in the app is read through these functions instead of Compose's own,
@@ -16,26 +20,31 @@ import androidx.compose.runtime.ReadOnlyComposable
 @Composable
 @ReadOnlyComposable
 internal fun stringResource(@StringRes id: Int): String =
-    keepWordsTogether(androidx.compose.ui.res.stringResource(id))
+    keepWordsTogether(LocalLocaleStrings.current?.text(id) ?: androidx.compose.ui.res.stringResource(id))
 
 @Composable
 @ReadOnlyComposable
-internal fun stringResource(@StringRes id: Int, vararg formatArgs: Any): String =
-    keepWordsTogether(
-        joinHanArguments(androidx.compose.ui.res.stringResource(id, *markArguments(formatArgs))),
-    )
+internal fun stringResource(@StringRes id: Int, vararg formatArgs: Any): String {
+    val args = markArguments(formatArgs)
+    val text = LocalLocaleStrings.current?.text(id, *args) ?: androidx.compose.ui.res.stringResource(id, *args)
+    return keepWordsTogether(joinHanArguments(text))
+}
 
 @Composable
 @ReadOnlyComposable
 internal fun pluralStringResource(@PluralsRes id: Int, count: Int): String =
-    keepWordsTogether(androidx.compose.ui.res.pluralStringResource(id, count))
+    keepWordsTogether(
+        LocalLocaleStrings.current?.plural(id, count) ?: androidx.compose.ui.res.pluralStringResource(id, count),
+    )
 
 @Composable
 @ReadOnlyComposable
-internal fun pluralStringResource(@PluralsRes id: Int, count: Int, vararg formatArgs: Any): String =
-    keepWordsTogether(
-        joinHanArguments(androidx.compose.ui.res.pluralStringResource(id, count, *markArguments(formatArgs))),
-    )
+internal fun pluralStringResource(@PluralsRes id: Int, count: Int, vararg formatArgs: Any): String {
+    val args = markArguments(formatArgs)
+    val text = LocalLocaleStrings.current?.plural(id, count, *args)
+        ?: androidx.compose.ui.res.pluralStringResource(id, count, *args)
+    return keepWordsTogether(joinHanArguments(text))
+}
 
 /*
  * Chinese templates put a space around an inserted value, as Chinese does next to Latin letters and
