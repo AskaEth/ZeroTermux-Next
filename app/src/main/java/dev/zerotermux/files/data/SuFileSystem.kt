@@ -163,6 +163,36 @@ internal class SuFileSystem private constructor(
         onRemoved(normalized.substringAfterLast('/'))
     }
 
+    override suspend fun removeFile(path: String, noFollowFrom: String?) {
+        removeSingle(path, rmdir = false, noFollowFrom = noFollowFrom)
+    }
+
+    override suspend fun removeEmptyDirectory(path: String, noFollowFrom: String?) {
+        removeSingle(path, rmdir = true, noFollowFrom = noFollowFrom)
+    }
+
+    private suspend fun removeSingle(path: String, rmdir: Boolean, noFollowFrom: String?) {
+        checkNotBusy()
+        val normalized = normalizeOrThrow(path)
+        if (normalized == "/") {
+            throw FileOperationException(FileFailure.MountPoint, "cannot remove root")
+        }
+        val args = mutableListOf(if (rmdir) "--rmdir" else "--file")
+        if (noFollowFrom != null) {
+            val normPrefix = normalizeOrThrow(noFollowFrom)
+            val boundary = if (normPrefix == "/") "/" else "$normPrefix/"
+            if (normalized != normPrefix && !normalized.startsWith(boundary)) {
+                throw FileOperationException(
+                    FileFailure.Failed,
+                    "path $normalized is outside no-follow boundary $normPrefix",
+                )
+            }
+            args += listOf("--no-follow-from", normPrefix)
+        }
+        args += normalized
+        ensureSuSuccess(runner.run(rootSpec("remove", *args.toTypedArray()), DEFAULT_TIMEOUT_MS))
+    }
+
     override suspend fun makeLink(path: String, target: String) {
         checkNotBusy()
         val normalized = normalizeOrThrow(path)

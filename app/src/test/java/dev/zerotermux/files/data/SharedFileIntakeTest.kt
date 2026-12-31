@@ -362,6 +362,19 @@ private class InMemoryFileSystem : FileSystem {
         files.remove(path)
     }
 
+    override suspend fun removeFile(path: String, noFollowFrom: String?) {
+        if (files.remove(path) == null) {
+            throw FileOperationException(FileFailure.NotFound, path)
+        }
+    }
+
+    override suspend fun removeEmptyDirectory(path: String, noFollowFrom: String?) {
+        throw FileOperationException(
+            if (path in files) FileFailure.Failed else FileFailure.NotFound,
+            path,
+        )
+    }
+
     override suspend fun makeLink(path: String, target: String) = Unit
 
     override suspend fun read(path: String, sink: suspend (ByteArray, Int) -> Unit): Long {

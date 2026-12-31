@@ -360,6 +360,85 @@ class SuFileSystemTest {
     }
 
     @Test
+    fun singleEntryRemovalUsesRemoveSubcommandAndNeverRmTree() = runBlocking {
+        val runner = RecordingRunner()
+        val fs = SuFileSystem.phone(pathsProvider = { testPaths() }, runner = runner)
+        val program = "/data/app/lib/arm64/libztroot.so"
+
+        fs.removeFile("/data/local/tmp/dir/a.txt", noFollowFrom = "/data/local/tmp/dir")
+        fs.removeEmptyDirectory("/data/local/tmp/dir", noFollowFrom = "/data/local/tmp/dir")
+
+        assertEquals(
+            "exec $program remove --file --no-follow-from /data/local/tmp/dir /data/local/tmp/dir/a.txt\n",
+            commandLine(runner.specs[0]),
+        )
+        assertEquals(
+            "exec $program remove --rmdir --no-follow-from /data/local/tmp/dir /data/local/tmp/dir\n",
+            commandLine(runner.specs[1]),
+        )
+        assertTrue(runner.specs.none { "rm-tree" in commandLine(it) })
+    }
+
+    @Test
+    fun singleEntryRemovalInChrootIncludesRootAndChecksBoundaries() = runBlocking {
+        val runner = RecordingRunner()
+        val rootfs = "/data/user/0/dev.zerotermux/files/environments/1/rootfs"
+        val fs = SuFileSystem.chroot(rootfs, busy = { false }, pathsProvider = { testPaths() }, runner = runner)
+
+        fs.removeFile("/tmp/work/file", noFollowFrom = "/tmp/work")
+        assertEquals(
+            "exec /data/app/lib/arm64/libztroot.so remove --root ${File(rootfs).canonicalPath} --file --no-follow-from /tmp/work /tmp/work/file\n",
+            commandLine(runner.specs.single()),
+        )
+
+        expectSuspendFailure(FileFailure.MountPoint) { fs.removeEmptyDirectory("/") }
+        expectSuspendFailure(FileFailure.Failed) {
+            fs.removeFile("/other/file", noFollowFrom = "/tmp/work")
+        }
+        assertEquals(1, runner.specs.size)
+
+        val busyFs = SuFileSystem.chroot(rootfs, busy = { true }, pathsProvider = { testPaths() }, runner = runner)
+        expectSuspendFailure(FileFailure.Busy) { busyFs.removeFile("/tmp/a") }
+        expectSuspendFailure(FileFailure.Busy) { busyFs.removeEmptyDirectory("/tmp/d") }
+    }
+
+    @Test
+    fun singleEntryRemovalMapsErrorsCleanly() = runBlocking {
+        val mountFs = SuFileSystem.phone(
+            pathsProvider = { testPaths() },
+            runner = RecordingRunner(onRun = {
+                SuCommandResult(
+                    true, false, 1, ByteArray(0),
+                    "ztroot-error cmd=remove step=mounts errno=EBUSY subject=/d message=Directory is a mount point\n",
+                )
+            }),
+        )
+        expectSuspendFailure(FileFailure.MountPoint) { mountFs.removeEmptyDirectory("/d") }
+
+        val nonEmptyFs = SuFileSystem.phone(
+            pathsProvider = { testPaths() },
+            runner = RecordingRunner(onRun = {
+                SuCommandResult(
+                    true, false, 1, ByteArray(0),
+                    "ztroot-error cmd=remove step=rmdir errno=ENOTEMPTY subject=/d message=Directory not empty\n",
+                )
+            }),
+        )
+        expectSuspendFailure(FileFailure.Failed) { nonEmptyFs.removeEmptyDirectory("/d") }
+
+        val missingFs = SuFileSystem.phone(
+            pathsProvider = { testPaths() },
+            runner = RecordingRunner(onRun = {
+                SuCommandResult(
+                    true, false, 1, ByteArray(0),
+                    "ztroot-error cmd=remove step=stat errno=ENOENT subject=/f message=No such file or directory\n",
+                )
+            }),
+        )
+        expectSuspendFailure(FileFailure.NotFound) { missingFs.removeFile("/f") }
+    }
+
+    @Test
     fun aWriteSendsLengthPrefixedChunksWithoutCleanupCalls() = runBlocking {
         val runner = RecordingRunner(
             onStreamWrite = { _, source ->

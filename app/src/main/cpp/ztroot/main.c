@@ -29,6 +29,7 @@ static const struct {
 	{ "utimes", cmd_utimes },
 	{ "size", cmd_size },
 	{ "list-sockets", cmd_list_sockets },
+	{ "remove", cmd_remove },
 };
 
 #define COMMAND_COUNT (sizeof(COMMANDS) / sizeof(COMMANDS[0]))

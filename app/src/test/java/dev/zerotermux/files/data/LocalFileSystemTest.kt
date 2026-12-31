@@ -284,6 +284,81 @@ class LocalFileSystemTest {
         assertTrue(fs.list("/sdcard").isEmpty())
     }
 
+    @Test
+    fun `removeFile and removeEmptyDirectory enforce single-entry non-recursive semantics`() = runBlocking {
+        val storage = folder.newFolder("sdcard-single")
+        val emptyDir = File(storage, "empty").apply { mkdirs() }
+        val nonEmptyDir = File(storage, "nonempty").apply { mkdirs() }
+        val childFile = File(nonEmptyDir, "keep.txt").apply { writeText("keep") }
+        val regularFile = File(storage, "single.txt").apply { writeText("bye") }
+        val fs = phoneStorageFileSystem(storage)
+
+        assertFailsWith(FileFailure.Failed) { fs.removeFile("/sdcard/empty") }
+        assertTrue(emptyDir.isDirectory)
+        assertFailsWith(FileFailure.Failed) { fs.removeEmptyDirectory("/sdcard/nonempty") }
+        assertTrue(nonEmptyDir.isDirectory)
+        assertTrue(childFile.isFile)
+        assertFailsWith(FileFailure.Failed) { fs.removeEmptyDirectory("/sdcard/single.txt") }
+        assertTrue(regularFile.isFile)
+
+        fs.removeFile("/sdcard/single.txt")
+        assertFalse(regularFile.exists())
+        assertFailsWith(FileFailure.NotFound) { fs.removeFile("/sdcard/single.txt") }
+
+        fs.removeEmptyDirectory("/sdcard/empty")
+        assertFalse(emptyDir.exists())
+        assertFailsWith(FileFailure.NotFound) { fs.removeEmptyDirectory("/sdcard/empty") }
+        assertFailsWith(FileFailure.PermissionDenied) { fs.removeEmptyDirectory("/sdcard") }
+    }
+
+    @Test
+    fun `single-entry removal blocks symlinks from noFollowFrom downward but allows ancestors`() = runBlocking {
+        assumePosix()
+        val storage = folder.newFolder("sdcard-nofollow")
+        val realBase = File(storage, "real").apply { mkdirs() }
+        val safeFile = File(realBase, "safe.txt").apply { writeText("ok") }
+        val outside = File(storage, "outside").apply { mkdirs() }
+        val outsideKeep = File(outside, "keep.txt").apply { writeText("keep") }
+        symlink(File(storage, "alias"), "real")
+        symlink(File(realBase, "sub-link"), outside.absolutePath)
+        val directLink = File(realBase, "direct-link")
+        symlink(directLink, outside.absolutePath)
+
+        val fs = phoneStorageFileSystem(storage)
+        // A symlink below the noFollowFrom boundary must fail without touching the target.
+        assertFailsWith(FileFailure.Failed) {
+            fs.removeFile("/sdcard/real/sub-link/keep.txt", noFollowFrom = "/sdcard/real")
+        }
+        assertTrue(outsideKeep.exists())
+        // A symlink directory at the boundary itself must be rejected for rmdir.
+        assertFailsWith(FileFailure.Failed) {
+            fs.removeEmptyDirectory("/sdcard/real/sub-link", noFollowFrom = "/sdcard/real/sub-link")
+        }
+        assertTrue(outside.exists())
+        // Removing a symlink entry itself succeeds without touching its target.
+        fs.removeFile("/sdcard/real/direct-link", noFollowFrom = "/sdcard/real/direct-link")
+        assertFalse(Files.exists(directLink.toPath()))
+        assertTrue(outsideKeep.exists())
+        // A legitimate symlink above noFollowFrom stays traversable.
+        fs.removeFile("/sdcard/alias/safe.txt", noFollowFrom = "/sdcard/alias/safe.txt")
+        assertFalse(safeFile.exists())
+        // Out-of-boundary noFollowFrom is rejected.
+        assertFailsWith(FileFailure.Failed) {
+            fs.removeFile("/sdcard/outside/keep.txt", noFollowFrom = "/sdcard/real")
+        }
+        assertTrue(outsideKeep.exists())
+    }
+
+    @Test
+    fun `single-entry removal honors busy flag`() = runBlocking {
+        val storage = folder.newFolder("sdcard-single-busy")
+        File(storage, "a.txt").writeText("a")
+        File(storage, "d").mkdirs()
+        val fs = phoneStorageFileSystem(storage, busy = { true })
+        assertFailsWith(FileFailure.Busy) { fs.removeFile("/sdcard/a.txt") }
+        assertFailsWith(FileFailure.Busy) { fs.removeEmptyDirectory("/sdcard/d") }
+    }
+
     private fun testEnv(id: Long, runtime: RuntimeKind) = LinuxEnvironment(
         id = id,
         distribution = Distribution.Debian,

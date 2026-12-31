@@ -456,13 +456,89 @@ class ZtRootFilesTest {
     // endregion
 
     @Test
+    fun removeFileAndRmdirEnforceSingleEntryNonRecursiveSemantics() {
+        File(root, "etc/f.txt").writeText("data")
+        File(root, "etc/empty").mkdirs()
+        File(root, "etc/nonempty").mkdirs()
+        File(root, "etc/nonempty/keep.txt").writeText("keep")
+        link("etc/link-to-file", "/etc/f.txt")
+
+        assertEquals("EISDIR", error(inRoot("remove", "--file", "/etc/empty")).errno)
+        assertEquals("ENOTDIR", error(inRoot("remove", "--rmdir", "/etc/f.txt")).errno)
+        assertEquals("ENOTDIR", error(inRoot("remove", "--rmdir", "/etc/link-to-file")).errno)
+        val nonEmptyErr = error(inRoot("remove", "--rmdir", "/etc/nonempty")).errno
+        assertTrue("expected ENOTEMPTY or EEXIST, got $nonEmptyErr", nonEmptyErr == "ENOTEMPTY" || nonEmptyErr == "EEXIST")
+        assertTrue(File(root, "etc/nonempty/keep.txt").exists())
+        assertEquals("EBUSY", error(inRoot("remove", "--rmdir", "/")).errno)
+
+        // Removing a symlink removes only the link itself.
+        assertEquals(0, inRoot("remove", "--file", "/etc/link-to-file").exitCode)
+        assertFalse(Files.exists(File(root, "etc/link-to-file").toPath()))
+        assertTrue(File(root, "etc/f.txt").exists())
+
+        assertEquals(0, inRoot("remove", "--file", "/etc/f.txt").exitCode)
+        assertFalse(File(root, "etc/f.txt").exists())
+        assertEquals("ENOENT", error(inRoot("remove", "--file", "/etc/f.txt")).errno)
+
+        assertEquals(0, inRoot("remove", "--rmdir", "/etc/empty").exitCode)
+        assertFalse(File(root, "etc/empty").exists())
+        assertEquals("ENOENT", error(inRoot("remove", "--rmdir", "/etc/empty")).errno)
+    }
+
+    @Test
+    fun removeNoFollowFromBlocksSymlinksBelowBoundaryAndAllowsAncestors() {
+        File(root, "real/sub").mkdirs()
+        File(root, "real/sub/target.txt").writeText("x")
+        File(root, "outside").mkdirs()
+        File(root, "outside/keep.txt").writeText("keep")
+        link("alias", "/real")
+        link("real/lnk", "/outside")
+
+        // Both O_DIRECTORY and O_NOFOLLOW fail on a symlink, and POSIX leaves error precedence
+        // unspecified: Linux returns ENOTDIR in practice while other kernels return ELOOP.
+        val symlinkErr = error(inRoot("remove", "--file", "--no-follow-from", "/real", "/real/lnk/keep.txt"))
+        assertEquals("resolve", symlinkErr.step)
+        assertTrue(
+            "expected ENOTDIR or ELOOP, got ${symlinkErr.errno}",
+            symlinkErr.errno == "ENOTDIR" || symlinkErr.errno == "ELOOP",
+        )
+        assertEquals("/outside", Files.readSymbolicLink(File(root, "real/lnk").toPath()).toString())
+        assertEquals("keep", File(root, "outside/keep.txt").readText())
+        assertEquals("ENOTDIR", error(inRoot("remove", "--rmdir", "--no-follow-from", "/real/lnk", "/real/lnk")).errno)
+        assertTrue(File(root, "outside").exists())
+        assertEquals("EINVAL", error(inRoot("remove", "--file", "--no-follow-from", "/real", "/outside/keep.txt")).errno)
+
+        // Ancestor symlink above --no-follow-from remains valid.
+        assertEquals(0, inRoot("remove", "--file", "--no-follow-from", "/alias/sub", "/alias/sub/target.txt").exitCode)
+        assertFalse(File(root, "real/sub/target.txt").exists())
+    }
+
+    @Test
+    fun removeRmdirRefusesMountPoints() {
+        val mounted = File(root, "mnt/point").apply { mkdirs() }
+        val table = temporaryFolder.newFile("mounts-remove")
+        table.writeText("tmpfs ${mounted.path} tmpfs rw 0 0\n")
+        val result = ZtRootHost.run(
+            listOf("remove", "--root", root.path, "--rmdir", "/mnt/point"),
+            environment = mapOf("ZTROOT_MOUNTS_FILE" to table.path),
+        )
+        // On Linux hosts with /proc/self/fd, ztroot_fd_is_mount_point reports mounts/EBUSY.
+        if (System.getProperty("os.name") == "Linux") {
+            assertTrue(error(result).mountsRemain)
+            assertTrue(mounted.exists())
+        }
+    }
+
+    @Test
     fun usageErrorsExitWithTwoAndNoErrorLine() {
-        for (command in listOf("ls", "stat", "resolve", "read", "write", "mkdir", "rename", "symlink")) {
+        for (command in listOf("ls", "stat", "resolve", "read", "write", "mkdir", "rename", "symlink", "remove")) {
             val result = run(command)
             assertEquals(command, 2, result.exitCode)
             assertEquals(command, null, ZtRootError.parse(result.stderr))
         }
         assertEquals(2, run("ls", "--root").exitCode)
+        assertEquals(2, run("remove", "--file", "--rmdir", "/x").exitCode)
+        assertEquals(2, run("remove", "/x").exitCode)
     }
 }
 

@@ -33,11 +33,29 @@ internal interface FileSystem {
     suspend fun rename(path: String, target: String)
 
     /**
-     * Removes [path] and everything under it without following links; a mount point at or
-     * under [path] fails the whole call before anything is removed. [onRemoved] is called with
-     * each removed entry's name for progress.
+     * Removes [path] and everything under it recursively without following links; a mount point at
+     * or under [path] fails the whole call before anything is removed. [onRemoved] is called with
+     * each removed entry's name for progress. Reserved for explicit user deletion and replacing a
+     * destination entry; move source cleanup must use [removeFile] and [removeEmptyDirectory].
      */
     suspend fun delete(path: String, onRemoved: (String) -> Unit = {})
+
+    /**
+     * Removes the single non-directory entry (regular file or symbolic link) at [path] without
+     * following symbolic links at [path], and without following any symbolic link from
+     * [noFollowFrom] downward when [noFollowFrom] is supplied (ancestors above [noFollowFrom] such
+     * as `/sdcard` may still be legitimate symlinks). Never deletes directories, special files, or
+     * recurses; fails with [dev.zerotermux.files.FileFailure.NotFound] when [path] is missing.
+     */
+    suspend fun removeFile(path: String, noFollowFrom: String? = null)
+
+    /**
+     * Removes the single empty directory at [path] without following symbolic links at [path], and
+     * without following any symbolic link from [noFollowFrom] downward when [noFollowFrom] is
+     * supplied. Never recurses; fails with [dev.zerotermux.files.FileFailure.NotFound] when [path]
+     * is missing, and fails without removing children when [path] is not empty.
+     */
+    suspend fun removeEmptyDirectory(path: String, noFollowFrom: String? = null)
 
     /** Creates a symbolic link at [path] whose text is [target], unchanged. */
     suspend fun makeLink(path: String, target: String)

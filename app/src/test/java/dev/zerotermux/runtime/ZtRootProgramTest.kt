@@ -184,7 +184,7 @@ class ZtRootProgramTest {
         val result = run(listOf("nosuch", "x"))
         assertEquals(2, result.exitCode)
         assertEquals("usage: ztroot SUBCOMMAND [ARGUMENT...]\nsubcommands: guard rm-tree recover chown-tree apply-manifest relink ls stat resolve " +
-            "read write mkdir rename symlink kill-session exec-record nsexec utimes size list-sockets\n", result.stderr)
+            "read write mkdir rename symlink kill-session exec-record nsexec utimes size list-sockets remove\n", result.stderr)
     }
 
     @Test

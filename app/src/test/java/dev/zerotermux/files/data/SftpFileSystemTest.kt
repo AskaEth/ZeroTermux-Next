@@ -143,6 +143,80 @@ class SftpFileSystemTest {
     }
 
     @Test(timeout = 60_000)
+    fun `removeFile and removeEmptyDirectory enforce non-recursive and no-follow guarantees`() = runBlocking {
+        val server = startServer()
+        val root = createTempDir("sftp-fs-single")
+        val realDir = Files.createDirectory(root.resolve("real"))
+        val alias = Files.createSymbolicLink(root.resolve("alias"), realDir)
+        val outsideDir = Files.createDirectory(root.resolve("outside"))
+        val outsideKeep = Files.write(outsideDir.resolve("keep.txt"), "keep".toByteArray())
+        val emptyDir = Files.createDirectory(realDir.resolve("empty"))
+        val nonEmptyDir = Files.createDirectory(realDir.resolve("nonempty"))
+        val innerKeep = Files.write(nonEmptyDir.resolve("inner.txt"), "inner".toByteArray())
+        val file = Files.write(realDir.resolve("file.txt"), "data".toByteArray())
+        val dirLink = Files.createSymbolicLink(realDir.resolve("sub-link"), outsideDir)
+        val fileLink = Files.createSymbolicLink(realDir.resolve("link-out"), outsideKeep)
+
+        val connection = SshConnector().connect(sshHost(server), PasswordCallbacks())
+        try {
+            val fs = SftpFileSystem(connection.openSftp())
+
+            try {
+                fs.removeFile(emptyDir.toString())
+                fail("expected Failed removing directory as file")
+            } catch (e: FileOperationException) {
+                assertEquals(FileFailure.Failed, e.failure)
+            }
+            try {
+                fs.removeEmptyDirectory(nonEmptyDir.toString())
+                fail("expected Failed removing non-empty directory")
+            } catch (e: FileOperationException) {
+                assertEquals(FileFailure.Failed, e.failure)
+            }
+            assertTrue(Files.exists(innerKeep))
+            try {
+                fs.removeEmptyDirectory(file.toString())
+                fail("expected Failed removing file as directory")
+            } catch (e: FileOperationException) {
+                assertEquals(FileFailure.Failed, e.failure)
+            }
+            try {
+                fs.removeFile(dirLink.resolve("keep.txt").toString(), noFollowFrom = realDir.toString())
+                fail("expected Failed following symlink below noFollowFrom")
+            } catch (e: FileOperationException) {
+                assertEquals(FileFailure.Failed, e.failure)
+            }
+            assertTrue(Files.exists(outsideKeep))
+
+            // Symlink removal does not touch target; ancestor symlink above noFollowFrom works.
+            fs.removeFile(fileLink.toString(), noFollowFrom = fileLink.toString())
+            assertFalse(Files.exists(fileLink))
+            assertTrue(Files.exists(outsideKeep))
+
+            val viaAlias = alias.resolve("file.txt").toString()
+            fs.removeFile(viaAlias, noFollowFrom = viaAlias)
+            assertFalse(Files.exists(file))
+            try {
+                fs.removeFile(viaAlias)
+                fail("expected NotFound for missing file")
+            } catch (e: FileOperationException) {
+                assertEquals(FileFailure.NotFound, e.failure)
+            }
+
+            fs.removeEmptyDirectory(emptyDir.toString(), noFollowFrom = emptyDir.toString())
+            assertFalse(Files.exists(emptyDir))
+            try {
+                fs.removeEmptyDirectory(emptyDir.toString())
+                fail("expected NotFound for missing directory")
+            } catch (e: FileOperationException) {
+                assertEquals(FileFailure.NotFound, e.failure)
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test(timeout = 60_000)
     fun `cancelled write leaves no temporary or partial files`() = runBlocking {
         val server = startServer()
         val root = createTempDir("sftp-fs-cancel")

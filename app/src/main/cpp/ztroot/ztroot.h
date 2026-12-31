@@ -167,5 +167,6 @@ int cmd_nsexec(int argc, char **argv);
 int cmd_utimes(int argc, char **argv);
 int cmd_size(int argc, char **argv);
 int cmd_list_sockets(int argc, char **argv);
+int cmd_remove(int argc, char **argv);
 
 #endif

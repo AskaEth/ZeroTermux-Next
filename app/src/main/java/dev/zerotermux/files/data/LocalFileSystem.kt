@@ -163,6 +163,102 @@ internal class LocalFileSystem(
         onRemoved(name)
     }
 
+    override suspend fun removeFile(path: String, noFollowFrom: String?) = withContext(Dispatchers.IO) {
+        removeSingleEntry(path, expectDirectory = false, noFollowFrom = noFollowFrom)
+    }
+
+    override suspend fun removeEmptyDirectory(path: String, noFollowFrom: String?) = withContext(Dispatchers.IO) {
+        removeSingleEntry(path, expectDirectory = true, noFollowFrom = noFollowFrom)
+    }
+
+    private fun removeSingleEntry(path: String, expectDirectory: Boolean, noFollowFrom: String?) {
+        requireNotBusy()
+        val normalized = normalizeDisplayPath(path)
+            ?: throw FileOperationException(FileFailure.NotFound, "Path outside tree: $path")
+        if (normalized in protectedPaths || normalized in virtualDirectories) {
+            throw FileOperationException(FileFailure.PermissionDenied, "Cannot delete protected path: $path")
+        }
+        val hostTarget = resolveForSingleRemove(normalized, noFollowFrom)
+            ?: throw FileOperationException(FileFailure.NotFound, "Path not found: $path")
+        val attrs = try {
+            Files.readAttributes(hostTarget, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (e: IOException) {
+            throw mapIoException(e, "Failed to inspect: $path")
+        } catch (e: SecurityException) {
+            throw FileOperationException(FileFailure.PermissionDenied, "Permission denied: $path", e)
+        }
+        if (expectDirectory) {
+            if (!attrs.isDirectory) {
+                throw FileOperationException(FileFailure.Failed, "Not a directory: $path")
+            }
+        } else if (!attrs.isRegularFile && !attrs.isSymbolicLink) {
+            throw FileOperationException(FileFailure.Failed, "Not a regular file or symlink: $path")
+        }
+        try {
+            // Files.delete invokes unlink for files/symlinks and rmdir for directories (failing
+            // atomically with DirectoryNotEmptyException when a directory is not empty).
+            Files.delete(hostTarget)
+        } catch (e: DirectoryNotEmptyException) {
+            throw FileOperationException(FileFailure.Failed, "Directory is not empty: $path", e)
+        } catch (e: IOException) {
+            throw mapIoException(e, "Failed to remove: $path")
+        } catch (e: SecurityException) {
+            throw FileOperationException(FileFailure.PermissionDenied, "Permission denied: $path", e)
+        }
+    }
+
+    private fun resolveForSingleRemove(normalized: String, noFollowFrom: String?): Path? {
+        if (noFollowFrom == null) {
+            return resolveExisting(normalized, followLastSymlink = false)
+        }
+        val normPrefix = normalizeDisplayPath(noFollowFrom)
+            ?: throw FileOperationException(FileFailure.Failed, "Invalid no-follow boundary: $noFollowFrom")
+        val prefixBoundary = if (normPrefix == "/") "/" else "$normPrefix/"
+        if (normalized != normPrefix && !normalized.startsWith(prefixBoundary)) {
+            throw FileOperationException(
+                FileFailure.Failed,
+                "Path $normalized is outside no-follow boundary $normPrefix",
+            )
+        }
+        val prefixMount = findMount(normPrefix) ?: return null
+        val targetMount = findMount(normalized) ?: return null
+        if (prefixMount.prefix != targetMount.prefix) {
+            throw FileOperationException(
+                FileFailure.Failed,
+                "Path $normalized crosses mount boundary from $normPrefix",
+            )
+        }
+        val mountRealRoot = realPathOrNull(prefixMount.root) ?: return null
+        val baseHost = resolveExisting(normPrefix, followLastSymlink = false) ?: return null
+        if (normalized == normPrefix) {
+            return baseHost
+        }
+        if (!Files.isDirectory(baseHost, LinkOption.NOFOLLOW_LINKS)) {
+            throw FileOperationException(FileFailure.Failed, "Boundary is not a real directory: $normPrefix")
+        }
+        val relative = if (normPrefix == "/") normalized.removePrefix("/") else normalized.removePrefix(prefixBoundary)
+        val segments = relative.split('/')
+        var currentHost = baseHost
+        for (i in segments.indices) {
+            val seg = segments[i]
+            val isLast = i == segments.lastIndex
+            val nextHost = resolveSegment(currentHost, seg)
+            if (!Files.exists(nextHost, LinkOption.NOFOLLOW_LINKS)) {
+                return null
+            }
+            if (!isLast && !Files.isDirectory(nextHost, LinkOption.NOFOLLOW_LINKS)) {
+                throw FileOperationException(
+                    FileFailure.Failed,
+                    "Intermediate segment is not a real directory: $seg",
+                )
+            }
+            currentHost = nextHost
+        }
+        val parentReal = realPathOrNull(currentHost.parent ?: currentHost) ?: return null
+        if (!parentReal.startsWith(mountRealRoot)) return null
+        return currentHost
+    }
+
     override suspend fun makeLink(path: String, target: String) = withContext(Dispatchers.IO) {
         requireNotBusy()
         val normalized = normalizeDisplayPath(path)

@@ -44,8 +44,16 @@ class FileTransfersTest {
         var failWriteOn: ((String) -> FileFailure?)? = null
         var failRenameOn: ((String, String) -> FileFailure?)? = null
         var failDeleteOn: ((String) -> FileFailure?)? = null
+        var failRemoveFileOn: ((String) -> FileFailure?)? = null
+        var failRemoveDirOn: ((String) -> FileFailure?)? = null
+        var onBeforeRemoveFile: ((String) -> Unit)? = null
+        var onBeforeRemoveDir: ((String) -> Unit)? = null
+        var onAfterRead: ((String) -> Unit)? = null
         var cancelWriteOn: ((String) -> Boolean)? = null
         val activeTempWrites = mutableSetOf<String>()
+        val recursiveDeleteCalls = mutableListOf<String>()
+        val removeFileCalls = mutableListOf<String>()
+        val removeDirCalls = mutableListOf<String>()
 
         override suspend fun start(): String = startPath
 
@@ -98,6 +106,7 @@ class FileTransfersTest {
         }
 
         override suspend fun delete(path: String, onRemoved: (String) -> Unit) {
+            recursiveDeleteCalls.add(path)
             failDeleteOn?.invoke(path)?.let { failure ->
                 throw FileOperationException(failure, "Injected delete failure: $failure")
             }
@@ -107,6 +116,68 @@ class FileTransfersTest {
             val removed = parent.children.remove(name)
                 ?: throw FileOperationException(FileFailure.NotFound, "Missing: $path")
             onRemoved(removed.name)
+        }
+
+        override suspend fun removeFile(path: String, noFollowFrom: String?) {
+            removeFileCalls.add(path)
+            onBeforeRemoveFile?.invoke(path)
+            failRemoveFileOn?.invoke(path)?.let { failure ->
+                throw FileOperationException(failure, "Injected removeFile failure: $failure")
+            }
+            val (parent, name, node) = resolveForSingleRemove(path, noFollowFrom)
+            if (node is Node.Dir || node is Node.Other) {
+                throw FileOperationException(FileFailure.Failed, "Not a regular file or symlink: $path")
+            }
+            parent.children.remove(name)
+        }
+
+        override suspend fun removeEmptyDirectory(path: String, noFollowFrom: String?) {
+            removeDirCalls.add(path)
+            onBeforeRemoveDir?.invoke(path)
+            failRemoveDirOn?.invoke(path)?.let { failure ->
+                throw FileOperationException(failure, "Injected removeEmptyDirectory failure: $failure")
+            }
+            val (parent, name, node) = resolveForSingleRemove(path, noFollowFrom)
+            if (node !is Node.Dir) {
+                throw FileOperationException(FileFailure.Failed, "Not a directory: $path")
+            }
+            if (node.children.isNotEmpty()) {
+                throw FileOperationException(FileFailure.Failed, "Directory not empty: $path")
+            }
+            parent.children.remove(name)
+        }
+
+        private fun resolveForSingleRemove(path: String, noFollowFrom: String?): Triple<Node.Dir, String, Node> {
+            if (noFollowFrom != null) {
+                val boundary = if (noFollowFrom == "/") "/" else "$noFollowFrom/"
+                if (path != noFollowFrom && !path.startsWith(boundary)) {
+                    throw FileOperationException(FileFailure.Failed, "Outside boundary: $path")
+                }
+                if (path != noFollowFrom) {
+                    val base = resolveNode(noFollowFrom)
+                        ?: throw FileOperationException(FileFailure.NotFound, "Missing boundary: $noFollowFrom")
+                    var cur = base as? Node.Dir
+                        ?: throw FileOperationException(FileFailure.Failed, "Boundary not a directory: $noFollowFrom")
+                    val rel = if (noFollowFrom == "/") path.removePrefix("/") else path.removePrefix(boundary)
+                    val segs = rel.split('/').filter { it.isNotEmpty() }
+                    for (i in 0 until segs.lastIndex) {
+                        val next = cur.children[segs[i]]
+                            ?: throw FileOperationException(FileFailure.NotFound, "Missing intermediate: ${segs[i]}")
+                        cur = next as? Node.Dir
+                            ?: throw FileOperationException(FileFailure.Failed, "Intermediate not a real dir: ${segs[i]}")
+                    }
+                    val leafName = segs.last()
+                    val leaf = cur.children[leafName]
+                        ?: throw FileOperationException(FileFailure.NotFound, "Missing: $path")
+                    return Triple(cur, leafName, leaf)
+                }
+            }
+            val parent = resolveNode(parentPath(path)) as? Node.Dir
+                ?: throw FileOperationException(FileFailure.NotFound, "Missing parent")
+            val name = path.substringAfterLast('/')
+            val node = parent.children[name]
+                ?: throw FileOperationException(FileFailure.NotFound, "Missing: $path")
+            return Triple(parent, name, node)
         }
 
         override suspend fun makeLink(path: String, target: String) {
@@ -129,6 +200,7 @@ class FileTransfersTest {
                 sink(node.content.copyOfRange(offset, offset + chunk), chunk)
                 offset += chunk
             }
+            onAfterRead?.invoke(path)
             return node.content.size.toLong()
         }
 
@@ -610,6 +682,314 @@ class FileTransfersTest {
         assertEquals("data", readMemoryFile(dst, "/dst/dir/file.txt"))
         assertNull(dst.stat("/dst/dir/fifo"))
         assertNotNull(src.stat("/src/dir/fifo"))
+    }
+
+    @Test
+    fun `cross-tree move aborts without deleting new file created during conflict dialog`() = runBlocking {
+        val source = InMemoryFileSystem()
+        source.putFile("/photos/a.txt", "old")
+        val target = InMemoryFileSystem()
+        target.putDir("/photos")
+
+        val res = moveEntries(
+            source = source,
+            paths = listOf("/photos"),
+            target = target,
+            directory = "/",
+            conflict = {
+                source.putFile("/photos/b.txt", "new file created while conflict dialog shown")
+                ConflictChoice.Replace
+            },
+            progress = {},
+        )
+
+        assertNotNull(res.failure)
+        assertEquals(0, res.completed)
+        assertTrue(source.recursiveDeleteCalls.isEmpty())
+        assertTrue(source.removeFileCalls.isEmpty())
+        assertTrue(source.removeDirCalls.isEmpty())
+        assertNotNull(source.stat("/photos/a.txt"))
+        assertNotNull(source.stat("/photos/b.txt"))
+        assertNull(target.stat("/photos/a.txt"))
+        assertNull(target.stat("/photos/b.txt"))
+    }
+
+    @Test
+    fun `cross-tree move preserves file added between copy and rmdir`() = runBlocking {
+        val source = InMemoryFileSystem()
+        source.putFile("/photos/a.txt", "old")
+        val target = InMemoryFileSystem()
+        target.putDir("/dst")
+
+        source.onBeforeRemoveDir = { path ->
+            if (path == "/photos") {
+                source.putFile("/photos/late.txt", "arrived right before rmdir")
+            }
+        }
+
+        val res = moveEntries(source, listOf("/photos"), target, "/dst", { ConflictChoice.Replace }, {})
+
+        assertNotNull(res.failure)
+        assertEquals(0, res.completed)
+        assertTrue(source.recursiveDeleteCalls.isEmpty())
+        assertNotNull(source.stat("/photos"))
+        assertNotNull(source.stat("/photos/late.txt"))
+        assertEquals("old", readMemoryFile(target, "/dst/photos/a.txt"))
+    }
+
+    @Test
+    fun `cross-tree move keeps same-size same-mtime modified source file`() = runBlocking {
+        val source = InMemoryFileSystem()
+        source.putFile("/src/a.txt", "old")
+        source.putFile("/src/b.txt", "two")
+        val target = InMemoryFileSystem()
+        target.putDir("/dst")
+
+        // Mutate a.txt with identical size (3 bytes) and identical modifiedAt (1L) after copying b.txt.
+        var mutated = false
+        source.onAfterRead = { path ->
+            if (path == "/src/b.txt" && !mutated) {
+                mutated = true
+                source.putFile("/src/a.txt", "NEW")
+            }
+        }
+
+        val res = moveEntries(source, listOf("/src/a.txt", "/src/b.txt"), target, "/dst", { ConflictChoice.Replace }, {})
+
+        assertNotNull(res.failure)
+        assertEquals(0, res.completed)
+        assertTrue(source.recursiveDeleteCalls.isEmpty())
+        assertEquals("NEW", readMemoryFile(source, "/src/a.txt"))
+        assertEquals("two", readMemoryFile(source, "/src/b.txt"))
+        assertEquals("old", readMemoryFile(target, "/dst/a.txt"))
+    }
+
+    @Test
+    fun `move aborts when source entry changes kind symlink target or disappears before cleanup`() = runBlocking {
+        // 1) Regular file replaced with a directory after copy.
+        val srcKind = InMemoryFileSystem()
+        srcKind.putFile("/src/a.txt", "data")
+        val dstKind = InMemoryFileSystem()
+        dstKind.putDir("/dst")
+        srcKind.onAfterRead = { path ->
+            if (path == "/src/a.txt") {
+                srcKind.root.children["src"]?.let { (it as InMemoryFileSystem.Node.Dir).children.remove("a.txt") }
+                srcKind.putFile("/src/a.txt/nested.txt", "replaced")
+            }
+        }
+        val kindRes = moveEntries(srcKind, listOf("/src/a.txt"), dstKind, "/dst", { ConflictChoice.Replace }, {})
+        assertNotNull(kindRes.failure)
+        assertTrue(srcKind.recursiveDeleteCalls.isEmpty())
+        assertNotNull(srcKind.stat("/src/a.txt/nested.txt"))
+
+        // 2) Directory swapped for symlink pointing outside after copy.
+        val srcLink = InMemoryFileSystem()
+        srcLink.putFile("/src/dir/a.txt", "data")
+        srcLink.putFile("/outside/keep.txt", "keep")
+        val dstLink = InMemoryFileSystem()
+        dstLink.putDir("/dst")
+        var swapped = false
+        srcLink.onAfterRead = { path ->
+            if (path == "/src/dir/a.txt" && !swapped) {
+                swapped = true
+                (srcLink.root.children["src"] as InMemoryFileSystem.Node.Dir).children.remove("dir")
+                srcLink.putLink("/src/dir", "/outside")
+            }
+        }
+        val linkRes = moveEntries(srcLink, listOf("/src/dir"), dstLink, "/dst", { ConflictChoice.Replace }, {})
+        assertNotNull(linkRes.failure)
+        assertTrue(srcLink.recursiveDeleteCalls.isEmpty())
+        assertEquals(FileKind.Link, srcLink.stat("/src/dir")!!.kind)
+        assertNotNull(srcLink.stat("/outside/keep.txt"))
+
+        // 3) Symlink target changed while conflict dialog is open.
+        val srcTarget = InMemoryFileSystem()
+        srcTarget.putLink("/src/lnk", "old-target")
+        val dstTarget = InMemoryFileSystem()
+        dstTarget.putFile("/dst/lnk", "existing")
+        val targetRes = moveEntries(
+            srcTarget,
+            listOf("/src/lnk"),
+            dstTarget,
+            "/dst",
+            {
+                srcTarget.putLink("/src/lnk", "new-target")
+                ConflictChoice.Replace
+            },
+            {},
+        )
+        assertNotNull(targetRes.failure)
+        assertEquals("new-target", srcTarget.stat("/src/lnk")!!.linkTarget)
+        assertEquals("existing", readMemoryFile(dstTarget, "/dst/lnk"))
+
+        // 4) Source disappears before cleanup.
+        val srcGone = InMemoryFileSystem()
+        srcGone.putFile("/src/a.txt", "data")
+        val dstGone = InMemoryFileSystem()
+        dstGone.putDir("/dst")
+        var deleted = false
+        srcGone.onAfterRead = { path ->
+            if (path == "/src/a.txt" && !deleted) {
+                deleted = true
+                (srcGone.root.children["src"] as InMemoryFileSystem.Node.Dir).children.remove("a.txt")
+            }
+        }
+        val goneRes = moveEntries(srcGone, listOf("/src/a.txt"), dstGone, "/dst", { ConflictChoice.Replace }, {})
+        assertEquals(FileFailure.NotFound, goneRes.failure)
+        assertEquals(0, goneRes.completed)
+    }
+
+    @Test
+    fun `same-tree copy fallback aborts safely on concurrent add and modification`() = runBlocking {
+        // Rename failure fallback with new file appearing after copy.
+        val fs = InMemoryFileSystem()
+        fs.putFile("/src/dir/a.txt", "old")
+        fs.putDir("/dst")
+        fs.failRenameOn = { _, _ -> FileFailure.Failed }
+        var added = false
+        fs.onAfterRead = { path ->
+            if (path == "/src/dir/a.txt" && !added) {
+                added = true
+                fs.putFile("/src/dir/new.txt", "created mid-move")
+            }
+        }
+        val fallbackRes = moveEntries(fs, listOf("/src/dir"), fs, "/dst", { ConflictChoice.Replace }, {})
+        assertNotNull(fallbackRes.failure)
+        assertEquals(0, fallbackRes.completed)
+        assertTrue(fs.recursiveDeleteCalls.isEmpty())
+        assertNotNull(fs.stat("/src/dir/new.txt"))
+        assertNotNull(fs.stat("/src/dir/a.txt"))
+
+        // Existing destination replacement with concurrent source edit during conflict dialog keeps destination intact.
+        val fs2 = InMemoryFileSystem()
+        fs2.putFile("/src/doc.txt", "old")
+        fs2.putFile("/dst/doc.txt/keep.txt", "dest-keep")
+        val replaceRes = moveEntries(
+            fs2,
+            listOf("/src/doc.txt"),
+            fs2,
+            "/dst",
+            {
+                fs2.putFile("/src/doc.txt", "NEWER-CONTENT")
+                ConflictChoice.Replace
+            },
+            {},
+        )
+        assertNotNull(replaceRes.failure)
+        assertEquals(0, replaceRes.completed)
+        assertEquals("NEWER-CONTENT", readMemoryFile(fs2, "/src/doc.txt"))
+        assertEquals("dest-keep", readMemoryFile(fs2, "/dst/doc.txt/keep.txt"))
+        assertTrue(fs2.recursiveDeleteCalls.isEmpty())
+    }
+
+    @Test
+    fun `move cleanup rejects new Other entry and propagates cancellation and remove failures`() = runBlocking {
+        // 1) New FileKind.Other added after copy blocks cleanup.
+        val srcOther = InMemoryFileSystem()
+        srcOther.putFile("/src/dir/a.txt", "data")
+        val dstOther = InMemoryFileSystem()
+        dstOther.putDir("/dst")
+        var addedOther = false
+        srcOther.onAfterRead = { path ->
+            if (path == "/src/dir/a.txt" && !addedOther) {
+                addedOther = true
+                srcOther.putOther("/src/dir/fifo")
+            }
+        }
+        val otherRes = moveEntries(srcOther, listOf("/src/dir"), dstOther, "/dst", { ConflictChoice.Replace }, {})
+        assertNotNull(otherRes.failure)
+        assertNotNull(srcOther.stat("/src/dir/fifo"))
+        assertTrue(srcOther.recursiveDeleteCalls.isEmpty())
+
+        // 2) Cancellation during cleanup propagates and stops deleting remaining entries.
+        val srcCancel = InMemoryFileSystem()
+        srcCancel.putFile("/src/dir/a.txt", "aaa")
+        srcCancel.putFile("/src/dir/b.txt", "bbb")
+        val dstCancel = InMemoryFileSystem()
+        dstCancel.putDir("/dst")
+        srcCancel.onBeforeRemoveFile = { path ->
+            if (path == "/src/dir/b.txt") throw CancellationException("cancelled in cleanup")
+        }
+        var cancelled = false
+        try {
+            moveEntries(srcCancel, listOf("/src/dir"), dstCancel, "/dst", { ConflictChoice.Replace }, {})
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
+        assertNotNull(srcCancel.stat("/src/dir/b.txt"))
+        assertNotNull(srcCancel.stat("/src/dir"))
+        assertEquals("aaa", readMemoryFile(dstCancel, "/dst/dir/a.txt"))
+        assertEquals("bbb", readMemoryFile(dstCancel, "/dst/dir/b.txt"))
+
+        // 3) Failure removing one entry stops before removing parent directory or next top-level.
+        val srcFail = InMemoryFileSystem()
+        srcFail.putFile("/src/dir/a.txt", "aaa")
+        srcFail.putFile("/src/second.txt", "sss")
+        val dstFail = InMemoryFileSystem()
+        dstFail.putDir("/dst")
+        srcFail.failRemoveFileOn = { path ->
+            if (path == "/src/dir/a.txt") FileFailure.PermissionDenied else null
+        }
+        val failRes = moveEntries(srcFail, listOf("/src/dir", "/src/second.txt"), dstFail, "/dst", { ConflictChoice.Replace }, {})
+        assertEquals(FileFailure.PermissionDenied, failRes.failure)
+        assertEquals(0, failRes.completed)
+        assertNotNull(srcFail.stat("/src/dir/a.txt"))
+        assertNotNull(srcFail.stat("/src/dir"))
+        assertNotNull(srcFail.stat("/src/second.txt"))
+        assertTrue(srcFail.removeDirCalls.isEmpty())
+    }
+
+    @Test
+    fun `normal cross-tree and fallback moves use only single-entry cleanup`() = runBlocking {
+        val src = InMemoryFileSystem()
+        src.putFile("/src/dir/file.txt", "payload")
+        src.putDir("/src/dir/empty")
+        src.putLink("/src/dir/lnk", "../target")
+        val dst = InMemoryFileSystem()
+        dst.putDir("/dst")
+
+        val res = moveEntries(src, listOf("/src/dir"), dst, "/dst", { ConflictChoice.Replace }, {})
+        assertNull(res.failure)
+        assertEquals(1, res.completed)
+        assertTrue(src.recursiveDeleteCalls.isEmpty())
+        assertNull(src.stat("/src/dir"))
+        assertEquals("payload", readMemoryFile(dst, "/dst/dir/file.txt"))
+        assertNotNull(dst.stat("/dst/dir/empty"))
+        assertEquals("../target", dst.stat("/dst/dir/lnk")!!.linkTarget)
+
+        // Real LocalFileSystem cross-tree move regression + race check.
+        val srcDir = folder.newFolder("move-src")
+        val dstDir = folder.newFolder("move-dst")
+        File(srcDir, "tree/sub").mkdirs()
+        File(srcDir, "tree/sub/a.txt").writeText("hello")
+        File(srcDir, "tree/empty").mkdirs()
+        File(dstDir, "tree").mkdirs()
+        val localSrc = phoneStorageFileSystem(srcDir)
+        val localDst = phoneStorageFileSystem(dstDir)
+
+        val localRace = moveEntries(
+            localSrc,
+            listOf("/sdcard/tree"),
+            localDst,
+            "/sdcard",
+            {
+                File(srcDir, "tree/new.txt").writeText("keep me")
+                ConflictChoice.Replace
+            },
+            {},
+        )
+        assertNotNull(localRace.failure)
+        assertTrue(File(srcDir, "tree/new.txt").exists())
+        assertTrue(File(srcDir, "tree/sub/a.txt").exists())
+
+        File(srcDir, "tree/new.txt").delete()
+        val localOk = moveEntries(localSrc, listOf("/sdcard/tree"), localDst, "/sdcard", { ConflictChoice.Replace }, {})
+        assertNull(localOk.failure)
+        assertEquals(1, localOk.completed)
+        assertFalse(File(srcDir, "tree").exists())
+        assertEquals("hello", File(dstDir, "tree/sub/a.txt").readText())
+        assertTrue(File(dstDir, "tree/empty").isDirectory)
     }
 
     private suspend fun readMemoryFile(fs: FileSystem, path: String): String {

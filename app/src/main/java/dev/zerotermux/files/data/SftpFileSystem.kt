@@ -95,6 +95,65 @@ internal class SftpFileSystem(
         deleteNode(path, attrs.kind, name, onRemoved)
     }
 
+    override suspend fun removeFile(path: String, noFollowFrom: String?): Unit = runSftp {
+        verifyNoFollowChain(path, noFollowFrom)
+        val attrs = store.lstat(path)
+            ?: throw FileOperationException(FileFailure.NotFound, "not found: $path")
+        if (attrs.kind != SshFileKind.File && attrs.kind != SshFileKind.Link) {
+            throw FileOperationException(FileFailure.Failed, "not a regular file or link: $path")
+        }
+        store.remove(path)
+    }
+
+    override suspend fun removeEmptyDirectory(path: String, noFollowFrom: String?): Unit = runSftp {
+        if (path == "/") {
+            throw FileOperationException(FileFailure.MountPoint, "cannot remove root")
+        }
+        verifyNoFollowChain(path, noFollowFrom)
+        val attrs = store.lstat(path)
+            ?: throw FileOperationException(FileFailure.NotFound, "not found: $path")
+        if (attrs.kind != SshFileKind.Directory) {
+            throw FileOperationException(FileFailure.Failed, "not a directory: $path")
+        }
+        store.rmdir(path)
+    }
+
+    private suspend fun verifyNoFollowChain(path: String, noFollowFrom: String?) {
+        if (noFollowFrom == null) return
+        if (!path.startsWith("/") || !noFollowFrom.startsWith("/")) {
+            throw FileOperationException(FileFailure.Failed, "invalid path for no-follow check")
+        }
+        val cleanPath = path.trimEnd('/').ifEmpty { "/" }
+        val cleanPrefix = noFollowFrom.trimEnd('/').ifEmpty { "/" }
+        val boundary = if (cleanPrefix == "/") "/" else "$cleanPrefix/"
+        if (cleanPath != cleanPrefix && !cleanPath.startsWith(boundary)) {
+            throw FileOperationException(
+                FileFailure.Failed,
+                "path $path is outside no-follow boundary $noFollowFrom",
+            )
+        }
+        if (cleanPath == cleanPrefix) return
+        val relative = if (cleanPrefix == "/") cleanPath.removePrefix("/") else cleanPath.removePrefix(boundary)
+        val segments = relative.split('/').filter { it.isNotEmpty() }
+        if (segments.any { it == "." || it == ".." }) {
+            throw FileOperationException(FileFailure.Failed, "invalid segment in path: $path")
+        }
+        var current = cleanPrefix
+        val prefixAttrs = store.lstat(current)
+            ?: throw FileOperationException(FileFailure.NotFound, "not found: $current")
+        if (prefixAttrs.kind != SshFileKind.Directory) {
+            throw FileOperationException(FileFailure.Failed, "not a real directory: $current")
+        }
+        for (i in 0 until segments.lastIndex) {
+            current = childPath(current, segments[i])
+            val attrs = store.lstat(current)
+                ?: throw FileOperationException(FileFailure.NotFound, "not found: $current")
+            if (attrs.kind != SshFileKind.Directory) {
+                throw FileOperationException(FileFailure.Failed, "not a real directory: $current")
+            }
+        }
+    }
+
     override suspend fun makeLink(path: String, target: String): Unit = runSftp {
         try {
             store.symlink(path, target)

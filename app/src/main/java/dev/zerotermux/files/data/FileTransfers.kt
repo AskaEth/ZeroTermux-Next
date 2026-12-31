@@ -7,6 +7,7 @@ import dev.zerotermux.files.FileKind
 import dev.zerotermux.files.FileOperationException
 import dev.zerotermux.files.TransferProgress
 import dev.zerotermux.files.TransferResult
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -20,6 +21,18 @@ private class PlannedNode(
     val totalBytes: Long,
     /** Whether the subtree holds [FileKind.Other] entries, which no [FileSystem] can recreate. */
     val hasUncopyable: Boolean,
+)
+
+/**
+ * Receipt for one planned entry whose copy to the destination finished cleanly. Move source
+ * cleanup walks only these receipts (never re-scanning the source tree to decide what to delete)
+ * and verifies each entry against its recorded snapshot and digest before single-entry removal.
+ */
+private class CopiedEntry(
+    val node: PlannedNode,
+    val copiedBytes: Long?,
+    val copiedSha256: ByteArray?,
+    val children: List<CopiedEntry> = emptyList(),
 )
 
 private class ProgressThrottle(
@@ -224,8 +237,13 @@ private suspend fun moveSameTree(
                 continue
             }
             try {
-                copyNode(fs, topNode, fs, destPath, existingDest, state)
-                fs.delete(entry.path)
+                verifyPlannedSubtree(fs, topNode)
+                val receipt = copyNode(fs, topNode, fs, destPath, existingDest, state, recordReceipt = true)
+                    ?: throw NamedTransferException(FileFailure.Failed, entry.name)
+                cleanCopiedSource(fs, receipt)
+            } catch (e: NamedTransferException) {
+                state.emit(e.entryName, force = true)
+                return TransferResult(completed, skipped, e.failure, e.entryName)
             } catch (e: FileOperationException) {
                 state.emit(entry.name, force = true)
                 return TransferResult(completed, skipped, e.failure, entry.name)
@@ -257,8 +275,13 @@ private suspend fun moveSameTree(
             state.emit(entry.name)
         } else {
             try {
-                copyNode(fs, topNode, fs, destPath, null, state)
-                fs.delete(entry.path)
+                verifyPlannedSubtree(fs, topNode)
+                val receipt = copyNode(fs, topNode, fs, destPath, null, state, recordReceipt = true)
+                    ?: throw NamedTransferException(FileFailure.Failed, entry.name)
+                cleanCopiedSource(fs, receipt)
+            } catch (e: NamedTransferException) {
+                state.emit(e.entryName, force = true)
+                return TransferResult(completed, skipped, e.failure, e.entryName)
             } catch (e: FileOperationException) {
                 state.emit(entry.name, force = true)
                 return TransferResult(completed, skipped, e.failure, entry.name)
@@ -278,7 +301,7 @@ private suspend fun moveCrossTree(
     conflict: suspend (FileEntry) -> ConflictChoice,
     state: TransferState,
 ): TransferResult {
-    val copiedSources = mutableListOf<PlannedNode>()
+    val copiedSources = mutableListOf<CopiedEntry>()
     var skipped = 0
     for (topNode in nodes) {
         currentCoroutineContext().ensureActive()
@@ -291,26 +314,33 @@ private suspend fun moveCrossTree(
             state.emit(topNode.entry.name)
             continue
         }
-        val outcome = try {
-            copyTopLevel(source, topNode, target, directory, conflict, state)
-        } catch (e: FileOperationException) {
+        val receipt = try {
+            copyTopLevelForMove(source, topNode, target, directory, conflict, state)
+        } catch (e: NamedTransferException) {
             // Do not delete any source entry unless every item copied cleanly.
+            state.emit(e.entryName, force = true)
+            return TransferResult(0, skipped, e.failure, e.entryName)
+        } catch (e: FileOperationException) {
             state.emit(topNode.entry.name, force = true)
             return TransferResult(0, skipped, e.failure, e.failedNameOr(topNode.entry.name))
         }
-        when (outcome) {
-            TopLevelOutcome.Copied -> copiedSources.add(topNode)
-            TopLevelOutcome.Skipped -> skipped++
+        if (receipt == null) {
+            skipped++
+        } else {
+            copiedSources.add(receipt)
         }
     }
     var completed = 0
-    for (topNode in copiedSources) {
+    for (receipt in copiedSources) {
         currentCoroutineContext().ensureActive()
         try {
-            source.delete(topNode.entry.path)
+            cleanCopiedSource(source, receipt)
+        } catch (e: NamedTransferException) {
+            state.emit(e.entryName, force = true)
+            return TransferResult(completed, skipped, e.failure, e.entryName)
         } catch (e: FileOperationException) {
-            state.emit(topNode.entry.name, force = true)
-            return TransferResult(completed, skipped, e.failure, topNode.entry.name)
+            state.emit(receipt.node.entry.name, force = true)
+            return TransferResult(completed, skipped, e.failure, e.failedNameOr(receipt.node.entry.name))
         }
         completed++
     }
@@ -344,8 +374,37 @@ private suspend fun copyTopLevel(
             return TopLevelOutcome.Skipped
         }
     }
-    copyNode(source, topNode, target, destPath, existingDest, state)
+    copyNode(source, topNode, target, destPath, existingDest, state, recordReceipt = false)
     return TopLevelOutcome.Copied
+}
+
+private suspend fun copyTopLevelForMove(
+    source: FileSystem,
+    topNode: PlannedNode,
+    target: FileSystem,
+    directory: String,
+    conflict: suspend (FileEntry) -> ConflictChoice,
+    state: TransferState,
+): CopiedEntry? {
+    val entry = topNode.entry
+    if (entry.kind == FileKind.Other) {
+        state.doneItems += topNode.totalItems
+        state.emit(entry.name)
+        return null
+    }
+    val destPath = childPath(directory, entry.name)
+    val existingDest = target.stat(destPath)
+    if (existingDest != null && conflict(entry) == ConflictChoice.Skip) {
+        state.doneItems += topNode.totalItems
+        state.doneBytes += topNode.totalBytes
+        state.emit(entry.name)
+        return null
+    }
+    // Check the source tree after waiting on conflict so concurrent changes abort before we
+    // touch or replace an existing destination entry.
+    verifyPlannedSubtree(source, topNode)
+    return copyNode(source, topNode, target, destPath, existingDest, state, recordReceipt = true)
+        ?: throw NamedTransferException(FileFailure.Failed, entry.name)
 }
 
 private suspend fun copyNode(
@@ -355,13 +414,18 @@ private suspend fun copyNode(
     destPath: String,
     existingDest: FileEntry?,
     state: TransferState,
-) {
+    recordReceipt: Boolean,
+): CopiedEntry? {
     currentCoroutineContext().ensureActive()
     val entry = node.entry
-    when (entry.kind) {
+    return when (entry.kind) {
         FileKind.Other -> {
+            if (recordReceipt) {
+                throw NamedTransferException(FileFailure.Failed, entry.name)
+            }
             state.doneItems++
             state.emit(entry.name)
+            null
         }
         FileKind.Link -> {
             if (existingDest != null) {
@@ -370,20 +434,48 @@ private suspend fun copyNode(
             target.makeLink(destPath, entry.linkTarget ?: "")
             state.doneItems++
             state.emit(entry.name)
+            if (recordReceipt) {
+                CopiedEntry(node = node, copiedBytes = null, copiedSha256 = null)
+            } else {
+                null
+            }
         }
         FileKind.File -> {
             if (existingDest != null && (existingDest.kind == FileKind.Directory || existingDest.kind == FileKind.Link)) {
                 target.delete(destPath)
             }
+            val digest = if (recordReceipt) MessageDigest.getInstance("SHA-256") else null
+            var bytesCopied = 0L
             target.write(destPath, executable = entry.executable) { writeChunk ->
-                source.read(entry.path) { bytes, len ->
+                bytesCopied = 0L
+                digest?.reset()
+                val readTotal = source.read(entry.path) { bytes, len ->
+                    if (len > 0) {
+                        digest?.update(bytes, 0, len)
+                        bytesCopied += len
+                    }
                     writeChunk(bytes, len)
                     state.doneBytes += len
                     state.emit(entry.name)
                 }
+                if (recordReceipt && readTotal != bytesCopied) {
+                    throw NamedTransferException(FileFailure.Failed, entry.name)
+                }
+                if (recordReceipt && entry.sizeBytes != null && readTotal != entry.sizeBytes) {
+                    throw NamedTransferException(FileFailure.Failed, entry.name)
+                }
             }
             state.doneItems++
             state.emit(entry.name)
+            if (recordReceipt) {
+                CopiedEntry(
+                    node = node,
+                    copiedBytes = bytesCopied,
+                    copiedSha256 = digest!!.digest(),
+                )
+            } else {
+                null
+            }
         }
         FileKind.Directory -> {
             if (existingDest == null) {
@@ -394,12 +486,180 @@ private suspend fun copyNode(
             }
             state.doneItems++
             state.emit(entry.name)
+            val copiedChildren = if (recordReceipt) ArrayList<CopiedEntry>(node.children.size) else null
             for (child in node.children) {
                 val subDest = childPath(destPath, child.entry.name)
                 val subExisting = target.stat(subDest)
-                copyNode(source, child, target, subDest, subExisting, state)
+                val childReceipt = copyNode(source, child, target, subDest, subExisting, state, recordReceipt)
+                if (copiedChildren != null) {
+                    copiedChildren.add(
+                        childReceipt ?: throw NamedTransferException(FileFailure.Failed, child.entry.name),
+                    )
+                }
+            }
+            if (copiedChildren != null) {
+                CopiedEntry(
+                    node = node,
+                    copiedBytes = null,
+                    copiedSha256 = null,
+                    children = copiedChildren,
+                )
+            } else {
+                null
             }
         }
+    }
+}
+
+private suspend fun verifyPlannedSubtree(source: FileSystem, node: PlannedNode) {
+    val entry = node.entry
+    val expectedNames = if (entry.kind == FileKind.Directory) {
+        node.children.mapTo(HashSet(node.children.size)) { it.entry.name }
+    } else {
+        null
+    }
+    verifyTreeMatchesSnapshot(source, entry, expectedNames) {
+        for (child in node.children) {
+            verifyPlannedSubtree(source, child)
+        }
+    }
+}
+
+private suspend fun verifyCopiedStructure(source: FileSystem, receipt: CopiedEntry) {
+    val entry = receipt.node.entry
+    val expectedNames = if (entry.kind == FileKind.Directory) {
+        receipt.children.mapTo(HashSet(receipt.children.size)) { it.node.entry.name }
+    } else {
+        null
+    }
+    verifyTreeMatchesSnapshot(source, entry, expectedNames) {
+        for (child in receipt.children) {
+            verifyCopiedStructure(source, child)
+        }
+    }
+}
+
+private suspend fun verifyTreeMatchesSnapshot(
+    source: FileSystem,
+    entry: FileEntry,
+    expectedChildNames: Set<String>?,
+    verifyChildren: suspend () -> Unit,
+) {
+    currentCoroutineContext().ensureActive()
+    val current = source.stat(entry.path)
+        ?: throw NamedTransferException(FileFailure.NotFound, entry.name)
+    verifyEntrySnapshot(current, entry)
+    if (entry.kind == FileKind.Directory) {
+        val liveChildren = source.list(entry.path)
+        val liveNames = liveChildren.mapTo(HashSet(liveChildren.size)) { it.name }
+        val expected = expectedChildNames ?: emptySet()
+        if (liveChildren.size != liveNames.size || liveNames != expected) {
+            throw NamedTransferException(FileFailure.Failed, entry.name)
+        }
+        verifyChildren()
+    }
+}
+
+private fun verifyEntrySnapshot(current: FileEntry, expected: FileEntry) {
+    if (current.mountPoint) {
+        throw NamedTransferException(FileFailure.MountPoint, expected.name)
+    }
+    if (current.kind != expected.kind) {
+        throw NamedTransferException(FileFailure.Failed, expected.name)
+    }
+    when (expected.kind) {
+        FileKind.Other -> throw NamedTransferException(FileFailure.Failed, expected.name)
+        FileKind.Link -> {
+            if (current.linkTarget != expected.linkTarget) {
+                throw NamedTransferException(FileFailure.Failed, expected.name)
+            }
+        }
+        FileKind.File -> {
+            if (current.sizeBytes != expected.sizeBytes ||
+                current.modifiedAt != expected.modifiedAt ||
+                current.executable != expected.executable
+            ) {
+                throw NamedTransferException(FileFailure.Failed, expected.name)
+            }
+        }
+        FileKind.Directory -> Unit
+    }
+}
+
+/**
+ * Deletes only the entries recorded in [receipt], never via recursive [FileSystem.delete].
+ * First verifies the whole directory structure matches the receipts so newly added entries stop
+ * cleanup before anything is removed; then deletes bottom-up, re-checking each file's digest
+ * immediately before [FileSystem.removeFile] and removing directories only via
+ * [FileSystem.removeEmptyDirectory].
+ */
+private suspend fun cleanCopiedSource(source: FileSystem, receipt: CopiedEntry) {
+    verifyCopiedStructure(source, receipt)
+    removeCopiedSubtree(source, receipt, noFollowFrom = receipt.node.entry.path)
+}
+
+private suspend fun removeCopiedSubtree(
+    source: FileSystem,
+    receipt: CopiedEntry,
+    noFollowFrom: String,
+) {
+    currentCoroutineContext().ensureActive()
+    val entry = receipt.node.entry
+    when (entry.kind) {
+        FileKind.Other -> throw NamedTransferException(FileFailure.Failed, entry.name)
+        FileKind.Link -> {
+            val current = source.stat(entry.path)
+                ?: throw NamedTransferException(FileFailure.NotFound, entry.name)
+            verifyEntrySnapshot(current, entry)
+            source.removeFile(entry.path, noFollowFrom = noFollowFrom)
+        }
+        FileKind.File -> {
+            verifyFileMatchesCopied(source, receipt)
+            source.removeFile(entry.path, noFollowFrom = noFollowFrom)
+        }
+        FileKind.Directory -> {
+            for (child in receipt.children) {
+                removeCopiedSubtree(source, child, noFollowFrom = noFollowFrom)
+            }
+            currentCoroutineContext().ensureActive()
+            val current = source.stat(entry.path)
+                ?: throw NamedTransferException(FileFailure.NotFound, entry.name)
+            verifyEntrySnapshot(current, entry)
+            source.removeEmptyDirectory(entry.path, noFollowFrom = noFollowFrom)
+        }
+    }
+}
+
+private suspend fun verifyFileMatchesCopied(source: FileSystem, receipt: CopiedEntry) {
+    currentCoroutineContext().ensureActive()
+    val entry = receipt.node.entry
+    val expectedBytes = receipt.copiedBytes
+        ?: throw NamedTransferException(FileFailure.Failed, entry.name)
+    val expectedDigest = receipt.copiedSha256
+        ?: throw NamedTransferException(FileFailure.Failed, entry.name)
+    val current = source.stat(entry.path)
+        ?: throw NamedTransferException(FileFailure.NotFound, entry.name)
+    verifyEntrySnapshot(current, entry)
+    if (current.sizeBytes != null && current.sizeBytes != expectedBytes) {
+        throw NamedTransferException(FileFailure.Failed, entry.name)
+    }
+    val digest = MessageDigest.getInstance("SHA-256")
+    var actualBytes = 0L
+    val readTotal = source.read(entry.path) { bytes, len ->
+        currentCoroutineContext().ensureActive()
+        if (len > 0) {
+            actualBytes += len
+            if (actualBytes > expectedBytes) {
+                throw NamedTransferException(FileFailure.Failed, entry.name)
+            }
+            digest.update(bytes, 0, len)
+        }
+    }
+    if (readTotal != expectedBytes || actualBytes != expectedBytes) {
+        throw NamedTransferException(FileFailure.Failed, entry.name)
+    }
+    if (!digest.digest().contentEquals(expectedDigest)) {
+        throw NamedTransferException(FileFailure.Failed, entry.name)
     }
 }
 
