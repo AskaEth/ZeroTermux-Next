@@ -1828,6 +1828,55 @@ class PluginScriptTest {
         }
     }
 
+    /**
+     * Reaches the runner's private batch signal entry by reflection: widening its
+     * visibility for a test would expose an implementation detail no caller needs.
+     */
+    private fun signalBatch(pids: List<Long>, signal: Int, groups: List<Long> = emptyList()) {
+        PluginScriptRunner::class.java
+            .getDeclaredMethod(
+                "signal",
+                Collection::class.java,
+                Int::class.javaPrimitiveType,
+                Collection::class.java,
+            )
+            .apply { isAccessible = true }
+            .invoke(PluginScriptRunner, pids, signal, groups)
+    }
+
+    @Test
+    fun signalUsesOneCallbackForTheWholeBatch() {
+        // Regression for ZeroTermuxDev/ZeroTermux-Next#12: a batch must go out through
+        // the sendSignal installed when signal() started. Reading the var per target
+        // let a test rule restore the device callback mid-batch, splitting one batch
+        // across two senders.
+        val delivered = mutableListOf<String>()
+        val previous = PluginScriptRunner.sendSignal
+        try {
+            val callbackB: (Int, Int) -> Unit = { pid, signal -> delivered += "B:$pid:$signal" }
+            var swapped = false
+            PluginScriptRunner.sendSignal = { pid, signal ->
+                delivered += "A:$pid:$signal"
+                if (!swapped) {
+                    swapped = true
+                    PluginScriptRunner.sendSignal = callbackB
+                }
+            }
+            // Pids 101 and 102 plus group 103 (delivered as -103) form one batch; A
+            // swaps in B while handling the first target.
+            signalBatch(listOf(101L, 102L), 15, listOf(103L))
+            assertEquals(listOf("A:101:15", "A:102:15", "A:-103:15"), delivered)
+            // The next batch goes out under the callback that replaced A.
+            signalBatch(listOf(104L), 15)
+            assertEquals(
+                listOf("A:101:15", "A:102:15", "A:-103:15", "B:104:15"),
+                delivered,
+            )
+        } finally {
+            PluginScriptRunner.sendSignal = previous
+        }
+    }
+
     // endregion
 
     // region response fields and persistent calls
