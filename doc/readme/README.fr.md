@@ -27,7 +27,7 @@
 
 ## Installation et prérequis
 
-La version 1.0.0 est la dernière version stable ; le développement continue.
+La version 1.1.1 est la dernière version stable ; le développement continue.
 
 - **Android** : 8.0 (API 26) ou supérieur
 - **Architectures** : `arm64-v8a`
