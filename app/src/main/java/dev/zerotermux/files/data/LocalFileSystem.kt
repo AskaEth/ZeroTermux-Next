@@ -97,6 +97,19 @@ internal class LocalFileSystem(
         readEntry(hostPath, normalized, name)
     }
 
+    override suspend fun entryIdentity(path: String): Any? = withContext(Dispatchers.IO) {
+        val normalized = normalizeDisplayPath(path) ?: return@withContext null
+        if (normalized in virtualDirectories) return@withContext null
+        val hostPath = resolveExisting(normalized, followLastSymlink = false) ?: return@withContext null
+        try {
+            Files.readAttributes(hostPath, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS).fileKey()
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
     override suspend fun makeDirectory(path: String) = withContext(Dispatchers.IO) {
         requireNotBusy()
         val normalized = normalizeDisplayPath(path)

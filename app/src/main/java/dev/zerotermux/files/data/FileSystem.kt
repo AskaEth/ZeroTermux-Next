@@ -26,6 +26,12 @@ internal interface FileSystem {
     /** The entry at [path] itself (a link is reported as a link), or null when nothing is there. */
     suspend fun stat(path: String): FileEntry?
 
+    /**
+     * Opaque identity token for the entry at [path] itself (links not followed), such as a
+     * device/inode key when the tree exposes one, or null when unavailable.
+     */
+    suspend fun entryIdentity(path: String): Any? = null
+
     /** Creates one directory; its parent must exist and [path] must not. */
     suspend fun makeDirectory(path: String)
 

@@ -32,15 +32,20 @@ class FileTransfersTest {
         override val top: String = "/",
         private val startPath: String = "/",
     ) : FileSystem {
-        sealed class Node {
+        sealed class Node(val id: Long) {
             abstract val name: String
-            class Dir(override var name: String, val children: LinkedHashMap<String, Node> = linkedMapOf(), var mountPoint: Boolean = false) : Node()
-            class RegularFile(override var name: String, var content: ByteArray, var executable: Boolean, var mountPoint: Boolean = false) : Node()
-            class Symlink(override var name: String, var target: String, var linkToDirectory: Boolean = false, var mountPoint: Boolean = false) : Node()
-            class Other(override var name: String, var mountPoint: Boolean = false) : Node()
+            class Dir(id: Long, override var name: String, val children: LinkedHashMap<String, Node> = linkedMapOf(), var mountPoint: Boolean = false) : Node(id)
+            class RegularFile(id: Long, override var name: String, var content: ByteArray, var executable: Boolean, var mountPoint: Boolean = false) : Node(id)
+            class Symlink(id: Long, override var name: String, var target: String, var linkToDirectory: Boolean = false, var mountPoint: Boolean = false) : Node(id)
+            class Other(id: Long, override var name: String, var mountPoint: Boolean = false) : Node(id)
         }
 
-        val root = Node.Dir("")
+        private var nextNodeId = 1L
+        private fun allocateId(): Long = nextNodeId++
+
+        val root = Node.Dir(allocateId(), "")
+        var exposeIdentity: Boolean = true
+        var dropExecutableOnWrite: Boolean = false
         var failWriteOn: ((String) -> FileFailure?)? = null
         var failRenameOn: ((String, String) -> FileFailure?)? = null
         var failDeleteOn: ((String) -> FileFailure?)? = null
@@ -49,7 +54,9 @@ class FileTransfersTest {
         var onBeforeRemoveFile: ((String) -> Unit)? = null
         var onBeforeRemoveDir: ((String) -> Unit)? = null
         var onAfterRead: ((String) -> Unit)? = null
+        var onAfterReadCount: ((String, Int) -> Unit)? = null
         var cancelWriteOn: ((String) -> Boolean)? = null
+        val readCounts = mutableMapOf<String, Int>()
         val activeTempWrites = mutableSetOf<String>()
         val recursiveDeleteCalls = mutableListOf<String>()
         val removeFileCalls = mutableListOf<String>()
@@ -69,6 +76,12 @@ class FileTransfersTest {
             return toEntry(path, node)
         }
 
+        override suspend fun entryIdentity(path: String): Any? {
+            if (!exposeIdentity) return null
+            if (path == "/") return root.id
+            return resolveNode(path)?.id
+        }
+
         override suspend fun makeDirectory(path: String) {
             val parent = parentPath(path)
             val name = path.substringAfterLast('/')
@@ -77,7 +90,7 @@ class FileTransfersTest {
             if (name in parentNode.children) {
                 throw FileOperationException(FileFailure.AlreadyExists, "Exists: $path")
             }
-            parentNode.children[name] = Node.Dir(name)
+            parentNode.children[name] = Node.Dir(allocateId(), name)
         }
 
         override suspend fun rename(path: String, target: String) {
@@ -187,21 +200,25 @@ class FileTransfersTest {
             if (name in parent.children) {
                 throw FileOperationException(FileFailure.AlreadyExists, "Exists: $path")
             }
-            parent.children[name] = Node.Symlink(name, target)
+            parent.children[name] = Node.Symlink(allocateId(), name, target)
         }
 
         override suspend fun read(path: String, sink: suspend (ByteArray, Int) -> Unit): Long {
             val node = resolveNode(path) as? Node.RegularFile
                 ?: throw FileOperationException(FileFailure.NotFound, "Missing file: $path")
+            val contentSnapshot = node.content
             var offset = 0
-            while (offset < node.content.size) {
+            while (offset < contentSnapshot.size) {
                 currentCoroutineContext().ensureActive()
-                val chunk = minOf(8, node.content.size - offset)
-                sink(node.content.copyOfRange(offset, offset + chunk), chunk)
+                val chunk = minOf(8, contentSnapshot.size - offset)
+                sink(contentSnapshot.copyOfRange(offset, offset + chunk), chunk)
                 offset += chunk
             }
+            val count = (readCounts[path] ?: 0) + 1
+            readCounts[path] = count
             onAfterRead?.invoke(path)
-            return node.content.size.toLong()
+            onAfterReadCount?.invoke(path, count)
+            return contentSnapshot.size.toLong()
         }
 
         override suspend fun write(
@@ -226,7 +243,8 @@ class FileTransfersTest {
                     }
                     out.write(bytes, 0, len)
                 }
-                parent.children[name] = Node.RegularFile(name, out.toByteArray(), executable)
+                val storedExecutable = if (dropExecutableOnWrite) false else executable
+                parent.children[name] = Node.RegularFile(allocateId(), name, out.toByteArray(), storedExecutable)
                 committed = true
             } finally {
                 if (!committed) {
@@ -246,7 +264,7 @@ class FileTransfersTest {
                     if (i == segments.lastIndex && mountPoint) existing.mountPoint = true
                     cur = existing
                 } else {
-                    val created = Node.Dir(seg, mountPoint = if (i == segments.lastIndex) mountPoint else false)
+                    val created = Node.Dir(allocateId(), seg, mountPoint = if (i == segments.lastIndex) mountPoint else false)
                     cur.children[seg] = created
                     cur = created
                 }
@@ -257,21 +275,26 @@ class FileTransfersTest {
             putDir(parentPath(path))
             val parent = resolveNode(parentPath(path)) as Node.Dir
             val name = path.substringAfterLast('/')
-            parent.children[name] = Node.RegularFile(name, text.toByteArray(), executable, mountPoint)
+            parent.children[name] = Node.RegularFile(allocateId(), name, text.toByteArray(), executable, mountPoint)
         }
 
         fun putLink(path: String, target: String) {
             putDir(parentPath(path))
             val parent = resolveNode(parentPath(path)) as Node.Dir
             val name = path.substringAfterLast('/')
-            parent.children[name] = Node.Symlink(name, target)
+            parent.children[name] = Node.Symlink(allocateId(), name, target)
         }
 
         fun putOther(path: String) {
             putDir(parentPath(path))
             val parent = resolveNode(parentPath(path)) as Node.Dir
             val name = path.substringAfterLast('/')
-            parent.children[name] = Node.Other(name)
+            parent.children[name] = Node.Other(allocateId(), name)
+        }
+
+        fun setFileExecutable(path: String, executable: Boolean) {
+            val node = resolveNode(path) as Node.RegularFile
+            node.executable = executable
         }
 
         private fun resolveNode(path: String): Node? {
@@ -990,6 +1013,335 @@ class FileTransfersTest {
         assertFalse(File(srcDir, "tree").exists())
         assertEquals("hello", File(dstDir, "tree/sub/a.txt").readText())
         assertTrue(File(dstDir, "tree/empty").isDirectory)
+    }
+
+    @Test
+    fun `move aborts when source is replaced before read 1 or read 2 returns`() = runBlocking {
+        for (exposeId in listOf(false, true)) {
+            for (readNumber in listOf(1, 2)) {
+                val src = InMemoryFileSystem().apply { exposeIdentity = exposeId }
+                src.putFile("/f", "OLD")
+                val dst = InMemoryFileSystem().apply { exposeIdentity = exposeId }
+                src.onAfterReadCount = { path, count ->
+                    if (count == readNumber) {
+                        src.putFile(path, "much longer replaced version")
+                    }
+                }
+                val res = moveEntries(src, listOf("/f"), dst, "/", { ConflictChoice.Replace }, {})
+                assertEquals("exposeId=$exposeId read=$readNumber", FileFailure.Failed, res.failure)
+                assertEquals("f", res.failedName)
+                assertEquals(0, res.completed)
+                assertTrue(src.removeFileCalls.isEmpty())
+                assertEquals(28L, src.stat("/f")?.sizeBytes)
+                assertEquals("much longer replaced version", readMemoryFile(src, "/f"))
+                if (readNumber == 1) {
+                    assertNull(dst.stat("/f"))
+                } else {
+                    assertEquals(3L, dst.stat("/f")?.sizeBytes)
+                }
+            }
+        }
+
+        // Same size, same mtime, and same content replaced with a new inode/identity during read 2.
+        val srcId = InMemoryFileSystem().apply { exposeIdentity = true }
+        srcId.putFile("/f", "OLD")
+        val dstId = InMemoryFileSystem().apply { exposeIdentity = true }
+        srcId.onAfterReadCount = { path, count ->
+            if (count == 2) {
+                srcId.putFile(path, "OLD")
+            }
+        }
+        val idRes = moveEntries(srcId, listOf("/f"), dstId, "/", { ConflictChoice.Replace }, {})
+        assertEquals(FileFailure.Failed, idRes.failure)
+        assertEquals(0, idRes.completed)
+        assertTrue(srcId.removeFileCalls.isEmpty())
+        assertNotNull(srcId.stat("/f"))
+    }
+
+    @Test
+    fun `move keeps source when copied destination disappears while waiting on later conflict`() = runBlocking {
+        val src = InMemoryFileSystem()
+        src.putFile("/a", "OLD")
+        src.putFile("/b", "TWO")
+        val dst = InMemoryFileSystem()
+        dst.putFile("/b", "EXISTING")
+
+        val res = moveEntries(
+            src,
+            listOf("/a", "/b"),
+            dst,
+            "/",
+            {
+                dst.delete("/a")
+                ConflictChoice.Skip
+            },
+            {},
+        )
+
+        assertEquals(FileFailure.NotFound, res.failure)
+        assertEquals("a", res.failedName)
+        assertEquals(0, res.completed)
+        assertEquals(1, res.skipped)
+        assertTrue(src.removeFileCalls.isEmpty())
+        assertEquals("OLD", readMemoryFile(src, "/a"))
+        assertNull(dst.stat("/a"))
+        assertEquals("TWO", readMemoryFile(src, "/b"))
+        assertEquals("EXISTING", readMemoryFile(dst, "/b"))
+    }
+
+    @Test
+    fun `move keeps source when destination file directory or link changes before cleanup`() = runBlocking {
+        // 1) Destination file rewritten with same size and mtime before cleanup.
+        val srcFile = InMemoryFileSystem().apply { exposeIdentity = false }
+        srcFile.putFile("/a", "OLD")
+        srcFile.putFile("/b", "TWO")
+        val dstFile = InMemoryFileSystem().apply { exposeIdentity = false }
+        dstFile.putFile("/b", "EXISTING")
+        val fileRes = moveEntries(
+            srcFile,
+            listOf("/a", "/b"),
+            dstFile,
+            "/",
+            {
+                dstFile.putFile("/a", "NEW")
+                ConflictChoice.Skip
+            },
+            {},
+        )
+        assertEquals(FileFailure.Failed, fileRes.failure)
+        assertEquals(0, fileRes.completed)
+        assertTrue(srcFile.removeFileCalls.isEmpty())
+        assertEquals("OLD", readMemoryFile(srcFile, "/a"))
+        assertEquals("NEW", readMemoryFile(dstFile, "/a"))
+
+        // 2) Destination file replaced while destination verification read is returning.
+        val srcDstRead = InMemoryFileSystem()
+        srcDstRead.putFile("/a", "OLD")
+        val dstDstRead = InMemoryFileSystem()
+        dstDstRead.onAfterReadCount = { path, count ->
+            if (path == "/a" && count == 1) {
+                dstDstRead.putFile("/a", "replaced destination payload")
+            }
+        }
+        val dstReadRes = moveEntries(srcDstRead, listOf("/a"), dstDstRead, "/", { ConflictChoice.Replace }, {})
+        assertEquals(FileFailure.Failed, dstReadRes.failure)
+        assertEquals(0, dstReadRes.completed)
+        assertTrue(srcDstRead.removeFileCalls.isEmpty())
+        assertEquals("OLD", readMemoryFile(srcDstRead, "/a"))
+        assertEquals("replaced destination payload", readMemoryFile(dstDstRead, "/a"))
+
+        // 3) Destination file replaced with a directory.
+        val srcKind = InMemoryFileSystem()
+        srcKind.putFile("/a", "OLD")
+        srcKind.putFile("/b", "TWO")
+        val dstKind = InMemoryFileSystem()
+        dstKind.putFile("/b", "EXISTING")
+        val kindRes = moveEntries(
+            srcKind,
+            listOf("/a", "/b"),
+            dstKind,
+            "/",
+            {
+                dstKind.delete("/a")
+                dstKind.putDir("/a")
+                ConflictChoice.Skip
+            },
+            {},
+        )
+        assertEquals(FileFailure.Failed, kindRes.failure)
+        assertTrue(srcKind.removeFileCalls.isEmpty())
+        assertEquals("OLD", readMemoryFile(srcKind, "/a"))
+
+        // 4) Destination symlink target changed before cleanup.
+        val srcLink = InMemoryFileSystem()
+        srcLink.putLink("/lnk", "old-target")
+        srcLink.putFile("/b", "TWO")
+        val dstLink = InMemoryFileSystem()
+        dstLink.putFile("/b", "EXISTING")
+        val linkRes = moveEntries(
+            srcLink,
+            listOf("/lnk", "/b"),
+            dstLink,
+            "/",
+            {
+                dstLink.putLink("/lnk", "new-target")
+                ConflictChoice.Skip
+            },
+            {},
+        )
+        assertEquals(FileFailure.Failed, linkRes.failure)
+        assertTrue(srcLink.removeFileCalls.isEmpty())
+        assertEquals("old-target", srcLink.stat("/lnk")?.linkTarget)
+        assertEquals("new-target", dstLink.stat("/lnk")?.linkTarget)
+
+        // 5) Destination directory loses a copied child before cleanup.
+        val srcDir = InMemoryFileSystem()
+        srcDir.putFile("/dir/child.txt", "data")
+        srcDir.putFile("/b", "TWO")
+        val dstDir = InMemoryFileSystem()
+        dstDir.putFile("/b", "EXISTING")
+        val dirChildRes = moveEntries(
+            srcDir,
+            listOf("/dir", "/b"),
+            dstDir,
+            "/",
+            {
+                dstDir.delete("/dir/child.txt")
+                ConflictChoice.Skip
+            },
+            {},
+        )
+        assertEquals(FileFailure.NotFound, dirChildRes.failure)
+        assertTrue(srcDir.removeFileCalls.isEmpty())
+        assertTrue(srcDir.removeDirCalls.isEmpty())
+        assertEquals("data", readMemoryFile(srcDir, "/dir/child.txt"))
+
+        // 6) Destination directory replaced by a new empty directory (identity changed).
+        val srcDirId = InMemoryFileSystem()
+        srcDirId.putDir("/empty")
+        srcDirId.putFile("/b", "TWO")
+        val dstDirId = InMemoryFileSystem()
+        dstDirId.putFile("/b", "EXISTING")
+        val dirIdRes = moveEntries(
+            srcDirId,
+            listOf("/empty", "/b"),
+            dstDirId,
+            "/",
+            {
+                dstDirId.delete("/empty")
+                dstDirId.putDir("/empty")
+                ConflictChoice.Skip
+            },
+            {},
+        )
+        assertEquals(FileFailure.Failed, dirIdRes.failure)
+        assertTrue(srcDirId.removeDirCalls.isEmpty())
+        assertNotNull(srcDirId.stat("/empty"))
+    }
+
+    @Test
+    fun `move supports empty files directory merge and executable bit quirks`() = runBlocking {
+        // Empty file moves cleanly.
+        val srcEmpty = InMemoryFileSystem()
+        srcEmpty.putFile("/empty.txt", "")
+        val dstEmpty = InMemoryFileSystem()
+        val okEmpty = moveEntries(srcEmpty, listOf("/empty.txt"), dstEmpty, "/", { ConflictChoice.Replace }, {})
+        assertNull(okEmpty.failure)
+        assertEquals(1, okEmpty.completed)
+        assertNull(srcEmpty.stat("/empty.txt"))
+        assertEquals(0L, dstEmpty.stat("/empty.txt")?.sizeBytes)
+
+        // Empty file replaced with non-empty data at destination aborts cleanup.
+        val srcEmptyChanged = InMemoryFileSystem()
+        srcEmptyChanged.putFile("/empty.txt", "")
+        srcEmptyChanged.putFile("/b", "TWO")
+        val dstEmptyChanged = InMemoryFileSystem()
+        dstEmptyChanged.putFile("/b", "EXISTING")
+        val changedEmpty = moveEntries(
+            srcEmptyChanged,
+            listOf("/empty.txt", "/b"),
+            dstEmptyChanged,
+            "/",
+            {
+                dstEmptyChanged.putFile("/empty.txt", "x")
+                ConflictChoice.Skip
+            },
+            {},
+        )
+        assertEquals(FileFailure.Failed, changedEmpty.failure)
+        assertTrue(srcEmptyChanged.removeFileCalls.isEmpty())
+        assertEquals(0L, srcEmptyChanged.stat("/empty.txt")?.sizeBytes)
+
+        // Merging a directory into an existing destination keeps unrelated target entries.
+        val srcMerge = InMemoryFileSystem()
+        srcMerge.putFile("/dir/new.txt", "new")
+        val dstMerge = InMemoryFileSystem()
+        dstMerge.putFile("/dir/keep.txt", "keep")
+        val mergeRes = moveEntries(srcMerge, listOf("/dir"), dstMerge, "/", { ConflictChoice.Replace }, {})
+        assertNull(mergeRes.failure)
+        assertEquals(1, mergeRes.completed)
+        assertNull(srcMerge.stat("/dir"))
+        assertEquals("new", readMemoryFile(dstMerge, "/dir/new.txt"))
+        assertEquals("keep", readMemoryFile(dstMerge, "/dir/keep.txt"))
+
+        // Target filesystem that preserves executable bit: chmod before cleanup aborts removal.
+        val srcExec = InMemoryFileSystem()
+        srcExec.putFile("/run.sh", "#!/bin/sh\n", executable = true)
+        srcExec.putFile("/b", "TWO")
+        val dstExec = InMemoryFileSystem()
+        dstExec.putFile("/b", "EXISTING")
+        val execChanged = moveEntries(
+            srcExec,
+            listOf("/run.sh", "/b"),
+            dstExec,
+            "/",
+            {
+                dstExec.setFileExecutable("/run.sh", false)
+                ConflictChoice.Skip
+            },
+            {},
+        )
+        assertEquals(FileFailure.Failed, execChanged.failure)
+        assertTrue(srcExec.removeFileCalls.isEmpty())
+        assertTrue(srcExec.stat("/run.sh")!!.executable)
+
+        // Target filesystem that does not keep executable bit still moves cleanly.
+        val srcDrop = InMemoryFileSystem()
+        srcDrop.putFile("/run.sh", "#!/bin/sh\n", executable = true)
+        val dstDrop = InMemoryFileSystem().apply { dropExecutableOnWrite = true }
+        val dropRes = moveEntries(srcDrop, listOf("/run.sh"), dstDrop, "/", { ConflictChoice.Replace }, {})
+        assertNull(dropRes.failure)
+        assertEquals(1, dropRes.completed)
+        assertNull(srcDrop.stat("/run.sh"))
+        assertFalse(dstDrop.stat("/run.sh")!!.executable)
+    }
+
+    @Test
+    fun `move propagates cancellation during destination check and keeps local source when target vanishes`() = runBlocking {
+        // Cancellation while verifying destination file propagates without deleting source.
+        val srcCancel = InMemoryFileSystem()
+        srcCancel.putFile("/a", "OLD")
+        val dstCancel = InMemoryFileSystem()
+        dstCancel.onAfterReadCount = { path, count ->
+            if (path == "/a" && count == 1) {
+                throw CancellationException("cancelled verifying destination")
+            }
+        }
+        var cancelled = false
+        try {
+            moveEntries(srcCancel, listOf("/a"), dstCancel, "/", { ConflictChoice.Replace }, {})
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
+        assertTrue(srcCancel.removeFileCalls.isEmpty())
+        assertEquals("OLD", readMemoryFile(srcCancel, "/a"))
+
+        // Real LocalFileSystem batch move: destination /a removed while waiting on /b conflict.
+        val srcDir = folder.newFolder("local-batch-src")
+        val dstDir = folder.newFolder("local-batch-dst")
+        File(srcDir, "a").writeText("OLD")
+        File(srcDir, "b").writeText("TWO")
+        File(dstDir, "b").writeText("EXISTING")
+        val localSrc = phoneStorageFileSystem(srcDir)
+        val localDst = phoneStorageFileSystem(dstDir)
+        val localRes = moveEntries(
+            localSrc,
+            listOf("/sdcard/a", "/sdcard/b"),
+            localDst,
+            "/sdcard",
+            {
+                File(dstDir, "a").delete()
+                ConflictChoice.Skip
+            },
+            {},
+        )
+        assertEquals(FileFailure.NotFound, localRes.failure)
+        assertEquals("a", localRes.failedName)
+        assertEquals(0, localRes.completed)
+        assertEquals(1, localRes.skipped)
+        assertEquals("OLD", File(srcDir, "a").readText())
+        assertFalse(File(dstDir, "a").exists())
     }
 
     private suspend fun readMemoryFile(fs: FileSystem, path: String): String {
