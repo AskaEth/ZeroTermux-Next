@@ -10,11 +10,12 @@ there is work to do there:
   the removed-link bookkeeping may have something to forget, and
   unconditionally for rmdir(2).
 
-- fake_id0 answers the chmod(2) family itself at the enter stage
-  when it runs as the fake root and only asks for the exit stop
-  when the target isn't owned by the host user, the only case the
-  exit stage still patches; the fchown(2) family does its id swap
-  at enter and is answered there too.
+- fake_id0 answers the fchown(2) family at the enter stage when it
+  runs as the fake root: its id swap and permission handling happen
+  there.  The chmod(2) family keeps its exit stop: on Android SELinux
+  can deny chmod(2) on a file owned by the host user (for example
+  /dev/pts/N), and only the exit stage turns that EACCES back into a
+  success for the fake root.
 
 - rename(2) and renameat(2) ask for the exit stop only when
   oldpath is the tracee's virtual current working directory or
@@ -22,8 +23,9 @@ there is work to do there:
 
 - wait4(2) and waitpid(2) don't filter the exit stop anymore;
   the enter stage asks for it when the tracee actually waits.
+
 diff --git a/src/extension/fake_id0/fake_id0.c b/src/extension/fake_id0/fake_id0.c
-index 05d4a15..53a03af 100644
+index 05d4a15..ceda027 100644
 --- a/src/extension/fake_id0/fake_id0.c
 +++ b/src/extension/fake_id0/fake_id0.c
 @@ -56,6 +56,7 @@
@@ -42,118 +44,24 @@ index 05d4a15..53a03af 100644
  #endif
  
  /**
-@@ -361,17 +361,17 @@ static FilteredSysnum filtered_sysnums[] = {
- 	{ PR_utimensat,		FILTER_SYSEXIT },
- #endif
- 	{ PR_capset,		FILTER_SYSEXIT },
--	{ PR_chmod,		FILTER_SYSEXIT },
-+	{ PR_chmod,		0 },
- 	{ PR_chown,		FILTER_SYSEXIT },
- 	{ PR_chown32,		FILTER_SYSEXIT },
- 	{ PR_chroot,		FILTER_SYSEXIT },
- 	{ PR_execve,		FILTER_SYSEXIT },
--	{ PR_fchmod,		FILTER_SYSEXIT },
--	{ PR_fchmodat,		FILTER_SYSEXIT },
--	{ PR_fchmodat2,		FILTER_SYSEXIT },
+@@ -369,9 +369,9 @@ static FilteredSysnum filtered_sysnums[] = {
+ 	{ PR_fchmod,		FILTER_SYSEXIT },
+ 	{ PR_fchmodat,		FILTER_SYSEXIT },
+ 	{ PR_fchmodat2,		FILTER_SYSEXIT },
 -	{ PR_fchown,		FILTER_SYSEXIT },
 -	{ PR_fchown32,		FILTER_SYSEXIT },
 -	{ PR_fchownat,		FILTER_SYSEXIT },
-+	{ PR_fchmod,		0 },
-+	{ PR_fchmodat,		0 },
-+	{ PR_fchmodat2,		0 },
 +	{ PR_fchown,		0 },
 +	{ PR_fchown32,		0 },
 +	{ PR_fchownat,		0 },
  	{ PR_fstat,		FILTER_SYSEXIT },
  	{ PR_fstat64,		FILTER_SYSEXIT },
  	{ PR_fstatat64,		FILTER_SYSEXIT },
-@@ -907,6 +907,194 @@ static int request_sysexit(Tracee *tracee)
+@@ -907,6 +907,112 @@ static int request_sysexit(Tracee *tracee)
  	return 0;
  }
  
 +#ifndef USERLAND
-+/**
-+ * stat(2) the target of the chmod(2)-family syscall numbered @sysnum
-+ * of @tracee, whose arguments the enter stage already turned into a
-+ * host path or left as a descriptor number.  Returns 0 on success,
-+ * -errno when the target can't be stated -- the caller then keeps the
-+ * exit stage, which tells the permission errors apart from the rest.
-+ */
-+static int stat_chmod_target(Tracee *tracee, Sysnum sysnum, struct stat *statl)
-+{
-+	char path[PATH_MAX];
-+	char fd_path[64];
-+	word_t flags;
-+	int fd;
-+	int status;
-+
-+	switch (sysnum) {
-+	case PR_chmod:
-+		status = read_string(tracee, path,
-+				peek_reg(tracee, CURRENT, SYSARG_1), sizeof(path));
-+		if (status <= 0 || path[0] != '/')
-+			return -EINVAL;
-+		return stat(path, statl) < 0 ? -errno : 0;
-+
-+	case PR_fchmod:
-+		fd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
-+		snprintf(fd_path, sizeof(fd_path), "/proc/%d/fd/%d",
-+				tracee->pid, fd);
-+		return stat(fd_path, statl) < 0 ? -errno : 0;
-+
-+	case PR_fchmodat:
-+	case PR_fchmodat2:
-+		flags = peek_reg(tracee, CURRENT, SYSARG_4);
-+		status = read_string(tracee, path,
-+				peek_reg(tracee, CURRENT, SYSARG_2), sizeof(path));
-+		if (status < 0)
-+			return status;
-+		if (path[0] == '\0') {
-+			/* fchmodat2() with AT_EMPTY_PATH acts on the
-+			 * directory descriptor itself, as fchmod() does;
-+			 * fchmodat() has no such flag and fails on an
-+			 * empty path.  */
-+			if (sysnum != PR_fchmodat2
-+			    || (flags & AT_EMPTY_PATH) == 0)
-+				return -EINVAL;
-+			fd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
-+			snprintf(fd_path, sizeof(fd_path), "/proc/%d/fd/%d",
-+					tracee->pid, fd);
-+			return stat(fd_path, statl) < 0 ? -errno : 0;
-+		}
-+		if (path[0] != '/')
-+			return -EINVAL;
-+		if (sysnum == PR_fchmodat2
-+		    && (flags & AT_SYMLINK_NOFOLLOW) != 0)
-+			return lstat(path, statl) < 0 ? -errno : 0;
-+		return stat(path, statl) < 0 ? -errno : 0;
-+
-+	default:
-+		return -EINVAL;
-+	}
-+}
-+
-+/**
-+ * Ask for the exit stage of the chmod(2)-family syscall @sysnum of
-+ * @tracee only when the kernel may answer it with the permission
-+ * error handle_perm_err_exit_end() turns into a success: the tracee
-+ * has no capability, so that is when the target isn't owned by it.
-+ * This function always returns 0.
-+ */
-+static int check_chmod_sysexit(Tracee *tracee, Config *config, Sysnum sysnum)
-+{
-+	struct stat statl;
-+
-+	if (config->euid != 0)
-+		return 0;
-+
-+	if (stat_chmod_target(tracee, sysnum, &statl) < 0
-+	    || statl.st_uid != get_host_uid())
-+		return request_sysexit(tracee);
-+
-+	return 0;
-+}
-+
 +/**
 + * Answer the fchown(2)-family syscall of @tracee at the enter stage
 + * when it emulates root.  Its exit stage only turned EPERM and EACCES
@@ -262,7 +170,7 @@ index 05d4a15..53a03af 100644
  static int handle_getresuid_exit_end(Tracee *tracee, Config *config, Sysnum sysnum) {
  	POKE_MEM_ID(sysnum, SYSARG_1, ruid);
  	POKE_MEM_ID(sysnum, SYSARG_2, euid);
-@@ -928,8 +1116,6 @@ static int handle_getresgid_exit_end(Tracee *tracee, Config *config, Sysnum sysn
+@@ -928,8 +1034,6 @@ static int handle_getresgid_exit_end(Tracee *tracee, Config *config, Sysnum sysn
  static int handle_sysenter_end(Tracee *tracee, Config *config)
  {
  	word_t sysnum;
@@ -271,7 +179,7 @@ index 05d4a15..53a03af 100644
  
  	sysnum = get_sysnum(tracee, ORIGINAL);
  	switch (sysnum) {
-@@ -1112,16 +1298,22 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
+@@ -1112,16 +1216,17 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
  		return 0;
  
  #ifndef USERLAND
@@ -292,11 +200,6 @@ index 05d4a15..53a03af 100644
 -		return handle_chown_enter_end(tracee, config, uid_sysarg, gid_sysarg);
 +		return handle_chown_enter_end(tracee, config, SYSARG_2, SYSARG_3);
 +
-+	case PR_chmod:
-+	case PR_fchmod:
-+	case PR_fchmodat:
-+	case PR_fchmodat2:
-+		return check_chmod_sysexit(tracee, config, sysnum);
  #endif
  
  #ifndef USERLAND
